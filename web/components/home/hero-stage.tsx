@@ -243,7 +243,7 @@ export function HeroStage({ hero, session }: { hero: ReactNode; session: ReactNo
     >
       <div
         ref={stage}
-        className="md:sticky md:top-[var(--stage-top,0px)] md:h-[var(--stage-h,100svh)] md:overflow-hidden"
+        className="md:sticky md:top-[var(--stage-top,0px)] md:h-[var(--stage-h,100svh)] md:overflow-x-visible md:overflow-y-clip"
       >
         <div
           ref={claim}
