@@ -138,8 +138,8 @@ accepts, which is why the table sums to more than the number of crates.
 
 | Licence | Crates |
 | --- | --- |
-| Apache License 2.0 (`Apache-2.0`) | 232 |
-| MIT License (`MIT`) | 81 |
+| Apache License 2.0 (`Apache-2.0`) | 221 |
+| MIT License (`MIT`) | 83 |
 | Unicode License v3 (`Unicode-3.0`) | 20 |
 | Creative Commons Zero v1.0 Universal (`CC0-1.0`) | 1 |
 | Mozilla Public License 2.0 (`MPL-2.0`) | 1 |
@@ -155,7 +155,6 @@ accepts, which is why the table sums to more than the number of crates.
 | `aho-corasick` | 1.1.5 | Unlicense OR MIT |
 | `alacritty_terminal` | 0.26.0 | Apache-2.0 |
 | `allocator-api2` | 0.2.21 | MIT OR Apache-2.0 |
-| `android_system_properties` | 0.1.6 | MIT OR Apache-2.0 |
 | `anstream` | 1.0.0 | MIT OR Apache-2.0 |
 | `anstyle` | 1.0.14 | MIT OR Apache-2.0 |
 | `anstyle-parse` | 1.0.0 | MIT OR Apache-2.0 |
@@ -177,13 +176,12 @@ accepts, which is why the table sums to more than the number of crates.
 | `byteorder-lite` | 0.1.0 | Unlicense OR MIT |
 | `bytes` | 1.12.1 | MIT |
 | `castaway` | 0.2.4 | MIT |
-| `cc` | 1.4.5 | MIT OR Apache-2.0 |
 | `cfg-if` | 1.0.4 | MIT OR Apache-2.0 |
 | `cfg_aliases` | 0.1.1 | MIT |
 | `cfg_aliases` | 0.2.2 | MIT |
 | `chrono` | 0.4.45 | MIT OR Apache-2.0 |
-| `clap` | 4.6.9 | MIT OR Apache-2.0 |
-| `clap_builder` | 4.6.7 | MIT OR Apache-2.0 |
+| `clap` | 4.6.10 | MIT OR Apache-2.0 |
+| `clap_builder` | 4.6.10 | MIT OR Apache-2.0 |
 | `clap_derive` | 4.6.9 | MIT OR Apache-2.0 |
 | `clap_lex` | 1.1.0 | MIT OR Apache-2.0 |
 | `colorchoice` | 1.0.5 | MIT OR Apache-2.0 |
@@ -194,7 +192,6 @@ accepts, which is why the table sums to more than the number of crates.
 | `const-random` | 0.1.18 | MIT OR Apache-2.0 |
 | `const-random-macro` | 0.1.16 | MIT OR Apache-2.0 |
 | `convert_case` | 0.10.0 | MIT |
-| `core-foundation-sys` | 0.8.7 | MIT OR Apache-2.0 |
 | `cpufeatures` | 0.3.1 | MIT OR Apache-2.0 |
 | `crc32fast` | 1.5.1 | MIT OR Apache-2.0 |
 | `critical-section` | 1.2.0 | MIT OR Apache-2.0 |
@@ -231,7 +228,6 @@ accepts, which is why the table sums to more than the number of crates.
 | `fastrand` | 2.5.0 | Apache-2.0 OR MIT |
 | `fdeflate` | 0.3.7 | MIT OR Apache-2.0 |
 | `filedescriptor` | 0.8.3 | MIT |
-| `find-msvc-tools` | 0.1.12 | MIT OR Apache-2.0 |
 | `flate2` | 1.1.10 | MIT OR Apache-2.0 |
 | `fnv` | 1.0.7 | Apache-2.0  OR  MIT |
 | `foldhash` | 0.2.0 | Zlib |
@@ -255,8 +251,6 @@ accepts, which is why the table sums to more than the number of crates.
 | `hermit-abi` | 0.5.3 | MIT OR Apache-2.0 |
 | `home` | 0.5.12 | MIT OR Apache-2.0 |
 | `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 |
-| `iana-time-zone` | 0.1.65 | MIT OR Apache-2.0 |
-| `iana-time-zone-haiku` | 0.1.2 | MIT OR Apache-2.0 |
 | `icu_collections` | 2.3.0 | Unicode-3.0 |
 | `icu_locale_core` | 2.3.0 | Unicode-3.0 |
 | `icu_normalizer` | 2.3.0 | Unicode-3.0 |
@@ -275,6 +269,8 @@ accepts, which is why the table sums to more than the number of crates.
 | `is_terminal_polyfill` | 1.70.2 | MIT OR Apache-2.0 |
 | `itertools` | 0.14.0 | MIT OR Apache-2.0 |
 | `itoa` | 1.0.18 | MIT OR Apache-2.0 |
+| `jiff` | 1.1.0 | Unlicense OR MIT |
+| `jiff-core` | 1.1.0 | Unlicense OR MIT |
 | `js-sys` | 0.3.105 | MIT OR Apache-2.0 |
 | `junction` | 1.4.2 | MIT |
 | `kasuari` | 0.4.12 | MIT OR Apache-2.0 |
@@ -313,12 +309,13 @@ accepts, which is why the table sums to more than the number of crates.
 | `pastey` | 0.2.3 | MIT OR Apache-2.0 |
 | `path-dedot` | 3.1.1 | MIT |
 | `percent-encoding` | 2.3.2 | MIT OR Apache-2.0 |
-| `pin-project-lite` | 0.2.17 | Apache-2.0 OR MIT |
+| `pin-project-lite` | 0.2.19 | Apache-2.0 OR MIT |
 | `piper` | 0.2.5 | MIT OR Apache-2.0 |
 | `plist` | 1.10.0 | MIT |
 | `png` | 0.18.1 | MIT OR Apache-2.0 |
 | `polling` | 3.11.0 | Apache-2.0 OR MIT |
 | `portable-atomic` | 1.15.0 | Apache-2.0 OR MIT |
+| `portable-atomic-util` | 0.2.8 | Apache-2.0 OR MIT |
 | `portable-pty` | 0.9.0 | MIT |
 | `potential_utf` | 0.1.6 | Unicode-3.0 |
 | `powerfmt` | 0.2.0 | MIT OR Apache-2.0 |
@@ -341,8 +338,8 @@ accepts, which is why the table sums to more than the number of crates.
 | `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 |
 | `rhai` | 1.27.0 | MIT OR Apache-2.0 |
 | `rhai_codegen` | 3.3.0 | MIT OR Apache-2.0 |
-| `rmcp` | 3.11.0 | Apache-2.0 |
-| `rmcp-macros` | 3.11.0 | Apache-2.0 |
+| `rmcp` | 3.12.0 | Apache-2.0 |
+| `rmcp-macros` | 3.12.1 | Apache-2.0 |
 | `rustc-hash` | 2.1.3 | Apache-2.0 OR MIT |
 | `rustc_version` | 0.4.1 | MIT OR Apache-2.0 |
 | `rustix` | 1.1.4 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -365,7 +362,6 @@ accepts, which is why the table sums to more than the number of crates.
 | `sharded-slab` | 0.1.7 | MIT |
 | `shared_library` | 0.1.9 | Apache-2.0 OR MIT |
 | `shell-words` | 1.1.1 | MIT OR Apache-2.0 |
-| `shlex` | 2.0.1 | MIT OR Apache-2.0 |
 | `signal-hook` | 0.3.18 | Apache-2.0 OR MIT |
 | `signal-hook` | 0.4.4 | MIT OR Apache-2.0 |
 | `signal-hook-mio` | 0.2.5 | MIT OR Apache-2.0 |
@@ -403,7 +399,7 @@ accepts, which is why the table sums to more than the number of crates.
 | `tokio-macros` | 2.7.2 | MIT |
 | `tokio-util` | 0.7.19 | MIT |
 | `toml_datetime` | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
-| `toml_edit` | 0.25.20+spec-1.1.0 | MIT OR Apache-2.0 |
+| `toml_edit` | 0.25.21+spec-1.1.0 | MIT OR Apache-2.0 |
 | `toml_parser` | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 |
 | `toml_writer` | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 |
 | `tracing` | 0.1.44 | MIT |
@@ -412,7 +408,7 @@ accepts, which is why the table sums to more than the number of crates.
 | `tracing-core` | 0.1.36 | MIT |
 | `tracing-log` | 0.2.0 | MIT |
 | `tracing-subscriber` | 0.3.23 | MIT |
-| `two-face` | 0.5.2+bat-0.26.1 | MIT OR Apache-2.0 |
+| `two-face` | 0.5.3+bat-0.27.0 | MIT OR Apache-2.0 |
 | `typenum` | 1.20.1 | MIT OR Apache-2.0 |
 | `unicase` | 2.9.0 | MIT OR Apache-2.0 |
 | `unicode-general-category` | 1.1.0 | Apache-2.0 |
@@ -442,12 +438,7 @@ accepts, which is why the table sums to more than the number of crates.
 | `winapi-i686-pc-windows-gnu` | 0.4.0 | MIT OR Apache-2.0 |
 | `winapi-util` | 0.1.11 | Unlicense OR MIT |
 | `winapi-x86_64-pc-windows-gnu` | 0.4.0 | MIT OR Apache-2.0 |
-| `windows-core` | 0.62.2 | MIT OR Apache-2.0 |
-| `windows-implement` | 0.60.2 | MIT OR Apache-2.0 |
-| `windows-interface` | 0.59.3 | MIT OR Apache-2.0 |
 | `windows-link` | 0.2.1 | MIT OR Apache-2.0 |
-| `windows-result` | 0.4.1 | MIT OR Apache-2.0 |
-| `windows-strings` | 0.5.1 | MIT OR Apache-2.0 |
 | `windows-sys` | 0.59.0 | MIT OR Apache-2.0 |
 | `windows-sys` | 0.61.2 | MIT OR Apache-2.0 |
 | `windows-targets` | 0.52.6 | MIT OR Apache-2.0 |
