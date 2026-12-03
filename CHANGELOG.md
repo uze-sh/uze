@@ -4,6 +4,48 @@ All notable changes to UZE are documented here, generated from Conventional
 Commits by `git-cliff` (`make changelog`). Until v1, UZE ships only SemVer
 pre-releases — see `docs/versioning.md`.
 
+## [1.0.0-beta.26](https://github.com/uze-sh/uze/compare/v1.0.0-beta.25...v1.0.0-beta.26) - 2026-12-03
+
+### Fixes
+
+- **testkit:** Find uze-fake-harness under cargo's build-dir layout v2 ([#386](https://github.com/uze-sh/uze/pull/386)) ([e2cfbb5](https://github.com/uze-sh/uze/commit/e2cfbb55eec2aa007135f9a2256b73f7170a3b9e))
+- **deps:** Ignore the chrono unmaintained advisory rmcp pulls in ([#388](https://github.com/uze-sh/uze/pull/388)) ([3f1374a](https://github.com/uze-sh/uze/commit/3f1374adc4748d78d85690cff77bce8ba41de32e))
+- **conformance:** Answer Claude Code's --add-dir trust question on screen ([#389](https://github.com/uze-sh/uze/pull/389)) ([640a279](https://github.com/uze-sh/uze/commit/640a27934f70521f2d89669667306070fead8cb6))
+- **web:** Bump next to 16.4.5 ([#404](https://github.com/uze-sh/uze/pull/404)) ([b42aa3d](https://github.com/uze-sh/uze/commit/b42aa3dcb7f2566a1e2381404d9e04f485c99195))
+- **deps:** Bump url to 2.5.9 ([#407](https://github.com/uze-sh/uze/pull/407)) ([ea4d6e9](https://github.com/uze-sh/uze/commit/ea4d6e914b9836c3b1b86582706a33d863af1712))
+- **integrations:** Answer a denied Stop with continue on Antigravity ([#408](https://github.com/uze-sh/uze/pull/408)) ([123c543](https://github.com/uze-sh/uze/commit/123c543e1162b0e2114e46da1a9260073821515f))
+- **web:** Stop the hero stage from clipping the recording frame horizontally ([#411](https://github.com/uze-sh/uze/pull/411)) ([40237ef](https://github.com/uze-sh/uze/commit/40237ef966ba3dc65077eb9e3fa029eb180d8386))
+
+### Tests
+
+- **core:** Cover the paths mutants exposed in uze-core ([#382](https://github.com/uze-sh/uze/pull/382)) ([86b8c87](https://github.com/uze-sh/uze/commit/86b8c8793163d45bb4013d592cc1680ba1781514))
+- **integrations:** Cover the paths mutants exposed in uze-integrations ([#381](https://github.com/uze-sh/uze/pull/381)) ([cac3cba](https://github.com/uze-sh/uze/commit/cac3cbaf90c93a99d9172fb557ca1c80c2a85c5b))
+- **application:** Cover the paths mutants exposed in uze-application ([#383](https://github.com/uze-sh/uze/pull/383)) ([170fbbc](https://github.com/uze-sh/uze/commit/170fbbc2bbe5c35a47a200b1ec0e371f5830ce18))
+- **journeys:** Wait for the ready state in 04-workspace/03-naming-the-work ([#387](https://github.com/uze-sh/uze/pull/387)) ([e81c3e5](https://github.com/uze-sh/uze/commit/e81c3e5a5ff59b25d4d4aaa3fc111910152dec3d))
+- **extensions:** Cover the paths mutants exposed in the architect surface ([#390](https://github.com/uze-sh/uze/pull/390)) ([5924d61](https://github.com/uze-sh/uze/commit/5924d61b2d47f37a31701cd822df2102ce4dec4d))
+- **extensions:** Cover the paths mutants exposed in the code, review and spec surfaces ([#391](https://github.com/uze-sh/uze/pull/391)) ([4acec14](https://github.com/uze-sh/uze/commit/4acec1457e0e410304bf5f705b710dc37c68d00b))
+- **extensions:** Cover the paths mutants exposed in the declared extension engine ([#392](https://github.com/uze-sh/uze/pull/392)) ([c7ff0b1](https://github.com/uze-sh/uze/commit/c7ff0b125140996a112fe3d1a36f3cb3d71f8e38))
+- **workspace:** Cover the paths mutants exposed in uze-workspace ([#393](https://github.com/uze-sh/uze/pull/393)) ([1474a7c](https://github.com/uze-sh/uze/commit/1474a7c8c9417e448f041f7c06d4c8be9a822d07))
+- **extensions:** Cover the paths mutants exposed in the declared modules ([#395](https://github.com/uze-sh/uze/pull/395)) ([de1c0a0](https://github.com/uze-sh/uze/commit/de1c0a07b17955e4581ae8c40b5ee2a6eed5a83c))
+- **extensions:** Cover the paths mutants exposed in the architect drawing ([#397](https://github.com/uze-sh/uze/pull/397)) ([04e4ae0](https://github.com/uze-sh/uze/commit/04e4ae02fc44fbbc638156521a56c1f6e31a9591))
+- **terminal:** Cover the paths mutants exposed in uze-terminal ([#394](https://github.com/uze-sh/uze/pull/394)) ([6fba537](https://github.com/uze-sh/uze/commit/6fba537194acee9ad20c24797129401c8c7d1e7e))
+- **extensions:** Cover the paths mutants exposed in the review surface's modules ([#398](https://github.com/uze-sh/uze/pull/398)) ([ec8f1d3](https://github.com/uze-sh/uze/commit/ec8f1d32f5ff04b4dd0d8e706038ef39fbb0d54a))
+- **extensions:** Cover the paths mutants exposed in the code surface's modules ([#396](https://github.com/uze-sh/uze/pull/396)) ([6308afc](https://github.com/uze-sh/uze/commit/6308afc954dcfa3a4a9c26f587ad8e9552668930))
+- **extensions:** Cover the paths mutants exposed in the shared canvas and readers ([#399](https://github.com/uze-sh/uze/pull/399)) ([033f31a](https://github.com/uze-sh/uze/commit/033f31a36966fe33bbd35774ffb967cdbf2fd393))
+- **extensions:** Cover the paths mutants exposed in markdown and spec ([#400](https://github.com/uze-sh/uze/pull/400)) ([b88fe2d](https://github.com/uze-sh/uze/commit/b88fe2d5ee5ca73756681007b983a486b200fe5d))
+- **extensions:** Cover the paths mutants exposed in the picture decoders ([#401](https://github.com/uze-sh/uze/pull/401)) ([6985ca5](https://github.com/uze-sh/uze/commit/6985ca525619eed6058d732a2f9b5e51d5fd6eb8))
+
+### Dependencies
+
+- **deps:** Bump taiki-e/install-action from 2.89.1 to 2.90.3 ([#384](https://github.com/uze-sh/uze/pull/384)) ([0614eb2](https://github.com/uze-sh/uze/commit/0614eb22dbcda1edce662943cc503e0f129ca7b2))
+- **deps:** Bump toml_edit to 0.25.19 ([#385](https://github.com/uze-sh/uze/pull/385)) ([e03289b](https://github.com/uze-sh/uze/commit/e03289bf62949c577a435fac7a3749588accb544))
+- **deps:** Bump taiki-e/install-action from 2.90.3 to 2.90.5 ([#402](https://github.com/uze-sh/uze/pull/402)) ([825f4e4](https://github.com/uze-sh/uze/commit/825f4e441d8826dea57f43469288853174c1f862))
+- **deps:** Bump the cargo-dependencies group with 2 updates ([#403](https://github.com/uze-sh/uze/pull/403)) ([175b312](https://github.com/uze-sh/uze/commit/175b312c293aa90adaca9d64b9d1ce6ae50e5eab))
+- **deps:** Bump taiki-e/install-action from 2.90.5 to 2.90.8 ([#405](https://github.com/uze-sh/uze/pull/405)) ([06dac94](https://github.com/uze-sh/uze/commit/06dac9403ca6a4266d9139db219ebfbf2100d65b))
+- **deps:** Bump the cargo-dependencies group across 1 directory with 6 updates ([#406](https://github.com/uze-sh/uze/pull/406)) ([938b486](https://github.com/uze-sh/uze/commit/938b4869062deae5fb81e54bdf93c23cbc631ea7))
+- **deps:** Bump the cargo-dependencies group with 4 updates ([#410](https://github.com/uze-sh/uze/pull/410)) ([5a79338](https://github.com/uze-sh/uze/commit/5a79338cca4c3f48624ab0de72c078f40698f669))
+- **deps:** Bump taiki-e/install-action from 2.90.8 to 2.90.11 ([#409](https://github.com/uze-sh/uze/pull/409)) ([259e3aa](https://github.com/uze-sh/uze/commit/259e3aadcac80c220b35951603c490e35c9e5776))
+
 ## [1.0.0-beta.25](https://github.com/uze-sh/uze/compare/v1.0.0-beta.24...v1.0.0-beta.25) - 2026-11-09
 
 ### Fixes
@@ -27,6 +69,7 @@ pre-releases — see `docs/versioning.md`.
 - **terminal:** Stop relying on sleep surviving a rename ([#367](https://github.com/uze-sh/uze/pull/367)) ([6f32ffe](https://github.com/uze-sh/uze/commit/6f32ffe0d507fee2493fdd68976932efbe9af3ad))
 - **script:** Cover the paths mutants exposed in uze-script ([#365](https://github.com/uze-sh/uze/pull/365)) ([1bb345c](https://github.com/uze-sh/uze/commit/1bb345c0f3225874f7adb2740e2e486b2598457c))
 - **platform:** Cover the paths mutants exposed in uze-platform ([#371](https://github.com/uze-sh/uze/pull/371)) ([304b0e5](https://github.com/uze-sh/uze/commit/304b0e5cef90537341a3f789e738e03e37a0c33a))
+- **journeys:** Wait for the task store to settle before tampering in 06-recovery/05 ([#380](https://github.com/uze-sh/uze/pull/380)) ([f1d3224](https://github.com/uze-sh/uze/commit/f1d322414fd8f46cad8b328949896261c4abd555))
 
 ### Dependencies
 
