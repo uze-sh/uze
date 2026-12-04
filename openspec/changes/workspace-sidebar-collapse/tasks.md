@@ -41,5 +41,5 @@
 
 ## 7. Verify
 
-- [ ] 7.1 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --no-fail-fast`, `uze agent rules check`, `openspec validate --all --strict`
-- [ ] 7.2 Run the real client by hand in both layouts, with a plugin bar and without one, in a narrow terminal, with a pane selection active while the menu opens, renaming and creating a space from the menu
+- [x] 7.1 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --no-fail-fast`, `uze agent rules check`, `openspec validate --all --strict`
+- [x] 7.2 Run the real client by hand in both layouts, with a plugin bar and without one, in a narrow terminal, with a pane selection active while the menu opens, renaming and creating a space from the menu
