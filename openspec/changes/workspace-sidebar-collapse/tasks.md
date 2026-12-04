@@ -47,8 +47,8 @@
 
 ## 7. Design system, docs, journey
 
-- [ ] 7.1 `.agents/skills/design-system/SKILL.md`: amend the bar's rules (always drawn; `≡ uze` first from the right ahead of the release notice; empty bundled items still draw nothing), add the tip, the three forms, `pin`, and that a peek takes no keys; run its checklist on every surface touched
-- [ ] 7.2 `docs/architecture/invariants.md`: the properties this change holds, each tied to its test (a peek is never persisted and takes no keys; a hidden sidebar always leaves a way back; the manage door is in the bar in every form)
+- [x] 7.1 `.agents/skills/design-system/SKILL.md`: amend the bar's rules (always drawn; `≡ uze` first from the right ahead of the release notice; empty bundled items still draw nothing), add the tip, the three forms, `pin`, and that a peek takes no keys; run its checklist on every surface touched
+- [x] 7.2 `docs/architecture/invariants.md`: the properties this change holds, each tied to its test (a peek is never persisted and takes no keys; a hidden sidebar always leaves a way back; the manage door is in the bar in every form)
 - [ ] 7.3 A journey scene that hides, peeks, chooses, pins and restarts, checked against the saved layout rather than the output
 
 ## 8. Verify

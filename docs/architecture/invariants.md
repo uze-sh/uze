@@ -3729,6 +3729,34 @@ putting it, never anything that leads back to UZE.
 
 ---
 
+## The workspace sidebar's forms
+
+### A hidden sidebar always leaves a way back, and a peek is never a form
+
+While the sidebar is hidden the top bar's left edge is the control that
+opens it, whichever surface the pane shows, and a peek is never written to
+the layout: a restart during one starts hidden. A peek binds no key, so it
+cannot take `Esc` from the agent.
+
+> `src/ui/orchestrator/tests/forms.rs::a_hidden_sidebar_leaves_the_space_in_front_as_the_way_back`
+> `src/ui/orchestrator/tests/forms.rs::a_peek_is_not_remembered`
+> `src/ui/orchestrator/tests/forms.rs::escape_during_a_peek_is_the_agents_and_the_peek_stays`
+
+### The pane is sized by what is drawn, in every form
+
+The attach handshake, the per-frame resize and the room a drawer shares
+read one form, so the first frame never resizes a pane that was just made.
+
+> `src/ui/orchestrator/tests/forms.rs::the_handshake_sizes_the_pane_as_the_frame_does`
+> `src/ui/orchestrator/tests/forms.rs::each_form_gives_the_pane_the_columns_the_sidebar_leaves`
+
+### The management modal's door is in the bar in every form
+
+> `src/ui/orchestrator/tests/forms.rs::the_bar_stands_in_every_form`
+> `src/ui/orchestrator/tests/modal.rs::the_sidebar_header_names_the_column_and_the_bar_offers_the_modal`
+
+---
+
 ## This page
 
 ### Every citation on this page names a test that exists

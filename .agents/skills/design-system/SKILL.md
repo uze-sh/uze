@@ -430,11 +430,24 @@ on "cancel" must not save first.
   mirror at the content column's foot) takes what any extension adds, and
   is the only place a plugin may stand: the doors to its views and
   drawers, the items it draws. A bundled extension may use both. The bar
-  takes its row while a plugin puts something there, or while a bundled
-  item has something to say (the review's comments), never for an empty
-  bundled item. A bundled drawer has no door; its item opens it. Items
+  is always drawn, since UZE's own `≡ uze` stands at its right end (the
+  management modal's door, in every form of the sidebar); what a plugin
+  adds fills it, and a bundled item with nothing to say (the review's
+  comments) still draws nothing in it, never an empty cell. A bundled
+  drawer has no door; its item opens it. Items
   stand two columns apart, counted from what each draws, never from the
   room it asked for (its inset doubled the air).
+- The workspace sidebar has three forms: full, a rail of agent initials,
+  and hidden. Its header ends in `«`, which hides it; while hidden the
+  top bar begins with `▸ <space in front>`, which peeks it open for one
+  choice (with a `!` while another agent has finished), and while it
+  peeks `pin` stands where `«` stood. A peek is pointer-only and takes no
+  keys (Esc is the agent's), is never remembered, and ends on choosing an
+  agent or on any press the workspace answers outside it. Dragging the
+  divider under the snap column makes it the rail; the rail names the
+  agent under the pointer with a tip (`widget::Tip`: words beside the
+  thing, over the pane, no hit of its own). While it is not full the bar
+  offers the action index beside `≡ uze`, and an error is a toast.
 - A plugin's list in a sidebar section reads as the sidebar's own rows: no
   ground on hover or selection, its text held back at rest and lit in its
   own hues under the pointer or once chosen, as the tasks section is.
@@ -449,9 +462,8 @@ on "cancel" must not save first.
   consent and a question about what it would do to an agent.
 - A release is said at two moments, once each. Installed and not
   running: the restart at the right end of the bar under the agent area,
-  in the success hue as text with no fill (`↑ v1.0.0 · restart`), first
-  from the right ahead of every plugin item, standing the bar up for
-  itself. Running after the restart: the sidebar's notice, its version and
+  in the success hue as text with no fill (`↑ v1.0.0 · restart`), next to
+  `≡ uze` and ahead of every plugin item. Running after the restart: the sidebar's notice, its version and
   "see what's new", which opens the release's notes. Never the notice
   before the restart, and never "restart" in the sidebar.
 - A plugin has no standing line to say it has nothing to say: no "no

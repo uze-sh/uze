@@ -1,0 +1,60 @@
+journey: the sidebar is put away with «, peeked from the top bar, pinned, and the layout keeps the form
+tags: [tui, workspace]
+about: |
+  The workspace sidebar has three forms; this walks the two an operator
+  reaches by clicking: hidden, and full again by pinning a peek. Hiding
+  gives the sidebar's columns to the pane, and the top bar begins with the
+  way back, naming the space. Pressing it opens the sidebar for one
+  choice, and `pin` keeps it open. The form is the client's own
+  preference, so the screen is what tells each gesture landed and the
+  machine is what is checked: the layout file the client keeps.
+
+world:
+  project: demo-app
+  commits:
+    - message: "chore: initial commit"
+      files:
+        README.md: "# demo-app\n"
+  manifest: |
+    workspace:
+      worktree: always
+      target: main
+      slots: 2
+
+scenes:
+  - scene: « puts the sidebar away, the top bar names the space, and the layout keeps it hidden
+    when:
+      - open: ["{uze}", "workspace"]
+        expect: demo-app
+        expect_timeout: 20
+        pause: 1.0
+      - click: "«"
+        say: put the sidebar away
+        in: sidebar
+        expect: "▸ demo-app"
+        expect_timeout: 10
+        pause: 1.0
+    then:
+      - json: "{uze_home}/state/layout.json"
+        at: workspace.sidebar_hidden
+        equals: "true"
+        about: the layout keeps the sidebar hidden for the next run
+
+  - scene: and then the top bar opens it for one choice, and pin keeps it open
+    when:
+      - click: "▸ demo-app"
+        say: peek the sidebar from the top bar's way back
+        in: strip
+        expect: "pin"
+        expect_timeout: 10
+      - click: "pin"
+        say: keep the sidebar open
+        in: sidebar
+        expect: "«"
+        expect_timeout: 10
+        pause: 1.0
+    then:
+      - json: "{uze_home}/state/layout.json"
+        at: workspace.sidebar_hidden
+        equals: "false"
+        about: pinning leaves the hidden form, and the layout says so
