@@ -44,14 +44,17 @@ fn only_the_active_spaces_agent_carries_the_selected_dot() {
             )
         })
         .unwrap();
-    let creatures = terminal
-        .backend()
-        .buffer()
-        .content()
-        .iter()
-        .filter(|cell| cell.symbol().chars().any(is_creature))
-        .count();
-    assert!(creatures > 0, "the agents are drawn as creatures");
+    let glyphs = |needle: &str| {
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .filter(|cell| cell.symbol() == needle)
+            .count()
+    };
+    assert_eq!(glyphs("\u{25cf}"), 1, "one selected agent, sidebar-wide");
+    assert_eq!(glyphs("\u{25cb}"), 1, "the other space's agent reads idle");
 }
 
 /// A space header says what the space is called, and the fold beside

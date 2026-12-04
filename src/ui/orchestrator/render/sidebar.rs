@@ -825,9 +825,6 @@ impl AgentGroup {
 
 /// The rows a space's agents take under its caption — the header, the
 /// caption and the blank row after the space are the caller's. Every kind draws the same
-/// two-row item, so one measure serves them all, and the scroll bound,
-/// taken before the first row is drawn, can never disagree with the rows
-/// that follow.
 /// What a creature does for each thing its agent can be doing: the four
 /// states are the whole vocabulary, said by the eyes and the colour.
 pub(super) fn mood_of(status: AgentTabStatus) -> avatar::Mood {
@@ -842,6 +839,9 @@ pub(super) fn mood_of(status: AgentTabStatus) -> avatar::Mood {
 /// Columns a creature takes, and the space after it.
 const FACE_WIDTH: u16 = avatar::COLUMNS + 1;
 
+/// Every kind draws the same two-row item, so one measure serves them all,
+/// and the scroll bound, taken before the first row is drawn, can never
+/// disagree with the rows that follow.
 pub(super) fn agent_rows(agents: u16) -> u16 {
     (agents * 3).saturating_sub(1)
 }
@@ -1257,10 +1257,14 @@ pub(super) fn draw_tree(
         }
         if let Some(label_rect) = label_slot.visible() {
             let [gutter_span, indent_span] = lead();
+            let indicator_span = Span::styled(
+                agent.status.glyph(agent.tick),
+                Style::default().fg(agent.status.color()),
+            );
             let [face_top, _] = agent.face(surface.unwrap_or(Color::Reset));
             // Elided rather than run under the mark pinned to the right
             // edge, the way the branch beneath it is.
-            let taken = (gutter_span.width() + indent_span.width()) as u16
+            let taken = (gutter_span.width() + indent_span.width() + indicator_span.width()) as u16
                 + FACE_WIDTH
                 + caption
                     .task_mark
@@ -1281,7 +1285,7 @@ pub(super) fn draw_tree(
             // own `SelectTab` hit below, since the click search takes the
             // first rect it lands in — a 1-column target inside a row-wide
             // one only ever wins by being found first.
-            let mut spans = vec![gutter_span, indent_span];
+            let mut spans = vec![gutter_span, indent_span, indicator_span];
             spans.extend(face_top);
             spans.push(Span::styled(
                 " ",
@@ -1302,7 +1306,11 @@ pub(super) fn draw_tree(
             // Under the agent's name, past the indent and the status
             // column, in either kind.
             let [_, face_bottom] = agent.face(surface.unwrap_or(Color::Reset));
-            let mut spans = vec![space_gutter(is_active_space, lit), branch.stem()];
+            let mut spans = vec![
+                space_gutter(is_active_space, lit),
+                branch.stem(),
+                Span::raw("  "),
+            ];
             spans.extend(face_bottom);
             spans.push(Span::styled(
                 " ",
@@ -1848,13 +1856,6 @@ pub(in crate::ui::orchestrator) fn task_mark(state: &WorkStateView) -> Option<(S
 mod tests {
     use super::*;
 
-    /// The spec button stands first of the three and is the surface's
-    /// switch like the others: a click puts it where the pane is, lit, and
-    /// a second click on it puts it away.
-    /// The spec section is its header, and open, a row per change and a
-    /// row of air, so the timeline's
-    /// header below does not sit against the last change; folded, its
-    /// header alone.
     #[test]
     fn each_sidebar_state_gives_its_creature_its_own_mood() {
         use crate::ui::widget::avatar::Mood;
@@ -1871,6 +1872,13 @@ mod tests {
         );
     }
 
+    /// The spec button stands first of the three and is the surface's
+    /// switch like the others: a click puts it where the pane is, lit, and
+    /// a second click on it puts it away.
+    /// The spec section is its header, and open, a row per change and a
+    /// row of air, so the timeline's
+    /// header below does not sit against the last change; folded, its
+    /// header alone.
     #[test]
     fn a_spec_section_keeps_air_under_its_changes_while_open() {
         let summary = uze_extensions::spec::Summary {

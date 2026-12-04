@@ -719,6 +719,10 @@ pub(super) fn gutter_column(hits: &[(Rect, WorkspaceHit)]) -> u16 {
         .expect("a space header is drawn")
 }
 
+/// Columns a creature and the space after it take, between the status
+/// dot and the name.
+pub(super) const FACE_COLUMNS: u16 = 4;
+
 /// Whether `c` is one of the quadrant glyphs a creature is drawn with.
 pub(super) fn is_creature(c: char) -> bool {
     "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c)

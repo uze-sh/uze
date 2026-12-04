@@ -1,7 +1,6 @@
 //! The tab strip: which tabs it shows for the agent in front, their numbers
 //! and chips, dragging a tab, and the labels a tab carries.
 
-use super::AgentTabStatus;
 use super::WorkspaceHit;
 use super::support::*;
 use super::{
@@ -577,13 +576,14 @@ fn the_agent_stays_selected_while_one_of_its_shells_is() {
     session.select_tab(shell);
     assert_eq!(session.selected_space().selected_tab, shell);
 
-    let pane = model.session.as_ref().unwrap().workspace.spaces[0].tabs[0]
-        .pane
-        .id;
-    assert_eq!(
-        model.agent_tab_status(pane, true),
-        AgentTabStatus::Selected,
-        "the agent still reads as selected"
+    let rows = sidebar(&model, &identities_fixture()).rows;
+    let name_row = rows
+        .iter()
+        .find(|row| row.contains("Agent"))
+        .expect("the agent is named in the tree");
+    assert!(
+        name_row.contains('\u{25cf}'),
+        "the agent still reads as selected: {name_row}"
     );
 }
 

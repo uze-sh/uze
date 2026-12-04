@@ -1,7 +1,7 @@
-//! An agent's face: a small coloured creature, four columns by two rows.
+//! An agent's face: a small coloured creature, three columns by two rows.
 //!
 //! A cell of the terminal holds a two-by-two block of quadrant glyphs, so
-//! the two-row item the sidebar gives an agent is an eight-by-four picture:
+//! the two-row item the sidebar gives an agent is a six-by-four picture:
 //! wider than tall, as a creature that fits a two-row item has to be. Each agent
 //! is one creature for good: its id picks the hue and the shape, so the
 //! same agent is always recognised, and what it is doing is said by its
@@ -18,7 +18,7 @@ use uze_theme::Token;
 
 use crate::ui::theme;
 
-const WIDTH: usize = 8;
+const WIDTH: usize = 6;
 const HEIGHT: usize = 4;
 
 /// Terminal columns a creature takes.
@@ -38,42 +38,43 @@ const HUES: [Token; 6] = [
 /// The silhouette. `X` is body, `.` is the ground showing through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shape {
-    /// Rounded top and bottom.
-    Pill,
     /// Rounded top.
     Bot,
-    /// Rounded bottom.
-    Chunk,
     /// An antenna on top.
     Antenna,
     /// Two ears.
     Ears,
+    /// Rounded bottom.
+    Chunk,
+    /// Two feet.
+    Feet,
 }
 
 impl Shape {
     const ALL: [Shape; 5] = [
-        Shape::Pill,
         Shape::Bot,
-        Shape::Chunk,
         Shape::Antenna,
         Shape::Ears,
+        Shape::Chunk,
+        Shape::Feet,
     ];
 
     fn rows(self) -> [&'static str; HEIGHT] {
         match self {
-            Shape::Pill => [".XXXXXX.", "XXXXXXXX", "XXXXXXXX", ".XXXXXX."],
-            Shape::Bot => [".XXXXXX.", "XXXXXXXX", "XXXXXXXX", "XXXXXXXX"],
-            Shape::Chunk => ["XXXXXXXX", "XXXXXXXX", "XXXXXXXX", ".XXXXXX."],
-            Shape::Antenna => ["...XX...", ".XXXXXX.", "XXXXXXXX", "XXXXXXXX"],
-            Shape::Ears => ["XX....XX", "XXXXXXXX", "XXXXXXXX", "XXXXXXXX"],
+            Shape::Bot => [".XXXX.", "XXXXXX", "XXXXXX", "XXXXXX"],
+            Shape::Antenna => ["..XX..", ".XXXX.", "XXXXXX", "XXXXXX"],
+            Shape::Ears => ["XX..XX", "XXXXXX", "XXXXXX", "XXXXXX"],
+            Shape::Chunk => ["XXXXXX", "XXXXXX", "XXXXXX", ".XXXX."],
+            Shape::Feet => ["XXXXXX", "XXXXXX", "XXXXXX", "XX..XX"],
         }
     }
 
-    /// The pixel row the eyes sit on: the one whose middle cells are never cut.
+    /// The pixel row the eyes sit on. The cells either side of the middle
+    /// carry them, so that row's pair of cells is never cut at the edge.
     fn eye_row(self) -> usize {
         match self {
-            Shape::Pill | Shape::Bot | Shape::Chunk => 1,
-            Shape::Antenna | Shape::Ears => 2,
+            Shape::Bot | Shape::Antenna | Shape::Ears => 2,
+            Shape::Chunk | Shape::Feet => 1,
         }
     }
 }
@@ -101,9 +102,9 @@ enum Pixel {
 
 /// Which two columns the eyes stand in, or none while they are closed.
 fn gaze(mood: Mood, phase: usize) -> Option<[usize; 2]> {
-    const AHEAD: [usize; 2] = [2, 5];
-    const LEFT: [usize; 2] = [2, 4];
-    const RIGHT: [usize; 2] = [3, 5];
+    const AHEAD: [usize; 2] = [1, 4];
+    const LEFT: [usize; 2] = [0, 3];
+    const RIGHT: [usize; 2] = [2, 5];
     match mood {
         Mood::Working => Some([LEFT, AHEAD, RIGHT, AHEAD][(phase / 3) % 4]),
         Mood::Resting => (phase % 40 >= 2).then_some(AHEAD),
@@ -159,12 +160,12 @@ impl Avatar {
     fn inks(&self) -> (Color, Color) {
         match self.mood {
             Mood::Asleep => (
-                theme::softened(self.hue, Token::SurfaceBackground),
+                theme::scrimmed_by(theme::color(self.hue), Token::TextPrimary, 45),
                 theme::color(Token::TextDim),
             ),
             Mood::Glad => (theme::color(self.hue), theme::color(Token::StateSuccess)),
             Mood::Resting | Mood::Working => {
-                (theme::color(self.hue), theme::color(Token::TextBright))
+                (theme::color(self.hue), theme::color(Token::TextPrimary))
             }
         }
     }

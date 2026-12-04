@@ -233,12 +233,15 @@ fn an_agent_outside_a_repository_reads_as_any_other() {
 }
 
 #[test]
-fn agents_in_the_root_wear_a_creature_like_isolated_ones() {
+fn agents_in_the_root_wear_the_same_status_glyphs_as_isolated_ones() {
     let model = agents_in_the_root_session();
     let Sidebar { rows, hits, .. } = sidebar(&model, &identities_in_the_root());
-    for at in agent_rows(&hits) {
-        assert!(rows[at as usize].chars().any(is_creature), "{rows:?}");
-    }
+    let agents = agent_rows(&hits);
+    use crate::ui::theme::Symbol;
+    let idle = theme::glyph(Symbol::StatusIdle);
+    let selected = theme::glyph(crate::ui::theme::Symbol::StatusSelected);
+    assert!(rows[agents[0] as usize].contains(&idle), "{rows:?}");
+    assert!(rows[agents[2] as usize].contains(&selected), "{rows:?}");
 }
 
 /// The agent receiving keystrokes lights its stretch of the gutter —
@@ -404,15 +407,24 @@ fn the_isolated_group_hangs_off_a_trunk_of_its_own() {
     );
 
     // An agent in the space's own root spends no column on a trunk:
-    // that column is where its own creature stands. Nor does a
+    // that column is where its own status glyph stands. Nor does a
     // group of one, which has nothing for a line to join.
+    let marks = [
+        theme::glyph(Symbol::StatusIdle),
+        theme::glyph(Symbol::StatusSelected),
+    ];
     for model in [agents_in_the_root_session(), a_space_with_both_groups()] {
         let drawn = sidebar(&model, &identities_in_the_root());
         let column = (gutter_column(&drawn.hits) + 1) as usize;
         for at in agent_rows(&drawn.hits).into_iter().step_by(2) {
-            assert_eq!(
-                creature_column(&drawn.rows[at as usize]),
-                column,
+            assert!(
+                marks.contains(
+                    &drawn.rows[at as usize]
+                        .chars()
+                        .nth(column)
+                        .expect("the column is drawn")
+                        .to_string()
+                ),
                 "the agent stands there itself: {:?}",
                 drawn.rows
             );
@@ -638,8 +650,8 @@ fn the_agent_receiving_keystrokes_is_the_one_captioned_in_the_warning_hue() {
         .find(|row| row.contains("Agent"))
         .expect("the agent is named in the tree");
     assert!(
-        name_row.chars().any(is_creature),
-        "the creature still leads: {name_row}"
+        name_row.contains('\u{25cb}') || name_row.contains('\u{25cf}'),
+        "the status glyph still leads: {name_row}"
     );
     assert_eq!(
         caption_color_of(&model, "Agent", "agent"),
@@ -695,9 +707,6 @@ fn an_agent_outside_any_slot_reads_as_one_inside_it() {
 /// row above it is what sets it apart.
 #[test]
 fn agents_sit_one_step_inside_their_space() {
-    // A creature, then a space, stands before every agent's name, in the
-    // fold's column: two before the header's own name.
-    const FACE: usize = 5;
     let column_of = |row: &str, text: &str| {
         let byte = row
             .find(text)
@@ -710,14 +719,19 @@ fn agents_sit_one_step_inside_their_space() {
         column_of(row, text) + text.chars().count() == row.chars().count() - 2
     };
     use crate::ui::theme::Symbol;
+    let idle = theme::glyph(Symbol::StatusIdle);
+    // The creature stands between the dot and the name, which is where
+    // the name was: the tree itself is not touched by it.
+    let face = FACE_COLUMNS as usize;
     let tree = three_spaces();
     let Sidebar { rows, hits, .. } = sidebar(&tree, &identities_fixture());
     let header = space_header(&hits, SpaceId(1)).y as usize;
     let name = column_of(&rows[header], "one");
     let fold = column_of(&rows[header], &theme::glyph(Symbol::ChevronExpanded));
-    assert_eq!(creature_column(&rows[header + 1]), fold, "{rows:?}");
+    assert_eq!(column_of(&rows[header + 1], &idle), fold, "{rows:?}");
     let agent = column_of(&rows[header + 1], "shell");
-    assert_eq!(agent, name + FACE - 2, "{rows:?}");
+    assert_eq!(agent, name + face, "{rows:?}");
+    assert_eq!(creature_column(&rows[header + 1]), fold + 2, "{rows:?}");
     // Behind, the row says where its agent works and not what runs it.
     assert!(!rows[header + 2].contains("agent"), "{rows:?}");
     let front = space_header(&hits, SpaceId(3)).y as usize;
@@ -728,10 +742,10 @@ fn agents_sit_one_step_inside_their_space() {
     let header = space_header(&hits, SpaceId(1)).y as usize;
     let name = column_of(&rows[header], "repo");
     let fold = column_of(&rows[header], &theme::glyph(Symbol::ChevronExpanded));
-    assert_eq!(creature_column(&rows[header + 1]), fold, "{rows:?}");
+    assert_eq!(column_of(&rows[header + 1], &idle), fold, "{rows:?}");
     assert_eq!(
         column_of(&rows[header + 1], "agent 1"),
-        name + FACE - 2,
+        name + face,
         "{rows:?}"
     );
     assert!(at_the_end(&rows[header + 2], "claude"), "{rows:?}");
@@ -750,7 +764,7 @@ fn agents_sit_one_step_inside_their_space() {
     let agents = agent_rows(&hits);
     assert_eq!(
         column_of(&rows[agents[0] as usize], "agent 1"),
-        name + FACE - 1,
+        name + 1 + face,
         "a step further in: {rows:?}"
     );
     assert!(
