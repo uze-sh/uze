@@ -44,7 +44,7 @@ scenes:
       - click: "demo-app"
         say: open the menu of agents from the strip
         in: strip
-        expect: "+ space"
+        expect: "\\+ space"
         expect_timeout: 10
         pause: 1.0
       - click: "»"
