@@ -102,9 +102,20 @@ pub(in crate::ui::orchestrator) fn render_tab_strip(
                 .min(inner.width.saturating_sub(leave_width + divider_width + 4) / 2 + 1),
             LeadingSlot::Surface => 0,
         };
-        // The way back, a hairline, the chip, and the air after it.
-        let total =
+        // The way back, a hairline, the chip, and the air after it. A strip
+        // too narrow for the chip keeps the way back alone.
+        let with_chip =
             1 + leave_width + 1 + divider_width + 1 + chip_width + u16::from(chip_width > 0);
+        let chip_width = if with_chip > inner.width {
+            0
+        } else {
+            chip_width
+        };
+        let total = if chip_width == 0 {
+            1 + leave_width + 1 + divider_width + 1
+        } else {
+            with_chip
+        };
         (
             leave,
             leave_width,

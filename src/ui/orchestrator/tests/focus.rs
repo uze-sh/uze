@@ -768,3 +768,42 @@ fn only_a_left_press_makes_a_followed_menu_the_operators() {
         "a right press leaves the walk's menu to close on its own"
     );
 }
+
+#[test]
+fn a_menu_row_answers_over_an_open_surface() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("focus-surface-menu"));
+    let mut driven = driven(focused(), &home).on_a_roomy_terminal();
+    driven.frame();
+    crate::ui::orchestrator::surfaces::open_code(
+        &mut driven.attach.model,
+        uze_extensions::code::FILES,
+    );
+    driven
+        .attach
+        .model
+        .follow_navigation(std::time::Instant::now());
+    driven.frame();
+    let front = driven.attach.model.selected_tab();
+    let other = driven
+        .attach
+        .model
+        .hits
+        .iter()
+        .find_map(|(rect, hit)| match hit {
+            WorkspaceHit::SelectTab(tab) if Some(*tab) != front && rect.y > 1 => {
+                Some((*rect, *tab))
+            }
+            _ => None,
+        })
+        .expect("another agent's row in the menu");
+    driven.press(other.0.x + 2, other.0.y);
+
+    assert!(
+        driven
+            .sent()
+            .iter()
+            .any(|request| matches!(request, ClientRequest::SelectTab { tab } if *tab == other.1)),
+        "the click chose the agent"
+    );
+    assert!(!driven.attach.model.menu_open);
+}

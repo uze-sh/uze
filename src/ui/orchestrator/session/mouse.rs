@@ -177,7 +177,14 @@ impl Attach<'_> {
                     | WorkspaceHit::ResizeOverviewDrawer
             )
         );
+        // The menu of agents floats over the pane: a press on its card is the
+        // menu's, never the surface's under it.
+        let on_menu = self.model.menu_open
+            && layout
+                .sidebar
+                .contains(ratatui::layout::Position::new(mouse.column, mouse.row));
         let on_surface = !on_host
+            && !on_menu
             && !self.model.under_floating_drawer(mouse.column, mouse.row)
             && (layout
                 .pane
