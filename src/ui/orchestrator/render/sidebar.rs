@@ -823,8 +823,6 @@ impl AgentGroup {
     }
 }
 
-/// The rows a space's agents take under its caption — the header, the
-/// caption and the blank row after the space are the caller's. Every kind draws the same
 /// What a creature does for each thing its agent can be doing: the four
 /// states are the whole vocabulary, said by the eyes and the colour.
 pub(super) fn mood_of(status: AgentTabStatus) -> avatar::Mood {
@@ -839,9 +837,11 @@ pub(super) fn mood_of(status: AgentTabStatus) -> avatar::Mood {
 /// Columns a creature takes, and the space after it.
 const FACE_WIDTH: u16 = avatar::COLUMNS + 1;
 
-/// Every kind draws the same two-row item, so one measure serves them all,
-/// and the scroll bound, taken before the first row is drawn, can never
-/// disagree with the rows that follow.
+/// The rows a space's agents take under its caption — the header, the
+/// caption and the blank row after the space are the caller's. Every kind
+/// draws the same two-row item, so one measure serves them all, and the
+/// scroll bound, taken before the first row is drawn, can never disagree
+/// with the rows that follow.
 pub(super) fn agent_rows(agents: u16) -> u16 {
     (agents * 3).saturating_sub(1)
 }
