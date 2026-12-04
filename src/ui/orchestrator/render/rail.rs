@@ -1,10 +1,10 @@
 //! The sidebar as a rail: one row per agent, its state and its initial,
 //! over the same data the full column draws, so choosing a row is choosing
-//! the agent exactly as there. Spaces are told apart by a rule between
+//! the agent exactly as there. Spaces are told apart by a blank row between
 //! them; folds do not apply, since the rail has no headers to fold.
 
 use super::*;
-use crate::ui::widget::tip::Tip;
+use crate::ui::widget::tip::{TIP_ROWS, Tip};
 use unicode_width::UnicodeWidthChar;
 
 /// The first character of `label` and the marks that combine with it, so a
@@ -19,10 +19,13 @@ fn initial_of(label: &str) -> String {
     initial
 }
 
-/// One row of the rail: where an agent stands, and where a rule separates
-/// two spaces.
+/// Where an agent's initial stands: after the gutter and the status glyph.
+const INITIAL_COLUMN: u16 = 2;
+
+/// One row of the rail: where an agent stands, and where a blank row
+/// parts two spaces.
 enum RailRow<'a> {
-    Rule,
+    Gap,
     Agent {
         active_space: bool,
         agent: SidebarAgent<'a>,
@@ -45,8 +48,9 @@ pub(in crate::ui::orchestrator) fn render_rail(
     if let Some(rect) = rows.next(1) {
         let mark = theme::glyph(Symbol::SidebarHide);
         let width = theme::width(Symbol::SidebarHide);
+        // Over the initials' column, so the mark stands in line with them.
         let at = Rect::new(
-            rect.x + rect.width.saturating_sub(width) / 2,
+            (rect.x + INITIAL_COLUMN).min(rect.right().saturating_sub(width)),
             rect.y,
             width.min(rect.width),
             1,
@@ -73,7 +77,7 @@ pub(in crate::ui::orchestrator) fn render_rail(
             continue;
         }
         if !listed.is_empty() {
-            listed.push(RailRow::Rule);
+            listed.push(RailRow::Gap);
         }
         let active_space = space.id == session.workspace.selected_space;
         let last = tabs.len().saturating_sub(1);
@@ -120,7 +124,7 @@ pub(in crate::ui::orchestrator) fn render_rail(
             continue;
         };
         match row {
-            RailRow::Rule => draw_rule(frame, rect),
+            RailRow::Gap => {}
             RailRow::Agent {
                 active_space,
                 agent,
@@ -159,13 +163,13 @@ pub(in crate::ui::orchestrator) fn render_rail_tip(
     }) else {
         return;
     };
-    let mut words = format!("{} · {}", tab.label, space.label);
-    if let Some(harness) = agent_identity_for_tab(identities, tab) {
-        words.push_str(&format!(" · {harness}"));
-    }
-    let tip = Tip::new(&words);
-    let room = frame.area().right().saturating_sub(rail.right());
-    let rect = Rect::new(rail.right(), row.y, tip.width().min(room), 1);
+    let harness = agent_identity_for_tab(identities, tab).unwrap_or_default();
+    let tip = Tip::new(&tab.label, &space.label, harness);
+    let area = frame.area();
+    let room = area.right().saturating_sub(rail.right());
+    // The tip's name stands level with the row's, kept inside the frame.
+    let y = (row.y.saturating_sub(1)).min(area.bottom().saturating_sub(TIP_ROWS));
+    let rect = Rect::new(rail.right(), y, tip.width().min(room), TIP_ROWS);
     tip.render(frame, rect);
 }
 

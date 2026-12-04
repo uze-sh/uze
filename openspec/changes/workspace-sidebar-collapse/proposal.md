@@ -19,7 +19,7 @@ work, and a person focused on one agent pays for it in every row.
 - A peek is pointer-only and **takes no keys**: `Esc` and every other key
   stay the agent's.
 - Dragging the sidebar's divider left past a snap threshold turns it into
-  the rail (5 columns: state mark, initial, a rule between spaces); dragging
+  the rail (5 columns: state mark, initial, a blank row between spaces); dragging
   it right restores the full width the operator last had. Hovering a row of
   the rail names the agent beside it before the click.
 - A hidden sidebar still tells when an agent needs the operator (the top

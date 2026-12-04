@@ -445,8 +445,10 @@ on "cancel" must not save first.
   keys (Esc is the agent's), is never remembered, and ends on choosing an
   agent or on any press the workspace answers outside it. Dragging the
   divider under the snap column makes it the rail; the rail names the
-  agent under the pointer with a tip (`widget::Tip`: words beside the
-  thing, over the pane, no hit of its own). While it is not full the bar
+  agent under the pointer with a tip (`widget::Tip`: a raised card beside
+  the row, over the pane, no hit of its own: the name, and under it the
+  space at one end and the harness at the other); spaces are parted by a
+  blank row, never a rule, and `«` stands over the initials' column. While it is not full the bar
   offers the action index beside `≡ uze`, and an error is a toast.
 - A plugin's list in a sidebar section reads as the sidebar's own rows: no
   ground on hover or selection, its text held back at rest and lit in its

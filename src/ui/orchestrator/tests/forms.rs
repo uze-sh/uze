@@ -454,13 +454,15 @@ fn the_rail_draws_one_row_per_agent_with_its_initial() {
 }
 
 #[test]
-fn a_rule_stands_between_one_spaces_agents_and_the_next() {
+fn a_blank_row_stands_between_one_spaces_agents_and_the_next() {
     let mut model = railed(two_agent_session("/repo", "/repo"));
     with_second_space(&mut model, "Zed", true);
     let rows = rail_rows(&mut model);
-    let rule = theme::glyph(Symbol::TreeDivider);
 
-    assert!(rows[4].contains(&rule), "between the spaces: {rows:?}");
+    assert!(
+        rows[4].trim().is_empty() && !rows[4].contains(&theme::glyph(Symbol::TreeDivider)),
+        "negative space, no rule, between the spaces: {rows:?}"
+    );
     assert!(rows[5].contains('Z'), "the next space's agent: {rows:?}");
 }
 
@@ -527,6 +529,10 @@ fn the_rail_scrolls_to_keep_the_agent_in_front_in_view() {
     assert!(!on_the_rail(&model, 3), "the rows above it scrolled away");
 }
 
+fn past_rail(row: &str) -> String {
+    row.chars().skip(RAIL_WIDTH.into()).collect()
+}
+
 #[test]
 fn the_tip_names_the_agent_its_space_and_stands_beside_its_row() {
     let mut model = railed(two_agent_session("/repo", "/repo"));
@@ -542,16 +548,21 @@ fn the_tip_names_the_agent_its_space_and_stands_beside_its_row() {
 
     let at = rows
         .iter()
-        .position(|row| row.contains("Second · "))
+        .position(|row| past_rail(row).contains("Second"))
         .expect("a tip");
-    assert_eq!(at, 3, "on the hovered row");
-    let tip = rows[at][..rows[at].find("Second").unwrap()].chars().count();
+    assert_eq!(at, 3, "the name on the hovered row");
+    let beyond = past_rail(&rows[at]);
+    let tip = RAIL_WIDTH as usize + beyond.chars().take_while(|c| *c != 'S').count();
     assert_eq!(
         tip as u16,
-        RAIL_WIDTH + 1,
-        "beside the rail, past its divider and one of air"
+        RAIL_WIDTH + 2,
+        "beside the rail, past its divider, the card's border and its air"
     );
-    assert!(rows[at].contains(&space), "{:?}", rows[at]);
+    assert!(
+        rows[at + 1].contains(&space),
+        "the space under the name: {:?}",
+        rows[at + 1]
+    );
 
     full_frame(&mut model);
     let with_tip = model.hits.len();
@@ -565,7 +576,7 @@ fn the_tip_names_the_agent_its_space_and_stands_beside_its_row() {
     assert!(
         !frame_rows(&mut model)
             .iter()
-            .any(|row| row.contains("Second · ")),
+            .any(|row| past_rail(row).contains("Second")),
         "gone with the pointer"
     );
 }
@@ -602,4 +613,30 @@ fn dragging_the_divider_snaps_to_the_rail_and_back_to_the_width_it_had() {
     );
     assert!(!driven.attach.model.sidebar_rail);
     assert_eq!(driven.attach.model.sidebar_width, Some(30));
+}
+
+#[test]
+fn pressing_the_rails_divider_and_letting_go_leaves_the_rail_as_it_was() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-rail-click"));
+    let mut driven = driven(railed(two_agent_session("/repo", "/repo")), &home);
+    driven.frame();
+    let handle = driven.hit(|hit| matches!(hit, WorkspaceHit::ResizeSidebar));
+    driven.press(handle.x, handle.y);
+    for column in [handle.x, handle.x + 1, handle.x] {
+        driven.mouse(
+            column,
+            handle.y,
+            crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left),
+        );
+        driven.frame();
+        assert!(driven.attach.model.sidebar_rail, "column {column}");
+    }
+    driven.mouse(
+        handle.x,
+        handle.y,
+        crossterm::event::MouseEventKind::Up(crossterm::event::MouseButton::Left),
+    );
+    driven.frame();
+    assert!(driven.attach.model.sidebar_rail);
+    assert!(!driven.attach.model.sidebar_hidden);
 }
