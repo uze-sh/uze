@@ -85,7 +85,11 @@ pub(super) fn render_bar(
     let attention = model.needing_attention().len();
     let mut warning_x: Option<u16> = None;
     if attention > 0 {
-        let label = format!("{} {attention}", theme::glyph(Symbol::MarkAttention));
+        // Said as the management modal's footer says its own health.
+        let label = format!(
+            "{} {attention} need attention",
+            theme::glyph(Symbol::MarkAttention)
+        );
         let width = (Span::raw(label.as_str()).width() as u16).min(row.width);
         let rect = Rect::new(right_x.saturating_sub(width), row.y, width, 1);
         let ink = match chip_state(model, WorkspaceHit::ReviewAttention) {
