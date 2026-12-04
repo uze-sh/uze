@@ -115,10 +115,14 @@ fn the_handshake_sizes_the_pane_as_the_frame_does() {
 
 #[test]
 fn the_bar_stands_in_both_layouts() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("focus-bar"));
     for focus in [false, true] {
-        let mut model = model_of(session("/tmp"));
+        let mut model = two_agent_session("/repo", "/repo");
         model.focus = focus;
-        assert!(model.reserved().bar, "focus {focus}");
+        let mut driven = driven(model, &home);
+        driven.frame();
+        assert!(driven.attach.model.reserved().bar, "focus {focus}");
+        hit_of(&driven, WorkspaceHit::OpenManage);
     }
 }
 
@@ -238,18 +242,27 @@ fn choosing_another_agent_selects_it_and_puts_the_menu_away() {
     let mut driven = driven(focused(), &home);
     open_menu(&mut driven);
     let front = driven.attach.model.selected_tab();
-    let row = driven
+    let (row, chosen) = driven
         .attach
         .model
         .hits
         .iter()
-        .find_map(|(rect, hit)| {
-            matches!(hit, WorkspaceHit::SelectTab(tab) if Some(*tab) != front && rect.y > 1)
-                .then_some(*rect)
+        .find_map(|(rect, hit)| match hit {
+            WorkspaceHit::SelectTab(tab) if Some(*tab) != front && rect.y > 1 => {
+                Some((*rect, *tab))
+            }
+            _ => None,
         })
         .expect("another agent's row");
     driven.press(row.x + 2, row.y);
 
+    assert!(
+        driven
+            .sent()
+            .iter()
+            .any(|request| matches!(request, ClientRequest::SelectTab { tab } if *tab == chosen)),
+        "the agent came to the front"
+    );
     assert!(!driven.attach.model.menu_open);
     assert!(driven.attach.model.focus, "still the focused layout");
 }
@@ -264,6 +277,10 @@ fn a_press_in_the_pane_puts_the_menu_away_and_still_reaches_the_pane() {
     driven.press(pane.x + pane.width - 2, pane.y + pane.height - 2);
 
     assert!(!driven.attach.model.menu_open);
+    assert!(
+        driven.attach.model.selection.is_some(),
+        "the pane took the press"
+    );
 }
 
 #[test]
@@ -301,6 +318,12 @@ fn escape_is_the_agents_with_the_menu_open() {
     let mut driven = driven(model, &home);
     driven.press_key(key_event(uze_keys::Chord::parse("esc").unwrap()));
     assert!(driven.attach.model.menu_open, "the menu binds no key");
+    assert!(
+        driven.sent().iter().any(
+            |request| matches!(request, ClientRequest::Input { bytes, .. } if bytes == b"\x1b")
+        ),
+        "Esc reached the agent's pane"
+    );
 }
 
 #[test]
@@ -323,7 +346,13 @@ fn the_marks_enter_and_leave_the_focused_layout_and_it_is_remembered() {
 #[test]
 fn the_menu_is_not_remembered() {
     let mut model = focused();
+    let closed = format!("{:?}", model.shape());
     model.menu_open = true;
+    assert_eq!(
+        closed,
+        format!("{:?}", model.shape()),
+        "the menu is no part of the shape"
+    );
     assert!(
         model.shape().workspace.focus_mode,
         "a restart starts focused"
@@ -501,6 +530,10 @@ fn the_menu_keeps_its_height_whatever_the_tree_holds() {
     driven.press(fold.x, fold.y);
     driven.frame();
 
+    assert!(
+        !driven.attach.model.collapsed_spaces.is_empty(),
+        "the space folded"
+    );
     assert_eq!(open, foot_of(&mut driven), "folding a space moves nothing");
 }
 
