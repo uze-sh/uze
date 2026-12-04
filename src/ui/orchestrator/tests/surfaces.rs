@@ -1130,10 +1130,10 @@ fn each_agent_keeps_its_own_surface() {
     }
 }
 
-/// The overview opened over a surface puts it away for its tab, and the
-/// overview put away gives it back.
+/// The overview opened over a surface is about the agent: put away, it
+/// leaves the agent's terminal in front, not the surface it covered.
 #[test]
-fn the_overview_opened_over_a_surface_gives_it_back_when_put_away() {
+fn the_overview_opened_over_a_surface_lands_on_the_agent_when_put_away() {
     let (mut model, first, _second) = two_agents_with_shells();
     select_tab(&mut model, first);
     model.settle_pane();
@@ -1143,7 +1143,7 @@ fn the_overview_opened_over_a_surface_gives_it_back_when_put_away() {
     model.open_space_overview(space, first, PathBuf::from("/repo"), true);
     assert!(!showing_architect(&model));
     model.dismiss_space_overview();
-    assert!(showing_architect(&model));
+    assert!(!showing_architect(&model));
 }
 
 /// A surface opened on a tab is what the tab keeps from then on, even
@@ -1239,10 +1239,10 @@ fn a_tab_number_reused_by_another_runtime_does_not_get_the_old_surface() {
     assert!(!showing_architect(&model));
 }
 
-/// Dismissing the overview over a tab gives the pane back at once, not a
-/// frame later.
+/// Dismissing the overview over a surface leaves the agent in front at
+/// once, not a frame later.
 #[test]
-fn dismissing_the_overview_gives_the_surface_back_at_once() {
+fn dismissing_the_overview_focuses_the_agent_at_once() {
     let (mut model, first, _second) = two_agents_with_shells();
     select_tab(&mut model, first);
     model.settle_pane();
@@ -1250,7 +1250,7 @@ fn dismissing_the_overview_gives_the_surface_back_at_once() {
     let space = model.session.as_ref().expect("session").selected_space().id;
     model.open_space_overview(space, first, PathBuf::from("/repo"), true);
     model.dismiss_space_overview();
-    assert!(showing_architect(&model));
+    assert!(!showing_architect(&model));
 }
 
 /// Leaving a tab by a way that puts the overview away first does not give
@@ -1269,7 +1269,10 @@ fn leaving_from_under_the_overview_does_not_flash_the_surface() {
     bring_to_front(&mut model, second);
     assert!(!showing_architect(&model));
     bring_to_front(&mut model, first);
-    assert!(showing_architect(&model), "and it is there when the tab is");
+    assert!(
+        !showing_architect(&model),
+        "the overview already took the agent's focus off the surface"
+    );
 }
 
 /// An extension switched off takes with it what tabs kept of it, so
@@ -1456,9 +1459,9 @@ fn clicking_the_agents_shell_under_the_overview_shows_the_shell() {
 
 /// A shell opened under the overview is no terminal chosen: the overview
 /// follows the agent to it and still holds the pane, and putting it away
-/// gives back what it put away.
+/// leaves the agent in front, as the overview did when it opened.
 #[test]
-fn moving_to_the_agents_shell_under_the_overview_keeps_the_surface() {
+fn moving_to_the_agents_shell_under_the_overview_lands_on_the_agent() {
     let home = UzeHome::at(uze_testkit::temp::scratch(
         "orchestrator-overview-new-shell",
     ));
@@ -1472,7 +1475,7 @@ fn moving_to_the_agents_shell_under_the_overview_keeps_the_surface() {
     );
 
     driven.attach.model.dismiss_space_overview();
-    assert!(showing_architect(&driven.attach.model));
+    assert!(!showing_architect(&driven.attach.model));
 }
 
 /// A draft waiting in the review rides the bar under the agent area, a
