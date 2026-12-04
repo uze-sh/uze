@@ -27,6 +27,19 @@ pub(in crate::ui::orchestrator) fn render_agent_menu(
     if area.height <= FRAME_ROWS + FOOT_ROWS || area.width == 0 {
         return;
     }
+    // The layout sizes the card from the last frame's measure, which a menu
+    // that has just opened does not have yet: it is drawn at what the tree
+    // needs now, so it never opens tall and then shrinks.
+    let rearranging = model.dragging_space.is_some_and(|dragging| dragging.armed);
+    let wanted = if model.recent.open {
+        u16::MAX
+    } else {
+        tree_rows(model, session, identities, rearranging).saturating_add(FRAME_ROWS + FOOT_ROWS)
+    };
+    let area = Rect::new(area.x, area.y, area.width, area.height.min(wanted));
+    if area.height <= FRAME_ROWS + FOOT_ROWS {
+        return;
+    }
     frame.render_widget(Clear, area);
     let inner = widget::Surface::card().render(frame, area);
     let mut rows = Rows::over(inner);

@@ -477,3 +477,21 @@ fn dragging_the_divider_resizes_the_sidebar_without_a_snap() {
     );
     assert_eq!(driven.attach.model.sidebar_width, Some(31));
 }
+
+#[test]
+fn the_menu_opens_at_the_height_it_keeps() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("focus-height"));
+    let mut driven = driven(focused(), &home).on_a_roomy_terminal();
+    open_menu(&mut driven);
+    let area = driven.area;
+    let rows = frame_rows_at(&mut driven.attach.model, area);
+    let bottom = rows
+        .iter()
+        .position(|row| row.contains('└'))
+        .expect("the card's foot");
+
+    assert!(
+        bottom < 14,
+        "two agents do not fill the screen on the first frame: {bottom}"
+    );
+}
