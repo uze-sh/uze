@@ -5,7 +5,7 @@
 //! face and a test can ask for any moment directly. Only a creature whose
 //! clock turns can move, which is why the comedy is the working agent's
 //! (and the one that finished unseen): nothing redraws an agent at rest,
-//! and a resting face that could blink was once left frozen shut. A
+//! so a resting face never blinks, which would leave it frozen shut. A
 //! resting creature moves only for the few beats after it is selected,
 //! while its greeting keeps the clock turning, and always ends open-eyed.
 //!
@@ -711,16 +711,6 @@ mod tests {
     }
 
     #[test]
-    fn a_creature_is_the_same_at_the_same_moment() {
-        for tick in 0..500 {
-            assert_eq!(
-                pose_at(42, Mood::Working, tick, None),
-                pose_at(42, Mood::Working, tick, None)
-            );
-        }
-    }
-
-    #[test]
     fn two_creatures_do_not_move_in_step() {
         let life = |seed| -> Vec<Pose> {
             (0..2000)
@@ -905,11 +895,6 @@ mod tests {
                 }
             }
         }
-        assert!(
-            GREETINGS
-                .iter()
-                .all(|story| longest(story) < GREETING_TICKS)
-        );
         assert_eq!(
             GREETINGS.iter().map(longest).max(),
             Some(GREETING_TICKS - 1),

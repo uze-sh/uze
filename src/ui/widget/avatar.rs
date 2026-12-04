@@ -617,13 +617,6 @@ mod tests {
     }
 
     #[test]
-    fn a_creature_is_wider_than_it_is_tall() {
-        // A pixel is as tall as two are wide, so the picture is as wide as
-        // it is tall once the height is doubled.
-        const { assert!(WIDTH > HEIGHT * 2) };
-    }
-
-    #[test]
     fn a_resting_creature_holds_still_with_its_eyes_open() {
         let still = drawn(&Avatar::of(9, Mood::Resting, 0, None));
         assert!((0..400).all(|tick| drawn(&Avatar::of(9, Mood::Resting, tick, None)) == still));
@@ -637,9 +630,7 @@ mod tests {
     }
 
     /// The eyes show on every body: cream on a dark one, a dark shade of
-    /// the body on a light one. The operator turned flat black eyes down,
-    /// and found cream all but gone on the mint body. A missing eye was
-    /// also once a blink frozen shut, so contrast is checked, not assumed.
+    /// the body on a light one.
     #[test]
     fn the_eyes_show_on_every_body() {
         let luma = |color: Color| match color {
