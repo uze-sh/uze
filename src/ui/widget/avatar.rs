@@ -1,9 +1,9 @@
-//! An agent's face: a small coloured creature, six columns by two rows.
+//! An agent's face: a small coloured creature, five columns by two rows.
 //!
 //! A cell of the terminal is about twice as tall as it is wide, so the
 //! upper half block gives a square pixel: one per column, two per row. The
 //! two-row item the sidebar gives an agent is then a picture four pixels
-//! tall, and a creature six pixels wide by three tall stands in it with a
+//! tall, and a creature five pixels wide by three tall stands in it with a
 //! pixel of air under its feet — wider than tall, and never touching the
 //! agent below. Each agent is one creature for good: its id picks the hue
 //! and the shape, so the same agent is always recognised, and what it is
@@ -15,7 +15,7 @@ use uze_theme::Token;
 
 use crate::ui::theme;
 
-const WIDTH: usize = 6;
+const WIDTH: usize = 5;
 /// Pixel rows a cell pair holds; the last is left empty, as air.
 const HEIGHT: usize = 4;
 /// Pixel rows the creature itself takes.
@@ -61,11 +61,11 @@ impl Shape {
 
     fn rows(self) -> [&'static str; BODY] {
         match self {
-            Shape::Bot => [".XXXX.", "XXXXXX", "XXXXXX"],
-            Shape::Antenna => ["..XX..", "XXXXXX", "XXXXXX"],
-            Shape::Ears => ["X....X", "XXXXXX", "XXXXXX"],
-            Shape::Chunk => ["XXXXXX", "XXXXXX", ".XXXX."],
-            Shape::Feet => ["XXXXXX", "XXXXXX", "XX..XX"],
+            Shape::Bot => [".XXX.", "XXXXX", "XXXXX"],
+            Shape::Antenna => ["..X..", "XXXXX", "XXXXX"],
+            Shape::Ears => ["X...X", "XXXXX", "XXXXX"],
+            Shape::Chunk => ["XXXXX", "XXXXX", ".XXX."],
+            Shape::Feet => ["XXXXX", "XXXXX", "X.X.X"],
         }
     }
 }
@@ -93,9 +93,9 @@ enum Pixel {
 
 /// Which two columns the eyes stand in, or none while they are closed.
 fn gaze(mood: Mood, phase: usize) -> Option<[usize; 2]> {
-    const AHEAD: [usize; 2] = [1, 4];
-    const LEFT: [usize; 2] = [0, 3];
-    const RIGHT: [usize; 2] = [2, 5];
+    const AHEAD: [usize; 2] = [1, 3];
+    const LEFT: [usize; 2] = [0, 2];
+    const RIGHT: [usize; 2] = [2, 4];
     match mood {
         Mood::Working => Some([LEFT, AHEAD, RIGHT, AHEAD][(phase / 3) % 4]),
         Mood::Resting => (phase % 40 >= 2).then_some(AHEAD),
@@ -209,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn a_creature_is_two_rows_of_six_cells() {
+    fn a_creature_is_two_rows_of_five_cells() {
         for seed in 0..40 {
             let rows = Avatar::of(seed, Mood::Resting, 5).rows(Color::Reset);
             assert!(

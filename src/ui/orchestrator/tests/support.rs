@@ -721,7 +721,7 @@ pub(super) fn gutter_column(hits: &[(Rect, WorkspaceHit)]) -> u16 {
 
 /// Columns a creature and the space after it take, between the status
 /// dot and the name.
-pub(super) const FACE_COLUMNS: u16 = 7;
+pub(super) const FACE_COLUMNS: u16 = 6;
 
 /// Whether `c` is the half block a creature is drawn with.
 pub(super) fn is_creature(c: char) -> bool {

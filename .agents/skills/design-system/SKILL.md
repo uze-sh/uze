@@ -825,12 +825,12 @@ operator rather than assume.
 - The spinner is `Symbol::StatusWorking`, whose frames the theme declares
   (a small star pulsing, in the default theme); the CLI's is
   `progress::spinner`. Never hand-pick frames.
-- An agent in the sidebar's tree is a creature (`widget::avatar`), six
+- An agent in the sidebar's tree is a creature (`widget::avatar`), five
   columns by two rows, standing between the tree's status dot and the
   agent's name: the tree's own columns (gutter, branch, dot) are exactly
   where they were, and the creature only pushes the name along. It is
   drawn in upper half blocks, because a quadrant is as tall as a cell
-  (1:2) and a half block is square: six pixels wide by three tall, with
+  (1:2) and a half block is square: five pixels wide by three tall, with
   a pixel of air under it so the agent below never touches it. A half
   block's lower pixel is the cell's ground, so the row it stands in is
   padded with `row::pad_under`, which keeps a span's own ground:
