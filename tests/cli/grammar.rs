@@ -820,7 +820,7 @@ fn an_extension_is_switched_from_the_cli() {
     };
     assert_eq!(enabled("architect"), Some(false));
     assert_eq!(enabled("code"), Some(true));
-    assert_eq!(enabled("avatars"), Some(true), "the creatures ship on");
+    assert_eq!(enabled("dots"), Some(true), "the creatures ship on");
 
     let output = uze(&home)
         .args(["config", "extension", "nope", "off"])

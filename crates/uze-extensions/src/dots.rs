@@ -1,4 +1,4 @@
-//! The avatars: each agent in the sidebar drawn as a small animated
+//! The dots: each agent in the sidebar drawn as a small animated
 //! creature, between its status dot and its name.
 //!
 //! # A presentation, not a surface
@@ -29,8 +29,8 @@ pub use story::{
 };
 
 pub const CATALOG: BuiltinExtension = BuiltinExtension {
-    id: "avatars",
-    name: "Avatars",
+    id: "dots",
+    name: "Dots",
     description: "Draws each agent as a small animated creature in the sidebar, beside its name: it works, finishes and greets you when you select it.",
     surface: "Workspace TUI",
     usage: "Nothing to open: each agent in the sidebar wears its creature while this is on; off, its row keeps the status dot alone.",

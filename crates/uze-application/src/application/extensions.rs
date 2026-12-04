@@ -94,18 +94,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    /// The avatars ship on, and are switched off through the same path
+    /// The dots ship on, and are switched off through the same path
     /// architect is switched on.
     #[test]
-    fn the_avatars_ship_on_and_switch_off_like_any_built_in() {
-        let root = uze_testkit::temp::scratch("extensions-avatars");
+    fn the_dots_ship_on_and_switch_off_like_any_built_in() {
+        let root = uze_testkit::temp::scratch("extensions-dots");
         let app = UzeApplication::new(uze_core::UzeHome::at(root.join("uze")), Vec::new());
         let extensions = app.extensions();
-        assert!(!extensions.disabled().unwrap().contains("avatars"));
-        extensions.set_enabled("avatars", false).unwrap();
-        assert!(extensions.disabled().unwrap().contains("avatars"));
+        assert!(!extensions.disabled().unwrap().contains("dots"));
+        extensions.set_enabled("dots", false).unwrap();
+        assert!(extensions.disabled().unwrap().contains("dots"));
         let written = std::fs::read_to_string(root.join("uze/config.toml")).unwrap();
-        assert!(written.contains("avatars = false"), "{written}");
+        assert!(written.contains("dots = false"), "{written}");
         let _ = std::fs::remove_dir_all(root);
     }
 }

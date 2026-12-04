@@ -707,7 +707,7 @@ pub(crate) enum ConfigAction {
     /// Workspace: its built-in extensions and whether each is offered, or
     /// `<id> on|off` to switch one
     Extension {
-        /// `review`, `code`, `architect`, `spec` or `avatars`; omitted,
+        /// `review`, `code`, `architect`, `spec` or `dots`; omitted,
         /// every extension
         id: Option<String>,
         /// `on` or `off`; omitted, the choice in force
