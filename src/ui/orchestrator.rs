@@ -2867,6 +2867,7 @@ impl WorkspaceModel {
     }
     /// Starts a greeting when the agent in front changes: the one place
     /// a selection lands, whoever asked for it.
+    ///
     /// With the creatures off the selection is still noted, its greeting
     /// spent, so nobody is greeted when they come back on.
     fn note_greeting(&mut self, identities: &[AgentIdentity]) {
