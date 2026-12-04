@@ -82,6 +82,11 @@ Pressing the control SHALL open a menu under the strip that lists the spaces and
 - **WHEN** the menu is open and the operator presses `Esc`
 - **THEN** the pane SHALL receive it and the menu SHALL stay open
 
+#### Scenario: Walking with the keys
+
+- **WHEN** the operator steps to another space or agent with its key in the focused layout
+- **THEN** the menu SHALL open to follow the walk and close shortly after the last such key, unless a press made it the operator's
+
 #### Scenario: Not a layout
 
 - **WHEN** the client restarts with the menu open

@@ -448,7 +448,10 @@ on "cancel" must not save first.
   header, its agents under it, and `+ space` at its foot), so choosing,
   renaming and creating are exactly the sidebar's. The menu floats and
   moves nothing, has one fixed height whatever the tree holds (it never
-  resizes as a space folds), is pointer-only and binds no key (Esc is the agent's), is
+  resizes as a space folds), is pointer-only and binds no key (Esc is the agent's), though walking
+  the spaces or agents with their keys shows it and it closes 1.2 s after
+  the last such key (a terminal reports no key release), unless a press
+  made it the operator's, is
   never remembered, closes on choosing another agent and on any press the
   workspace answers outside it. In the focused layout every dropdown (the
   menu itself, the new-agent popup, a context menu, the status catalog)

@@ -45,6 +45,9 @@ impl Attach<'_> {
     /// last frame left behind (`WorkspaceModel::hits`) for everything that
     /// resolves to chrome.
     pub(super) fn mouse(&mut self, mouse: MouseEvent, viewport: &Viewport) -> Flow {
+        if matches!(mouse.kind, MouseEventKind::Down(_)) {
+            self.model.menu_following_until = None;
+        }
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => self.press(mouse, viewport),
             MouseEventKind::Drag(MouseButton::Left) => self.drag(mouse, viewport),

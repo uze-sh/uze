@@ -622,6 +622,7 @@ impl Attach<'_> {
         }) else {
             return;
         };
+        self.model.follow_navigation();
         self.land_on_space(target, columns, rows);
     }
 
@@ -649,6 +650,7 @@ impl Attach<'_> {
         }) else {
             return;
         };
+        self.model.follow_navigation();
         self.land_on_tab(target, columns, rows);
     }
 }

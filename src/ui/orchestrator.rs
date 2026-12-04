@@ -94,6 +94,9 @@ const POLL: Duration = Duration::from_millis(16);
 /// The most input events handled between two frames, so a flood of input
 /// cannot hold the frame back indefinitely.
 const EVENTS_PER_FRAME: usize = 64;
+/// How long the menu of agents stays after the last key that walked the
+/// spaces or agents.
+const MENU_FOLLOW: Duration = Duration::from_millis(1200);
 
 /// The theme's `status.working` frames configure the hidden `indicatif`
 /// spinner that schedules this animation. Ratatui owns the alternate screen,
@@ -1950,6 +1953,11 @@ struct WorkspaceModel {
     /// The menu of agents is open over the pane, in the focused layout:
     /// the sidebar's own tree, floating. Never remembered.
     menu_open: bool,
+    /// The menu was opened by walking the spaces or agents with the keys,
+    /// and closes once the walking stops: a terminal reports no key
+    /// release, so a short quiet is what ends it. Any press makes the menu
+    /// the operator's, which then stays.
+    menu_following_until: Option<Instant>,
     /// The menu was opened by Recent, so leaving Recent closes it (a menu
     /// the operator opened stays).
     recent_menu: bool,
@@ -3020,6 +3028,7 @@ impl WorkspaceModel {
     /// Puts the menu away, and with it Recent, which would otherwise stay
     /// open in a menu that is no longer drawn.
     pub(in crate::ui::orchestrator) fn close_menu(&mut self) {
+        self.menu_following_until = None;
         if self.menu_open {
             self.menu_open = false;
             self.recent_menu = false;
@@ -3051,6 +3060,32 @@ impl WorkspaceModel {
     pub(in crate::ui::orchestrator) fn settle_menu(&mut self) {
         if self.rename_menu && self.renaming.is_none() {
             self.close_menu();
+        }
+        if let Some(until) = self.menu_following_until {
+            if self.renaming.is_some()
+                || self.directory_step.is_some()
+                || self.context_menu.is_some()
+                || self.agent_picker.is_some()
+            {
+                self.menu_following_until = None;
+            } else if Instant::now() >= until {
+                self.close_menu();
+            }
+        }
+    }
+
+    /// Shows the menu while the operator walks the spaces or agents with
+    /// the keys, so the walk is seen; it closes once the walking stops.
+    /// A menu the operator opened is left as it is.
+    pub(in crate::ui::orchestrator) fn follow_navigation(&mut self) {
+        if !self.focus {
+            return;
+        }
+        if !self.menu_open {
+            self.open_menu();
+            self.menu_following_until = Some(Instant::now() + MENU_FOLLOW);
+        } else if self.menu_following_until.is_some() {
+            self.menu_following_until = Some(Instant::now() + MENU_FOLLOW);
         }
     }
 

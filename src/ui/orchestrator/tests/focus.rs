@@ -678,3 +678,42 @@ fn landing_on_a_space_in_focus_enters_it_by_its_agent_not_its_shell() {
         "the space is entered by its agent"
     );
 }
+
+#[test]
+fn walking_with_the_keys_shows_the_menu_and_it_closes_when_the_walk_stops() {
+    let mut model = focused();
+    model.follow_navigation();
+    assert!(model.menu_open, "the walk is seen");
+
+    model.settle_menu();
+    assert!(model.menu_open, "it stays while the walk is recent");
+
+    model.menu_following_until = Some(std::time::Instant::now());
+    model.settle_menu();
+    assert!(!model.menu_open, "and goes once the walking stops");
+}
+
+#[test]
+fn a_menu_the_operator_opened_stays_through_a_walk() {
+    let mut model = focused();
+    model.open_menu();
+    model.follow_navigation();
+    assert!(model.menu_following_until.is_none());
+    model.settle_menu();
+    assert!(model.menu_open);
+}
+
+#[test]
+fn a_popup_off_a_followed_menu_makes_it_the_operators() {
+    let mut model = focused();
+    model.follow_navigation();
+    model.menu_following_until = Some(std::time::Instant::now());
+    model.renaming = Some((
+        crate::ui::orchestrator::RenameTarget::Tab(
+            model.session.as_ref().unwrap().selected_tab().id,
+        ),
+        super::RenameBuffer::new(String::new()),
+    ));
+    model.settle_menu();
+    assert!(model.menu_open, "a rename in the menu is not cut short");
+}
