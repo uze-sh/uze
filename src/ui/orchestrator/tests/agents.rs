@@ -1179,3 +1179,70 @@ fn a_creature_keeps_its_own_ground_on_its_row() {
         assert!(on_its_body, "row {y} has no eye on its body: {rows:?}");
     }
 }
+
+/// Selecting an agent is the one moment a resting creature moves: it
+/// greets the operator, and the activity clock turns for exactly as long
+/// as the greeting lasts. Once it ends nothing turns the clock for it and
+/// the creature rests open-eyed, so no frame can be left mid-blink.
+#[test]
+fn a_selected_creature_greets_while_the_clock_turns_and_then_rests() {
+    use super::{avatar::GREETING_TICKS, workspace_has_a_greeting};
+    let home = UzeHome::at(uze_testkit::temp::scratch("greeting"));
+    let mut model = three_spaces();
+    let session = model.session.clone().expect("session");
+    model.apply(
+        ClientEvent::SessionUpdated { session },
+        &identities_fixture(),
+    );
+    let greeted = model.greeting.expect("the selected agent greets").tab;
+    let greeting = sidebar(&model, &identities_fixture()).rows;
+
+    let mut driven = driven(model, &home);
+    let mut beats = 0;
+    while workspace_has_a_greeting(&driven.attach.model) {
+        driven.attach.next_tick = std::time::Instant::now();
+        driven.pump();
+        beats += 1;
+        assert!(beats <= GREETING_TICKS, "the greeting never ended");
+    }
+    assert_eq!(beats, GREETING_TICKS);
+    let attach = &mut driven.attach;
+    let resting = sidebar(&attach.model, &identities_fixture()).rows;
+    assert_ne!(greeting, resting, "the greeting drew nothing");
+
+    // The whole pump runs, and other parts of it may ask for a frame; the
+    // clock itself is what must stand still.
+    let tick = attach.model.tick;
+    for _ in 0..3 {
+        driven.attach.next_tick = std::time::Instant::now();
+        driven.pump();
+    }
+    let attach = &mut driven.attach;
+    assert_eq!(
+        attach.model.tick, tick,
+        "the clock kept turning for a resting agent"
+    );
+    assert_eq!(sidebar(&attach.model, &identities_fixture()).rows, resting);
+
+    // The same selection restated greets nobody again; another agent
+    // selected does.
+    let session = attach.model.session.clone().expect("session");
+    attach.model.apply(
+        ClientEvent::SessionUpdated { session },
+        &identities_fixture(),
+    );
+    assert!(!workspace_has_a_greeting(&attach.model));
+    let mut session = attach.model.session.clone().expect("session");
+    let other = session.workspace.spaces[0].tabs[0].id;
+    assert_ne!(other, greeted);
+    session.select_tab(other);
+    attach.model.apply(
+        ClientEvent::SessionUpdated { session },
+        &identities_fixture(),
+    );
+    assert_eq!(
+        attach.model.greeting.map(|greeting| greeting.tab),
+        Some(other)
+    );
+    assert!(workspace_has_a_greeting(&attach.model));
+}

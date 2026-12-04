@@ -193,6 +193,21 @@ pub(crate) fn scrimmed_by(color: Color, absent: Token, toward_backdrop: u16) -> 
     )
 }
 
+/// `color` leaned `share` percent of the way toward `token`: a drawn
+/// colour taking on some of another's hue, as a creature's body flushes
+/// when it blushes.
+pub(crate) fn leaned(color: Color, token: Token, share: u16) -> Color {
+    let (red, green, blue) = channels(color, token);
+    let toward = uze_theme::active().color(token);
+    let mix =
+        |from: u8, to: u8| ((u16::from(from) * (100 - share) + u16::from(to) * share) / 100) as u8;
+    Color::Rgb(
+        mix(red, toward.0),
+        mix(green, toward.1),
+        mix(blue, toward.2),
+    )
+}
+
 /// A token's colour, softened into the surface a control sits on.
 ///
 /// What a button wears at rest: the hue of its meaning — accent, danger —

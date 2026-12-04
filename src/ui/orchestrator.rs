@@ -12,7 +12,7 @@ use crate::ui::root_picker::RootPicker;
 use crate::ui::selection::{self, Selection};
 use crate::ui::theme::{self, Symbol, Token};
 use crate::ui::widget::ToastKind;
-use crate::ui::widget::{action_index, text};
+use crate::ui::widget::{action_index, avatar, text};
 use crossterm::event::{
     self, Event, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -1351,6 +1351,11 @@ fn is_incremental_repaint(damage: &PaneDamage) -> bool {
 
 /// Whether an agent finished while nobody looked: its creature's eyes
 /// open and close until somebody opens it, so the clock turns for it.
+/// Whether a creature is still greeting the operator for being selected.
+fn workspace_has_a_greeting(model: &WorkspaceModel) -> bool {
+    model.greeting_age().is_some()
+}
+
 fn workspace_has_unseen_completion(model: &WorkspaceModel, identities: &[AgentIdentity]) -> bool {
     model.tabs().any(|tab| {
         agent_identity_for_tab(identities, tab).is_some()
@@ -1917,6 +1922,13 @@ struct FootGrab {
     fold: WorkspaceHit,
 }
 
+/// When an agent became the selected one, on the activity clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Greeting {
+    tab: TabId,
+    since: usize,
+}
+
 #[derive(Default)]
 struct WorkspaceModel {
     /// What this client resolved on its own and keeps across attaches
@@ -1927,6 +1939,10 @@ struct WorkspaceModel {
     last_size: (u16, u16),
     error: Option<String>,
     tick: usize,
+    /// The agent last made the selected one, and the tick it was: its
+    /// creature greets the operator for [`avatar::GREETING_TICKS`] from
+    /// then, and the activity clock turns that long for it.
+    greeting: Option<Greeting>,
     /// Until when each pane's own repaints are the echo of input we
     /// forwarded to it, rather than the agent working (see
     /// [`AGENT_ECHO_GRACE`] and [`AGENT_PASTE_GRACE`]).
@@ -2827,6 +2843,34 @@ impl WorkspaceModel {
             .map(|session| session.selected_tab().pane.id)
             .unwrap_or(PaneId(1))
     }
+    /// Starts a greeting when the agent in front changes: the one place
+    /// a selection lands, whoever asked for it.
+    fn note_greeting(&mut self, identities: &[AgentIdentity]) {
+        let Some(current) = context_agent(self, identities) else {
+            return;
+        };
+        if self.greeting.is_none_or(|greeting| greeting.tab != current) {
+            self.greeting = Some(Greeting {
+                tab: current,
+                since: self.tick,
+            });
+        }
+    }
+
+    /// Ticks since the greeting in progress began, while it lasts.
+    fn greeting_age(&self) -> Option<usize> {
+        let greeting = self.greeting?;
+        let age = self.tick.wrapping_sub(greeting.since);
+        (age < avatar::GREETING_TICKS).then_some(age)
+    }
+
+    /// [`Self::greeting_age`], for `tab`'s creature alone.
+    pub(super) fn greeting_age_of(&self, tab: TabId) -> Option<usize> {
+        self.greeting
+            .filter(|greeting| greeting.tab == tab)
+            .and_then(|_| self.greeting_age())
+    }
+
     fn selected_tab(&self) -> Option<TabId> {
         self.session
             .as_ref()

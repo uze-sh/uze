@@ -85,6 +85,7 @@ impl WorkspaceModel {
     /// still holds the pane.
     fn follow_session(&mut self, identities: &[AgentIdentity]) {
         self.note_strip_selection(identities);
+        self.note_greeting(identities);
         self.note_space_projects(identities);
         self.put_away_space_overview_left_behind(identities);
         self.settle_pane();

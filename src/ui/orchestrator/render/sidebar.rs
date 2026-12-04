@@ -868,6 +868,9 @@ pub(super) struct SidebarAgent<'a> {
     pub(super) pointed_at: bool,
     pub(super) harness: Option<&'a str>,
     pub(super) tick: usize,
+    /// Ticks since this agent became the selected one, while its creature
+    /// is still greeting.
+    pub(super) greeted: Option<usize>,
 }
 
 /// The project `tab`'s agent works in, once it is known. Every row names
@@ -1009,6 +1012,7 @@ impl<'a> SidebarAgent<'a> {
             harness: agent_identity_for_tab(identities, tab),
             in_active_space: is_active_space,
             tick: model.tick,
+            greeted: model.greeting_age_of(tab.id),
         }
     }
 
@@ -1016,7 +1020,8 @@ impl<'a> SidebarAgent<'a> {
     /// and the caption: its id is who it is, and what it is doing is how
     /// it moves.
     pub(super) fn face(&self, ground: Color) -> [Vec<Span<'static>>; 2] {
-        avatar::Avatar::of(self.tab.id.0, mood_of(self.status), self.tick).rows(ground)
+        avatar::Avatar::of(self.tab.id.0, mood_of(self.status), self.tick, self.greeted)
+            .rows(ground)
     }
 
     /// The row's label: the rename buffer being typed, or the tab's label

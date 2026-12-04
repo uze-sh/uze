@@ -863,6 +863,7 @@ impl Attach<'_> {
         // turn for any of them even with every agent idle.
         if workspace_has_active_agent_operation(&self.model, &self.identities)
             || workspace_has_unseen_completion(&self.model, &self.identities)
+            || workspace_has_a_greeting(&self.model)
             || self.model.notice_is_busy()
             || self.model.marquee
             || !self.model.remembered.delivery_pending.is_empty()

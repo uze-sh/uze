@@ -7,7 +7,7 @@
 //! a whole cell: the silhouette is composed from the block glyphs rather than
 //! cut from the cells. Each agent is one creature for good: its id picks the
 //! hue and the shape, so the same agent is always recognised, and what it is
-//! doing is said by its eyes.
+//! doing is said by its face and what it gets up to ([`story`]).
 //!
 //! A cell can hold only two colours, and a creature has three kinds of
 //! pixel. Every [`Shape`] therefore keeps its silhouette cuts out of the
@@ -19,6 +19,11 @@ use ratatui::text::Span;
 use uze_theme::Token;
 
 use crate::ui::theme;
+
+mod story;
+
+pub(crate) use story::GREETING_TICKS;
+use story::{Eye, Gaze, Pose};
 
 /// Pixels across, two to a terminal column.
 const WIDTH: usize = 10;
@@ -100,16 +105,16 @@ const EYE_ROW: usize = 1;
 /// What the creature is doing, which is what its agent is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mood {
-    /// Awake with nothing in flight: eyes ahead and still. Nothing turns
-    /// the clock for an agent at rest, so a blink would be a frame that
-    /// could be left shut.
+    /// The agent the operator is on, with nothing in flight: still, eyes
+    /// open, except for the greeting it gives when it is selected.
     Resting,
-    /// Working: the eyes go from side to side.
+    /// Working: busy, and now and then up to something (see [`story`]).
     Working,
-    /// Finished while nobody looked: eyes opening and closing until
-    /// somebody does.
+    /// Finished while nobody looked: hopping and calling for attention
+    /// until somebody does.
     Glad,
-    /// A quiet agent the operator is not on: the colour held back.
+    /// A quiet agent the operator is not on: eyes shut, the colour held
+    /// back.
     Asleep,
 }
 
@@ -120,37 +125,24 @@ enum Pixel {
     Eye,
 }
 
-/// Which two pixel columns the eyes stand in, or none while they are
-/// closed. Always inside the four middle cells' columns 2 to 7, where no
-/// shape is cut on its eye row.
-fn gaze(mood: Mood, phase: usize) -> Option<[usize; 2]> {
-    const AHEAD: [usize; 2] = [3, 6];
-    const LEFT: [usize; 2] = [2, 5];
-    const RIGHT: [usize; 2] = [4, 7];
-    match mood {
-        Mood::Working => Some([LEFT, AHEAD, RIGHT, AHEAD][(phase / 3) % 4]),
-        Mood::Resting => Some(AHEAD),
-        Mood::Glad => (phase % 8 < 5).then_some(AHEAD),
-        Mood::Asleep => Some(AHEAD),
-    }
-}
-
 /// How far an asleep creature is held back toward the ground, in percent.
 const ASLEEP: u16 = 45;
+
+/// How far a blushing body flushes toward its pink, in percent.
+const BLUSH: u16 = 55;
 
 /// One creature, and the two rows it is drawn in.
 pub(crate) struct Avatar {
     shape: Shape,
     hue: Token,
     mood: Mood,
-    /// Where in its own cycle the creature is, so that a column of them
-    /// does not move in step.
-    phase: usize,
+    pose: Pose,
 }
 
 impl Avatar {
-    /// The creature `seed` names, caught at `tick`.
-    pub(crate) fn of(seed: u64, mood: Mood, tick: usize) -> Self {
+    /// The creature `seed` names, caught at `tick` of the activity clock,
+    /// having become the selected agent `greeted` ticks ago, if it did.
+    pub(crate) fn of(seed: u64, mood: Mood, tick: usize, greeted: Option<usize>) -> Self {
         let spread = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
         let hue = HUES[(spread % HUES.len() as u64) as usize];
         let shape = Shape::ALL[((spread / HUES.len() as u64) % Shape::ALL.len() as u64) as usize];
@@ -158,7 +150,7 @@ impl Avatar {
             shape,
             hue,
             mood,
-            phase: tick.wrapping_add((spread % 97) as usize),
+            pose: story::pose_at(seed, mood, tick, greeted),
         }
     }
 
@@ -183,38 +175,75 @@ impl Avatar {
         [line(0), line(1)]
     }
 
-    /// The body, and the eyes in the ink that reads on it: a pastel body
-    /// swallows a cream eye, and the selected agent wears the brightest
-    /// body there is.
+    /// The body, and the eyes: cream, and held back with the body when it
+    /// sleeps so they stay on it. A blush flushes the body toward a pink
+    /// the body is not already.
     fn inks(&self) -> (Color, Color) {
-        let body = match self.mood {
-            Mood::Asleep => theme::scrimmed_by(theme::color(self.hue), Token::TextPrimary, ASLEEP),
-            Mood::Glad | Mood::Resting | Mood::Working => theme::color(self.hue),
-        };
-        // `ink_on` answers a dark body with the brightest text, which is
-        // the sidebar's one bright ink and never a creature's.
-        let ink = theme::ink_on(body);
-        let eyes = if ink == theme::color(Token::TextBright) {
-            theme::color(Token::TextPrimary)
-        } else {
-            ink
-        };
-        (body, eyes)
+        let mut body = theme::color(self.hue);
+        if self.pose.blush {
+            let pink = if self.hue == Token::Ansi13 {
+                Token::Ansi9
+            } else {
+                Token::Ansi13
+            };
+            body = theme::leaned(body, pink, BLUSH);
+        }
+        let eyes = theme::color(Token::TextPrimary);
+        match self.mood {
+            Mood::Asleep => (
+                theme::scrimmed_by(body, self.hue, ASLEEP),
+                theme::scrimmed_by(eyes, Token::TextPrimary, ASLEEP),
+            ),
+            Mood::Glad | Mood::Resting | Mood::Working => (body, eyes),
+        }
     }
 
     fn pixels(&self) -> [[Pixel; WIDTH]; HEIGHT] {
+        let pose = self.pose;
+        let lift = usize::from(pose.crouch);
         let mut grid = [[Pixel::Ground; WIDTH]; HEIGHT];
+        let mut put = |row: usize, column: isize, pixel: Pixel| {
+            let column = column + isize::from(pose.shift);
+            if let (Some(line), Ok(column)) = (grid.get_mut(row + lift), usize::try_from(column))
+                && column < WIDTH
+            {
+                line[column] = pixel;
+            }
+        };
         for (row, drawn) in self.shape.rows().iter().enumerate() {
             for (column, mark) in drawn.chars().enumerate() {
                 if mark == 'X' {
-                    grid[row][column] = Pixel::Body;
+                    put(row, column as isize, Pixel::Body);
                 }
             }
         }
-        if let Some(columns) = gaze(self.mood, self.phase) {
-            for column in columns {
-                grid[EYE_ROW][column] = Pixel::Eye;
+        let (dx, row) = match pose.gaze {
+            Gaze::Ahead => (0, EYE_ROW),
+            Gaze::Left => (-1, EYE_ROW),
+            Gaze::Right => (1, EYE_ROW),
+            Gaze::Up => (0, EYE_ROW - 1),
+        };
+        // The left eye stands in pixel column 3 and the right in 6; a shut
+        // eye's lid reaches outward from there.
+        for (eye, column, outward) in [(pose.left, 3, -1), (pose.right, 6, 1)] {
+            match eye {
+                Eye::Open => put(row, column + dx, Pixel::Eye),
+                Eye::Wide => {
+                    put(EYE_ROW - 1, column + dx, Pixel::Eye);
+                    put(EYE_ROW, column + dx, Pixel::Eye);
+                }
+                Eye::Shut => {
+                    put(EYE_ROW, column, Pixel::Eye);
+                    put(EYE_ROW, column + outward, Pixel::Eye);
+                }
+                Eye::Hidden => {}
             }
+        }
+        // A brow is a pixel above each eye and outward of it, so each eye
+        // slants down toward the middle: a scowl.
+        if pose.brows {
+            put(EYE_ROW - 1, 3 + dx - 1, Pixel::Eye);
+            put(EYE_ROW - 1, 6 + dx + 1, Pixel::Eye);
         }
         grid
     }
@@ -278,7 +307,7 @@ mod tests {
     #[test]
     fn a_creature_is_two_rows_of_five_cells() {
         for seed in 0..40 {
-            let rows = Avatar::of(seed, Mood::Resting, 5).rows(Color::Reset);
+            let rows = Avatar::of(seed, Mood::Resting, 5, None).rows(Color::Reset);
             assert!(
                 rows.iter().all(|row| row.len() == COLUMNS as usize),
                 "seed {seed}"
@@ -288,8 +317,8 @@ mod tests {
 
     #[test]
     fn the_same_agent_is_always_the_same_creature() {
-        let first = Avatar::of(7, Mood::Resting, 0);
-        let later = Avatar::of(7, Mood::Working, 50);
+        let first = Avatar::of(7, Mood::Resting, 0, None);
+        let later = Avatar::of(7, Mood::Working, 50, None);
         assert_eq!((first.shape, first.hue), (later.shape, later.hue));
     }
 
@@ -297,7 +326,7 @@ mod tests {
     fn consecutive_agents_are_told_apart() {
         let looks: std::collections::BTreeSet<_> = (0..6)
             .map(|seed| {
-                let avatar = Avatar::of(seed, Mood::Resting, 0);
+                let avatar = Avatar::of(seed, Mood::Resting, 0, None);
                 (avatar.shape as u8, avatar.hue as u8)
             })
             .collect();
@@ -308,47 +337,52 @@ mod tests {
     }
 
     #[test]
-    fn a_working_creature_looks_around() {
-        let poses: std::collections::BTreeSet<String> = (0..12)
-            .map(|tick| {
-                let mut avatar = Avatar::of(3, Mood::Working, 0);
-                avatar.phase = tick;
-                drawn(&avatar)
-            })
+    fn a_working_creature_gets_up_to_things() {
+        let poses: std::collections::BTreeSet<String> = (0..600)
+            .map(|tick| drawn(&Avatar::of(3, Mood::Working, tick, None)))
             .collect();
-        assert!(poses.len() >= 3, "it kept its eyes still: {poses:?}");
+        assert!(poses.len() >= 4, "it kept a straight face: {poses:?}");
     }
 
+    /// Every pose, on every shape, in every mood's inks: no cell needs a
+    /// third colour, and every eye, lid and brow pixel the pose asks for
+    /// is drawn, none falling off the grid or into ground.
     #[test]
     fn every_shape_keeps_its_eyes_in_every_pose() {
         for shape in Shape::ALL {
-            for mood in [Mood::Resting, Mood::Working, Mood::Glad, Mood::Asleep] {
-                for phase in 0..40 {
-                    let mut avatar = Avatar::of(0, mood, 0);
-                    avatar.shape = shape;
-                    avatar.phase = phase;
-                    let pixels = avatar.pixels();
-                    let eyes = pixels
-                        .iter()
-                        .flatten()
-                        .filter(|pixel| **pixel == Pixel::Eye)
-                        .count();
-                    let open = gaze(mood, phase).is_some();
-                    assert_eq!(eyes, if open { 2 } else { 0 }, "{shape:?} {mood:?} {phase}");
-                    for cell_row in 0..HEIGHT / 2 {
-                        for cell_column in 0..WIDTH / 2 {
-                            let mut kinds = Vec::new();
-                            for (row, column) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-                                let pixel = pixels[cell_row * 2 + row][cell_column * 2 + column];
-                                if !kinds.contains(&(pixel as u8)) {
-                                    kinds.push(pixel as u8);
-                                }
+            for pose in story::every_pose() {
+                let mut avatar = Avatar::of(0, Mood::Working, 0, None);
+                avatar.shape = shape;
+                avatar.pose = pose;
+                let pixels = avatar.pixels();
+                let asked: usize = [pose.left, pose.right]
+                    .iter()
+                    .map(|eye| match eye {
+                        Eye::Open => 1,
+                        Eye::Shut | Eye::Wide => 2,
+                        Eye::Hidden => 0,
+                    })
+                    .sum::<usize>()
+                    + if pose.brows { 2 } else { 0 };
+                let eyes = pixels
+                    .iter()
+                    .flatten()
+                    .filter(|pixel| **pixel == Pixel::Eye)
+                    .count();
+                assert_eq!(eyes, asked, "{shape:?} {pose:?}");
+                for cell_row in 0..HEIGHT / 2 {
+                    for cell_column in 0..WIDTH / 2 {
+                        let mut kinds = Vec::new();
+                        for (row, column) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                            let pixel = pixels[cell_row * 2 + row][cell_column * 2 + column];
+                            if !kinds.contains(&(pixel as u8)) {
+                                kinds.push(pixel as u8);
                             }
-                            assert!(
-                                kinds.len() <= 2,
-                                "{shape:?} {mood:?} {phase}: cell ({cell_row},{cell_column}) needs three colours"
-                            );
                         }
+                        assert!(
+                            kinds.len() <= 2,
+                            "{shape:?} {pose:?}: cell ({cell_row},{cell_column}) needs three colours"
+                        );
                     }
                 }
             }
@@ -361,7 +395,7 @@ mod tests {
     #[test]
     fn every_shape_fills_both_ends_of_its_top_row() {
         for shape in Shape::ALL {
-            let mut avatar = Avatar::of(0, Mood::Resting, 0);
+            let mut avatar = Avatar::of(0, Mood::Resting, 0, None);
             avatar.shape = shape;
             let [top, _] = avatar.rows(Color::Reset);
             for end in [top.first(), top.last()] {
@@ -379,7 +413,21 @@ mod tests {
     }
 
     #[test]
-    fn a_resting_creature_never_shuts_its_eyes() {
-        assert!((0..400).all(|phase| gaze(Mood::Resting, phase).is_some()));
+    fn a_resting_creature_holds_still_with_its_eyes_open() {
+        let still = drawn(&Avatar::of(9, Mood::Resting, 0, None));
+        assert!((0..400).all(|tick| drawn(&Avatar::of(9, Mood::Resting, tick, None)) == still));
+        let open = Avatar::of(9, Mood::Resting, 0, None);
+        assert_eq!(open.pose, Pose::NEUTRAL);
+        let after = Avatar::of(9, Mood::Resting, 50, Some(GREETING_TICKS));
+        assert_eq!(drawn(&after), still);
+    }
+
+    /// The eyes are cream, never the dark ink of the theme's background:
+    /// the operator turned black eyes down. A missing eye was a blink
+    /// frozen shut, not contrast.
+    #[test]
+    fn the_eyes_are_cream() {
+        let (_, eyes) = Avatar::of(4, Mood::Working, 0, None).inks();
+        assert_eq!(eyes, theme::color(Token::TextPrimary));
     }
 }

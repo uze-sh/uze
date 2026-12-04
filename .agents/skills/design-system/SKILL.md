@@ -829,23 +829,39 @@ operator rather than assume.
   columns by two rows, standing between the tree's status dot and the
   agent's name: the tree's own columns (gutter, branch, dot) are exactly
   where they were, and the creature only pushes the name along. It is
-  drawn in upper half blocks, because a quadrant is as tall as a cell
-  (1:2) and a half block is square: five pixels wide by three tall, with
-  a pixel of air under it so the agent below never touches it. A half
-  block's lower pixel is the cell's ground, so the row it stands in is
-  padded with `row::pad_under`, which keeps a span's own ground:
-  `row::pad_to` imposes the row's and erases every lower pixel, leaving
-  thin detached bars and no eyes. Its id
-  picks the hue (the theme's bright ANSI colours) and the shape, and its
-  eyes follow the dot's four states: from side to side while it works,
-  opening and closing once it finished unseen (the activity clock turns
-  for it), open and still when selected (nothing turns the clock for an
-  agent at rest, so a blink would be a frame left shut), the whole creature, eyes included,
-  under one veil when idle. The eyes take the ink that reads on the
-  body (`theme::ink_on`): a cream eye vanished on the selected agent's
-  pastel body. They are never the sidebar's one bright ink
-  (`text.bright`). The
-  first row beside it is the name, the second the project and harness.
+  composed from quadrant glyphs (`▘▝▀▖▌▞▛▗▚▐▜▄▙▟█`), each cell two by two
+  pixels, so the item is a ten-by-four picture whose pixels are half a
+  column by half a row: fine enough for rounded corners, ears, claws,
+  legs and arms, where whole-cell half blocks read as coarse rectangles.
+  The silhouette fills the top three pixel rows and the fourth is always
+  air, so a creature never touches the agent below. A cell holds two
+  colours, so the cells the eyes move through (pixel columns 2 to 7 of
+  the top cell row) are whole body in every shape, and the shapes differ
+  in their corner columns and their bottom row; a test holds every pose
+  of every shape to two colours a cell. The ground a cell shows is that
+  cell's own background, and an eye cell's ground is the body, so the row
+  it stands in is padded with `row::pad_under`, which keeps a span's own
+  ground: `row::pad_to` imposes the row's and erases the body around
+  every eye. Its id picks the hue (the theme's bright ANSI colours) and
+  the shape. The eyes are cream (`text.primary`), veiled with the body
+  when idle, never the sidebar's one bright ink (`text.bright`) and never
+  a dark ink: the operator rejected black eyes, and a missing eye was a
+  frozen blink, not contrast. Brows share the eye colour; a blush
+  flushes the whole body toward a pink (`theme::leaned`).
+- The creature's motion is the working agent's, because only a turning
+  clock can move it: a working creature runs short micro-stories (a
+  sneaky glance, a double take, a tantrum that deflates into a blush, a
+  wink it pretends never happened, a think looking up) at random on the
+  activity clock, a pure function of its id and the tick, with long
+  neutral stretches between so the gags stay rare enough to be funny and
+  no two creatures move in step. One that finished unseen hops and
+  flutters its eyes on the same clock. A resting creature (selected) is
+  still and open-eyed and an idle one asleep with its eyes shut: nothing
+  redraws an agent at rest, and a resting face that could blink was once
+  left frozen shut. The one exception is the greeting when an agent
+  becomes the selected one: it perks up for a few beats while the clock
+  turns for the greeting alone, then rests open-eyed. The first row
+  beside it is the name, the second the project and harness.
 - The animated star is the agents' alone. A shell running a program wears
   `Symbol::StatusRunning` (`▸`, still) in `state.success`, selected or
   not: the runtime knows a shell runs something, not that it is producing
