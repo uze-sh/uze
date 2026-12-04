@@ -431,7 +431,7 @@ on "cancel" must not save first.
   is the only place a plugin may stand: the doors to its views and
   drawers, the items it draws. A bundled extension may use both. The bar
   is always drawn, since UZE's own door stands at its right end (the
-  management modal's, `<mark> manage`, in every form of the sidebar, as
+  management modal's, `<mark> uze`, in every form of the sidebar, as
   the bar's one button: filled in the accent at rest (`Button::solid`, one
   column of air each side), lifted a little under the pointer; the one item of the bar that is not muted);
   items are parted by one faint dot with a space on each side (`text.separator`

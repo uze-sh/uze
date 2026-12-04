@@ -46,7 +46,7 @@ pub(super) fn render_bar(
     // from the muted items beside it.
     let held = chip_state(model, WorkspaceHit::OpenManage) != ChipState::Resting;
     let door = widget::Button::new(
-        format!("{} manage", theme::glyph(Symbol::Manage)),
+        format!("{} uze", theme::glyph(Symbol::Manage)),
         Token::Accent,
     )
     .solid(1)

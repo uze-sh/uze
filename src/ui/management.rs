@@ -526,7 +526,7 @@ fn render_header(
     // it, so the target the hint hands back is the rect it was given.
     let _ = close_hint.render(frame, close);
 
-    let name = format!("{:<NAME_WIDTH$}", "manage");
+    let name = format!("{:<NAME_WIDTH$}", "uze");
     frame.render_widget(
         Paragraph::new(Span::styled(name, theme::fg_bold(Token::TextBright))),
         Rect {

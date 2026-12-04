@@ -176,7 +176,7 @@ fn a_dialog_in_the_manage_modal_recedes_its_title_too() {
                 let row: String = (0..buffer.area.width)
                     .map(|x| buffer[(x, y)].symbol())
                     .collect();
-                row.find(" manage ").map(|at| (at as u16 + 1, y))
+                row.find(" uze ").map(|at| (at as u16 + 1, y))
             })
             .expect("the modal's title");
         buffer[(x, y)].fg

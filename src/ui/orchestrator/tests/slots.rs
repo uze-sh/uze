@@ -670,7 +670,7 @@ fn an_item_stands_on_its_side_and_a_click_opens_what_it_names() {
     );
     assert!(
         bar[item..].trim_end().ends_with(&format!(
-            "today  {} manage",
+            "today  {} uze",
             crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
         )),
         "against the modal's door, which holds the bar's right end: {bar}"
@@ -758,7 +758,7 @@ fn without_a_plugin_in_it_the_bar_holds_only_the_modals_door() {
     assert_eq!(
         bar.trim_matches(|c: char| c == ' ' || c == '│'),
         format!(
-            "{} manage",
+            "{} uze",
             crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
         ),
         "nothing else is in it: {bar}"
@@ -789,7 +789,7 @@ fn the_restart_stands_beside_the_modals_door_ahead_of_every_plugin_item() {
     });
     let bar = bar_row(&mut bare);
     let door = format!(
-        "{} manage",
+        "{} uze",
         crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
     );
     assert!(bar.trim_end().ends_with(&door), "{bar}");
@@ -805,7 +805,7 @@ fn the_restart_stands_beside_the_modals_door_ahead_of_every_plugin_item() {
         arrived: None,
     });
     let door = format!(
-        "{} manage",
+        "{} uze",
         crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
     );
     let bar = bar_row(&mut model);
