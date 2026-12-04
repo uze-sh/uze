@@ -450,8 +450,9 @@ on "cancel" must not save first.
   moves nothing, is pointer-only and binds no key (Esc is the agent's), is
   never remembered, closes on choosing another agent and on any press the
   workspace answers outside it. What hangs off a row of it (the new-agent
-  popup, a context menu) is drawn over it and the card recedes under it,
-  as under a modal, so the agents read as what is being asked about. Neither layout offers anything the other
+  popup, a context menu) is drawn over a backdrop that dims the whole
+  workspace, the card included, as under a modal: dropdowns, backdrop, then
+  the agent pane. Neither layout offers anything the other
   does not reach: in the focused layout the bar offers the action index
   beside `≡ uze`, by its name and never its chord, and an error is a
   toast.

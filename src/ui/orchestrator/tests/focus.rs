@@ -593,7 +593,10 @@ fn the_menu_recedes_under_what_hangs_off_it() {
     driven.frame();
     let after = frame_buffer_at(&mut driven.attach.model, area)[(foot.x + 2, foot.y)].fg;
 
-    assert_ne!(before, after, "the card is pushed back behind the popup");
+    assert_ne!(
+        before, after,
+        "the workspace is pushed back behind the popup"
+    );
 }
 
 #[test]

@@ -485,15 +485,15 @@ pub(super) fn render(
             metrics,
         );
         hits.splice(0..0, menu_hits);
-        // What hangs off a row of the menu is drawn over it, and the card
-        // recedes under it: the agents are the thing being asked about, not
-        // the thing being answered.
-        if let Some(card) = card
+        // What hangs off a row of the menu is drawn over a backdrop: the
+        // whole workspace, the card included, recedes under it, so the
+        // layers read dropdowns, backdrop, then the agent pane and its menu.
+        if card.is_some()
             && (model.directory_step.is_some()
                 || model.agent_picker.is_some()
                 || model.context_menu.is_some())
         {
-            crate::ui::widget::scrim::render(frame, card);
+            crate::ui::widget::scrim::render(frame, frame.area());
         }
     }
     // Drawn last so it sits on top of the pane — same ordering the
