@@ -119,6 +119,17 @@ impl WorkspaceModel {
         Some(InFront { tab, agent })
     }
 
+    /// Closes the open surface and does not hold it for its agent's return:
+    /// the overview opened over a surface is about the agent, so leaving it
+    /// lands on the agent's terminal rather than back on the surface.
+    pub(super) fn leave_surface_for_agent(&mut self) {
+        let agent = self.extension_tab.map(|front| front.agent);
+        self.suspend_surface();
+        if let Some(agent) = agent {
+            self.remembered.declared.standing.remove(&agent);
+        }
+    }
+
     /// Puts the open surface away for the agent it stands in for, holding
     /// what it keeps for that agent's return.
     pub(super) fn suspend_surface(&mut self) {

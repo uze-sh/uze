@@ -1328,7 +1328,7 @@ impl WorkspaceModel {
             return;
         }
         self.put_away_space_overview();
-        self.suspend_surface();
+        self.leave_surface_for_agent();
         let overview = match self.put_away_overviews.remove(&space) {
             // Its answer is read again on opening; what was drawn from the
             // last one stands until the new one arrives.
