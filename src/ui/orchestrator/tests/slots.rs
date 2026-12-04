@@ -670,7 +670,7 @@ fn an_item_stands_on_its_side_and_a_click_opens_what_it_names() {
     );
     assert!(
         bar[item..].trim_end().ends_with(&format!(
-            "today   {} manage",
+            "today  {} manage",
             crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
         )),
         "against the modal's door, which holds the bar's right end: {bar}"

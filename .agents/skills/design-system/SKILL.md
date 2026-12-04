@@ -432,8 +432,8 @@ on "cancel" must not save first.
   drawers, the items it draws. A bundled extension may use both. The bar
   is always drawn, since UZE's own door stands at its right end (the
   management modal's, `<mark> manage`, in every form of the sidebar, as
-  the bar's one button: the accent's tint behind it at rest, filled under
-  the pointer; the one item of the bar that is not muted);
+  the bar's one button: filled in the accent at rest (`Button::solid`, one
+  column of air each side), lifted a little under the pointer; the one item of the bar that is not muted);
   items are parted by one faint dot with a space on each side (`text.separator`
   in `text.faint`), never a rule or a bare gap; what a plugin
   adds fills it, and a bundled item with nothing to say (the review's

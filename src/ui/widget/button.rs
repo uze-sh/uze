@@ -45,6 +45,12 @@ pub(crate) struct Button {
     /// answer, the hovered offer. Filled rather than tinted.
     strong: bool,
     ground: Token,
+    /// Filled at rest, not tinted: the button that stands apart from the
+    /// quiet ones. The pointer lifts the fill a little rather than
+    /// changing it.
+    solid: bool,
+    /// The columns of air each side of the label.
+    inset: usize,
 }
 
 impl Button {
@@ -57,7 +63,17 @@ impl Button {
             hue,
             strong: false,
             ground: Token::SurfaceBackground,
+            solid: false,
+            inset: 2,
         }
+    }
+
+    /// Makes this the one button that is filled at rest, with `inset`
+    /// columns of air each side; `strong` then lifts the fill.
+    pub(crate) fn solid(mut self, inset: usize) -> Self {
+        self.solid = true;
+        self.inset = inset;
+        self
     }
 
     pub(crate) fn strong(mut self, strong: bool) -> Self {
@@ -76,7 +92,8 @@ impl Button {
     /// The drawn text: the label with a column of air each side, so the
     /// filled state reads as a control rather than as highlighted text.
     fn text(&self) -> String {
-        format!("  {}  ", self.label)
+        let air = " ".repeat(self.inset);
+        format!("{air}{}{air}", self.label)
     }
 
     /// The columns this button occupies, for a caller sizing the slot it
@@ -95,6 +112,16 @@ impl Button {
     }
 
     fn style(&self) -> Style {
+        if self.solid {
+            let fill = match self.strong {
+                true => theme::lifted(self.hue),
+                false => theme::solid(self.hue, self.ground),
+            };
+            return Style::default()
+                .fg(theme::ink_on(fill))
+                .bg(fill)
+                .add_modifier(Modifier::BOLD);
+        }
         let style = if self.strong {
             theme::on(Token::SurfaceBackground, self.hue)
         } else {

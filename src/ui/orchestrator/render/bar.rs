@@ -41,14 +41,15 @@ pub(super) fn render_bar(
 
     // The door to the management modal is UZE's, and always at the right
     // end, so it is where it was whatever form the sidebar is in. The one
-    // button of the bar: the accent's tint behind it at rest, filled under
-    // the pointer, so the way into everything UZE manages stands apart
+    // button of the bar: the accent behind it, a little lifted under the
+    // pointer, so the way into everything UZE manages stands apart
     // from the muted items beside it.
     let held = chip_state(model, WorkspaceHit::OpenManage) != ChipState::Resting;
     let door = widget::Button::new(
         format!("{} manage", theme::glyph(Symbol::Manage)),
         Token::Accent,
     )
+    .solid(1)
     .strong(held);
     let door_width = door.width().min(row.width);
     let door_rect = Rect::new(right_x.saturating_sub(door_width), row.y, door_width, 1);
