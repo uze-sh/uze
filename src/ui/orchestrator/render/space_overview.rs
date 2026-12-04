@@ -180,7 +180,49 @@ fn render_overview_frame(
                     frame.render_widget(Paragraph::new(said), cause);
                     let top = inner.y + BODY_ROW;
                     let body = Rect::new(inner.x, top, inner.width, foot.y.saturating_sub(top + 1));
-                    render_agent(frame, body, model, overview, hits, Track::default());
+                    // Read or not, the drawer stands where it will, so the
+                    // answer fills the layout instead of building it.
+                    let standing = unread.is_none() && area.width >= SIDE_BY_SIDE;
+                    if standing {
+                        let width =
+                            drawer::width(model.overview_drawer_width, body.width + 2 * INSET);
+                        let rule = inner.y + RULE_ROW + 1;
+                        let column = Rect::new(
+                            area.right().saturating_sub(width),
+                            rule,
+                            width,
+                            foot.y.saturating_sub(rule),
+                        );
+                        let (drawer_inner, handle) =
+                            drawer::render(frame, column, model.dragging_overview_drawer);
+                        if let Some(agent) = &overview.agent {
+                            let mut lines = DrawerLines {
+                                lines: Vec::new(),
+                                width: usize::from(drawer_inner.width),
+                            };
+                            lines.agent(agent);
+                            draw_drawer_text(
+                                frame,
+                                drawer_inner,
+                                lines.lines,
+                                scrolled.drawer,
+                                hits,
+                            );
+                        }
+                        let track = Track {
+                            column: Some(handle.x),
+                            dragging: model.dragging_overview_drawer,
+                            ..Track::default()
+                        };
+                        let body = Rect {
+                            width: body.width.saturating_sub(width),
+                            ..body
+                        };
+                        render_agent(frame, body, model, overview, hits, track);
+                        hits.push((handle, WorkspaceHit::ResizeOverviewDrawer));
+                    } else {
+                        render_agent(frame, body, model, overview, hits, Track::default());
+                    }
                 }
                 (Some((title, reason)), _) => {
                     let body = Rect::new(

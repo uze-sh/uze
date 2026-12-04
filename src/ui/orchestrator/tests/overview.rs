@@ -194,10 +194,10 @@ fn the_section_bar_ends_with_where_the_agent_works_and_no_title_repeats_it() {
     );
     assert_eq!(
         rows.iter()
-            .filter(|row| row.contains("~/repo/.worktrees/a1"))
+            .filter(|row| row.contains("~/repo/.worktrees/a1") && !row.contains("path  "))
             .count(),
         1,
-        "said once, with no title row above the bar: {rows:#?}"
+        "said once outside the drawer, with no title row above the bar: {rows:#?}"
     );
 }
 
