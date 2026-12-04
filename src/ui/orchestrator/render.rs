@@ -229,7 +229,7 @@ pub(in crate::ui::orchestrator) const BAR_ITEM_MAX: u16 = 32;
 pub(super) const PANE_MIN_ROWS: u16 = 6;
 
 /// The rows under the menu of agents it leaves to the bar and the pane's
-/// edge, so a long list never covers the bar's `≡ uze`.
+/// edge, so a long list never covers the bar's door.
 const MENU_FOOT: u16 = 3;
 
 /// The one source of truth for workspace geometry — both the renderer and

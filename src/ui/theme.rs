@@ -216,6 +216,26 @@ pub(crate) fn softened(token: Token, into: Token) -> Color {
     )
 }
 
+/// A token's colour almost whole: the fill of the one control that must
+/// stand apart from everything quiet around it, where [`softened`] is the
+/// fill of a control in a row of equals. Barely held back from the surface,
+/// so the pointer's step from here to [`lifted`] is a nudge, not a change.
+pub(crate) fn solid(token: Token, into: Token) -> Color {
+    /// How much of the surface the resting colour keeps, in percent.
+    const TOWARD_SURFACE: u16 = 10;
+
+    let hue = uze_theme::active().color(token);
+    let surface = uze_theme::active().color(into);
+    let mix = |from: u8, to: u8| {
+        ((u16::from(from) * (100 - TOWARD_SURFACE) + u16::from(to) * TOWARD_SURFACE) / 100) as u8
+    };
+    Color::Rgb(
+        mix(hue.0, surface.0),
+        mix(hue.1, surface.1),
+        mix(hue.2, surface.2),
+    )
+}
+
 /// What an extension's `Icon` draws, and the cells it takes: one of the
 /// host's resolves as every symbol does, from the active theme; one the
 /// extension declares is the spelling of the glyph set the operator chose.
