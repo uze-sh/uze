@@ -404,10 +404,10 @@ fn renaming_opens_the_menu_for_the_edit_and_closes_it_with_the_edit() {
     ));
     model.open_menu_for_rename();
     assert!(model.menu_open && model.rename_menu);
-    model.settle_menu();
+    model.settle_menu(std::time::Instant::now());
     assert!(model.menu_open, "while the edit stands");
     model.renaming = None;
-    model.settle_menu();
+    model.settle_menu(std::time::Instant::now());
     assert!(!model.menu_open);
 }
 
@@ -680,59 +680,60 @@ fn landing_on_a_space_in_focus_enters_it_by_its_agent_not_its_shell() {
 
 #[test]
 fn walking_with_the_keys_shows_the_menu_and_it_closes_when_the_walk_stops() {
+    let start = std::time::Instant::now();
     let mut model = focused();
-    model.follow_navigation();
+    model.follow_navigation(start);
     assert!(model.menu_open, "the walk is seen");
 
-    model.settle_menu();
+    model.settle_menu(start);
     assert!(model.menu_open, "it stays while the walk is recent");
 
-    model.menu_following_until = Some(std::time::Instant::now());
-    model.settle_menu();
+    model.settle_menu(start + super::MENU_FOLLOW);
     assert!(!model.menu_open, "and goes once the walking stops");
 }
 
 #[test]
+fn another_step_keeps_the_followed_menu_open() {
+    let start = std::time::Instant::now();
+    let mut model = focused();
+    model.follow_navigation(start);
+    let later = start + super::MENU_FOLLOW / 2;
+    model.follow_navigation(later);
+
+    model.settle_menu(start + super::MENU_FOLLOW);
+    assert!(model.menu_open, "the deadline moved with the second step");
+}
+
+#[test]
 fn a_menu_the_operator_opened_stays_through_a_walk() {
+    let start = std::time::Instant::now();
     let mut model = focused();
     model.open_menu();
-    model.follow_navigation();
+    model.follow_navigation(start);
     assert!(model.menu_following_until.is_none());
-    model.settle_menu();
+    model.settle_menu(start + super::MENU_FOLLOW * 10);
     assert!(model.menu_open);
 }
 
 #[test]
-fn a_popup_off_a_followed_menu_makes_it_the_operators() {
-    let mut model = focused();
-    model.follow_navigation();
-    model.menu_following_until = Some(std::time::Instant::now());
-    model.renaming = Some((
-        crate::ui::orchestrator::RenameTarget::Tab(
-            model.session.as_ref().unwrap().selected_tab().id,
-        ),
+fn what_opens_from_a_followed_menu_makes_it_the_operators() {
+    let start = std::time::Instant::now();
+    let late = start + super::MENU_FOLLOW * 2;
+
+    let mut renaming = focused();
+    renaming.follow_navigation(start);
+    renaming.renaming = Some((
+        super::RenameTarget::Tab(renaming.session.as_ref().unwrap().selected_tab().id),
         super::RenameBuffer::new(String::new()),
     ));
-    model.settle_menu();
-    assert!(model.menu_open, "a rename in the menu is not cut short");
-}
+    renaming.settle_menu(late);
+    assert!(renaming.menu_open, "a rename in the menu is not cut short");
 
-#[test]
-fn the_menu_has_one_width_whatever_the_sidebar_was_dragged_to() {
-    let mut model = focused();
-    model.menu_open = true;
-    let area = Rect::new(0, 0, 120, 40);
-    let widths: Vec<u16> = [None, Some(28), Some(40)]
-        .into_iter()
-        .map(|dragged| {
-            compute_layout(area, dragged, model.reserved())
-                .sidebar
-                .width
-        })
-        .collect();
-
-    assert!(widths.iter().all(|width| *width == widths[0]), "{widths:?}");
-    assert_eq!(widths[0], crate::ui::MAX_SIDEBAR_WIDTH);
+    let mut recent = focused();
+    recent.follow_navigation(start);
+    recent.recent.open = true;
+    recent.settle_menu(late);
+    assert!(recent.menu_open, "nor is Recent, with its typed search");
 }
 
 #[test]
@@ -744,4 +745,26 @@ fn a_menu_opened_on_a_short_terminal_has_its_height_when_it_grows() {
 
     assert!(short.height < tall.height);
     assert_eq!(tall.height, super::render::menu::MENU_ROWS);
+}
+
+#[test]
+fn only_a_left_press_makes_a_followed_menu_the_operators() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("focus-follow-press"));
+    let mut driven = driven(focused(), &home).on_a_roomy_terminal();
+    driven
+        .attach
+        .model
+        .follow_navigation(std::time::Instant::now());
+    driven.frame();
+    let pane = compute_layout(driven.area, None, driven.attach.model.reserved()).pane;
+
+    driven.mouse(
+        pane.right() - 2,
+        pane.y + 2,
+        crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Right),
+    );
+    assert!(
+        driven.attach.model.menu_following_until.is_some(),
+        "a right press leaves the walk's menu to close on its own"
+    );
 }

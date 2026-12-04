@@ -645,7 +645,7 @@ pub(crate) fn attach_workspace(
         if let Flow::Exit(exit) = attach.pump(&receiver) {
             return Ok(exit);
         }
-        attach.model.settle_menu();
+        attach.model.settle_menu(Instant::now());
         let size = terminal.size()?;
         let geometry = compute_layout(
             Rect::new(0, 0, size.width, size.height),
@@ -3049,7 +3049,7 @@ impl WorkspaceModel {
     }
 
     /// Puts away a menu whose reason has ended.
-    pub(in crate::ui::orchestrator) fn settle_menu(&mut self) {
+    pub(in crate::ui::orchestrator) fn settle_menu(&mut self, now: Instant) {
         if self.rename_menu && self.renaming.is_none() {
             self.close_menu();
         }
@@ -3058,9 +3058,10 @@ impl WorkspaceModel {
                 || self.directory_step.is_some()
                 || self.context_menu.is_some()
                 || self.agent_picker.is_some()
+                || self.recent.open
             {
                 self.menu_following_until = None;
-            } else if Instant::now() >= until {
+            } else if now >= until {
                 self.close_menu();
             }
         }
@@ -3069,15 +3070,15 @@ impl WorkspaceModel {
     /// Shows the menu while the operator walks the spaces or agents with
     /// the keys, so the walk is seen; it closes once the walking stops.
     /// A menu the operator opened is left as it is.
-    pub(in crate::ui::orchestrator) fn follow_navigation(&mut self) {
+    pub(in crate::ui::orchestrator) fn follow_navigation(&mut self, now: Instant) {
         if !self.focus {
             return;
         }
         if !self.menu_open {
             self.open_menu();
-            self.menu_following_until = Some(Instant::now() + MENU_FOLLOW);
+            self.menu_following_until = Some(now + MENU_FOLLOW);
         } else if self.menu_following_until.is_some() {
-            self.menu_following_until = Some(Instant::now() + MENU_FOLLOW);
+            self.menu_following_until = Some(now + MENU_FOLLOW);
         }
     }
 
