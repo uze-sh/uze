@@ -572,23 +572,22 @@ fn a_double_click_on_a_row_of_the_menu_renames_it() {
 }
 
 #[test]
-fn the_menu_recedes_under_what_hangs_off_it() {
-    let home = UzeHome::at(uze_testkit::temp::scratch("focus-scrim"));
+fn every_dropdown_hangs_over_a_veil_on_the_agents_column() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("focus-veil"));
     let mut driven = driven(focused(), &home).on_a_roomy_terminal();
+    driven.frame();
+    let area = driven.area;
+    // The strip's own cell: the column's top edge, level with the bar's row.
+    let strip = hit_of(&driven, WorkspaceHit::LeaveFocus);
+    let before = frame_buffer_at(&mut driven.attach.model, area)[(strip.x, strip.y)].fg;
+
     open_menu(&mut driven);
     let area = driven.area;
-    let foot = hit_of(&driven, WorkspaceHit::NewSpace);
-    let before = frame_buffer_at(&mut driven.attach.model, area)[(foot.x + 2, foot.y)].fg;
+    let open = frame_buffer_at(&mut driven.attach.model, area)[(strip.x, strip.y)].fg;
 
-    let new = hit_of(&driven, WorkspaceHit::NewAgentMenu);
-    driven.press(new.x, new.y);
-    driven.frame();
-    let after = frame_buffer_at(&mut driven.attach.model, area)[(foot.x + 2, foot.y)].fg;
-
-    assert_ne!(
-        before, after,
-        "the workspace is pushed back behind the popup"
-    );
+    assert_ne!(before, open, "the strip recedes under the menu");
+    let modal = crate::ui::theme::scrimmed(before, crate::ui::theme::Token::TextPrimary);
+    assert_ne!(open, modal, "a light veil, not a modal's scrim");
 }
 
 #[test]

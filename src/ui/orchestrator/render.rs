@@ -470,13 +470,36 @@ pub(super) fn render(
     if model.overlay_slot().is_some() {
         metrics.marquee |= render_overlay(frame, frame.area(), model, hits);
     }
-    // The menu of agents stands over the pane and the strip, under every
-    // popup that hangs off one of its rows (rename, the new-agent popup, a
-    // context menu), and answers the pointer ahead of the workspace: its hits go first, since the first rect
-    // holding a press is the one that answers it.
+    // In the focused layout every dropdown hangs over a veil on the agent's
+    // column, its strip and its bar included: dropdowns, veil, then the
+    // pane. Both layers share one ground, so the veil is what tells them
+    // apart.
+    let column = Rect::new(
+        layout.tab_strip.x,
+        layout.tab_strip.y,
+        layout.tab_strip.width,
+        layout
+            .bar
+            .map_or(layout.pane.bottom(), |bar| bar.bottom())
+            .saturating_sub(layout.tab_strip.y),
+    );
+    if form == crate::ui::SidebarForm::Focus
+        && (model.menu_open
+            || model.directory_step.is_some()
+            || model.agent_picker.is_some()
+            || model.context_menu.is_some()
+            || model.status_catalog.is_some()
+            || model.commit_detail.is_some())
+    {
+        crate::ui::widget::scrim::veil(frame, column);
+    }
+    // The menu of agents stands over the veil, under every popup that hangs
+    // off one of its rows (rename, the new-agent popup, a context menu), and
+    // answers the pointer ahead of the workspace: its hits go first, since
+    // the first rect holding a press is the one that answers it.
     if form == crate::ui::SidebarForm::Focus && model.menu_open {
         let mut menu_hits = Vec::new();
-        let card = render_agent_menu(
+        render_agent_menu(
             frame,
             layout.sidebar,
             model,
@@ -485,16 +508,6 @@ pub(super) fn render(
             metrics,
         );
         hits.splice(0..0, menu_hits);
-        // What hangs off a row of the menu is drawn over a backdrop: the
-        // whole workspace, the card included, recedes under it, so the
-        // layers read dropdowns, backdrop, then the agent pane and its menu.
-        if card.is_some()
-            && (model.directory_step.is_some()
-                || model.agent_picker.is_some()
-                || model.context_menu.is_some())
-        {
-            crate::ui::widget::scrim::render(frame, frame.area());
-        }
     }
     // Drawn last so it sits on top of the pane — same ordering the
     // management modal's dialogs use in its own `render`. Anchored to

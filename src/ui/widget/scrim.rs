@@ -28,14 +28,29 @@ use crate::ui::theme::{self, Token};
 /// area over the result, so the scrim can safely cover the whole screen
 /// rather than being cut around a rectangle it would have to be told.
 pub(crate) fn render(frame: &mut ratatui::Frame<'_>, area: Rect) {
+    wash(frame, area, None);
+}
+
+/// A veil for what a dropdown hangs over: the same recession as a modal's,
+/// by a short share, since both layers share one ground and only need to
+/// read apart.
+pub(crate) fn veil(frame: &mut ratatui::Frame<'_>, area: Rect) {
+    wash(frame, area, Some(30));
+}
+
+fn wash(frame: &mut ratatui::Frame<'_>, area: Rect, share: Option<u16>) {
+    let recede = |color, absent| match share {
+        Some(share) => theme::scrimmed_by(color, absent, share),
+        None => theme::scrimmed(color, absent),
+    };
     let buffer = frame.buffer_mut();
     for row in area.top()..area.bottom() {
         for column in area.left()..area.right() {
             let Some(cell) = buffer.cell_mut((column, row)) else {
                 continue;
             };
-            cell.fg = theme::scrimmed(cell.fg, Token::TextPrimary);
-            cell.bg = theme::scrimmed(cell.bg, Token::SurfaceBackground);
+            cell.fg = recede(cell.fg, Token::TextPrimary);
+            cell.bg = recede(cell.bg, Token::SurfaceBackground);
             // Weight is contrast too. A heading left bold behind a dialog
             // stays the loudest thing on a screen it is no longer part of.
             // Reverse video is left alone: it is not emphasis, it is which

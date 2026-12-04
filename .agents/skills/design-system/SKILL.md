@@ -449,10 +449,11 @@ on "cancel" must not save first.
   renaming and creating are exactly the sidebar's. The menu floats and
   moves nothing, is pointer-only and binds no key (Esc is the agent's), is
   never remembered, closes on choosing another agent and on any press the
-  workspace answers outside it. What hangs off a row of it (the new-agent
-  popup, a context menu) is drawn over a backdrop that dims the whole
-  workspace, the card included, as under a modal: dropdowns, backdrop, then
-  the agent pane. In the focused layout an error is a
+  workspace answers outside it. In the focused layout every dropdown (the
+  menu itself, the new-agent popup, a context menu, the status catalog)
+  hangs over a light veil on the agent's column, its strip and bar
+  included: dropdowns, veil, agent pane. Both layers share one ground, so
+  the veil only tells them apart and is much lighter than a modal's scrim. In the focused layout an error is a
   toast; the bar gains no hint of UZE's own, only the shortcuts declared.
 - A plugin's list in a sidebar section reads as the sidebar's own rows: no
   ground on hover or selection, its text held back at rest and lit in its
