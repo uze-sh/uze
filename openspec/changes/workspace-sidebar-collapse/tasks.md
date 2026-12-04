@@ -38,11 +38,11 @@
 
 ## 6. Rail
 
-- [ ] 6.1 `render/rail.rs`: one row per agent (status indicator, initial), a `Rule` between spaces, the space in front lifted, the agent in front marked as in full, folds ignored, empty spaces omitted; header holds only `«`; the hits are the full rows' per-agent hit
-- [ ] 6.2 The rail scrolls with the standard `Scrollbar` rules and keeps the agent in front in view
-- [ ] 6.3 Drag: in the `dragging_sidebar` branch a column under `SNAP_COLUMNS` (16) sets `sidebar_rail` and leaves the width, at or over it clears it and writes the clamped width; the rail's divider registers `ResizeSidebar`
-- [ ] 6.4 `widget::Tip` (text and a rect, nothing else); the rail anchors it beside the hovered row, draws it after the pane, registers no hit, and removes it when the pointer leaves the row
-- [ ] 6.5 `TestBackend` tests: rows per status; a rule between spaces; the lifted space; a folded space listed; an empty space omitted; a wide-grapheme initial; scrolling to the agent in front; the tip's text and rect; snap in and out restores the width
+- [x] 6.1 `render/rail.rs`: one row per agent (status indicator, initial), a `Rule` between spaces, the space in front lifted, the agent in front marked as in full, folds ignored, empty spaces omitted; header holds only `«`; the hits are the full rows' per-agent hit
+- [x] 6.2 The rail scrolls with the standard `Scrollbar` rules and keeps the agent in front in view
+- [x] 6.3 Drag: in the `dragging_sidebar` branch a column under `SNAP_COLUMNS` (16) sets `sidebar_rail` and leaves the width, at or over it clears it and writes the clamped width; the rail's divider registers `ResizeSidebar`
+- [x] 6.4 `widget::Tip` (text and a rect, nothing else); the rail anchors it beside the hovered row, draws it after the pane, registers no hit, and removes it when the pointer leaves the row
+- [x] 6.5 `TestBackend` tests: rows per status; a rule between spaces; the lifted space; a folded space listed; an empty space omitted; a wide-grapheme initial; scrolling to the agent in front; the tip's text and rect; snap in and out restores the width
 - [ ] 6.6 Tune `SNAP_COLUMNS` by hand with the rail on screen; record the value in the constant's doc
 
 ## 7. Design system, docs, journey

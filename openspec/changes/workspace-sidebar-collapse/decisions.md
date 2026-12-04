@@ -39,3 +39,23 @@
 - decided:  Right to left: `≡ uze`, the index hint (not full only), the restart, then a plugin's items.
 - rejected: The hint left of the restart: the one thing in the bar that is news should stay nearest the door.
 - blast:    `render/bar.rs`.
+
+## D5 — The rail keeps the agent in front inside its window by overriding the wheel
+
+- status:   pending
+- task:     6.2
+- commit:
+- trigger:  "Scrolls and keeps the agent in front in view" admits a rail the wheel has moved away from the agent in front.
+- decided:  The window is the wheel's offset (`tree_scroll`, shared with the full tree), moved the least that includes the agent in front. The wheel still scrolls among positions that include it.
+- rejected: A remembered "follow" flag that releases the window to the wheel until the agent changes: state for a rail that rarely overflows.
+- blast:    `render/rail.rs`.
+
+## D6 — A wide initial takes the glyph's separating column
+
+- status:   pending
+- task:     6.1
+- commit:
+- trigger:  The rail has four columns: a gutter, the status glyph with the space that parts it from a name, and one column left for the initial. A two-cell initial has none.
+- decided:  The glyph's trailing space is dropped for a wide initial, so the character is drawn whole.
+- rejected: Cutting a wide initial to its first narrow character, which has none, or drawing half of it.
+- blast:    `render/rail.rs::draw_agent`.

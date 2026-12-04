@@ -18,6 +18,7 @@ mod declared;
 mod overrides;
 mod pane;
 mod popups;
+mod rail;
 mod recent;
 mod sidebar;
 mod space_overview;
@@ -30,6 +31,7 @@ use declared::*;
 use overrides::*;
 pub(super) use pane::*;
 pub(super) use popups::*;
+use rail::{render_rail, render_rail_tip};
 use recent::*;
 pub(super) use sidebar::*;
 use space_overview::*;
@@ -359,8 +361,13 @@ pub(super) fn render(
 ) {
     widget::root(frame, frame.area());
     let layout = compute_layout(frame.area(), model.sidebar_width, model.reserved());
-    if model.sidebar_form() != crate::ui::SidebarForm::Hidden {
+    let form = model.sidebar_form();
+    if form == crate::ui::SidebarForm::Rail {
+        render_rail(frame, layout.sidebar, model, identities, hits, metrics);
+    } else if form == crate::ui::SidebarForm::Full {
         render_sidebar(frame, layout.sidebar, model, identities, hits, metrics);
+    }
+    if form != crate::ui::SidebarForm::Hidden {
         // The sidebar's own hairline right border doubles as a drag handle —
         // it sits just past `inner` (which `render_sidebar` never draws into),
         // so this can't collide with any row hit pushed there.
@@ -591,6 +598,9 @@ pub(super) fn render(
     // narrow and leaves on its own, so the corner it takes from a dialog
     // costs less than a message nobody can read or put away.
     render_toasts(frame, layout.pane, model, hits);
+    if form == crate::ui::SidebarForm::Rail {
+        render_rail_tip(frame, layout.sidebar, model, identities, hits);
+    }
 }
 
 /// The open extension, drawn where the pane is — a third kind of thing

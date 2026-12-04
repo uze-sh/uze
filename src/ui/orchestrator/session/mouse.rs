@@ -639,13 +639,20 @@ impl Attach<'_> {
                 self.model.drag_dock_edge(room, mouse.column, mouse.row);
             }
             _ if self.model.dragging_sidebar => {
-                let new_width = crate::ui::clamp_sidebar_width(
-                    mouse.column.saturating_sub(layout.sidebar.x),
-                    size.width,
-                );
-                if self.model.sidebar_width != Some(new_width) {
-                    self.model.sidebar_width = Some(new_width);
+                let column = mouse.column.saturating_sub(layout.sidebar.x);
+                // Past the snap column the sidebar is a rail and its full
+                // width is left as it was, so dragging back out restores it.
+                let rail = column < crate::ui::SNAP_COLUMNS;
+                if self.model.sidebar_rail != rail {
+                    self.model.sidebar_rail = rail;
                     self.model.dirty = true;
+                }
+                if !rail {
+                    let new_width = crate::ui::clamp_sidebar_width(column, size.width);
+                    if self.model.sidebar_width != Some(new_width) {
+                        self.model.sidebar_width = Some(new_width);
+                        self.model.dirty = true;
+                    }
                 }
             }
             _ if self.model.dragging_space.is_some() => {

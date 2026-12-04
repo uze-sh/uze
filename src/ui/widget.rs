@@ -110,6 +110,7 @@ pub(crate) mod segmented;
 pub(crate) mod surface;
 pub(crate) mod tabs;
 pub(crate) mod text;
+pub(crate) mod tip;
 pub(crate) mod toast;
 
 pub(crate) use button::{Align, Button, button_row};

@@ -406,3 +406,200 @@ fn the_bar_offers_the_index_while_the_sidebar_is_not_full_and_a_click_opens_it()
 fn driven_full(home: &UzeHome) -> Driven<'_> {
     driven(two_agent_session("/repo", "/repo"), home)
 }
+
+// --- The rail -------------------------------------------------------------
+
+fn railed(mut model: WorkspaceModel) -> WorkspaceModel {
+    model.sidebar_rail = true;
+    model
+}
+
+/// The rail's columns of each row, the divider excluded.
+fn rail_rows(model: &mut WorkspaceModel) -> Vec<String> {
+    frame_rows(model)
+        .into_iter()
+        .map(|row| row.chars().take(RAIL_WIDTH as usize - 1).collect())
+        .collect()
+}
+
+fn with_second_space(model: &mut WorkspaceModel, label: &str, agent: bool) {
+    let session = model.session.as_mut().unwrap();
+    session.create_space(Some(label.into()), "/tmp/second".into(), 80, 24);
+    let tab = session
+        .workspace
+        .spaces
+        .last_mut()
+        .unwrap()
+        .tabs
+        .last_mut()
+        .unwrap();
+    tab.label = label.into();
+    if agent {
+        tab.pane.process = "agent".into();
+    }
+}
+
+#[test]
+fn the_rail_draws_one_row_per_agent_with_its_initial() {
+    let mut model = railed(two_agent_session("/repo", "/repo"));
+    let rows = rail_rows(&mut model);
+
+    assert!(
+        rows[0].contains(&theme::glyph(Symbol::SidebarHide)),
+        "{rows:?}"
+    );
+    assert!(rows[2].contains('A'), "the first agent: {rows:?}");
+    assert!(rows[3].contains('S'), "the second agent: {rows:?}");
+    assert!(rows[4].trim().is_empty(), "nothing else: {rows:?}");
+}
+
+#[test]
+fn a_rule_stands_between_one_spaces_agents_and_the_next() {
+    let mut model = railed(two_agent_session("/repo", "/repo"));
+    with_second_space(&mut model, "Zed", true);
+    let rows = rail_rows(&mut model);
+    let rule = theme::glyph(Symbol::TreeDivider);
+
+    assert!(rows[4].contains(&rule), "between the spaces: {rows:?}");
+    assert!(rows[5].contains('Z'), "the next space's agent: {rows:?}");
+}
+
+#[test]
+fn a_space_with_no_agent_is_not_listed_and_a_fold_does_not_apply() {
+    let mut model = railed(two_agent_session("/repo", "/repo"));
+    with_second_space(&mut model, "Shell", false);
+    let first = model.session.as_ref().unwrap().workspace.spaces[0].id;
+    model.collapsed_spaces.insert(first.0);
+    let rows = rail_rows(&mut model);
+
+    assert!(
+        rows[2].contains('A') && rows[3].contains('S'),
+        "a folded space is listed: {rows:?}"
+    );
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.contains(&theme::glyph(Symbol::TreeDivider))
+                && !row.trim_start().starts_with(' ')
+                && row
+                    .trim()
+                    .chars()
+                    .all(|c| c.to_string() == theme::glyph(Symbol::TreeDivider))
+                && rows.iter().position(|r| r == row) != Some(1)),
+        "an empty space adds no rule: {rows:?}"
+    );
+}
+
+#[test]
+fn a_wide_initial_is_drawn_whole() {
+    let mut model = railed(two_agent_session("/repo", "/repo"));
+    model.session.as_mut().unwrap().workspace.spaces[0].tabs[0].label = "界面".into();
+    let rows = rail_rows(&mut model);
+    assert!(
+        rows[2].contains('界') && !rows[2].contains('面'),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn the_rail_scrolls_to_keep_the_agent_in_front_in_view() {
+    let mut model = railed(two_agent_session("/repo", "/repo"));
+    let space = &mut model.session.as_mut().unwrap().workspace.spaces[0];
+    for n in 3..=40u32 {
+        let mut tab = space.tabs[1].clone();
+        tab.id = super::TabId(n.into());
+        tab.label = format!("Agent {n}");
+        tab.pane.id = uze_terminal::PaneId(n.into());
+        space.tabs.push(tab);
+    }
+    space.selected_tab = super::TabId(40);
+
+    full_frame(&mut model);
+    let on_the_rail = |model: &WorkspaceModel, tab: u32| {
+        model.hits.iter().any(|(rect, hit)| {
+            *hit == WorkspaceHit::SelectTab(super::TabId(tab.into())) && rect.x < RAIL_WIDTH
+        })
+    };
+    assert!(
+        on_the_rail(&model, 40),
+        "the agent in front is on a row of the rail"
+    );
+    assert!(!on_the_rail(&model, 3), "the rows above it scrolled away");
+}
+
+#[test]
+fn the_tip_names_the_agent_its_space_and_stands_beside_its_row() {
+    let mut model = railed(two_agent_session("/repo", "/repo"));
+    model.hovered = Some(WorkspaceHit::SelectTab(super::TabId(2)));
+    let rows = frame_rows(&mut model);
+    let space = model
+        .session
+        .as_ref()
+        .unwrap()
+        .selected_space()
+        .label
+        .clone();
+
+    let at = rows
+        .iter()
+        .position(|row| row.contains("Second · "))
+        .expect("a tip");
+    assert_eq!(at, 3, "on the hovered row");
+    let tip = rows[at][..rows[at].find("Second").unwrap()].chars().count();
+    assert_eq!(
+        tip as u16,
+        RAIL_WIDTH + 1,
+        "beside the rail, past its divider and one of air"
+    );
+    assert!(rows[at].contains(&space), "{:?}", rows[at]);
+
+    full_frame(&mut model);
+    let with_tip = model.hits.len();
+    model.hovered = None;
+    full_frame(&mut model);
+    assert_eq!(
+        model.hits.len(),
+        with_tip,
+        "a tip registers no hit of its own"
+    );
+    assert!(
+        !frame_rows(&mut model)
+            .iter()
+            .any(|row| row.contains("Second · ")),
+        "gone with the pointer"
+    );
+}
+
+#[test]
+fn dragging_the_divider_snaps_to_the_rail_and_back_to_the_width_it_had() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-snap"));
+    let mut model = two_agent_session("/repo", "/repo");
+    model.sidebar_width = Some(36);
+    let mut driven = driven(model, &home);
+    driven.frame();
+    let handle = driven.hit(|hit| matches!(hit, WorkspaceHit::ResizeSidebar));
+    driven.press(handle.x, handle.y);
+
+    driven.mouse(
+        8,
+        5,
+        crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left),
+    );
+    assert!(
+        driven.attach.model.sidebar_rail,
+        "left of the snap column it is the rail"
+    );
+    assert_eq!(
+        driven.attach.model.sidebar_width,
+        Some(36),
+        "the full width is left alone"
+    );
+
+    driven.mouse(
+        30,
+        5,
+        crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left),
+    );
+    assert!(!driven.attach.model.sidebar_rail);
+    assert_eq!(driven.attach.model.sidebar_width, Some(30));
+}

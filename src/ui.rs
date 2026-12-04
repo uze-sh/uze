@@ -394,6 +394,12 @@ impl SidebarForm {
     }
 }
 
+/// The column the divider is dragged past for the sidebar to become the
+/// rail, and back past for it to be full again. Between the two there is no
+/// width: a sidebar is the rail or at least [`MIN_SIDEBAR_WIDTH`], since a
+/// row of the full column needs its cwd and its alias on one line.
+pub(crate) const SNAP_COLUMNS: u16 = 16;
+
 /// The columns of the rail: four of content and the divider.
 pub(crate) const RAIL_WIDTH: u16 = 5;
 
