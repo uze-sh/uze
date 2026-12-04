@@ -77,7 +77,7 @@ pub(crate) enum Mood {
     Resting,
     /// Working: the eyes go from side to side.
     Working,
-    /// Finished while nobody looked: green eyes, opening and closing until
+    /// Finished while nobody looked: eyes opening and closing until
     /// somebody does.
     Glad,
     /// A quiet agent the operator is not on: the colour held back.
@@ -159,20 +159,23 @@ impl Avatar {
         [line(0), line(1)]
     }
 
+    /// The body, and the eyes in the ink that reads on it: a pastel body
+    /// swallows a cream eye, and the selected agent wears the brightest
+    /// body there is.
     fn inks(&self) -> (Color, Color) {
-        match self.mood {
-            // The whole creature under the one veil: dim eyes on a veiled
-            // body were the same grey as it, and an eyeless blob is no
-            // creature at all.
-            Mood::Asleep => (
-                theme::scrimmed_by(theme::color(self.hue), Token::TextPrimary, ASLEEP),
-                theme::scrimmed_by(theme::color(Token::TextPrimary), Token::TextPrimary, ASLEEP),
-            ),
-            Mood::Glad => (theme::color(self.hue), theme::color(Token::StateSuccess)),
-            Mood::Resting | Mood::Working => {
-                (theme::color(self.hue), theme::color(Token::TextPrimary))
-            }
-        }
+        let body = match self.mood {
+            Mood::Asleep => theme::scrimmed_by(theme::color(self.hue), Token::TextPrimary, ASLEEP),
+            Mood::Glad | Mood::Resting | Mood::Working => theme::color(self.hue),
+        };
+        // `ink_on` answers a dark body with the brightest text, which is
+        // the sidebar's one bright ink and never a creature's.
+        let ink = theme::ink_on(body);
+        let eyes = if ink == theme::color(Token::TextBright) {
+            theme::color(Token::TextPrimary)
+        } else {
+            ink
+        };
+        (body, eyes)
     }
 
     fn pixels(&self) -> [[Pixel; WIDTH]; HEIGHT] {

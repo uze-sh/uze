@@ -838,10 +838,12 @@ operator rather than assume.
   thin detached bars and no eyes. Its id
   picks the hue (the theme's bright ANSI colours) and the shape, and its
   eyes follow the dot's four states: from side to side while it works,
-  green and opening and closing once it finished unseen, open with an
+  opening and closing once it finished unseen, open with an
   occasional blink when selected, the whole creature, eyes included,
-  under one veil when idle (the eyes stay cream, never the body's grey).
-  Its eyes are never the sidebar's one bright ink (`text.bright`). The
+  under one veil when idle. The eyes take the ink that reads on the
+  body (`theme::ink_on`): a cream eye vanished on the selected agent's
+  pastel body. They are never the sidebar's one bright ink
+  (`text.bright`). The
   first row beside it is the name, the second the project and harness.
 - The animated star is the agents' alone. A shell running a program wears
   `Symbol::StatusRunning` (`▸`, still) in `state.success`, selected or
