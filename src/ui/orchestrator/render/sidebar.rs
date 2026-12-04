@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui::extension_view::{SECTION_AIR, SECTION_CHROME, SectionState};
+use crate::ui::widget::avatar;
 
 /// Whether `cwd` is outside any slot: no repository, no commit to branch
 /// from — or an agent that simply has not been isolated, standing in
@@ -827,6 +828,20 @@ impl AgentGroup {
 /// two-row item, so one measure serves them all, and the scroll bound,
 /// taken before the first row is drawn, can never disagree with the rows
 /// that follow.
+/// What a creature does for each thing its agent can be doing: the four
+/// states are the whole vocabulary, said by the eyes and the colour.
+pub(super) fn mood_of(status: AgentTabStatus) -> avatar::Mood {
+    match status {
+        AgentTabStatus::Working => avatar::Mood::Working,
+        AgentTabStatus::Completed => avatar::Mood::Glad,
+        AgentTabStatus::Selected => avatar::Mood::Resting,
+        AgentTabStatus::Idle => avatar::Mood::Asleep,
+    }
+}
+
+/// Columns a creature takes, and the space after it.
+const FACE_WIDTH: u16 = avatar::COLUMNS + 1;
+
 pub(super) fn agent_rows(agents: u16) -> u16 {
     (agents * 3).saturating_sub(1)
 }
@@ -995,6 +1010,13 @@ impl<'a> SidebarAgent<'a> {
             in_active_space: is_active_space,
             tick: model.tick,
         }
+    }
+
+    /// The agent's creature, as the two rows it stands in beside the name
+    /// and the caption: its id is who it is, and what it is doing is how
+    /// it moves.
+    pub(super) fn face(&self, ground: Color) -> [Vec<Span<'static>>; 2] {
+        avatar::Avatar::of(self.tab.id.0, mood_of(self.status), self.tick).rows(ground)
     }
 
     /// The row's label: the rename buffer being typed, or the tab's label
@@ -1235,13 +1257,11 @@ pub(super) fn draw_tree(
         }
         if let Some(label_rect) = label_slot.visible() {
             let [gutter_span, indent_span] = lead();
-            let indicator_span = Span::styled(
-                agent.status.glyph(agent.tick),
-                Style::default().fg(agent.status.color()),
-            );
+            let [face_top, _] = agent.face(surface.unwrap_or(Color::Reset));
             // Elided rather than run under the mark pinned to the right
             // edge, the way the branch beneath it is.
-            let taken = (gutter_span.width() + indent_span.width() + indicator_span.width()) as u16
+            let taken = (gutter_span.width() + indent_span.width()) as u16
+                + FACE_WIDTH
                 + caption
                     .task_mark
                     .as_ref()
@@ -1261,7 +1281,12 @@ pub(super) fn draw_tree(
             // own `SelectTab` hit below, since the click search takes the
             // first rect it lands in — a 1-column target inside a row-wide
             // one only ever wins by being found first.
-            let mut spans = vec![gutter_span, indent_span, indicator_span];
+            let mut spans = vec![gutter_span, indent_span];
+            spans.extend(face_top);
+            spans.push(Span::styled(
+                " ",
+                Style::default().bg(surface.unwrap_or(Color::Reset)),
+            ));
             spans.extend(label);
             if let Some((mark, hue)) = &caption.task_mark {
                 push_trailing_mark(&mut spans, hits, label_rect, mark, *hue);
@@ -1276,11 +1301,13 @@ pub(super) fn draw_tree(
         if let Some(detail_rect) = rows.slot(1).visible() {
             // Under the agent's name, past the indent and the status
             // column, in either kind.
-            let mut spans = vec![
-                space_gutter(is_active_space, lit),
-                branch.stem(),
-                Span::raw("  "),
-            ];
+            let [_, face_bottom] = agent.face(surface.unwrap_or(Color::Reset));
+            let mut spans = vec![space_gutter(is_active_space, lit), branch.stem()];
+            spans.extend(face_bottom);
+            spans.push(Span::styled(
+                " ",
+                Style::default().bg(surface.unwrap_or(Color::Reset)),
+            ));
             // Right-aligned under the task mark, with the same trailing
             // pad off the divider. The way back in, on the row itself:
             // "resume" puts the task this pane was running into a slot of
@@ -1828,6 +1855,22 @@ mod tests {
     /// row of air, so the timeline's
     /// header below does not sit against the last change; folded, its
     /// header alone.
+    #[test]
+    fn each_sidebar_state_gives_its_creature_its_own_mood() {
+        use crate::ui::widget::avatar::Mood;
+        let moods = [
+            AgentTabStatus::Idle,
+            AgentTabStatus::Selected,
+            AgentTabStatus::Working,
+            AgentTabStatus::Completed,
+        ]
+        .map(mood_of);
+        assert_eq!(
+            moods,
+            [Mood::Asleep, Mood::Resting, Mood::Working, Mood::Glad]
+        );
+    }
+
     #[test]
     fn a_spec_section_keeps_air_under_its_changes_while_open() {
         let summary = uze_extensions::spec::Summary {

@@ -719,6 +719,18 @@ pub(super) fn gutter_column(hits: &[(Rect, WorkspaceHit)]) -> u16 {
         .expect("a space header is drawn")
 }
 
+/// Whether `c` is one of the quadrant glyphs a creature is drawn with.
+pub(super) fn is_creature(c: char) -> bool {
+    "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c)
+}
+
+/// The column a row's creature starts in, if it wears one.
+pub(super) fn creature_column(row: &str) -> usize {
+    row.chars()
+        .position(is_creature)
+        .unwrap_or_else(|| panic!("no creature in {row:?}"))
+}
+
 pub(super) fn buffer_rows(buffer: &ratatui::buffer::Buffer) -> Vec<String> {
     (0..buffer.area.height)
         .map(|row| {

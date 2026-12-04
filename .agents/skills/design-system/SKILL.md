@@ -825,6 +825,15 @@ operator rather than assume.
 - The spinner is `Symbol::StatusWorking`, whose frames the theme declares
   (a small star pulsing, in the default theme); the CLI's is
   `progress::spinner`. Never hand-pick frames.
+- An agent in the sidebar's tree is a creature (`widget::avatar`), four
+  columns by two rows, standing where the status glyph used to: its id
+  picks the hue (the theme's bright ANSI colours) and the shape, and its
+  state is said by its eyes alone: looking from side to side while it
+  works, green and opening and closing once it finished unseen, open with
+  an occasional blink when selected, the colour held back when idle. No
+  second glyph stands beside it. It is wider than tall because the item
+  is two rows; the first row beside it is the name, the second the
+  project and harness.
 - The animated star is the agents' alone. A shell running a program wears
   `Symbol::StatusRunning` (`▸`, still) in `state.success`, selected or
   not: the runtime knows a shell runs something, not that it is producing
