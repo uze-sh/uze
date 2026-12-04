@@ -447,8 +447,7 @@ on "cancel" must not save first.
   agents: the sidebar's own tree in a card under the strip (the space as a
   header, its agents under it, and `+ space` at its foot), so choosing,
   renaming and creating are exactly the sidebar's. The menu floats and
-  moves nothing, lights the agent name under the pointer (bright and bold, which says
-  the row clicks), has one fixed width (the sidebar's widest) and one fixed height
+  moves nothing, has one fixed width (the sidebar's widest) and one fixed height
   whatever the tree holds (it never
   resizes as a space folds), is pointer-only and binds no key (Esc is the agent's), though walking
   the spaces or agents with their keys shows it and it closes 1.2 s after
@@ -461,6 +460,9 @@ on "cancel" must not save first.
   included: dropdowns, veil, agent pane. Both layers share one ground, so
   the veil only tells them apart and is much lighter than a modal's scrim. In the focused layout an error is a
   toast; the bar gains no hint of UZE's own, only the shortcuts declared.
+- An agent's name lights (text colour only, no weight) under the pointer in
+  the tree, in the sidebar and in the menu of agents alike, since one
+  component draws both: it is how a row says it can be clicked.
 - A plugin's list in a sidebar section reads as the sidebar's own rows: no
   ground on hover or selection, its text held back at rest and lit in its
   own hues under the pointer or once chosen, as the tasks section is.

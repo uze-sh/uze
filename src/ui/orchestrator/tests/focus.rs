@@ -842,7 +842,7 @@ fn a_menu_row_answers_over_an_open_surface() {
 }
 
 #[test]
-fn an_agent_name_lights_under_the_pointer_in_the_menu() {
+fn an_agent_name_lights_under_the_pointer_in_the_menu_and_the_sidebar() {
     let home = UzeHome::at(uze_testkit::temp::scratch("focus-hover"));
     let mut driven = driven(focused(), &home).on_a_roomy_terminal();
     open_menu(&mut driven);
@@ -867,4 +867,32 @@ fn an_agent_name_lights_under_the_pointer_in_the_menu() {
     let lit = frame_buffer_at(&mut driven.attach.model, area)[at].fg;
 
     assert_ne!(resting, lit, "the name under the pointer lights");
+}
+
+#[test]
+fn an_agent_name_lights_under_the_pointer_in_the_sidebar_too() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("sidebar-hover"));
+    let mut driven = driven_full(&home).on_a_roomy_terminal();
+    driven.frame();
+    let front = driven.attach.model.selected_tab();
+    let row = driven
+        .attach
+        .model
+        .hits
+        .iter()
+        .find_map(|(rect, hit)| {
+            matches!(hit, WorkspaceHit::SelectTab(tab) if Some(*tab) != front && rect.x < 30 && rect.y > 1)
+                .then_some(*rect)
+        })
+        .expect("another agent's row in the sidebar");
+    let area = driven.area;
+    let at = (row.x + 6, row.y);
+    let resting = frame_buffer_at(&mut driven.attach.model, area)[at].fg;
+
+    driven.mouse(at.0, at.1, crossterm::event::MouseEventKind::Moved);
+    driven.frame();
+    let area = driven.area;
+    let lit = frame_buffer_at(&mut driven.attach.model, area)[at].fg;
+
+    assert_ne!(resting, lit);
 }
