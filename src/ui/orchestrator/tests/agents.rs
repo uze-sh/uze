@@ -1146,29 +1146,36 @@ fn a_harness_by_hand_beside_an_agent_in_its_directory_answers_for_it() {
     assert_eq!(model.agent_id_in_front().as_deref(), Some("a1"));
 }
 
-/// A creature's half blocks paint their lower pixel with the cell's
-/// ground, and the row it stands in must leave that ground alone. Padded
-/// over with the row's own, every lower pixel was erased: the eyes went,
-/// and what was left was a stack of thin bars with gaps between them.
-///
-/// Every shape's second pixel row is body and eyes from edge to edge, so
-/// every cell of the creature's upper row has a ground that is not the
-/// row's.
+/// A creature's eyes are drawn over its body: the cells they stand in
+/// carry the body as their own ground, and the row the creature stands in
+/// must leave that ground alone. Padded over with the row's own, the body
+/// around every eye was erased, and what was left was a loose pair of dots
+/// in a creature with holes.
 #[test]
-fn a_creature_keeps_its_lower_pixels_on_its_row() {
+fn a_creature_keeps_its_own_ground_on_its_row() {
     let tree = three_spaces();
-    let Sidebar { buffer, rows, .. } = sidebar(&tree, &identities_fixture());
-    let drawn: Vec<u16> = (0..buffer.area.height)
-        .filter(|y| rows[*y as usize].contains('\u{2580}'))
-        .collect();
-    assert!(!drawn.is_empty(), "{rows:?}");
-    for pair in drawn.chunks(2) {
-        let y = pair[0];
+    let Sidebar {
+        buffer, rows, hits, ..
+    } = sidebar(&tree, &identities_fixture());
+    // An agent's item is two rows, both hits on its tab: the creature's
+    // eyes are on the first.
+    let mut items = std::collections::BTreeMap::new();
+    for (rect, hit) in &hits {
+        if let WorkspaceHit::SelectTab(tab) = hit {
+            items
+                .entry(tab.0)
+                .and_modify(|y: &mut u16| *y = (*y).min(rect.y))
+                .or_insert(rect.y);
+        }
+    }
+    assert!(!items.is_empty(), "{rows:?}");
+    for y in items.into_values() {
         let start = creature_column(&rows[y as usize]) as u16;
         let row_ground = buffer[(start - 1, y)].bg;
-        for x in start..start + FACE_COLUMNS - 1 {
+        let on_its_body = (start..start + FACE_COLUMNS - 1).any(|x| {
             let cell = &buffer[(x, y)];
-            assert_ne!(cell.bg, row_ground, "column {x} of row {y}: {rows:?}");
-        }
+            cell.symbol() != "\u{2588}" && cell.bg != row_ground
+        });
+        assert!(on_its_body, "row {y} has no eye on its body: {rows:?}");
     }
 }

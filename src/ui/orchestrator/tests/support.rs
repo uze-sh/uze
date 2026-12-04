@@ -723,12 +723,19 @@ pub(super) fn gutter_column(hits: &[(Rect, WorkspaceHit)]) -> u16 {
 /// dot and the name.
 pub(super) const FACE_COLUMNS: u16 = 6;
 
-/// Whether `c` is the half block a creature is drawn with.
+/// Whether `c` is one of the block glyphs a creature is composed from: the
+/// half blocks, the quadrants and the full block (U+2580 to U+259F; the
+/// shades in that range are no quadrant and no creature's).
 pub(super) fn is_creature(c: char) -> bool {
-    c == '\u{2580}'
+    matches!(
+        c,
+        '\u{2580}' | '\u{2584}' | '\u{2588}' | '\u{258C}' | '\u{2590}' | '\u{2596}'..='\u{259F}'
+    )
 }
 
-/// The column a row's creature starts in, if it wears one.
+/// The column a creature's top row starts in. Every shape fills both ends
+/// of that row (`widget::avatar`'s own tests say so), so its first block
+/// glyph is the creature's first column.
 pub(super) fn creature_column(row: &str) -> usize {
     row.chars()
         .position(is_creature)
