@@ -33,7 +33,7 @@
 - [x] 5.5 `toggle-sidebar` hides, and shows in the form it was hidden from with no peek
 - [x] 5.6 Recent with the form: opening it from a rail or hidden peeks the sidebar showing Recent; leaving it ends a peek Recent opened and no other; a press that ends a peek closes Recent; hiding closes Recent; `hand_recent_the_keys_or_not` handles width 0
 - [x] 5.7 Errors become toasts while the sidebar is not full; renaming an agent peeks for the edit and ends with it; the new-agent popup anchors beside the top bar's control (hidden) or the rail's first row (rail), not `Rect::default()`
-- [x] 5.8 While not full, the bar offers the action index as a `HintAction` left of `≡ uze`, with the chord when bound and the name alone when not (`affordances.rs` text for `OpenActionIndex` updated)
+- [x] 5.8 While not full, the bar offers the action index as a `HintAction` left of `≡ uze`, drawn as its name alone, never its chord (`affordances.rs` text for `OpenActionIndex` updated)
 - [x] 5.9 Tests: hide widens the pane; the control names the space and follows the agent; peek then choose hides again; click-away hides and the pane receives the click; a popup opened from the peek survives its own clicks and the peek ends on its choice; pressing the control or the divider ends the peek; `Esc` during a peek reaches the pane; pin from a hidden rail leaves full; restart during a peek starts hidden; the control survives a narrow strip and an open surface; the mark appears and clears and a finishing shell never raises it; Recent in each of the rules above; the bar hint's click equals its key
 
 ## 6. Rail

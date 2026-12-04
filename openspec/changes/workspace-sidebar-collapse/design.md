@@ -178,8 +178,8 @@ that changes place with the form).
   edit and ends the peek with it.
 - The action index, whose door is the first-steps header in the sidebar, is
   offered by a `HintAction` in the bar, left of `≡ uze`, while the sidebar is
-  not full: click equals key, with the chord from the keymap when it has one
-  and the action's name alone when not. Quit stays on its chord and in the index.
+  not full: click equals key, drawn as the action's name alone (no chord: the
+  bar is for clicking, and the index lists every chord). Quit stays on its chord and in the index.
 - The new-agent popup's anchor falls back to the top bar's control (hidden)
   or the rail's first row (rail) instead of `Rect::default()`.
 - Opening Recent from a rail or hidden peeks the sidebar showing Recent;

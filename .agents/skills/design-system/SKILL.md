@@ -431,7 +431,8 @@ on "cancel" must not save first.
   is the only place a plugin may stand: the doors to its views and
   drawers, the items it draws. A bundled extension may use both. The bar
   is always drawn, since UZE's own `≡ uze` stands at its right end (the
-  management modal's door, in every form of the sidebar); what a plugin
+  management modal's door, in every form of the sidebar, in the accent: the
+  one item of the bar that is not muted); what a plugin
   adds fills it, and a bundled item with nothing to say (the review's
   comments) still draws nothing in it, never an empty cell. A bundled
   drawer has no door; its item opens it. Items
@@ -451,7 +452,7 @@ on "cancel" must not save first.
   the row, over the pane, no hit of its own: the name, and under it the
   space at one end and the harness at the other); spaces are parted by a
   blank row, never a rule, and `«` stands over the initials' column. While it is not full the bar
-  offers the action index beside `≡ uze`, and an error is a toast.
+  offers the action index beside `≡ uze`, by its name and never its chord, and an error is a toast.
 - A plugin's list in a sidebar section reads as the sidebar's own rows: no
   ground on hover or selection, its text held back at rest and lit in its
   own hues under the pointer or once chosen, as the tasks section is.

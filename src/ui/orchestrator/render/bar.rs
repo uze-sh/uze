@@ -44,13 +44,18 @@ pub(super) fn render_bar(
     let door = format!("{} uze", theme::glyph(Symbol::Manage));
     let door_width = (Span::raw(door.as_str()).width() as u16).min(row.width);
     let door_rect = Rect::new(right_x.saturating_sub(door_width), row.y, door_width, 1);
+    // In the accent, so the way into everything UZE manages stands apart
+    // from the muted words beside it.
     let door_ink = match chip_state(model, WorkspaceHit::OpenManage) {
-        ChipState::Pressed => Token::TextBright,
-        ChipState::Hovered => Token::TextPrimary,
-        ChipState::Resting => Token::TextMuted,
+        ChipState::Pressed => theme::lifted_ink(theme::lifted(Token::Accent)),
+        ChipState::Hovered => theme::lifted(Token::Accent),
+        ChipState::Resting => theme::color(Token::Accent),
     };
     frame.render_widget(
-        Paragraph::new(Span::styled(door, theme::fg_bold(door_ink))),
+        Paragraph::new(Span::styled(
+            door,
+            Style::default().fg(door_ink).add_modifier(Modifier::BOLD),
+        )),
         door_rect,
     );
     hits.push((door_rect, WorkspaceHit::OpenManage));
@@ -58,20 +63,11 @@ pub(super) fn render_bar(
 
     // The action index's door is the first-steps header in the sidebar's
     // foot, which is not drawn while the sidebar is not full: the index is
-    // offered here instead, naming its chord when it has one.
+    // offered here instead, by its name. The chord is not drawn, since the
+    // bar is a place to click and the index itself lists every chord.
     if model.sidebar_form() != crate::ui::SidebarForm::Full {
         let action = uze_keys::Action::OpenActionIndex;
-        let label = match uze_keys::active().chord_for(
-            action,
-            &[uze_keys::Scope::Global, uze_keys::Scope::Workspace],
-        ) {
-            Some(chord) => format!(
-                "{} {}",
-                crate::ui::widget::hint::key_text(chord),
-                action.label().to_lowercase()
-            ),
-            None => action.label().to_lowercase(),
-        };
+        let label = action.label().to_lowercase();
         let width = (Span::raw(label.as_str()).width() as u16).min(right_x.saturating_sub(left_x));
         let rect = Rect::new(right_x.saturating_sub(width), row.y, width, 1);
         let ink = match chip_state(model, WorkspaceHit::HintAction(action)) {
