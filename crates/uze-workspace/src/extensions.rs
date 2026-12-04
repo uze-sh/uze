@@ -1,11 +1,11 @@
 //! The `[extensions]` section: which of the workspace's built-in
 //! extensions the operator switched off.
 //!
-//! Keyed by the extension's id, and only ever holding a `false` worth
-//! keeping: an extension ships switched on, so a machine that never chose
-//! has nothing written, and one that switched something back on has
-//! `true` beside it — the operator's text, left as they would expect to
-//! find it. What an extension *is* belongs to the client that draws it;
+//! Keyed by the extension's id, and only ever holding a value worth
+//! keeping: an extension ships switched on, bar [`OFF_BY_DEFAULT`], so a
+//! machine that never chose has nothing written, and one that switched
+//! something back on has `true` beside it — the operator's text, left as
+//! they would expect to find it. What an extension *is* belongs to the client that draws it;
 //! the domain holds the choice and nothing about what it switches.
 //!
 //! Machine-scoped, like the theme: which surfaces a person wants in their
@@ -28,13 +28,26 @@ use crate::{Result, config, home::UzeHome};
 
 const SECTION: &str = "extensions";
 
-/// The ids switched off. Anything but a boolean reads as switched on: an
-/// unrecognised value is not a reason to take a surface away.
+/// The built-ins that ship switched off until the operator switches them on.
+const OFF_BY_DEFAULT: &[&str] = &["architect"];
+
+/// The ids switched off: those the operator switched off, and those that
+/// ship off and were never switched on. Anything but a boolean reads as
+/// the extension's default: an unrecognised value is not a reason to take
+/// a surface away.
 pub fn disabled(home: &UzeHome) -> Result<BTreeSet<String>> {
-    Ok(config::bools(home, SECTION)?
-        .into_iter()
-        .filter_map(|(id, enabled)| (!enabled).then_some(id))
-        .collect())
+    let chosen = config::bools(home, SECTION)?;
+    let mut off: BTreeSet<String> = OFF_BY_DEFAULT
+        .iter()
+        .filter(|id| chosen.get(**id).copied() != Some(true))
+        .map(|id| (*id).to_owned())
+        .collect();
+    off.extend(
+        chosen
+            .into_iter()
+            .filter_map(|(id, enabled)| (!enabled).then_some(id)),
+    );
+    Ok(off)
 }
 
 pub fn set_enabled(home: &UzeHome, id: &str, enabled: bool) -> Result<()> {
@@ -52,21 +65,33 @@ mod tests {
     }
 
     #[test]
-    fn a_machine_that_never_chose_has_everything_on() {
+    fn a_machine_that_never_chose_has_only_the_default_off_ones_off() {
         let home = home("extensions-none");
-        assert!(disabled(&home).expect("readable").is_empty());
+        assert_eq!(
+            disabled(&home).expect("readable"),
+            BTreeSet::from(["architect".to_owned()])
+        );
     }
 
     #[test]
-    fn switching_off_and_back_on_round_trips() {
-        let home = home("extensions-round-trip");
+    fn a_default_off_extension_switched_on_stays_on() {
+        let home = home("extensions-default-off");
+        set_enabled(&home, "architect", true).expect("written");
+        assert!(disabled(&home).expect("readable").is_empty());
         set_enabled(&home, "architect", false).expect("written");
         assert_eq!(
             disabled(&home).expect("readable"),
             BTreeSet::from(["architect".to_owned()])
         );
-        set_enabled(&home, "architect", true).expect("written");
-        assert!(disabled(&home).expect("readable").is_empty());
+    }
+
+    #[test]
+    fn switching_off_and_back_on_round_trips() {
+        let home = home("extensions-round-trip");
+        set_enabled(&home, "spec", false).expect("written");
+        assert!(disabled(&home).expect("readable").contains("spec"));
+        set_enabled(&home, "spec", true).expect("written");
+        assert!(!disabled(&home).expect("readable").contains("spec"));
     }
 
     /// A declared extension is switched by its attribution, spaces, `·`
@@ -76,12 +101,9 @@ mod tests {
         let home = home("extensions-declared-key");
         let key = "gsd-band · gsd@market";
         set_enabled(&home, key, false).expect("written");
-        assert_eq!(
-            disabled(&home).expect("readable"),
-            BTreeSet::from([key.to_owned()])
-        );
+        assert!(disabled(&home).expect("readable").contains(key));
         set_enabled(&home, key, true).expect("written");
-        assert!(disabled(&home).expect("readable").is_empty());
+        assert!(!disabled(&home).expect("readable").contains(key));
     }
 
     #[test]
@@ -95,7 +117,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             disabled(&home).expect("readable"),
-            BTreeSet::from(["spec".to_owned()])
+            BTreeSet::from(["architect".to_owned(), "spec".to_owned()])
         );
     }
 }

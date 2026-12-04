@@ -75,7 +75,7 @@ mod tests {
         let root = uze_testkit::temp::scratch("extensions-switch");
         let app = UzeApplication::new(uze_core::UzeHome::at(root.join("uze")), Vec::new());
         let extensions = app.extensions();
-        assert!(extensions.disabled().unwrap().is_empty());
+        assert!(!extensions.disabled().unwrap().contains("focus"));
 
         extensions.set_enabled("focus", false).unwrap();
         assert_eq!(
@@ -84,10 +84,10 @@ mod tests {
                 .unwrap()
                 .into_iter()
                 .collect::<Vec<_>>(),
-            ["focus"]
+            ["architect", "focus"]
         );
         extensions.set_enabled("focus", true).unwrap();
-        assert!(extensions.disabled().unwrap().is_empty());
+        assert!(!extensions.disabled().unwrap().contains("focus"));
         let _ = std::fs::remove_dir_all(root);
     }
 }
