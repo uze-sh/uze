@@ -20,12 +20,10 @@ pub(in crate::ui::orchestrator) fn render_agent_menu(
     identities: &[AgentIdentity],
     hits: &mut Vec<(Rect, WorkspaceHit)>,
     metrics: &mut FrameMetrics,
-) {
-    let Some(session) = &model.session else {
-        return;
-    };
+) -> Option<Rect> {
+    let session = model.session.as_ref()?;
     if area.height <= FRAME_ROWS + FOOT_ROWS || area.width == 0 {
-        return;
+        return None;
     }
     // The layout sizes the card from the last frame's measure, which a menu
     // that has just opened does not have yet: it is drawn at what the tree
@@ -38,7 +36,7 @@ pub(in crate::ui::orchestrator) fn render_agent_menu(
     };
     let area = Rect::new(area.x, area.y, area.width, area.height.min(wanted));
     if area.height <= FRAME_ROWS + FOOT_ROWS {
-        return;
+        return None;
     }
     frame.render_widget(Clear, area);
     let inner = widget::Surface::card().render(frame, area);
@@ -49,7 +47,7 @@ pub(in crate::ui::orchestrator) fn render_agent_menu(
         render_recent(frame, model, &mut rows, hits, metrics);
         metrics.menu_rows = u16::MAX;
         hits.push((area, WorkspaceHit::AgentMenuSurface));
-        return;
+        return Some(area);
     }
 
     let rearranging = model.dragging_space.is_some_and(|dragging| dragging.armed);
@@ -92,4 +90,5 @@ pub(in crate::ui::orchestrator) fn render_agent_menu(
     // a blank row never reaches the pane behind it. Last, since the first
     // rect holding a press answers it.
     hits.push((area, WorkspaceHit::AgentMenuSurface));
+    Some(area)
 }

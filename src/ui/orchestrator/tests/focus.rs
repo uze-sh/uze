@@ -578,3 +578,20 @@ fn a_double_click_on_a_row_of_the_menu_renames_it() {
         "in the menu, where it is drawn"
     );
 }
+
+#[test]
+fn the_menu_recedes_under_what_hangs_off_it() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("focus-scrim"));
+    let mut driven = driven(focused(), &home).on_a_roomy_terminal();
+    open_menu(&mut driven);
+    let area = driven.area;
+    let foot = hit_of(&driven, WorkspaceHit::NewSpace);
+    let before = frame_buffer_at(&mut driven.attach.model, area)[(foot.x + 2, foot.y)].fg;
+
+    let new = hit_of(&driven, WorkspaceHit::NewAgentMenu);
+    driven.press(new.x, new.y);
+    driven.frame();
+    let after = frame_buffer_at(&mut driven.attach.model, area)[(foot.x + 2, foot.y)].fg;
+
+    assert_ne!(before, after, "the card is pushed back behind the popup");
+}

@@ -476,7 +476,7 @@ pub(super) fn render(
     // holding a press is the one that answers it.
     if form == crate::ui::SidebarForm::Focus && model.menu_open {
         let mut menu_hits = Vec::new();
-        render_agent_menu(
+        let card = render_agent_menu(
             frame,
             layout.sidebar,
             model,
@@ -485,6 +485,16 @@ pub(super) fn render(
             metrics,
         );
         hits.splice(0..0, menu_hits);
+        // What hangs off a row of the menu is drawn over it, and the card
+        // recedes under it: the agents are the thing being asked about, not
+        // the thing being answered.
+        if let Some(card) = card
+            && (model.directory_step.is_some()
+                || model.agent_picker.is_some()
+                || model.context_menu.is_some())
+        {
+            crate::ui::widget::scrim::render(frame, card);
+        }
     }
     // Drawn last so it sits on top of the pane — same ordering the
     // management modal's dialogs use in its own `render`. Anchored to

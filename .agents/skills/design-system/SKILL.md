@@ -449,7 +449,9 @@ on "cancel" must not save first.
   renaming and creating are exactly the sidebar's. The menu floats and
   moves nothing, is pointer-only and binds no key (Esc is the agent's), is
   never remembered, closes on choosing another agent and on any press the
-  workspace answers outside it. Neither layout offers anything the other
+  workspace answers outside it. What hangs off a row of it (the new-agent
+  popup, a context menu) is drawn over it and the card recedes under it,
+  as under a modal, so the agents read as what is being asked about. Neither layout offers anything the other
   does not reach: in the focused layout the bar offers the action index
   beside `≡ uze`, by its name and never its chord, and an error is a
   toast.
