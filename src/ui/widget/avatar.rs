@@ -7,7 +7,10 @@
 //! a whole cell: the silhouette is composed from the block glyphs rather than
 //! cut from the cells. Each agent is one creature for good: its id picks the
 //! hue and the shape, so the same agent is always recognised, and what it is
-//! doing is said by its face and what it gets up to ([`story`]).
+//! doing is said by its face and what it gets up to: the pose the `avatars`
+//! extension answers for the beat (`uze_extensions::avatars::story`). This
+//! module is the host's renderer of that pose, and draws only while the
+//! extension is switched on.
 //!
 //! A cell can hold only two colours, and a creature has three kinds of
 //! pixel. Every [`Shape`] therefore keeps its silhouette cuts out of the
@@ -25,12 +28,8 @@ use uze_theme::Token;
 
 use crate::ui::theme;
 
-mod story;
-
-#[cfg(test)]
-pub(crate) use story::GREETING_TICKS;
-use story::{Eye, Face, Gaze, Mouth, Pose};
-pub(crate) use story::{Greeted, greeting_ticks};
+use uze_extensions::avatars::{Eye, Face, Gaze, Mouth, Pose, pose_at};
+pub(crate) use uze_extensions::avatars::{Greeted, Mood};
 
 /// Pixels across, two to a terminal column.
 const WIDTH: usize = 10;
@@ -120,22 +119,6 @@ const FACE_DOT_ROWS: usize = 4;
 /// The braille face as dots, by row and column.
 type FaceDots = [[bool; FACE_DOT_COLUMNS]; FACE_DOT_ROWS];
 
-/// What the creature is doing, which is what its agent is doing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mood {
-    /// The agent the operator is on, with nothing in flight: still, eyes
-    /// open, except for the greeting it gives when it is selected.
-    Resting,
-    /// Working: busy, and now and then up to something (see [`story`]).
-    Working,
-    /// Finished while nobody looked: hopping and calling for attention
-    /// until somebody does.
-    Glad,
-    /// A quiet agent the operator is not on: eyes shut, the colour held
-    /// back.
-    Asleep,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pixel {
     Ground,
@@ -172,7 +155,7 @@ impl Avatar {
             shape,
             hue,
             mood,
-            pose: story::pose_at(seed, mood, tick, greeted),
+            pose: pose_at(seed, mood, tick, greeted),
         }
     }
 
@@ -440,6 +423,7 @@ fn cell(block: [Pixel; 4], body: Color, eyes: Color, ground: Color) -> Span<'sta
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uze_extensions::avatars::greeting_ticks;
 
     fn drawn(avatar: &Avatar) -> String {
         avatar
@@ -498,7 +482,7 @@ mod tests {
     #[test]
     fn every_shape_keeps_its_eyes_in_every_pose() {
         for shape in Shape::ALL {
-            for pose in story::every_pose() {
+            for pose in uze_extensions::avatars::every_pose() {
                 let mut avatar = Avatar::of(0, Mood::Working, 0, None);
                 avatar.shape = shape;
                 avatar.pose = pose;
@@ -546,7 +530,7 @@ mod tests {
     /// crouches, and every dot it asks for lies inside the face block.
     #[test]
     fn every_braille_pose_fits_its_face() {
-        for pose in story::every_pose() {
+        for pose in uze_extensions::avatars::every_pose() {
             let Face::Dots(mouth) = pose.face else {
                 continue;
             };
@@ -575,7 +559,7 @@ mod tests {
     #[test]
     fn braille_is_drawn_only_over_the_face() {
         for shape in Shape::ALL {
-            for pose in story::every_pose() {
+            for pose in uze_extensions::avatars::every_pose() {
                 let mut avatar = Avatar::of(0, Mood::Working, 0, None);
                 avatar.shape = shape;
                 avatar.pose = pose;

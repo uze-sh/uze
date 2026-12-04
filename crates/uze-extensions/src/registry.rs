@@ -7,7 +7,7 @@
 //! means one module under `crates/uze-extensions/src/` and one entry in
 //! `builtin` — nothing else in the product needs to know it exists.
 
-use crate::{architect, code, review, spec};
+use crate::{architect, avatars, code, review, spec};
 
 /// Catalog metadata for one built-in extension — what the Extensions
 /// screen renders. Built-ins are compiled into the binary (no loading or
@@ -57,6 +57,7 @@ impl ExtensionRegistry {
                 code::CATALOG,
                 architect::CATALOG,
                 spec::CATALOG,
+                avatars::CATALOG,
             ],
         }
     }
@@ -116,6 +117,18 @@ mod tests {
             .map(|decl| decl.name)
             .collect();
         assert_eq!(names, [crate::review::MARK_VIEWED_AUTOMATICALLY]);
+    }
+
+    /// The creatures are a built-in like the others: listed, described,
+    /// and switched by the same id the sidebar asks about.
+    #[test]
+    fn the_avatars_are_listed_with_what_they_do() {
+        let registry = ExtensionRegistry::builtin();
+        let avatars = registry.get("avatars").expect("the avatars ship");
+        assert_eq!(avatars.name, "Avatars");
+        assert!(avatars.description.contains("animated creature"));
+        assert!(avatars.preferences().is_empty());
+        assert_eq!(registry.ids().last(), Some(&"avatars"));
     }
 
     #[test]

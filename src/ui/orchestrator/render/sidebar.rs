@@ -871,6 +871,8 @@ pub(super) struct SidebarAgent<'a> {
     /// Ticks since this agent became the selected one, while its creature
     /// is still greeting.
     pub(super) greeted: Option<avatar::Greeted>,
+    /// Whether the row draws its creature: the `avatars` extension is on.
+    pub(super) creature: bool,
 }
 
 /// The project `tab`'s agent works in, once it is known. Every row names
@@ -1013,15 +1015,41 @@ impl<'a> SidebarAgent<'a> {
             in_active_space: is_active_space,
             tick: model.tick,
             greeted: model.greeting_of(tab.id),
+            creature: model.draws_creatures(),
         }
     }
 
     /// The agent's creature, as the two rows it stands in beside the name
-    /// and the caption: its id is who it is, and what it is doing is how
-    /// it moves.
+    /// and the caption, each followed by the space before the text: its
+    /// id is who it is, and what it is doing is how it moves. Empty rows
+    /// while the creatures are off, which leaves the row as it was before
+    /// them.
     pub(super) fn face(&self, ground: Color) -> [Vec<Span<'static>>; 2] {
+        if !self.creature {
+            return [Vec::new(), Vec::new()];
+        }
         avatar::Avatar::of(self.tab.id.0, mood_of(self.status), self.tick, self.greeted)
             .rows(ground)
+            .map(|mut cells| {
+                cells.push(Span::styled(" ", Style::default().bg(ground)));
+                cells
+            })
+    }
+
+    /// Columns [`Self::face`] takes.
+    fn face_width(&self) -> u16 {
+        if self.creature { FACE_WIDTH } else { 0 }
+    }
+
+    /// Pads a row of this agent to `width` on `ground`. A creature's cells
+    /// carry their own ground, which the row must keep (`row::pad_under`);
+    /// without one the row is padded as it always was.
+    fn pad(&self, spans: &mut Vec<Span<'_>>, width: u16, ground: Color) {
+        if self.creature {
+            row::pad_under(spans, width, ground);
+        } else {
+            row::pad_to(spans, width, ground);
+        }
     }
 
     /// The row's label: the rename buffer being typed, or the tab's label
@@ -1270,7 +1298,7 @@ pub(super) fn draw_tree(
             // Elided rather than run under the mark pinned to the right
             // edge, the way the branch beneath it is.
             let taken = (gutter_span.width() + indent_span.width() + indicator_span.width()) as u16
-                + FACE_WIDTH
+                + agent.face_width()
                 + caption
                     .task_mark
                     .as_ref()
@@ -1292,16 +1320,12 @@ pub(super) fn draw_tree(
             // one only ever wins by being found first.
             let mut spans = vec![gutter_span, indent_span, indicator_span];
             spans.extend(face_top);
-            spans.push(Span::styled(
-                " ",
-                Style::default().bg(surface.unwrap_or(Color::Reset)),
-            ));
             spans.extend(label);
             if let Some((mark, hue)) = &caption.task_mark {
                 push_trailing_mark(&mut spans, hits, label_rect, mark, *hue);
             }
             if let Some(surface) = surface {
-                row::pad_under(&mut spans, label_rect.width, surface);
+                agent.pad(&mut spans, label_rect.width, surface);
             }
             frame.render_widget(Paragraph::new(Line::from(spans)), label_rect);
             hits.push((label_rect, WorkspaceHit::SelectTab(tab.id)));
@@ -1317,10 +1341,6 @@ pub(super) fn draw_tree(
                 Span::raw("  "),
             ];
             spans.extend(face_bottom);
-            spans.push(Span::styled(
-                " ",
-                Style::default().bg(surface.unwrap_or(Color::Reset)),
-            ));
             // Right-aligned under the task mark, with the same trailing
             // pad off the divider. The way back in, on the row itself:
             // "resume" puts the task this pane was running into a slot of
@@ -1420,7 +1440,7 @@ pub(super) fn draw_tree(
                 spans.push(Span::raw(" ".repeat(TRAILING_PAD as usize)));
             }
             if let Some(surface) = surface {
-                row::pad_under(&mut spans, detail_rect.width, surface);
+                agent.pad(&mut spans, detail_rect.width, surface);
             }
             frame.render_widget(Paragraph::new(Line::from(spans)), detail_rect);
             // The label and its dim branch/cwd caption read as one tree

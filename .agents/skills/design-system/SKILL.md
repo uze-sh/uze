@@ -825,6 +825,18 @@ operator rather than assume.
 - The spinner is `Symbol::StatusWorking`, whose frames the theme declares
   (a small star pulsing, in the default theme); the CLI's is
   `progress::spinner`. Never hand-pick frames.
+- The creatures are the `avatars` built-in extension, on by default and
+  switched like any built-in (the Extensions screen, `uze config
+  extension avatars off`, `[extensions] avatars = false`). What a
+  creature does (its poses, stories and greetings, a pure function of
+  seed, mood and tick) is the extension's, in
+  `uze_extensions::avatars::story`; how it looks is the host's renderer,
+  `widget::avatar`. Switched off, an agent row is exactly the row before
+  the creatures: the status dot, then the name and the caption in their
+  old columns, padded with `row::pad_to`, and no clock turning for a
+  greeting or an unseen completion, whose status dot says it still. The
+  switch is live: a greeting in flight ends with it, and switching back
+  on greets nobody for a selection already made.
 - An agent in the sidebar's tree is a creature (`widget::avatar`), five
   columns by two rows, standing between the tree's status dot and the
   agent's name: the tree's own columns (gutter, branch, dot) are exactly
@@ -851,7 +863,7 @@ operator rather than assume.
   mint body. A missing eye can also be a blink frozen shut, so a test
   holds the contrast on every body. Brows share the eye colour; a blush
   flushes the whole body toward a pink (`theme::leaned`).
-- The creature's face has two styles (`story::Face`). The quadrant face
+- The creature's face has two styles (`avatars::Face`). The quadrant face
   (`Face::Blocks`) is THE look and the default. Now and then an
   expressive beat that stays legible in dots (the tantrum's blush, the
   hop's beam, a wink, a stare, a smiling greeting) shows a braille face

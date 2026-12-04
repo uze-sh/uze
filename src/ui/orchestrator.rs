@@ -12,7 +12,7 @@ use crate::ui::root_picker::RootPicker;
 use crate::ui::selection::{self, Selection};
 use crate::ui::theme::{self, Symbol, Token};
 use crate::ui::widget::ToastKind;
-use crate::ui::widget::{action_index, avatar, text};
+use crate::ui::widget::{action_index, text};
 use crossterm::event::{
     self, Event, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -38,6 +38,7 @@ use uze_application::{
     WorkStateView,
 };
 use uze_application::{Result, UzeError, UzeHome};
+use uze_extensions::avatars;
 use uze_extensions::{
     ExtensionHit, architect, code, review, spec,
     view::{ScrollDirection, ViewHit},
@@ -1349,18 +1350,20 @@ fn is_incremental_repaint(damage: &PaneDamage) -> bool {
     !damage.changed.is_empty() && damage.changed.len() < grid
 }
 
-/// Whether an agent finished while nobody looked: its creature's eyes
-/// open and close until somebody opens it, so the clock turns for it.
 /// Whether a creature is still greeting the operator for being selected.
 fn workspace_has_a_greeting(model: &WorkspaceModel) -> bool {
     model.greeting_under_way().is_some()
 }
 
+/// Whether an agent finished while nobody looked and its creature is
+/// drawn: its eyes open and close until somebody opens it, so the clock
+/// turns for it. Without the creatures the status dot says it, still.
 fn workspace_has_unseen_completion(model: &WorkspaceModel, identities: &[AgentIdentity]) -> bool {
-    model.tabs().any(|tab| {
-        agent_identity_for_tab(identities, tab).is_some()
-            && model.remembered.completed_panes.contains(&tab.pane.id)
-    })
+    model.draws_creatures()
+        && model.tabs().any(|tab| {
+            agent_identity_for_tab(identities, tab).is_some()
+                && model.remembered.completed_panes.contains(&tab.pane.id)
+        })
 }
 
 fn workspace_has_active_agent_operation(
@@ -1931,6 +1934,19 @@ struct Greeting {
     serial: u64,
 }
 
+impl Greeting {
+    /// `tab` noted as the agent in front with its greeting already over:
+    /// what a selection made while the creatures are off leaves, so that
+    /// switching them on later greets nobody for a selection long made.
+    fn over(tab: TabId, tick: usize, serial: u64) -> Self {
+        Self {
+            tab,
+            since: tick.wrapping_sub(avatars::GREETING_TICKS),
+            serial,
+        }
+    }
+}
+
 #[derive(Default)]
 struct WorkspaceModel {
     /// What this client resolved on its own and keeps across attaches
@@ -1943,7 +1959,7 @@ struct WorkspaceModel {
     tick: usize,
     /// The agent last made the selected one, and the tick it was: its
     /// creature greets the operator for as long as that greeting lasts
-    /// (at most `avatar::GREETING_TICKS`) from then, and the activity
+    /// (at most `avatars::GREETING_TICKS`) from then, and the activity
     /// clock turns that long for it.
     greeting: Option<Greeting>,
     /// Greetings given so far: each one's serial, so no two selections
@@ -2851,28 +2867,52 @@ impl WorkspaceModel {
     }
     /// Starts a greeting when the agent in front changes: the one place
     /// a selection lands, whoever asked for it.
+    /// With the creatures off the selection is still noted, its greeting
+    /// spent, so nobody is greeted when they come back on.
     fn note_greeting(&mut self, identities: &[AgentIdentity]) {
         let Some(current) = context_agent(self, identities) else {
             return;
         };
-        if self.greeting.is_none_or(|greeting| greeting.tab != current) {
+        if self
+            .greeting
+            .is_some_and(|greeting| greeting.tab == current)
+        {
+            return;
+        }
+        self.greeting = Some(if self.draws_creatures() {
             self.greetings = self.greetings.wrapping_add(1);
-            self.greeting = Some(Greeting {
+            Greeting {
                 tab: current,
                 since: self.tick,
                 serial: self.greetings,
-            });
+            }
+        } else {
+            Greeting::over(current, self.tick, self.greetings)
+        });
+    }
+
+    /// Ends the greeting in flight, as the creatures are switched off: it
+    /// must not keep the clock turning, nor resume if they come back.
+    fn end_greeting(&mut self) {
+        if let Some(greeting) = self.greeting {
+            self.greeting = Some(Greeting::over(greeting.tab, self.tick, greeting.serial));
         }
     }
 
+    /// Whether the agent rows draw their creatures: the `avatars`
+    /// extension is switched on.
+    pub(super) fn draws_creatures(&self) -> bool {
+        self.offers_extension(avatars::CATALOG.id)
+    }
+
     /// The greeting in progress, while it lasts, as its creature is told
-    /// of it.
-    fn greeting_under_way(&self) -> Option<(TabId, avatar::Greeted)> {
-        let greeting = self.greeting?;
+    /// of it. None while the creatures are off: nothing would draw it.
+    fn greeting_under_way(&self) -> Option<(TabId, avatars::Greeted)> {
+        let greeting = self.greeting.filter(|_| self.draws_creatures())?;
         let age = self.tick.wrapping_sub(greeting.since);
-        (age < avatar::greeting_ticks(greeting.tab.0, greeting.serial)).then_some((
+        (age < avatars::greeting_ticks(greeting.tab.0, greeting.serial)).then_some((
             greeting.tab,
-            avatar::Greeted {
+            avatars::Greeted {
                 age,
                 serial: greeting.serial,
             },
@@ -2880,7 +2920,7 @@ impl WorkspaceModel {
     }
 
     /// [`Self::greeting_under_way`], for `tab`'s creature alone.
-    pub(super) fn greeting_of(&self, tab: TabId) -> Option<avatar::Greeted> {
+    pub(super) fn greeting_of(&self, tab: TabId) -> Option<avatars::Greeted> {
         self.greeting_under_way()
             .filter(|(greeted, _)| *greeted == tab)
             .map(|(_, greeting)| greeting)

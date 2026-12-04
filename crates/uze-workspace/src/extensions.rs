@@ -85,6 +85,22 @@ mod tests {
         );
     }
 
+    /// A built-in that ships on, the avatars among them, goes off by its
+    /// own key written by hand in `config.toml`, as the switch writes it.
+    #[test]
+    fn a_built_in_that_ships_on_is_switched_off_by_its_key() {
+        let home = home("extensions-avatars");
+        assert!(!disabled(&home).expect("readable").contains("avatars"));
+        fs::create_dir_all(home.config_path().parent().unwrap()).unwrap();
+        fs::write(home.config_path(), "[extensions]\navatars = false\n").unwrap();
+        assert_eq!(
+            disabled(&home).expect("readable"),
+            BTreeSet::from(["architect".to_owned(), "avatars".to_owned()])
+        );
+        set_enabled(&home, "avatars", true).expect("written");
+        assert!(!disabled(&home).expect("readable").contains("avatars"));
+    }
+
     #[test]
     fn switching_off_and_back_on_round_trips() {
         let home = home("extensions-round-trip");

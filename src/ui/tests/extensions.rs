@@ -167,6 +167,44 @@ fn a_declared_extension_is_listed_after_the_built_ins_with_whose_it_is() {
     assert!(!screen.contains("last compile"), "{screen}");
 }
 
+/// The avatars are listed with the other built-ins, bundled, with what
+/// they do in the drawer and the switch Enter flips.
+#[test]
+fn the_avatars_are_listed_with_the_built_ins() {
+    let mut model = TuiModel {
+        route: Route::Extensions,
+        focus: Focus::Content,
+        extensions: uze_extensions::registry::ExtensionRegistry::builtin()
+            .all()
+            .to_vec(),
+        ..TuiModel::default()
+    };
+    let avatars = uze_extensions::avatars::CATALOG;
+    model.remembered.extension_screen.selected = model
+        .extensions
+        .iter()
+        .position(|extension| extension.id == avatars.id)
+        .expect("the avatars are listed");
+    let screen =
+        super::support::buffer_rows(&super::support::drawn_at(&model, 140, 40).0).join("\n");
+    assert!(screen.contains("5 bundled"), "{screen}");
+    assert!(
+        screen
+            .lines()
+            .any(|row| row.contains("Avatars") && row.contains("Bundled")),
+        "{screen}"
+    );
+    assert!(screen.contains("Nothing to open"), "the drawer: {screen}");
+    assert_eq!(
+        model.apply_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        crate::ui::worker::Intent::SwitchExtension {
+            id: avatars.id.to_owned(),
+            name: avatars.name.to_owned(),
+            enabled: false,
+        }
+    );
+}
+
 /// Two seals, as an editor's marketplace keeps them apart: what ships
 /// inside uze is `Bundled`, and what uze publishes in its marketplace is
 /// `Official`; a third party's wears neither.

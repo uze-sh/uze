@@ -17,9 +17,15 @@ fails on each. An extension is
 code UZE runs in its own process, a different trust class from plugin bytes
 a harness reads (ADR-041).
 
-- One directory per extension (`code/`, `architect/`, `spec/`) with its
-  surface in the file beside it, its `contract::Extension` in
-  `extension.rs`, and one `ExtensionRegistry::builtin` entry. `view.rs`,
+- One directory per extension (`code/`, `review/`, `architect/`,
+  `spec/`, `avatars/`) with its surface in the file beside it, its
+  `contract::Extension` in `extension.rs`, and one
+  `ExtensionRegistry::builtin` entry. `avatars` is the one built-in with
+  no surface and no `extension.rs`: it is how the host draws an agent
+  row, so it holds the creature's poses as pure data
+  (`avatars/story.rs`), `src/ui/widget/avatar.rs` draws them, and the
+  host asks its switch (`draws_creatures`) where it draws the row and
+  turns the clock. `view.rs`,
   `contract.rs` and `Host` are the contracts and sit at the crate root.
 - The host speaks to every extension, built-in or declared, through
   `contract::Extension` alone, by the slot a surface stands in

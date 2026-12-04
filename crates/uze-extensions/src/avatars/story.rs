@@ -27,7 +27,7 @@ use super::Mood;
 
 /// One eye.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Eye {
+pub enum Eye {
     /// One pixel, looking where the gaze says.
     Open,
     /// A lid: a flat line two pixels wide.
@@ -40,7 +40,7 @@ pub(super) enum Eye {
 
 /// Where the open eyes look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Gaze {
+pub enum Gaze {
     Ahead,
     Left,
     Right,
@@ -49,7 +49,7 @@ pub(super) enum Gaze {
 
 /// The mouth the braille face draws; the quadrant face has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Mouth {
+pub enum Mouth {
     Neutral,
     /// A grin, or a smile once the eyes are shut.
     Smile,
@@ -59,7 +59,7 @@ pub(super) enum Mouth {
 
 /// How the face is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Face {
+pub enum Face {
     /// The quadrant pixels the body is drawn in: the creature's own look.
     Blocks,
     /// Braille dots over the face's three cells, two by four to a cell,
@@ -70,23 +70,23 @@ pub(super) enum Face {
 
 /// Everything a beat changes about the creature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Pose {
-    pub(super) left: Eye,
-    pub(super) right: Eye,
-    pub(super) gaze: Gaze,
+pub struct Pose {
+    pub left: Eye,
+    pub right: Eye,
+    pub gaze: Gaze,
     /// A scowl: a pixel above each eye and outward of it.
-    pub(super) brows: bool,
+    pub brows: bool,
     /// The whole body flushes pink.
-    pub(super) blush: bool,
+    pub blush: bool,
     /// The body squashed one pixel down into the air under it.
-    pub(super) crouch: bool,
+    pub crouch: bool,
     /// The body moved a pixel sideways, for a shake or a wobble.
-    pub(super) shift: i8,
-    pub(super) face: Face,
+    pub shift: i8,
+    pub face: Face,
 }
 
 impl Pose {
-    pub(super) const NEUTRAL: Pose = Pose {
+    pub const NEUTRAL: Pose = Pose {
         left: Eye::Open,
         right: Eye::Open,
         gaze: Gaze::Ahead,
@@ -182,10 +182,10 @@ impl Pose {
 
 /// One beat: a pose held for between `shortest` and `longest` ticks.
 #[derive(Clone, Copy)]
-pub(super) struct Beat {
-    pub(super) pose: Pose,
-    pub(super) shortest: u8,
-    pub(super) longest: u8,
+struct Beat {
+    pose: Pose,
+    shortest: u8,
+    longest: u8,
 }
 
 const fn beat(pose: Pose, shortest: u8, longest: u8) -> Beat {
@@ -197,10 +197,10 @@ const fn beat(pose: Pose, shortest: u8, longest: u8) -> Beat {
 }
 
 /// A named gag: a few beats, after which the creature is neutral again.
-pub(super) struct Story {
+struct Story {
     /// Who it is, so the deck can tell a story listed twice is the same.
-    pub(super) name: &'static str,
-    pub(super) beats: &'static [Beat],
+    name: &'static str,
+    beats: &'static [Beat],
 }
 
 impl Story {
@@ -342,22 +342,22 @@ const BEAM: Story = Story {
 };
 
 /// How one mood spends its time.
-pub(super) struct Rhythm {
+struct Rhythm {
     /// Ticks per window; a window holds at most one story.
-    pub(super) window: usize,
+    window: usize,
     /// Ticks of neutral every window keeps, at the least, around its story.
-    pub(super) quiet: usize,
+    quiet: usize,
     /// One window in `idle_one_in` holds no story at all.
     idle_one_in: u64,
     /// The deck: each round of windows deals every story once, so a story
     /// listed twice comes twice as often. No two neighbours share a name,
     /// which is the order dealt when no shuffle keeps them apart.
-    pub(super) stories: &'static [&'static Story],
+    stories: &'static [&'static Story],
 }
 
 /// Focused and busy: a glance, a look round, a think, and now and then
 /// a struggle.
-pub(super) const WORKING: Rhythm = Rhythm {
+const WORKING: Rhythm = Rhythm {
     window: 40,
     quiet: 12,
     idle_one_in: 5,
@@ -378,7 +378,7 @@ pub(super) const WORKING: Rhythm = Rhythm {
 };
 
 /// Finished while nobody looked: bouncing and calling for attention.
-pub(super) const GLAD: Rhythm = Rhythm {
+const GLAD: Rhythm = Rhythm {
     window: 22,
     quiet: 5,
     idle_one_in: 0,
@@ -474,15 +474,15 @@ const GREETINGS: [Story; 10] = [
 
 /// Ticks the longest greeting can last, its closing neutral tick
 /// included: no greeting turns the clock longer.
-pub(crate) const GREETING_TICKS: usize = 8;
+pub const GREETING_TICKS: usize = 8;
 
 /// One greeting under way: how many ticks ago the creature became the
 /// selected agent, and which selection that was, since each one greets
 /// differently.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Greeted {
-    pub(crate) age: usize,
-    pub(crate) serial: u64,
+pub struct Greeted {
+    pub age: usize,
+    pub serial: u64,
 }
 
 /// The greeting the creature `seed` names gives on selection `serial`:
@@ -522,13 +522,13 @@ impl Greeting {
 
 /// Ticks the greeting the creature `seed` names gives on selection
 /// `serial` lasts: the clock turns for it this long and no more.
-pub(crate) fn greeting_ticks(seed: u64, serial: u64) -> usize {
+pub fn greeting_ticks(seed: u64, serial: u64) -> usize {
     Greeting::of(seed, serial).ticks()
 }
 
 /// The pose of the creature `seed` names at `tick`, and greeting if it
 /// became the selected agent a moment ago.
-pub(super) fn pose_at(seed: u64, mood: Mood, tick: usize, greeted: Option<Greeted>) -> Pose {
+pub fn pose_at(seed: u64, mood: Mood, tick: usize, greeted: Option<Greeted>) -> Pose {
     match mood {
         Mood::Working => played(&WORKING, seed, tick),
         Mood::Glad => played(&GLAD, seed, tick),
@@ -655,7 +655,7 @@ fn mirrored_in(seed: u64, slot: u64) -> bool {
 
 /// A splitmix64 step over two words: the one source of chance, so a
 /// creature's whole life follows from its seed.
-pub(super) fn mix(seed: u64, salt: u64) -> u64 {
+fn mix(seed: u64, salt: u64) -> u64 {
     let mut z = seed ^ salt.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -664,8 +664,7 @@ pub(super) fn mix(seed: u64, salt: u64) -> u64 {
 
 /// Every pose any mood can strike, in both faces and mirrored too: what
 /// the drawing's own tests hold to the pixel rules.
-#[cfg(test)]
-pub(super) fn every_pose() -> Vec<Pose> {
+pub fn every_pose() -> Vec<Pose> {
     let mut poses = vec![Pose::NEUTRAL, Pose::SHUT];
     for rhythm in [&WORKING, &GLAD] {
         for story in rhythm.stories {

@@ -707,6 +707,28 @@ fn an_agent_outside_any_slot_reads_as_one_inside_it() {
 /// row above it is what sets it apart.
 #[test]
 fn agents_sit_one_step_inside_their_space() {
+    agents_sit_one_step_inside_their_space_with(true);
+}
+
+/// With the `avatars` extension off the rows are the ones before the
+/// creatures: the name stands where the dot's column leaves it, and no
+/// creature is drawn anywhere in the sidebar.
+#[test]
+fn without_the_avatars_agents_sit_where_they_did_before_the_creatures() {
+    agents_sit_one_step_inside_their_space_with(false);
+}
+
+/// `model` with the creatures switched on or off.
+fn with_creatures(mut model: WorkspaceModel, on: bool) -> WorkspaceModel {
+    if !on {
+        model
+            .disabled_extensions
+            .insert(uze_extensions::avatars::CATALOG.id.to_owned());
+    }
+    model
+}
+
+fn agents_sit_one_step_inside_their_space_with(creatures: bool) {
     let column_of = |row: &str, text: &str| {
         let byte = row
             .find(text)
@@ -722,23 +744,29 @@ fn agents_sit_one_step_inside_their_space() {
     let idle = theme::glyph(Symbol::StatusIdle);
     // The creature stands between the dot and the name, which is where
     // the name was: the tree itself is not touched by it.
-    let face = FACE_COLUMNS as usize;
-    let tree = three_spaces();
+    let face = if creatures { FACE_COLUMNS as usize } else { 0 };
+    let no_creature =
+        |rows: &[String]| creatures || rows.iter().all(|row| !row.chars().any(is_creature));
+    let tree = with_creatures(three_spaces(), creatures);
     let Sidebar { rows, hits, .. } = sidebar(&tree, &identities_fixture());
+    assert!(no_creature(&rows), "{rows:?}");
     let header = space_header(&hits, SpaceId(1)).y as usize;
     let name = column_of(&rows[header], "one");
     let fold = column_of(&rows[header], &theme::glyph(Symbol::ChevronExpanded));
     assert_eq!(column_of(&rows[header + 1], &idle), fold, "{rows:?}");
     let agent = column_of(&rows[header + 1], "shell");
     assert_eq!(agent, name + face, "{rows:?}");
-    assert_eq!(creature_column(&rows[header + 1]), fold + 2, "{rows:?}");
+    if creatures {
+        assert_eq!(creature_column(&rows[header + 1]), fold + 2, "{rows:?}");
+    }
     // Behind, the row says where its agent works and not what runs it.
     assert!(!rows[header + 2].contains("agent"), "{rows:?}");
     let front = space_header(&hits, SpaceId(3)).y as usize;
     assert!(at_the_end(&rows[front + 2], "agent"), "{rows:?}");
 
-    let flat = agents_in_the_root_session();
+    let flat = with_creatures(agents_in_the_root_session(), creatures);
     let Sidebar { rows, hits, .. } = sidebar(&flat, &identities_in_the_root());
+    assert!(no_creature(&rows), "{rows:?}");
     let header = space_header(&hits, SpaceId(1)).y as usize;
     let name = column_of(&rows[header], "repo");
     let fold = column_of(&rows[header], &theme::glyph(Symbol::ChevronExpanded));
@@ -750,15 +778,16 @@ fn agents_sit_one_step_inside_their_space() {
     );
     assert!(at_the_end(&rows[header + 2], "claude"), "{rows:?}");
 
-    let both = a_space_with_both_groups();
+    let both = with_creatures(a_space_with_both_groups(), creatures);
     let Sidebar { rows, hits, .. } = sidebar(&both, &identities_in_the_root());
     let agents = agent_rows(&hits);
     let root = column_of(&rows[agents[0] as usize], "agent 1");
     let lone = column_of(&rows[agents[2] as usize], "agent 2");
     assert_eq!(lone, root, "a group of one takes no step: {rows:?}");
 
-    let isolated = a_space_of_isolated_agents();
+    let isolated = with_creatures(a_space_of_isolated_agents(), creatures);
     let Sidebar { rows, hits, .. } = sidebar(&isolated, &identities_in_the_root());
+    assert!(no_creature(&rows), "{rows:?}");
     let header = space_header(&hits, SpaceId(1)).y as usize;
     let name = column_of(&rows[header], "repo");
     let agents = agent_rows(&hits);
@@ -1187,7 +1216,7 @@ fn a_creature_keeps_its_own_ground_on_its_row() {
 #[test]
 fn a_selected_creature_greets_while_the_clock_turns_and_then_rests() {
     use super::{
-        avatar::{GREETING_TICKS, greeting_ticks},
+        avatars::{GREETING_TICKS, greeting_ticks},
         workspace_has_a_greeting,
     };
     let home = UzeHome::at(uze_testkit::temp::scratch("greeting"));
@@ -1256,4 +1285,107 @@ fn a_selected_creature_greets_while_the_clock_turns_and_then_rests() {
         "each greeting is the next selection"
     );
     assert!(workspace_has_a_greeting(&attach.model));
+}
+
+/// With the avatars off nothing turns the clock for a creature: a
+/// selection greets nobody, and an agent that finished unseen is said by
+/// its status dot alone, which stands still, as it did before the
+/// creatures.
+#[test]
+fn without_the_avatars_the_clock_turns_for_no_greeting_and_no_unseen_completion() {
+    use super::{workspace_has_a_greeting, workspace_has_unseen_completion};
+    let home = UzeHome::at(uze_testkit::temp::scratch("no-avatars-clock"));
+    let mut model = with_creatures(three_spaces(), false);
+    let session = model.session.clone().expect("session");
+    model.apply(
+        ClientEvent::SessionUpdated { session },
+        &identities_fixture(),
+    );
+    assert!(!workspace_has_a_greeting(&model));
+    let selected = model.greeting.expect("the selection is still noted").tab;
+    let pane = model
+        .tabs()
+        .find(|tab| tab.id == selected)
+        .expect("the selected tab")
+        .pane
+        .id;
+    model.remembered.completed_panes.insert(pane);
+    assert!(!workspace_has_unseen_completion(
+        &model,
+        &identities_fixture()
+    ));
+    let off = std::mem::take(&mut model.disabled_extensions);
+    assert!(
+        workspace_has_unseen_completion(&model, &identities_fixture()),
+        "with the creatures on the same agent turns the clock"
+    );
+    model.disabled_extensions = off;
+
+    let mut driven = driven(model, &home);
+    let tick = driven.attach.model.tick;
+    for _ in 0..4 {
+        driven.attach.next_tick = std::time::Instant::now();
+        driven.pump();
+    }
+    assert_eq!(
+        driven.attach.model.tick, tick,
+        "the clock turned for a creature nobody draws"
+    );
+}
+
+/// The switch is live, and a greeting follows it: one in flight ends the
+/// moment the creatures go, does not resume when they come back, and a
+/// selection made while they were away is not greeted on their return.
+/// The next selection greets as ever.
+#[test]
+fn switching_the_avatars_ends_a_greeting_and_greets_nobody_on_their_return() {
+    use super::workspace_has_a_greeting;
+    let off = || std::collections::BTreeSet::from([uze_extensions::avatars::CATALOG.id.to_owned()]);
+    let mut model = three_spaces();
+    let session = model.session.clone().expect("session");
+    model.apply(
+        ClientEvent::SessionUpdated { session },
+        &identities_fixture(),
+    );
+    let greeted = model.greeting.expect("the selected agent greets").tab;
+    assert!(workspace_has_a_greeting(&model));
+
+    model.follow_extension_switch(off());
+    assert!(
+        !workspace_has_a_greeting(&model),
+        "the greeting outlived the switch"
+    );
+    model.follow_extension_switch(std::collections::BTreeSet::new());
+    assert!(!workspace_has_a_greeting(&model), "the greeting resumed");
+
+    model.follow_extension_switch(off());
+    let mut session = model.session.clone().expect("session");
+    let other = session.workspace.spaces[0].tabs[0].id;
+    assert_ne!(other, greeted);
+    session.select_tab(other);
+    model.apply(
+        ClientEvent::SessionUpdated { session },
+        &identities_fixture(),
+    );
+    model.follow_extension_switch(std::collections::BTreeSet::new());
+    let session = model.session.clone().expect("session");
+    model.apply(
+        ClientEvent::SessionUpdated { session },
+        &identities_fixture(),
+    );
+    assert!(
+        !workspace_has_a_greeting(&model),
+        "switching on greeted a selection already made"
+    );
+
+    let mut session = model.session.clone().expect("session");
+    session.select_tab(greeted);
+    model.apply(
+        ClientEvent::SessionUpdated { session },
+        &identities_fixture(),
+    );
+    assert!(
+        workspace_has_a_greeting(&model),
+        "the next selection greets"
+    );
 }
