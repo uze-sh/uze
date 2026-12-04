@@ -10,7 +10,9 @@ use super::support::*;
 use crate::ui::SidebarForm;
 use crate::ui::theme::{self, Symbol};
 use ratatui::layout::Rect;
+use std::path::PathBuf;
 use uze_application::UzeHome;
+use uze_terminal::ClientRequest;
 
 const AREA: Rect = Rect::new(0, 0, 120, 40);
 
@@ -641,5 +643,38 @@ fn a_surface_in_the_pane_takes_the_space_off_the_strip() {
             .iter()
             .any(|(_, hit)| *hit == WorkspaceHit::LeaveFocus),
         "the way back stays"
+    );
+}
+
+#[test]
+fn landing_on_a_space_in_focus_enters_it_by_its_agent_not_its_shell() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("focus-land"));
+    let mut session = session("/one");
+    let pane = session.selected_tab().pane.id;
+    session.update_pane_status(pane, "/one".into(), "agent".into());
+    session.create_space(Some("two".into()), PathBuf::from("/two"), 80, 24);
+    let space = session.selected_space().id;
+    let shell = session.selected_tab().id;
+    let opened = session.add_tab(space, "agent".into(), None, 80, 24, PathBuf::from("/two"));
+    session.update_pane_status(opened, PathBuf::from("/two"), "agent".into());
+    let agent = session
+        .selected_space()
+        .tabs
+        .iter()
+        .find(|tab| tab.pane.id == opened)
+        .map(|tab| tab.id)
+        .expect("the agent tab");
+    session.select_tab(shell);
+    let mut model = model_of(session);
+    model.focus = true;
+    let mut driven = driven(model, &home);
+    driven.attach.land_on_space(space, 80, 24);
+
+    assert!(
+        driven
+            .sent()
+            .iter()
+            .any(|request| matches!(request, ClientRequest::SelectTab { tab } if *tab == agent)),
+        "the space is entered by its agent"
     );
 }
