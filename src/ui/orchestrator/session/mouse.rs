@@ -181,8 +181,8 @@ impl Attach<'_> {
                 .contains(ratatui::layout::Position::new(mouse.column, mouse.row))
                 || self.on_content_scrollbar(mouse.column, mouse.row)
                 || over.is_some_and(|hit| self.model.is_open_surfaces(hit)));
-        // A peek is for one choice: a press the workspace itself answers,
-        // outside the sidebar, ends it and still acts, against the layout
+        // A peek lasts while the operator is in the sidebar: a press the
+        // workspace itself answers, outside it, ends it and still acts, against the layout
         // it was made in. Whatever is drawn over the workspace answers
         // first, so a popup opened from the peek keeps it open.
         if self.model.peeking
@@ -1618,12 +1618,10 @@ impl Attach<'_> {
                 if let Some(pane) = self.model.pane_for_tab(selected) {
                     resize_pane(&mut self.stream, &mut self.model, pane, columns, rows);
                 }
-                // Choosing from a peek is what it was opened for, and
-                // puts the sidebar away; reordering is not offered from it.
-                let peeked = self.model.peeking;
-                self.model.end_peek();
+                // Choosing keeps a peek open: the operator is still in the
+                // sidebar (to rename, reorder, resize) and leaves it by
+                // going to the pane.
                 if already_selected
-                    && !peeked
                     && let Some(group) =
                         tab_drag_group(&self.model, &self.identities, layout, hit_rect, tab)
                 {
@@ -1968,9 +1966,8 @@ impl Attach<'_> {
             // to `manage_mouse` before any hit is looked up.
             WorkspaceHit::ManageSurface | WorkspaceHit::CloseManage => {}
             WorkspaceHit::ResizeSidebar => {
-                // The divider of a peeked sidebar ends the peek; a sidebar
-                // that is then not drawn has nothing to drag.
-                self.model.end_peek();
+                // A peeked sidebar is drawn full, so its divider drags
+                // like the full one's and the peek stays.
                 self.model.dragging_sidebar =
                     self.model.sidebar_form() != crate::ui::SidebarForm::Hidden;
             }

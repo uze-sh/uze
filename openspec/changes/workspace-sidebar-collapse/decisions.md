@@ -59,3 +59,13 @@
 - decided:  The glyph's trailing space is dropped for a wide initial, so the character is drawn whole.
 - rejected: Cutting a wide initial to its first narrow character, which has none, or drawing half of it.
 - blast:    `render/rail.rs::draw_agent`.
+
+## D7 — A peek stays open while the operator is in the sidebar
+
+- status:   pending
+- task:     5.3
+- commit:
+- trigger:  After hand-testing, a peek that closed on choosing an agent or on pressing the divider made renaming, reordering and resizing impossible from a rail or hidden sidebar.
+- decided:  Choosing an agent and pressing the divider keep the peek; it ends only on a press outside the sidebar (the pane), on `pin`, or on its own control. This supersedes the earlier "peek is for one choice" and D2's divider rule.
+- rejected: Ending the peek on choosing (what shipped first): the sidebar disappears under the operator mid-gesture.
+- blast:    `session/mouse.rs` (SelectTab, ResizeSidebar arms).

@@ -163,7 +163,7 @@ fn a_hidden_sidebar_leaves_the_space_in_front_as_the_way_back() {
 }
 
 #[test]
-fn choosing_an_agent_from_a_peek_puts_the_sidebar_away() {
+fn choosing_an_agent_from_a_peek_keeps_the_sidebar_until_the_pane_is_pressed() {
     let home = UzeHome::at(uze_testkit::temp::scratch("forms-choose"));
     let mut driven = driven(hidden_with_two_agents(), &home);
     driven.frame();
@@ -181,11 +181,33 @@ fn choosing_an_agent_from_a_peek_puts_the_sidebar_away() {
         .expect("the second agent's row");
     driven.press(row.x + 2, row.y);
 
+    assert!(
+        driven.attach.model.peeking,
+        "the operator is still in the sidebar"
+    );
+    driven.frame();
+
+    let pane = compute_layout(driven.area, None, driven.attach.model.reserved()).pane;
+    driven.press(pane.x + 2, pane.y + 2);
     assert!(!driven.attach.model.peeking);
     assert!(
         driven.attach.model.sidebar_hidden,
         "it is hidden again, not shown"
     );
+}
+
+#[test]
+fn the_divider_of_a_peek_drags_and_the_peek_stays() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-peek-divider"));
+    let mut driven = driven(hidden_with_two_agents(), &home);
+    driven.frame();
+    let control = hit_of(&driven, WorkspaceHit::PeekSidebar);
+    driven.press(control.x, control.y);
+    driven.frame();
+    let handle = hit_of(&driven, WorkspaceHit::ResizeSidebar);
+    driven.press(handle.x, handle.y);
+    assert!(driven.attach.model.peeking);
+    assert!(driven.attach.model.dragging_sidebar);
 }
 
 #[test]

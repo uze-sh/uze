@@ -72,7 +72,8 @@ file.
 ### D2. Peek is model state, never persisted, and takes no keys
 
 `WorkspaceModel.peeking: bool`. A peek is hidden plus the sidebar drawn full
-for one choice. It ends on choosing an agent, on `pin`, on a press of its
+while the operator is in it. Choosing an agent does not end it (rename,
+reorder and resize all need it open). It ends on `pin`, on a press of its
 own control, or on a press the workspace itself answers outside the sidebar
 (the press then acts: "the first click acts"). "Outside" is decided after
 every open popup, picker, menu, dialog, modal and drawer has had the press
@@ -80,8 +81,7 @@ every open popup, picker, menu, dialog, modal and drawer has had the press
 floats over the pane, does not end it; the peek ends when that popup's
 choice is made. A press that ends a peek over the pane is delivered against
 the layout it was made in, before the pane reflows. Pressing the divider
-ends the peek and the drag proceeds as in full. Reordering an agent is not
-offered from a peek. It binds
+drags as in full and the peek stays. It binds
 no scope and no key, so it cannot take `Esc` from the agent and cannot seal
 the keyboard (which would also have failed
 `every_scope_that_seals_can_be_left`). Keyboard-only operators use

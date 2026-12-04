@@ -40,7 +40,7 @@ scenes:
         equals: "true"
         about: the layout keeps the sidebar hidden for the next run
 
-  - scene: and then the top bar opens it for one choice, and pin keeps it open
+  - scene: and then the top bar opens it, and pin keeps it open
     when:
       - click: "▸ demo-app"
         say: peek the sidebar from the top bar's way back

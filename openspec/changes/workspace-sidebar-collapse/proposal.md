@@ -13,8 +13,8 @@ work, and a person focused on one agent pays for it in every row.
   `recent-work` already calls the tree and recent the sidebar's modes.)
 - The sidebar header ends in `«`, which hides it. While hidden, the top
   bar's left edge carries `▸ <space in front>`, which **peeks**: it opens
-  the sidebar at full width for one choice, and choosing an agent, or
-  clicking outside it, puts it away again. While peeking, `pin` stands where
+  the sidebar at full width, and it stays while the operator works in it
+  (choosing, renaming, resizing) until they press outside it, in the pane. While peeking, `pin` stands where
   `«` stood: pressing it keeps the sidebar open, full, and `«` returns.
 - A peek is pointer-only and **takes no keys**: `Esc` and every other key
   stay the agent's.

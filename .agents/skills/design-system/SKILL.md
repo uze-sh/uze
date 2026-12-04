@@ -442,8 +442,10 @@ on "cancel" must not save first.
   top bar begins with `▸ <space in front>`, which peeks it open for one
   choice (with a `!` while another agent has finished), and while it
   peeks `pin` stands where `«` stood. A peek is pointer-only and takes no
-  keys (Esc is the agent's), is never remembered, and ends on choosing an
-  agent or on any press the workspace answers outside it. Dragging the
+  keys (Esc is the agent's), is never remembered, and lasts while the
+  operator is in the sidebar (choosing, renaming, reordering, resizing
+  keep it open): it ends on any press the workspace answers outside it,
+  that is, on going to the pane. Dragging the
   divider under the snap column makes it the rail; the rail names the
   agent under the pointer with a tip (`widget::Tip`: a raised card beside
   the row, over the pane, no hit of its own: the name, and under it the
