@@ -889,6 +889,9 @@ pub(super) enum WorkspaceHit {
     /// The toast's way to an extension the project offers to enable:
     /// opens the question about it.
     ReviewExtensions,
+    /// The bar's warning that extensions need the operator: opens the
+    /// Extensions screen on the first of them.
+    ReviewAttention,
     /// The bar's restart into the installed release: what
     /// [`Action::RestartUze`] does.
     RestartIntoRelease,

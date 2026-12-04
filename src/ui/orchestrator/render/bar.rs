@@ -3,7 +3,7 @@
 //! mirror: a hairline toward the pane, then one row, on the same column.
 
 use super::*;
-use crate::ui::orchestrator::declared::{HostedSlot, folded};
+use crate::ui::orchestrator::declared::{HostedSlot, folded, is_withheld};
 use tab_strip::{GroupButton, button_group, group_width};
 use uze_extensions::contract::SurfaceSlot;
 use uze_extensions::view::View;
@@ -79,6 +79,29 @@ pub(super) fn render_bar(
         right_x = rect.x.saturating_sub(GAP);
     }
 
+    // One warning for every extension that needs the operator, beside the
+    // door that leads to where they answer it, in the hue of what asks for
+    // attention and lifted under the pointer.
+    let attention = model.needing_attention().len();
+    let mut warning_x: Option<u16> = None;
+    if attention > 0 {
+        let label = format!("{} {attention}", theme::glyph(Symbol::MarkAttention));
+        let width = (Span::raw(label.as_str()).width() as u16).min(row.width);
+        let rect = Rect::new(right_x.saturating_sub(width), row.y, width, 1);
+        let ink = match chip_state(model, WorkspaceHit::ReviewAttention) {
+            ChipState::Resting => theme::color(Token::StateWarning),
+            ChipState::Hovered => theme::lifted(Token::StateWarning),
+            ChipState::Pressed => theme::lifted_ink(theme::lifted(Token::StateWarning)),
+        };
+        frame.render_widget(
+            Paragraph::new(Span::styled(label, Style::default().fg(ink))),
+            rect,
+        );
+        hits.push((rect, WorkspaceHit::ReviewAttention));
+        warning_x = Some(rect.x);
+        right_x = rect.x.saturating_sub(ITEM_GAP);
+    }
+
     // A plugin's doors, lowercase whatever its manifest titles them: every
     // button UZE draws is, and a plugin's is drawn by UZE. A surface an
     // item opens has that item for its door, so it gets no second one.
@@ -123,6 +146,11 @@ pub(super) fn render_bar(
         .into_iter()
         .filter_map(|slot| {
             let view = model.bar_item_view(slot)?;
+            // What it says is why it is told nothing, the same sentence for
+            // every extension: the warning below counts it instead.
+            if is_withheld(&view) {
+                return None;
+            }
             // One line: a text is cut where the item ends, never wrapped.
             Some((slot, folded(view)))
         })
@@ -138,7 +166,7 @@ pub(super) fn render_bar(
     };
     // The right end goes down first, from the edge inward, so an item on
     // the left can never take the room of one on the right.
-    let mut right_inner: Option<u16> = None;
+    let mut right_inner = warning_x;
     let mut left_end: Option<u16> = None;
     for (slot, view) in items
         .iter()

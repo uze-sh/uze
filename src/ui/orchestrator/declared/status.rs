@@ -74,6 +74,18 @@ pub(in crate::ui::orchestrator) fn drawn_tree(view: View) -> Option<View> {
     }
 }
 
+/// Whether `view` is only the reason its source is told nothing (it needs
+/// consent, or enabling here, or its update is held).
+pub(in crate::ui::orchestrator) fn is_withheld(view: &View) -> bool {
+    fn holds(node: &Node) -> bool {
+        matches!(node.kind, NodeKind::Withheld { .. }) || node.children.iter().any(holds)
+    }
+    match &view.content {
+        uze_extensions::view::Content::Tree { root, .. } => holds(root),
+        _ => false,
+    }
+}
+
 fn draws_nothing(node: &Node) -> bool {
     match &node.kind {
         NodeKind::Stack { .. } | NodeKind::Row { .. } | NodeKind::Grid { .. } => {
@@ -107,7 +119,7 @@ fn cut_texts(node: &mut Node) {
 
 #[cfg(test)]
 mod tests {
-    use super::drawn_tree;
+    use super::{drawn_tree, is_withheld};
     use uze_extensions::view::{Content, IconGlyph, Layout, Node, NodeKind, Role, View};
 
     fn answering(root: Node) -> View {
@@ -152,5 +164,38 @@ mod tests {
             },
         )];
         assert!(drawn_tree(answering(row)).is_none());
+    }
+
+    /// The reason a source is told nothing, whatever stack it stands in, is
+    /// what the bar's one warning counts; an answer with a row of its own
+    /// is not.
+    #[test]
+    fn an_answer_that_is_a_reason_for_silence_is_withheld() {
+        let withheld = Node::new(
+            0,
+            NodeKind::Withheld {
+                text: "needs consent".to_owned(),
+            },
+        );
+        assert!(is_withheld(&answering(withheld.clone())));
+
+        let mut stack = Node::new(
+            1,
+            NodeKind::Row {
+                gap: 1,
+                align: Default::default(),
+            },
+        );
+        stack.children = vec![withheld];
+        assert!(is_withheld(&answering(stack)));
+
+        let text = Node::new(
+            2,
+            NodeKind::Notice {
+                text: "6h12 today".to_owned(),
+                role: Role::Info,
+            },
+        );
+        assert!(!is_withheld(&answering(text)));
     }
 }

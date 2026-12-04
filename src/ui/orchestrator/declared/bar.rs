@@ -89,6 +89,24 @@ impl WorkspaceModel {
             .and_then(super::status::drawn_tree)
     }
 
+    /// The extensions whose item on the bar has nothing to say but why it is
+    /// told nothing, each once however many items it has: what the bar's one
+    /// warning counts, and where its click goes.
+    pub(in crate::ui::orchestrator) fn needing_attention(&self) -> Vec<ExtensionIdentity> {
+        let mut found: Vec<ExtensionIdentity> = Vec::new();
+        for slot in self.bar_items() {
+            let held = self
+                .bar_item_view(slot)
+                .is_some_and(|view| super::status::is_withheld(&view));
+            if let Some(identity) = slot.owner.declared().filter(|_| held)
+                && !found.contains(identity)
+            {
+                found.push(identity.clone());
+            }
+        }
+        found
+    }
+
     /// The release installed and waiting on a restart, which the bar offers.
     pub(in crate::ui::orchestrator) fn release_waiting(&self) -> Option<&str> {
         self.release.as_ref()?.waiting.as_deref()

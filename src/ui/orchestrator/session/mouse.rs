@@ -1717,6 +1717,10 @@ impl Attach<'_> {
             WorkspaceHit::ToggleRecent => self.open_recent(),
             WorkspaceHit::ReviewCommands => self.model.review_commands(),
             WorkspaceHit::ReviewExtensions => self.model.review_extensions(),
+            WorkspaceHit::ReviewAttention => {
+                self.model.review_extension = self.model.needing_attention().into_iter().next();
+                self.follow_review();
+            }
             WorkspaceHit::ReviewPluginUpdates => self.open_manage_at(Route::Plugins),
             WorkspaceHit::RestartIntoRelease => {
                 return self.perform(Action::RestartUze, viewport);
