@@ -1,13 +1,18 @@
 //! An agent's face: a small coloured creature, five columns by two rows.
 //!
-//! A cell of the terminal is about twice as tall as it is wide, so the
-//! upper half block gives a square pixel: one per column, two per row. The
-//! two-row item the sidebar gives an agent is then a picture four pixels
-//! tall, and a creature five pixels wide by three tall stands in it with a
-//! pixel of air under its feet — wider than tall, and never touching the
-//! agent below. Each agent is one creature for good: its id picks the hue
-//! and the shape, so the same agent is always recognised, and what it is
+//! A cell of the terminal holds a two-by-two block of quadrant glyphs, so
+//! the five columns by two rows the sidebar gives an agent are a ten-by-four
+//! picture. Its pixels are half a column wide and half a row tall, which is
+//! what lets a creature have rounded corners, arms, legs and ears finer than
+//! a whole cell: the silhouette is composed from the block glyphs rather than
+//! cut from the cells. Each agent is one creature for good: its id picks the
+//! hue and the shape, so the same agent is always recognised, and what it is
 //! doing is said by its eyes.
+//!
+//! A cell can hold only two colours, and a creature has three kinds of
+//! pixel. Every [`Shape`] therefore keeps its silhouette cuts out of the
+//! cells its eyes stand in; [`cell`] still falls back to the body rather
+//! than ever drawing a third colour.
 
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
@@ -15,14 +20,13 @@ use uze_theme::Token;
 
 use crate::ui::theme;
 
-const WIDTH: usize = 5;
-/// Pixel rows a cell pair holds; the last is left empty, as air.
+/// Pixels across, two to a terminal column.
+const WIDTH: usize = 10;
+/// Pixels down, two to a terminal row.
 const HEIGHT: usize = 4;
-/// Pixel rows the creature itself takes.
-const BODY: usize = 3;
 
 /// Terminal columns a creature takes.
-pub(crate) const COLUMNS: u16 = WIDTH as u16;
+pub(crate) const COLUMNS: u16 = (WIDTH / 2) as u16;
 
 /// The hues an agent can be born in: the theme's own bright ANSI colours,
 /// so the creatures follow the theme the way every other colour does.
@@ -38,34 +42,49 @@ const HUES: [Token; 6] = [
 /// The silhouette. `X` is body, `.` is the ground showing through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shape {
-    /// Rounded top.
-    Bot,
-    /// An antenna on top.
-    Antenna,
+    /// Arms at its sides and two legs.
+    Walker,
+    /// Arms hanging from the shoulders.
+    Arms,
     /// Two ears.
     Ears,
-    /// Rounded bottom.
-    Chunk,
-    /// Two feet.
-    Feet,
+    /// An antenna.
+    Antenna,
+    /// A rounded dome.
+    Dome,
+    /// A crown of points.
+    Crown,
 }
 
 impl Shape {
-    const ALL: [Shape; 5] = [
-        Shape::Bot,
-        Shape::Antenna,
+    const ALL: [Shape; 6] = [
+        Shape::Walker,
+        Shape::Arms,
         Shape::Ears,
-        Shape::Chunk,
-        Shape::Feet,
+        Shape::Antenna,
+        Shape::Dome,
+        Shape::Crown,
     ];
 
-    fn rows(self) -> [&'static str; BODY] {
+    fn rows(self) -> [&'static str; HEIGHT] {
         match self {
-            Shape::Bot => [".XXX.", "XXXXX", "XXXXX"],
-            Shape::Antenna => ["..X..", "XXXXX", "XXXXX"],
-            Shape::Ears => ["X...X", "XXXXX", "XXXXX"],
-            Shape::Chunk => ["XXXXX", "XXXXX", ".XXX."],
-            Shape::Feet => ["XXXXX", "XXXXX", "X.X.X"],
+            Shape::Walker => [".XXXXXXXX.", "XXXXXXXXXX", "XXXXXXXXXX", "..XX..XX.."],
+            Shape::Arms => [".XXXXXXXX.", "XXXXXXXXXX", "X.XXXXXX.X", "..XX..XX.."],
+            Shape::Ears => ["X.XXXXXX.X", "XXXXXXXXXX", "XXXXXXXXXX", ".XXXXXXXX."],
+            Shape::Antenna => ["....XX....", ".XXXXXXXX.", "XXXXXXXXXX", "XXXXXXXXXX"],
+            Shape::Dome => [".XXXXXXXX.", "XXXXXXXXXX", ".XXXXXXXX.", "..XXXXXX.."],
+            Shape::Crown => ["X.X.XX.X.X", "XXXXXXXXXX", "XXXXXXXXXX", ".XXXXXXXX."],
+        }
+    }
+
+    /// The pixel row the eyes sit on. The two cells that carry them are
+    /// never cut, so the row beside it in those cells is body: the eyes
+    /// stand in the top cell row when the shape cuts its feet and in the
+    /// bottom one when it cuts its head.
+    fn eye_row(self) -> usize {
+        match self {
+            Shape::Walker | Shape::Arms | Shape::Ears => 1,
+            Shape::Antenna | Shape::Dome | Shape::Crown => 2,
         }
     }
 }
@@ -93,11 +112,13 @@ enum Pixel {
     Eye,
 }
 
-/// Which two columns the eyes stand in, or none while they are closed.
+/// Which two pixel columns the eyes stand in, or none while they are
+/// closed. Always inside the four middle cells' columns 2 to 7, where no
+/// shape is cut on its eye row.
 fn gaze(mood: Mood, phase: usize) -> Option<[usize; 2]> {
-    const AHEAD: [usize; 2] = [1, 3];
-    const LEFT: [usize; 2] = [0, 2];
-    const RIGHT: [usize; 2] = [2, 4];
+    const AHEAD: [usize; 2] = [3, 6];
+    const LEFT: [usize; 2] = [2, 5];
+    const RIGHT: [usize; 2] = [4, 7];
     match mood {
         Mood::Working => Some([LEFT, AHEAD, RIGHT, AHEAD][(phase / 3) % 4]),
         Mood::Resting => Some(AHEAD),
@@ -109,16 +130,13 @@ fn gaze(mood: Mood, phase: usize) -> Option<[usize; 2]> {
 /// How far an asleep creature is held back toward the ground, in percent.
 const ASLEEP: u16 = 45;
 
-/// The pixel row the eyes sit on, whatever the shape.
-const EYE_ROW: usize = 1;
-
 /// One creature, and the two rows it is drawn in.
 pub(crate) struct Avatar {
     shape: Shape,
     hue: Token,
     mood: Mood,
     /// Where in its own cycle the creature is, so that a column of them
-    /// does not blink in step.
+    /// does not move in step.
     phase: usize,
 }
 
@@ -138,23 +156,17 @@ impl Avatar {
 
     /// The creature as two lines of cells, on `ground`.
     ///
-    /// Each cell's ground is its lower pixel, so the row these are laid in
-    /// must keep a span's own ground rather than impose its own
+    /// A cell's ground is one of its own pixels, so the row these are laid
+    /// in must keep a span's own ground rather than impose its own
     /// (`row::pad_under`, never `row::pad_to`).
     pub(crate) fn rows(&self, ground: Color) -> [Vec<Span<'static>>; 2] {
         let (body, eyes) = self.inks();
         let pixels = self.pixels();
-        let ink = |pixel: Pixel| match pixel {
-            Pixel::Ground => ground,
-            Pixel::Body => body,
-            Pixel::Eye => eyes,
-        };
         let line = |cell_row: usize| {
-            (0..WIDTH)
-                .map(|column| {
-                    let upper = pixels[cell_row * 2][column];
-                    let lower = pixels[cell_row * 2 + 1][column];
-                    Span::styled("\u{2580}", Style::default().fg(ink(upper)).bg(ink(lower)))
+            (0..WIDTH / 2)
+                .map(|cell_column| {
+                    let at = |row: usize, column: usize| pixels[cell_row * 2 + row][cell_column * 2 + column];
+                    cell([at(0, 0), at(0, 1), at(1, 0), at(1, 1)], body, eyes, ground)
                 })
                 .collect()
         };
@@ -191,11 +203,51 @@ impl Avatar {
         }
         if let Some(columns) = gaze(self.mood, self.phase) {
             for column in columns {
-                grid[EYE_ROW][column] = Pixel::Eye;
+                grid[self.shape.eye_row()][column] = Pixel::Eye;
             }
         }
         grid
     }
+}
+
+/// The quadrant glyph for the pixels in `mask`, in reading order:
+/// top-left, top-right, bottom-left, bottom-right.
+const QUADRANTS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+
+/// One cell: its four pixels drawn with two colours. The pixel kind that
+/// is not the cell's most common one is the foreground; a third kind has
+/// nowhere to go and becomes body.
+fn cell(block: [Pixel; 4], body: Color, eyes: Color, ground: Color) -> Span<'static> {
+    let ink = |pixel: Pixel| match pixel {
+        Pixel::Ground => ground,
+        Pixel::Body => body,
+        Pixel::Eye => eyes,
+    };
+    let mut kinds: Vec<Pixel> = Vec::new();
+    for pixel in block {
+        if !kinds.contains(&pixel) {
+            kinds.push(pixel);
+        }
+    }
+    if kinds.len() > 2 {
+        kinds.retain(|kind| *kind != Pixel::Eye);
+    }
+    let (front, back) = match kinds.as_slice() {
+        [only] => (*only, *only),
+        [first, second] => (*first, *second),
+        _ => (Pixel::Body, Pixel::Ground),
+    };
+    let mask = block
+        .iter()
+        .enumerate()
+        .filter(|(_, pixel)| **pixel == front || (**pixel != back && front == Pixel::Body))
+        .fold(0usize, |mask, (index, _)| mask | (1 << index));
+    Span::styled(
+        QUADRANTS[mask].to_string(),
+        Style::default().fg(ink(front)).bg(ink(back)),
+    )
 }
 
 #[cfg(test)]
@@ -207,8 +259,12 @@ mod tests {
             .rows(Color::Reset)
             .iter()
             .flat_map(|row| {
-                row.iter()
-                    .map(|span| format!("{:?}{:?}", span.style.fg, span.style.bg))
+                row.iter().map(|span| {
+                    format!(
+                        "{}{:?}{:?}",
+                        span.content, span.style.fg, span.style.bg
+                    )
+                })
             })
             .collect()
     }
@@ -217,10 +273,7 @@ mod tests {
     fn a_creature_is_two_rows_of_five_cells() {
         for seed in 0..40 {
             let rows = Avatar::of(seed, Mood::Resting, 5).rows(Color::Reset);
-            assert!(
-                rows.iter().all(|row| row.len() == COLUMNS as usize),
-                "seed {seed}"
-            );
+            assert!(rows.iter().all(|row| row.len() == COLUMNS as usize), "seed {seed}");
         }
     }
 
@@ -239,10 +292,7 @@ mod tests {
                 (avatar.shape as u8, avatar.hue as u8)
             })
             .collect();
-        assert!(
-            looks.len() >= 5,
-            "six agents in a row looked alike: {looks:?}"
-        );
+        assert!(looks.len() >= 5, "six agents in a row looked alike: {looks:?}");
     }
 
     #[test]
@@ -273,10 +323,22 @@ mod tests {
                         .count();
                     let open = gaze(mood, phase).is_some();
                     assert_eq!(eyes, if open { 2 } else { 0 }, "{shape:?} {mood:?} {phase}");
-                    assert!(
-                        pixels[BODY].iter().all(|pixel| *pixel == Pixel::Ground),
-                        "{shape:?} leaves no air under its feet"
-                    );
+                    for cell_row in 0..HEIGHT / 2 {
+                        for cell_column in 0..WIDTH / 2 {
+                            let mut kinds = Vec::new();
+                            for (row, column) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                                let pixel =
+                                    pixels[cell_row * 2 + row][cell_column * 2 + column];
+                                if !kinds.contains(&(pixel as u8)) {
+                                    kinds.push(pixel as u8);
+                                }
+                            }
+                            assert!(
+                                kinds.len() <= 2,
+                                "{shape:?} {mood:?} {phase}: cell ({cell_row},{cell_column}) needs three colours"
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -284,7 +346,9 @@ mod tests {
 
     #[test]
     fn a_creature_is_wider_than_it_is_tall() {
-        const { assert!(WIDTH > BODY) };
+        // A pixel is as tall as two are wide, so the picture is as wide as
+        // it is tall once the height is doubled.
+        const { assert!(WIDTH > HEIGHT * 2) };
     }
 
     #[test]
