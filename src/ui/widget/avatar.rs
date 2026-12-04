@@ -219,7 +219,7 @@ impl Avatar {
             theme::color(Token::TextPrimary)
         };
         let eyes = if self.mood == Mood::Asleep {
-            faded_into(eyes, body, LID)
+            theme::faded_into(eyes, body, LID)
         } else {
             eyes
         };
@@ -308,17 +308,6 @@ impl Avatar {
         }
         grid
     }
-}
-
-/// `color` with `share` percent of `into` mixed in. Both are the theme's
-/// own colours, always RGB; anything else is left as it was.
-fn faded_into(color: Color, into: Color, share: u16) -> Color {
-    let (Color::Rgb(r, g, b), Color::Rgb(tr, tg, tb)) = (color, into) else {
-        return color;
-    };
-    let mix =
-        |from: u8, to: u8| ((u16::from(from) * (100 - share) + u16::from(to) * share) / 100) as u8;
-    Color::Rgb(mix(r, tr), mix(g, tg), mix(b, tb))
 }
 
 /// The braille face's dots for `pose`, by dot row and column, before

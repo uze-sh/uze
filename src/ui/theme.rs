@@ -358,6 +358,15 @@ pub(crate) fn tinted(token: Token, into: Token) -> Color {
     Color::Rgb(blended.0, blended.1, blended.2)
 }
 
+/// `color` with `share` percent of `into` mixed in.
+pub(crate) fn faded_into(color: Color, into: Color, share: u16) -> Color {
+    let (red, green, blue) = channels(color, Token::SurfaceBackground);
+    let (to_red, to_green, to_blue) = channels(into, Token::SurfaceBackground);
+    let mix =
+        |from: u8, to: u8| ((u16::from(from) * (100 - share) + u16::from(to) * share) / 100) as u8;
+    Color::Rgb(mix(red, to_red), mix(green, to_green), mix(blue, to_blue))
+}
+
 /// The channels behind a drawn colour — for the one operation that has to
 /// do arithmetic on one rather than pass it through.
 fn channels(color: Color, absent: Token) -> (u8, u8, u8) {
