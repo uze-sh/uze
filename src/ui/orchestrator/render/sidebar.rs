@@ -113,9 +113,9 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
 
     let mut rows = Rows::over(inner);
 
-    // The header names the surface and ends in the control that opens the
-    // other one — the management modal. No top padding: it lands on the
-    // exact row the tab strip's own content does.
+    // The header names the surface and ends in the control that puts the
+    // column away. No top padding: it lands on the exact row the tab
+    // strip's own content does.
     if let Some(rect) = rows.next(1) {
         // One column in, the pad its controls keep at the other end: the
         // header is the column's own chrome, and a name flush against the
@@ -126,8 +126,18 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
             Rect::new(rect.x + start, rect.y, width, 1),
             WorkspaceHit::ToggleRecent,
         ));
-        let more = theme::glyph(Symbol::Manage);
-        let more_width = theme::width(Symbol::Manage);
+        // While peeking the hide mark gives way to `pin`: the sidebar is
+        // open for one choice, and keeping it open is the one thing left
+        // to ask of it.
+        let (more, more_hit, more_symbol) = match model.peeking {
+            true => ("pin".to_owned(), WorkspaceHit::PinSidebar, None),
+            false => (
+                theme::glyph(Symbol::SidebarHide).to_owned(),
+                WorkspaceHit::HideSidebar,
+                Some(Symbol::SidebarHide),
+            ),
+        };
+        let more_width = more_symbol.map_or(Span::raw(more.as_str()).width() as u16, theme::width);
         // One column off the divider, the same pad every row of this column
         // keeps at its right edge.
         let more_rect = Rect::new(
@@ -174,7 +184,7 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
         // Never a button: only the mark's own colour answers the pointer
         // — muted at rest, beside a label of the same weight, brighter
         // under the hover and brightest while pressed.
-        let more_hue = match chip_state(model, WorkspaceHit::OpenManage) {
+        let more_hue = match chip_state(model, more_hit) {
             ChipState::Pressed => Token::TextBright,
             ChipState::Hovered => Token::TextPrimary,
             ChipState::Resting => Token::TextMuted,
@@ -183,7 +193,7 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
             Paragraph::new(Span::styled(more, theme::fg_bold(more_hue))),
             more_rect,
         );
-        hits.push((more_rect, WorkspaceHit::OpenManage));
+        hits.push((more_rect, more_hit));
     }
     if let Some(error) = &model.error
         && let Some(rect) = rows.next(1)

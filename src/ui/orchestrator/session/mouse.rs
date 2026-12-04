@@ -1935,6 +1935,9 @@ impl Attach<'_> {
                 self.model.hit_surface(slot, hit, space);
             }
             WorkspaceHit::OpenManage => self.open_manage(),
+            WorkspaceHit::HideSidebar => self.model.hide_sidebar(),
+            WorkspaceHit::PeekSidebar => self.model.peek_sidebar(),
+            WorkspaceHit::PinSidebar => self.model.pin_sidebar(),
             // Only reachable while the modal is open, which `handle` routes
             // to `manage_mouse` before any hit is looked up.
             WorkspaceHit::ManageSurface | WorkspaceHit::CloseManage => {}

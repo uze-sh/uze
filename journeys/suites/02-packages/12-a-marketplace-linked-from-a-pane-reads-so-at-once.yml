@@ -48,9 +48,9 @@ scenes:
         pause: 1.0
       - shell: "{uze} market add {world}/market"
         say: register the staged marketplace
-      - click: "≡"
+      - click: "≡ uze"
         say: cross to the management modal
-        in: sidebar
+        in: bar
         expect: Marketplace
         expect_timeout: 20
       - click: "Marketplace"
@@ -74,9 +74,9 @@ scenes:
         pause: 0.5
       - shell: "{uze} market link demo {world}/market"
         say: link it again with the modal closed
-      - click: "≡"
+      - click: "≡ uze"
         say: open the modal right away
-        in: sidebar
+        in: bar
         expect: Marketplace
       - click: "Marketplace"
         say: back on the Marketplace screen

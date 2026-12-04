@@ -85,3 +85,46 @@ fn the_pane_is_sized_to_what_is_drawn_in_every_form() {
         );
     }
 }
+
+/// The pane is sized before any model exists, from the saved layout, and
+/// again each frame from the model: the two must say one size, or the first
+/// frame resizes a pane that was just made.
+#[test]
+fn the_handshake_sizes_the_pane_as_the_frame_does() {
+    for (hidden, rail) in [(false, false), (false, true), (true, false), (true, true)] {
+        let saved = uze_application::WorkspaceLayout {
+            sidebar_hidden: hidden,
+            sidebar_rail: rail,
+            ..Default::default()
+        };
+        let at_handshake = compute_layout(
+            AREA,
+            None,
+            super::render::Reserved {
+                bar: true,
+                sidebar: super::handshake_form(&saved),
+                ..Default::default()
+            },
+        );
+
+        let mut model = model_of(session("/tmp"));
+        model.sidebar_hidden = hidden;
+        model.sidebar_rail = rail;
+        let in_frame = compute_layout(AREA, None, model.reserved());
+
+        assert_eq!(
+            at_handshake.pane, in_frame.pane,
+            "hidden {hidden}, rail {rail}"
+        );
+    }
+}
+
+#[test]
+fn the_bar_stands_in_every_form() {
+    for (hidden, rail) in [(false, false), (false, true), (true, false)] {
+        let mut model = model_of(session("/tmp"));
+        model.sidebar_hidden = hidden;
+        model.sidebar_rail = rail;
+        assert!(model.reserved().bar, "hidden {hidden}, rail {rail}");
+    }
+}

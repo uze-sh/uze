@@ -448,6 +448,7 @@ pub(crate) fn attach_workspace(
         Rect::new(0, 0, size.width, size.height),
         layout.sidebar.width,
         render::Reserved {
+            bar: true,
             sidebar: handshake_form(&layout.workspace),
             ..render::Reserved::default()
         },
@@ -1104,6 +1105,13 @@ pub(super) enum WorkspaceHit {
     /// only one outside it closes the modal.
     ReleaseNotesBody,
     ResizeSidebar,
+    /// The sidebar header's mark that hides it.
+    HideSidebar,
+    /// The top bar's control, while the sidebar is hidden: opens it for one
+    /// choice.
+    PeekSidebar,
+    /// The header's `pin`, while peeking: keeps the sidebar open.
+    PinSidebar,
 }
 
 impl WorkspaceHit {

@@ -253,9 +253,9 @@ scenes:
 
   - scene: and then the operator turns the preference off in the Extensions screen, and the band and the row are drawn without the names
     when:
-      - click: "≡"
-        say: cross to the management modal by the sidebar's own control
-        in: sidebar
+      - click: "≡ uze"
+        say: cross to the management modal by the bar's own door
+        in: bar
         expect: Marketplace
         expect_timeout: 20
         pause: 1.0

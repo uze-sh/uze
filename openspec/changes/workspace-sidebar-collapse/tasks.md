@@ -19,14 +19,14 @@
 
 ## 4. The manage door moves to the bar (one commit)
 
-- [ ] 4.1 `has_bar()` returns true; the bar draws `≡ uze` at its right end, ahead of the release notice (hit `OpenManage`, colour-only hover); remove `≡` from the header
-- [ ] 4.2 In the same commit, rewrite the tests that assert no bar and that pin "an empty bundled item takes no row" (`tests/surfaces.rs`, `tests/slots.rs`) against `bar_item_view`/`item_draws`, and those that click `≡` in the header (`tests/modal.rs`, `tests/recent.rs`)
-- [ ] 4.3 In the same commit, update the journeys that click `≡` in the sidebar (`02-packages` two, `04-workspace` `18-…`) to click it in the bar
-- [ ] 4.4 Add: no plugin items still draws the bar; a bundled item with nothing to say still draws nothing; the PTY size agrees in the handshake, per frame and in `agent_room`
+- [x] 4.1 `has_bar()` returns true; the bar draws `≡ uze` at its right end, ahead of the release notice (hit `OpenManage`, colour-only hover); remove `≡` from the header
+- [x] 4.2 In the same commit, rewrite the tests that assert no bar and that pin "an empty bundled item takes no row" (`tests/surfaces.rs`, `tests/slots.rs`) against `bar_item_view`/`item_draws`, and those that click `≡` in the header (`tests/modal.rs`, `tests/recent.rs`)
+- [x] 4.3 In the same commit, update the journeys that click `≡` in the sidebar (`02-packages` two, `04-workspace` `18-…`) to click it in the bar
+- [x] 4.4 Add: no plugin items still draws the bar; a bundled item with nothing to say still draws nothing; the PTY size agrees in the handshake, per frame and in `agent_room`
 
 ## 5. Hide, peek, pin and what must not be lost
 
-- [ ] 5.1 Header ends `+ space │ «`; `«` hides; hit and hover like the header's other controls, colour only; its click equals `toggle-sidebar` (`affordances.rs` text updated, including the one naming the header's trailing control)
+- [x] 5.1 Header ends `+ space │ «`; `«` hides; hit and hover like the header's other controls, colour only; its click equals `toggle-sidebar` (`affordances.rs` text updated, including the one naming the header's trailing control)
 - [ ] 5.2 Top bar: when hidden, a leading `▸ <space in front>` control laid out before everything else on the strip, present whichever surface the pane shows, following the agent in front; the attention mark when another agent tab (never a shell) is `Completed`
 - [ ] 5.3 Peek: pressing the control sets `peeking` and draws the sidebar full; choosing an agent ends it; a press the workspace itself answers outside the sidebar ends it and acts, after every popup, picker, menu, dialog, modal and drawer has had the press, delivered against the layout it was made in; pressing the control again or the divider ends it; it binds no scope and no key
 - [ ] 5.4 While peeking, `pin` stands where `«` stood; pressing it clears `sidebar_hidden` and `sidebar_rail`, ends the peek, and `«` returns

@@ -60,23 +60,15 @@ impl WorkspaceModel {
             .is_some_and(|project| self.enabled_in(owner, project))
     }
 
-    /// Whether anything stands in the bar: a plugin's door or item, by
-    /// what is installed, so the pane is not resized by what one answers;
-    /// a bundled extension's item only while it has something to say,
-    /// since one is always installed and an empty row on every agent is a
-    /// row taken from each for nothing.
+    /// Whether the bar stands under the agent area: always, since the
+    /// management modal's door is in it. What a plugin adds is drawn into
+    /// it by what is installed, never by what an item answers, so the pane
+    /// is not resized by one; a bundled extension's item with nothing to
+    /// say still takes no room in it.
     pub(in crate::ui::orchestrator) fn has_bar(&self) -> bool {
-        self.release_waiting().is_some()
-            || !self.bar_doors().is_empty()
-            || self
-                .bar_items()
-                .into_iter()
-                .any(|slot| slot.owner.declared().is_some() || self.item_draws(slot))
-    }
-
-    /// Whether `item` has anything to draw now.
-    fn item_draws(&self, item: &HostedSlot) -> bool {
-        self.bar_item_view(item).is_some()
+        // The management modal's door stands in it whatever else does, so
+        // the bar is never a question; what a plugin adds only fills it.
+        true
     }
 
     /// What `item` draws on the bar now, or `None` when it draws nothing:
