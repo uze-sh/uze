@@ -838,8 +838,9 @@ operator rather than assume.
   thin detached bars and no eyes. Its id
   picks the hue (the theme's bright ANSI colours) and the shape, and its
   eyes follow the dot's four states: from side to side while it works,
-  opening and closing once it finished unseen, open with an
-  occasional blink when selected, the whole creature, eyes included,
+  opening and closing once it finished unseen (the activity clock turns
+  for it), open and still when selected (nothing turns the clock for an
+  agent at rest, so a blink would be a frame left shut), the whole creature, eyes included,
   under one veil when idle. The eyes take the ink that reads on the
   body (`theme::ink_on`): a cream eye vanished on the selected agent's
   pastel body. They are never the sidebar's one bright ink

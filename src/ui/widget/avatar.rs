@@ -73,7 +73,9 @@ impl Shape {
 /// What the creature is doing, which is what its agent is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mood {
-    /// Awake with nothing in flight: eyes ahead, a blink now and then.
+    /// Awake with nothing in flight: eyes ahead and still. Nothing turns
+    /// the clock for an agent at rest, so a blink would be a frame that
+    /// could be left shut.
     Resting,
     /// Working: the eyes go from side to side.
     Working,
@@ -98,7 +100,7 @@ fn gaze(mood: Mood, phase: usize) -> Option<[usize; 2]> {
     const RIGHT: [usize; 2] = [2, 4];
     match mood {
         Mood::Working => Some([LEFT, AHEAD, RIGHT, AHEAD][(phase / 3) % 4]),
-        Mood::Resting => (phase % 40 >= 2).then_some(AHEAD),
+        Mood::Resting => Some(AHEAD),
         Mood::Glad => (phase % 8 < 5).then_some(AHEAD),
         Mood::Asleep => Some(AHEAD),
     }
@@ -286,10 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn a_resting_creature_blinks_only_briefly() {
-        let closed = (0..400)
-            .filter(|phase| gaze(Mood::Resting, *phase).is_none())
-            .count();
-        assert!(closed > 0 && closed < 40, "{closed} of 400 ticks shut");
+    fn a_resting_creature_never_shuts_its_eyes() {
+        assert!((0..400).all(|phase| gaze(Mood::Resting, phase).is_some()));
     }
 }

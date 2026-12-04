@@ -1349,6 +1349,15 @@ fn is_incremental_repaint(damage: &PaneDamage) -> bool {
     !damage.changed.is_empty() && damage.changed.len() < grid
 }
 
+/// Whether an agent finished while nobody looked: its creature's eyes
+/// open and close until somebody opens it, so the clock turns for it.
+fn workspace_has_unseen_completion(model: &WorkspaceModel, identities: &[AgentIdentity]) -> bool {
+    model.tabs().any(|tab| {
+        agent_identity_for_tab(identities, tab).is_some()
+            && model.remembered.completed_panes.contains(&tab.pane.id)
+    })
+}
+
 fn workspace_has_active_agent_operation(
     model: &WorkspaceModel,
     identities: &[AgentIdentity],
