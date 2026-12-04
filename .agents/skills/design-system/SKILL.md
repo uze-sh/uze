@@ -452,10 +452,8 @@ on "cancel" must not save first.
   workspace answers outside it. What hangs off a row of it (the new-agent
   popup, a context menu) is drawn over a backdrop that dims the whole
   workspace, the card included, as under a modal: dropdowns, backdrop, then
-  the agent pane. Neither layout offers anything the other
-  does not reach: in the focused layout the bar offers the action index
-  beside `≡ uze`, by its name and never its chord, and an error is a
-  toast.
+  the agent pane. In the focused layout an error is a
+  toast; the bar gains no hint of UZE's own, only the shortcuts declared.
 - A plugin's list in a sidebar section reads as the sidebar's own rows: no
   ground on hover or selection, its text held back at rest and lit in its
   own hues under the pointer or once chosen, as the tasks section is.

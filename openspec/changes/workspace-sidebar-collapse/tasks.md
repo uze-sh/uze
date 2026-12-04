@@ -30,8 +30,8 @@
 - [x] 5.3 `draw_spaces` extracted from `render_sidebar`; `render/menu.rs` draws it in a card under the strip with `+ space` at its foot, hits registered ahead of every other and its ground a hit of nothing
 - [x] 5.4 The menu closes on choosing another agent, on its control, and on a press the workspace answers outside it (after every popup, picker, menu, dialog, modal and drawer); choosing the agent in front keeps it; it binds no scope and no key
 - [x] 5.5 Recent opens in the menu in the focused layout and closes it on leaving; entering the focused layout closes Recent; renaming opens the menu for the edit; errors are toasts; the new-agent popup anchors beside the strip's control
-- [x] 5.6 The bar offers the action index as a `HintAction` left of `≡ uze` in the focused layout, by its name and never its chord
-- [x] 5.7 Tests: enter and leave and what is remembered; the control names the space and follows the agent; the mark appears, clears, and a finishing shell never raises it; open, choose, click away, press again; a popup opened from the menu keeps it; `Esc` reaches the pane; the menu is not remembered; Recent, rename and errors; the index hint's click equals its key; the divider drags with no snap
+- [x] 5.6 The bar draws no hint of UZE's own in either layout, only the shortcuts declared
+- [x] 5.7 Tests: enter and leave and what is remembered; the control names the space and follows the agent; the mark appears, clears, and a finishing shell never raises it; open, choose, click away, press again; a popup opened from the menu keeps it; `Esc` reaches the pane; the menu is not remembered; Recent, rename and errors; the divider drags with no snap
 
 ## 6. Design system, docs, journey
 

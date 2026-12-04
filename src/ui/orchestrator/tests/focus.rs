@@ -420,28 +420,20 @@ fn the_new_agent_popup_never_anchors_at_the_screens_corner() {
 }
 
 #[test]
-fn the_bar_offers_the_index_in_focus_and_a_click_opens_it() {
+fn the_bar_draws_no_index_hint_in_either_layout() {
     let home = UzeHome::at(uze_testkit::temp::scratch("focus-index"));
-    let mut driven = driven(focused(), &home);
-    driven.frame();
-    let hint = hit_of(
-        &driven,
-        WorkspaceHit::HintAction(uze_keys::Action::OpenActionIndex),
-    );
-    driven.press(hint.x, hint.y);
-    assert!(driven.attach.model.action_index.is_some());
-
-    let mut full = driven_full(&home);
-    full.frame();
-    assert!(
-        !full
-            .attach
-            .model
-            .hits
-            .iter()
-            .any(|(_, hit)| *hit == WorkspaceHit::HintAction(uze_keys::Action::OpenActionIndex)),
-        "the first-steps header is its door in the sidebar"
-    );
+    for mut driven in [driven(focused(), &home), driven_full(&home)] {
+        driven.frame();
+        assert!(
+            !driven
+                .attach
+                .model
+                .hits
+                .iter()
+                .any(|(_, hit)| matches!(hit, WorkspaceHit::HintAction(_))),
+            "the bar carries shortcuts a plugin declares, not words of UZE's"
+        );
+    }
 }
 
 fn driven_full(home: &UzeHome) -> Driven<'_> {

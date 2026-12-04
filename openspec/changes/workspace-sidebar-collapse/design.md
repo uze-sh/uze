@@ -133,8 +133,8 @@ rules in this change.
   for agent tabs other than the one in front (shell tabs also enter
   `completed_panes`, so the mark filters with `agent_tabs_of`).
 - Errors (`model.error`) become toasts in the focused layout.
-- The bar offers the action index as a `HintAction` left of `≡ uze` in the
-  focused layout, by its name and never its chord.
+- The bar draws no hint of UZE's own in either layout: it carries `≡ uze` and
+  the shortcuts declared, and the action index is reached by its key.
 - Renaming an agent opens the menu for the edit and closes it with it.
 - The new-agent popup's anchor falls back to the strip's control instead of
   `Rect::default()`.
@@ -173,8 +173,6 @@ acceptable for a preference). No rung, no floor change. Rollback is
 ignoring the field.
 
 ## Open Questions
-
-- The bar hint's wording for the index.
 
 Diagrams: no container, dependency or relationship changes, so nothing under
 `docs/architecture/` changes.

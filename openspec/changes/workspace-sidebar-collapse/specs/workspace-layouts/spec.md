@@ -117,7 +117,7 @@ The `toggle-focus` action SHALL enter the focused layout from the sidebar and le
 
 ### Requirement: What the sidebar would have said is not lost in the focused layout
 
-An error the sidebar draws SHALL, in the focused layout, be shown as a toast. The action index SHALL be offered by a hint in the bar, left of `≡ uze`, drawn as the action's name and never its chord, that a click performs.
+An error the sidebar draws SHALL, in the focused layout, be shown as a toast. The bar SHALL draw no hint of UZE's own in either layout.
 
 #### Scenario: An error in the focused layout
 

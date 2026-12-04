@@ -21,8 +21,7 @@ work, and a person focused on one agent pays for it in every row.
   another agent closes it; so does any press outside it. A new space opens
   its name for editing, as in the sidebar.
 - The focused layout still tells when an agent needs the operator, shows
-  runtime errors as toasts, and keeps the action index reachable from the
-  bar.
+  runtime errors as toasts. The bar draws no hint of UZE's own.
 - `≡` (the management modal's door) leaves the sidebar header and moves to
   the bar under the pane as `≡ uze`, at its right end, in the accent, in
   both layouts. The bar is therefore always drawn, not only when a plugin

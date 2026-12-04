@@ -61,24 +61,6 @@ pub(super) fn render_bar(
     hits.push((door_rect, WorkspaceHit::OpenManage));
     right_x = door_rect.x.saturating_sub(GAP);
 
-    // The action index's door is the first-steps header in the sidebar's
-    // foot, which is not drawn in the focused layout: the index is offered
-    // here instead, by its name. The chord is not drawn, since the bar is
-    // a place to click and the index itself lists every chord.
-    if model.focus {
-        let action = uze_keys::Action::OpenActionIndex;
-        let label = action.label().to_lowercase();
-        let width = (Span::raw(label.as_str()).width() as u16).min(right_x.saturating_sub(left_x));
-        let rect = Rect::new(right_x.saturating_sub(width), row.y, width, 1);
-        let ink = match chip_state(model, WorkspaceHit::HintAction(action)) {
-            ChipState::Resting => Token::TextMuted,
-            _ => Token::TextPrimary,
-        };
-        frame.render_widget(Paragraph::new(Span::styled(label, theme::fg(ink))), rect);
-        hits.push((rect, WorkspaceHit::HintAction(action)));
-        right_x = rect.x.saturating_sub(GAP);
-    }
-
     // The restart into an installed release takes the right end before
     // anything a plugin puts there: it is UZE's, and the one thing in the
     // bar that is news. Text on the bar's own ground, in the hue of what
