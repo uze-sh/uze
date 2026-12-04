@@ -487,8 +487,9 @@ fn the_menu_opens_at_the_height_it_keeps() {
     let rows = frame_rows_at(&mut driven.attach.model, area);
     let bottom = rows
         .iter()
-        .position(|row| row.contains('└'))
-        .expect("the card's foot");
+        .position(|row| row.contains("+ space"))
+        .expect("the card's foot")
+        + 1;
 
     assert!(
         bottom < 14,
@@ -519,16 +520,14 @@ fn what_hangs_off_a_row_of_the_menu_works_and_stands_over_it() {
         .rev()
         .find_map(|(rect, hit)| matches!(hit, WorkspaceHit::NewAgentBody).then_some(*rect))
         .expect("the popup's body");
-    let area = driven.area;
-    let rows = frame_rows_at(&mut driven.attach.model, area);
-    let drawn: String = rows[usize::from(popup.y)]
-        .chars()
-        .skip(usize::from(popup.x))
-        .take(usize::from(popup.width))
-        .collect();
+    let card = hit_of(&driven, WorkspaceHit::AgentMenuSurface);
     assert!(
-        !drawn.contains('│'),
-        "the popup is drawn over the menu's card, not under it: {drawn:?}"
+        popup.x >= card.right(),
+        "the popup stands beside the menu's card ({popup:?} vs {card:?}), not over it"
+    );
+    assert!(
+        popup.y <= new.y + 1,
+        "its first row is level with the `new` that asked"
     );
 }
 

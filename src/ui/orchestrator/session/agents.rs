@@ -26,6 +26,20 @@ impl Attach<'_> {
     /// [`WorkspaceModel::directory_to_offer`]), and the harness the last
     /// agent was started with.
     pub(super) fn offer_directories(&mut self, anchor: Rect) {
+        // From the menu of agents the popup stands beside the menu's card,
+        // its first row level with the `new` that asked, as the context
+        // menu's panel does: under the `new` it would cover the card.
+        let anchor = self
+            .model
+            .menu_open
+            .then(|| {
+                self.model.hits.iter().find_map(|(rect, hit)| {
+                    (*hit == WorkspaceHit::AgentMenuSurface)
+                        .then(|| Rect::new(rect.right() + 1, anchor.y.saturating_sub(1), 1, 1))
+                })
+            })
+            .flatten()
+            .unwrap_or(anchor);
         let Some(space) = self
             .model
             .session
