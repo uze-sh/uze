@@ -12,7 +12,7 @@
 //! - `ui.rs` (this file): the entry point, plus chrome both surfaces
 //!   share — [`TerminalSession`] (the one alternate-screen lifecycle),
 //!   row and text helpers, and the sidebar-geometry math
-//!   (`clamp_sidebar_width`/`sidebar_width_for`) both menus resize by.
+//!   (`clamp_sidebar_width`/`sidebar_width_for`) the workspace sidebar resizes by.
 //! - [`orchestrator`]: the terminal workspace client (ADR-038) — tabs,
 //!   panes, the persistent runtime client, and the one event loop. Owns
 //!   its own model, hit type and render.
@@ -369,7 +369,35 @@ pub(crate) fn display_project_path(root: &std::path::Path) -> String {
 
 // --- Shared helpers ---------------------------------------------------------
 
-/// Narrowest either sidebar (workspace or management) can be dragged. Needs
+/// The form the workspace sidebar is drawn in. Full is the column the
+/// workspace always had; the rail is a narrow column of agent initials; hidden
+/// is no column, and the pane takes its columns.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum SidebarForm {
+    #[default]
+    Full,
+    Rail,
+    Hidden,
+}
+
+impl SidebarForm {
+    /// The form the two remembered flags name: hidden wins, so a hidden
+    /// rail returns to the rail when shown.
+    pub(crate) fn remembered(hidden: bool, rail: bool) -> Self {
+        if hidden {
+            Self::Hidden
+        } else if rail {
+            Self::Rail
+        } else {
+            Self::Full
+        }
+    }
+}
+
+/// The columns of the rail: four of content and the divider.
+pub(crate) const RAIL_WIDTH: u16 = 5;
+
+/// Narrowest the workspace sidebar can be dragged while it is full. Needs
 /// to comfortably fit an agent tab's indented detail line — connector +
 /// cwd on the left, the running agent's alias pinned to the row's own
 /// right edge (see `orchestrator::render_sidebar`'s agent-tab loop) — the
@@ -377,17 +405,16 @@ pub(crate) fn display_project_path(root: &std::path::Path) -> String {
 /// label broke that layout once the alias moved off the end of the cwd
 /// text and onto a fixed right column.
 const MIN_SIDEBAR_WIDTH: u16 = 28;
-/// Widest either sidebar can be dragged, regardless of how wide the
+/// Widest the sidebar can be dragged, regardless of how wide the
 /// terminal is — it's navigation, not the workspace; past this it's just
 /// width the content column could otherwise use.
 const MAX_SIDEBAR_WIDTH: u16 = 40;
-/// Dragging either sidebar's border never shrinks its content column below
+/// Dragging the sidebar's border never shrinks its content column below
 /// this many columns.
 const MIN_CONTENT_WIDTH: u16 = 30;
 
-/// Shared by both sidebars' drag-resize — the workspace's and the modal's
-/// menu — same bounds, so the two feel identical to drag rather than just
-/// similarly shaped.
+/// The workspace sidebar's drag-resize bounds while it is full. (The
+/// management modal has no menu column: its own layout is tabs.)
 fn clamp_sidebar_width(width: u16, total_width: u16) -> u16 {
     let max = total_width
         .saturating_sub(MIN_CONTENT_WIDTH)
@@ -401,11 +428,19 @@ fn clamp_sidebar_width(width: u16, total_width: u16) -> u16 {
 /// Flush against both edges: a blank row at either one read as wasted
 /// room, the top's as a header floating down from the terminal's edge and
 /// the bottom's as a stray empty line under everything.
-fn sidebar_and_column(frame_area: Rect, sidebar_width_override: Option<u16>) -> (Rect, Rect) {
+fn sidebar_and_column(
+    frame_area: Rect,
+    sidebar_width_override: Option<u16>,
+    form: SidebarForm,
+) -> (Rect, Rect) {
     let area = frame_area;
-    let sidebar_width = sidebar_width_override
-        .map(|width| clamp_sidebar_width(width, area.width))
-        .unwrap_or_else(|| sidebar_width_for(area.width));
+    let sidebar_width = match form {
+        SidebarForm::Full => sidebar_width_override
+            .map(|width| clamp_sidebar_width(width, area.width))
+            .unwrap_or_else(|| sidebar_width_for(area.width)),
+        SidebarForm::Rail => RAIL_WIDTH.min(area.width),
+        SidebarForm::Hidden => 0,
+    };
     let columns = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Length(sidebar_width), Constraint::Min(10)])
@@ -413,8 +448,7 @@ fn sidebar_and_column(frame_area: Rect, sidebar_width_override: Option<u16>) -> 
     (columns[0], columns[1])
 }
 
-/// Shared responsive default sidebar width (no user drag override yet) for
-/// both sidebars. Every bucket stays at or above `MIN_SIDEBAR_WIDTH` — this
+/// Responsive default sidebar width (no user drag override yet). Every bucket stays at or above `MIN_SIDEBAR_WIDTH` — this
 /// path isn't run through `clamp_sidebar_width`, so a bucket smaller than
 /// the drag floor would reintroduce the same overflow on a narrow terminal
 /// that raising the floor was meant to fix.

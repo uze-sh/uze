@@ -1,21 +1,21 @@
 ## 1. Remembered form
 
-- [ ] 1.1 Add `sidebar_rail` and `sidebar_hidden` (`bool`, default false, no field-level `serde(default)`) to `WorkspaceLayout` in `crates/uze-workspace/src/client_layout.rs`, with `Additive` in their doc; add them to its manual `Default`, to `shape()` in `orchestrator.rs` and to the round-trip test's literal; re-export through `uze-application`
-- [ ] 1.2 Tests: a layout without the fields loads full at its saved width; each combination round-trips; hiding a rail keeps `sidebar_rail`; a file with an unknown extra field keeps width, folds and route; `tests/architecture/earlier.rs` stays green (budget for `client_layout.rs` unchanged)
-- [ ] 1.3 Carry both through `WorkspaceModel` so a quit saves them; `peeking` stays model-only and is never written; derive one effective form (peeking means full) with a single method
-- [ ] 1.4 Correct the stale comments at `src/ui.rs:15`, `src/ui.rs:388` and `client_layout.rs:32` that say the management modal has a menu column
+- [x] 1.1 Add `sidebar_rail` and `sidebar_hidden` (`bool`, default false, no field-level `serde(default)`) to `WorkspaceLayout` in `crates/uze-workspace/src/client_layout.rs`, with `Additive` in their doc; add them to its manual `Default`, to `shape()` in `orchestrator.rs` and to the round-trip test's literal; re-export through `uze-application`
+- [x] 1.2 Tests: a layout without the fields loads full at its saved width; each combination round-trips; hiding a rail keeps `sidebar_rail`; a file with an unknown extra field keeps width, folds and route; `tests/architecture/earlier.rs` stays green (budget for `client_layout.rs` unchanged)
+- [x] 1.3 Carry both through `WorkspaceModel` so a quit saves them; `peeking` stays model-only and is never written; derive one effective form (peeking means full) with a single method
+- [x] 1.4 Correct the stale comments at `src/ui.rs:15`, `src/ui.rs:388` and `client_layout.rs:32` that say the management modal has a menu column
 
 ## 2. The action and its symbols
 
-- [ ] 2.1 `uze-keys`: `Action::ToggleSidebar` (`toggle-sidebar`), no default binding; push it in `offered_without_a_key` so the index lists it; add it with its reason to `every_action_is_either_bound_or_deliberately_unbound`; add its `affordances()` entry (the `«` and top-bar controls); a keymap file binding it in `surfaces` loads and works; the Keys screen is left as is (it lists bound pairs only)
-- [ ] 2.2 `uze-theme`: symbols for hide and peek in the dark, ascii and nerd themes and the schema; update `Symbol::Manage`'s doc; no inline glyphs (`no_chrome_glyph_is_written_where_it_is_drawn` stays green)
+- [x] 2.1 `uze-keys`: `Action::ToggleSidebar` (`toggle-sidebar`), no default binding; push it in `offered_without_a_key` so the index lists it; add it with its reason to `every_action_is_either_bound_or_deliberately_unbound`; add its `affordances()` entry (the `«` and top-bar controls); a keymap file binding it in `surfaces` loads and works; the Keys screen is left as is (it lists bound pairs only)
+- [x] 2.2 `uze-theme`: symbols for hide and peek in the dark, ascii and nerd themes and the schema; update `Symbol::Manage`'s doc; no inline glyphs (`no_chrome_glyph_is_written_where_it_is_drawn` stays green)
 
 ## 3. Geometry
 
-- [ ] 3.1 `sidebar_and_column` takes the form (full as today, rail `RAIL_WIDTH` 5, hidden 0); `compute_layout` takes the one effective sidebar from the model
-- [ ] 3.2 Make its four callers use it: the render, the per-frame PTY resize in `orchestrator.rs`, `agent_room` in `mouse.rs`, and the attach handshake, which builds `Reserved { bar: true, .. }` and the persisted form from `layout.workspace` itself; the PTY is sized from the drawn pane in every form
-- [ ] 3.3 Audit the hit and wheel sites at width 0 and 5, a test each: the `ResizeSidebar` hit in `render.rs` (not registered when hidden), wheel scrolling of the tree and of Recent in `mouse.rs`, `SelectTab` classification in `mouse.rs` and `tabs.rs`, the extension size fallback, `gestures.rs` `space_blocks`
-- [ ] 3.4 Layout tests: widths per form, the pane widens by the sidebar's columns when hidden, a peek draws full and the pane gives the columns back
+- [x] 3.1 `sidebar_and_column` takes the form (full as today, rail `RAIL_WIDTH` 5, hidden 0); `compute_layout` takes the one effective sidebar from the model
+- [x] 3.2 Make its four callers use it: the render, the per-frame PTY resize in `orchestrator.rs`, `agent_room` in `mouse.rs`, and the attach handshake, which builds `Reserved { bar: true, .. }` and the persisted form from `layout.workspace` itself; the PTY is sized from the drawn pane in every form
+- [x] 3.3 Audit the hit and wheel sites at width 0 and 5, a test each: the `ResizeSidebar` hit in `render.rs` (not registered when hidden), wheel scrolling of the tree and of Recent in `mouse.rs`, `SelectTab` classification in `mouse.rs` and `tabs.rs`, the extension size fallback, `gestures.rs` `space_blocks`
+- [x] 3.4 Layout tests: widths per form, the pane widens by the sidebar's columns when hidden, a peek draws full and the pane gives the columns back
 
 ## 4. The manage door moves to the bar (one commit)
 

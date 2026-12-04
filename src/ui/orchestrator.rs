@@ -5,6 +5,7 @@
 //! it opens over itself reads as one product, not two.
 
 use super::tui_application;
+use crate::ui::SidebarForm;
 use crate::ui::extension_host::{EngineHost, WorkspaceHost};
 use crate::ui::extension_view;
 use crate::ui::root_picker::RootPicker;
@@ -446,7 +447,10 @@ pub(crate) fn attach_workspace(
     let geometry = compute_layout(
         Rect::new(0, 0, size.width, size.height),
         layout.sidebar.width,
-        render::Reserved::default(),
+        render::Reserved {
+            sidebar: handshake_form(&layout.workspace),
+            ..render::Reserved::default()
+        },
     );
     let (columns, rows) = (geometry.pane.width, geometry.pane.height);
 
@@ -555,6 +559,8 @@ pub(crate) fn attach_workspace(
         timeline_rows: layout.workspace.timeline_rows,
         collapsed_spaces: layout.workspace.collapsed_spaces.clone(),
         last_harness: layout.workspace.last_harness.clone(),
+        sidebar_rail: layout.workspace.sidebar_rail,
+        sidebar_hidden: layout.workspace.sidebar_hidden,
         prompt_recorder: Some(prompt_recorder),
         layout_recorder: Some(layout_recorder),
         management_layout: layout.management.clone(),
@@ -767,6 +773,12 @@ pub(crate) fn attach_workspace(
     let _ = layout_writer.join();
     memory.remembered = attach.model.remembered;
     outcome
+}
+
+/// The form the first frame will draw, from the saved layout: the model
+/// that answers it per frame does not exist yet when the pane is sized.
+fn handshake_form(workspace: &uze_application::WorkspaceLayout) -> SidebarForm {
+    SidebarForm::remembered(workspace.sidebar_hidden, workspace.sidebar_rail)
 }
 
 /// What a burst of input does with the next event it reads.
@@ -1918,6 +1930,15 @@ struct WorkspaceModel {
     /// User-dragged sidebar width; `None` falls back to `sidebar_width_for`.
     /// Client-local presentation state — never sent to the server.
     sidebar_width: Option<u16>,
+    /// Whether the sidebar is the rail, kept while it is hidden so showing
+    /// it again returns the form it was hidden from (see
+    /// `WorkspaceModel::sidebar_form`).
+    sidebar_rail: bool,
+    /// Whether the sidebar is hidden and its columns are the pane's.
+    sidebar_hidden: bool,
+    /// The sidebar is open at full width for one choice while it is hidden.
+    /// Never remembered: a restart reads `sidebar_hidden`.
+    peeking: bool,
     /// What the sidebar's foot says about releases, as of `release_revision`.
     release: Option<crate::self_update::Notice>,
     release_revision: u64,
@@ -2851,6 +2872,8 @@ impl WorkspaceModel {
                 timeline_rows: self.timeline_rows,
                 collapsed_spaces: self.collapsed_spaces.clone(),
                 last_harness: self.last_harness.clone(),
+                sidebar_rail: self.sidebar_rail,
+                sidebar_hidden: self.sidebar_hidden,
             },
             first_steps: uze_application::FirstStepsLayout {
                 collapsed: self.first_steps_collapsed,
@@ -2878,6 +2901,67 @@ impl WorkspaceModel {
             }
             _ => self.manage_chrome = None,
         }
+    }
+
+    /// The form the sidebar is drawn in now: a peek is full whatever the
+    /// remembered form, and the one place this is decided, so the layout,
+    /// the render and the hits cannot disagree about it.
+    pub(in crate::ui::orchestrator) fn sidebar_form(&self) -> SidebarForm {
+        if self.peeking {
+            SidebarForm::Full
+        } else {
+            SidebarForm::remembered(self.sidebar_hidden, self.sidebar_rail)
+        }
+    }
+
+    /// Hides the sidebar: the pane takes its columns. Remembered.
+    pub(in crate::ui::orchestrator) fn hide_sidebar(&mut self) {
+        self.peeking = false;
+        self.sidebar_hidden = true;
+        self.dirty = true;
+        self.remember_sidebar();
+    }
+
+    /// Shows a hidden sidebar in the form it was hidden from, with no peek.
+    pub(in crate::ui::orchestrator) fn show_sidebar(&mut self) {
+        self.peeking = false;
+        self.sidebar_hidden = false;
+        self.dirty = true;
+        self.remember_sidebar();
+    }
+
+    /// Hides an open sidebar and shows a hidden one; a peek counts as open.
+    pub(in crate::ui::orchestrator) fn toggle_sidebar(&mut self) {
+        if self.sidebar_hidden && !self.peeking {
+            self.show_sidebar();
+        } else {
+            self.hide_sidebar();
+        }
+    }
+
+    /// Opens a hidden sidebar at full width for one choice.
+    pub(in crate::ui::orchestrator) fn peek_sidebar(&mut self) {
+        if self.sidebar_hidden {
+            self.peeking = true;
+            self.dirty = true;
+        }
+    }
+
+    /// Puts a peeked sidebar away again.
+    pub(in crate::ui::orchestrator) fn end_peek(&mut self) {
+        if self.peeking {
+            self.peeking = false;
+            self.dirty = true;
+        }
+    }
+
+    /// Keeps a peeked sidebar open, full, as the peek showed it.
+    pub(in crate::ui::orchestrator) fn pin_sidebar(&mut self) {
+        self.peeking = false;
+        self.sidebar_hidden = false;
+        self.sidebar_rail = false;
+        self.dirty = true;
+        self.remember_sidebar();
     }
 
     /// Keeps the sidebar's shape for the next run — sent, never written

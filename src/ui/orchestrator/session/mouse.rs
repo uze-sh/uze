@@ -1969,6 +1969,7 @@ impl Attach<'_> {
         let frame = Rect::new(0, 0, viewport.size.width, viewport.size.height);
         let reserved = render::Reserved {
             bar: self.model.has_bar(),
+            sidebar: self.model.sidebar_form(),
             ..render::Reserved::default()
         };
         compute_layout(frame, self.model.sidebar_width, reserved).pane

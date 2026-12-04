@@ -29,9 +29,8 @@ use crate::{Result, home::UzeHome, persistence::write_atomic};
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ClientLayout {
-    /// The column both modes draw — one value rather than one per mode,
-    /// because the workspace and the management sidebar are the same
-    /// column to the person dragging it.
+    /// The column the workspace sidebar was dragged to. The management modal
+    /// has no menu column of its own, so this is the workspace's alone.
     pub sidebar: SidebarLayout,
     pub workspace: WorkspaceLayout,
     pub management: ManagementLayout,
@@ -88,6 +87,15 @@ pub struct WorkspaceLayout {
     /// The harness the last agent was started with, by integration id: the
     /// one a new agent offers first.
     pub last_harness: Option<String>,
+    /// Whether the sidebar is the rail of agent initials rather than the
+    /// full column. Additive. Kept while the sidebar is hidden, so showing
+    /// it again returns the form it was hidden from.
+    pub sidebar_rail: bool,
+    /// Whether the sidebar is hidden and its columns are the pane's.
+    /// Additive. Two booleans rather than one enum: a form a newer build
+    /// adds is an unknown field here, never a value this build cannot
+    /// parse, which would open the whole file's defaults.
+    pub sidebar_hidden: bool,
 }
 
 impl Default for WorkspaceLayout {
@@ -100,6 +108,8 @@ impl Default for WorkspaceLayout {
             timeline_rows: None,
             collapsed_spaces: BTreeSet::new(),
             last_harness: None,
+            sidebar_rail: false,
+            sidebar_hidden: false,
         }
     }
 }
@@ -200,6 +210,8 @@ mod tests {
                 timeline_rows: Some(6),
                 collapsed_spaces: BTreeSet::from([3]),
                 last_harness: Some("claude-code".to_owned()),
+                sidebar_rail: true,
+                sidebar_hidden: true,
             },
             management: ManagementLayout {
                 route: Some("plugins".to_owned()),
@@ -222,6 +234,59 @@ mod tests {
     /// Folds were kept by a space's root before a space had no root. The
     /// field is not this layout's any more, so a file holding it reads
     /// with every space unfolded and everything else as it was.
+    #[test]
+    fn a_layout_written_before_sidebar_forms_opens_full() {
+        let home = temp_home("before-forms");
+        std::fs::create_dir_all(home.state_dir()).unwrap();
+        std::fs::write(
+            home.client_layout_path(),
+            br#"{ "sidebar": { "width": 34 }, "workspace": { "timeline_rows": 6 } }"#,
+        )
+        .unwrap();
+
+        let layout = load(&home);
+        assert_eq!(layout.sidebar.width, Some(34));
+        assert!(!layout.workspace.sidebar_rail);
+        assert!(!layout.workspace.sidebar_hidden);
+    }
+
+    #[test]
+    fn each_sidebar_form_is_remembered() {
+        for (rail, hidden) in [(false, false), (true, false), (false, true), (true, true)] {
+            let home = temp_home("forms");
+            let mut layout = ClientLayout::default();
+            layout.workspace.sidebar_rail = rail;
+            layout.workspace.sidebar_hidden = hidden;
+
+            save(&home, &layout).unwrap();
+
+            let read = load(&home).workspace;
+            assert_eq!((read.sidebar_rail, read.sidebar_hidden), (rail, hidden));
+        }
+    }
+
+    /// A form a later build adds is a field this one does not know. It is
+    /// ignored, and the width, folds and route are kept.
+    #[test]
+    fn a_form_this_build_does_not_know_keeps_the_rest_of_the_file() {
+        let home = temp_home("unknown-form");
+        std::fs::create_dir_all(home.state_dir()).unwrap();
+        std::fs::write(
+            home.client_layout_path(),
+            br#"{ "sidebar": { "width": 36 },
+                 "workspace": { "sidebar_hidden": true, "sidebar_floating": "left",
+                                "collapsed_spaces": [7] },
+                 "management": { "route": "keys" } }"#,
+        )
+        .unwrap();
+
+        let layout = load(&home);
+        assert!(layout.workspace.sidebar_hidden);
+        assert_eq!(layout.sidebar.width, Some(36));
+        assert_eq!(layout.workspace.collapsed_spaces, BTreeSet::from([7]));
+        assert_eq!(layout.management.route.as_deref(), Some("keys"));
+    }
+
     #[test]
     fn folds_kept_by_root_read_as_none() {
         let home = temp_home("folds-by-root");

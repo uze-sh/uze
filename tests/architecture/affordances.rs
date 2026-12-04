@@ -48,7 +48,7 @@ fn affordances() -> BTreeMap<Action, Affordance> {
     );
     put(
         Action::SwitchMode,
-        Control("the sidebar header's trailing control, and the modal's close mark"),
+        Control("`≡ uze` at the right end of the bar, and the modal's close mark"),
     );
     put(
         Action::Quit,
@@ -297,6 +297,10 @@ fn affordances() -> BTreeMap<Action, Affordance> {
     // and the index lists it only where there is a space to deliver.
     put(Action::DeliverAllTasks, Index);
     put(Action::ToggleRecent, Control("the sidebar header's name"));
+    put(
+        Action::ToggleSidebar,
+        Control("the sidebar header's hide mark, and the top bar's control while it is hidden"),
+    );
     // A brake, pressed while an extension types where it should not: its
     // key over any pane, and the index's row, which lists it there.
     put(Action::PauseAgentWrites, Index);

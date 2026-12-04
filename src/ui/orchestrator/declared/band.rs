@@ -28,6 +28,7 @@ impl WorkspaceModel {
                 })
                 .collect(),
             bar: self.has_bar(),
+            sidebar: self.sidebar_form(),
         }
     }
 

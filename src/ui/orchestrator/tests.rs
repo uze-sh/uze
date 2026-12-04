@@ -47,6 +47,7 @@ mod extension_offer;
 mod extensions;
 #[cfg(test)]
 mod foot;
+mod forms;
 #[cfg(test)]
 mod header;
 #[cfg(test)]

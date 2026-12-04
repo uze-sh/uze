@@ -217,6 +217,8 @@
     "prompt": "❯",
     "menu": "≡",
     "manage": "≡",
+    "sidebar.hide": "«",
+    "sidebar.peek": "▸",
     "code": "",
     "architect": "",
     "spec": "",

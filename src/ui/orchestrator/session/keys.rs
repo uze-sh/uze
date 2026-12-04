@@ -139,6 +139,7 @@ impl Attach<'_> {
         if self.model.release_waiting().is_some() {
             offered.push(Action::RestartUze);
         }
+        offered.push(Action::ToggleSidebar);
         offered
     }
 
@@ -540,6 +541,7 @@ impl Attach<'_> {
                 }
             }
             Action::ToggleRecent => self.open_recent(),
+            Action::ToggleSidebar => self.model.toggle_sidebar(),
             Action::ReviewExtensions => self.model.review_extensions(),
             _ => {}
         }

@@ -287,7 +287,8 @@ fn the_drawer_leads_with_the_name_and_leaves_a_gutter() {
 #[test]
 fn both_columns_reach_the_terminals_last_row() {
     let frame = Rect::new(0, 0, 120, 40);
-    let (sidebar, column) = crate::ui::sidebar_and_column(frame, None);
+    let (sidebar, column) =
+        crate::ui::sidebar_and_column(frame, None, crate::ui::SidebarForm::Full);
     assert_eq!(sidebar.bottom(), frame.bottom());
     assert_eq!(column.bottom(), frame.bottom());
 }

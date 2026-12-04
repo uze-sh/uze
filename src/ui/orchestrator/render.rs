@@ -209,6 +209,9 @@ pub(super) struct Reserved {
     /// a drawer or an item there. Never by what an item answers, so the
     /// pane is sized by what is installed, not by what is drawn.
     pub(super) bar: bool,
+    /// The form the sidebar is drawn in: the columns it leaves are the
+    /// pane's. One field so every caller that sizes a pane names it.
+    pub(super) sidebar: crate::ui::SidebarForm,
 }
 
 /// The most an item of the bar takes, so one extension's line cannot push
@@ -243,7 +246,8 @@ pub(super) fn compute_layout(
     reserved: Reserved,
 ) -> WorkspaceLayout {
     let dock = reserved.dock;
-    let (sidebar, column) = crate::ui::sidebar_and_column(frame_area, sidebar_width_override);
+    let (sidebar, column) =
+        crate::ui::sidebar_and_column(frame_area, sidebar_width_override, reserved.sidebar);
     let content_rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -355,19 +359,21 @@ pub(super) fn render(
 ) {
     widget::root(frame, frame.area());
     let layout = compute_layout(frame.area(), model.sidebar_width, model.reserved());
-    render_sidebar(frame, layout.sidebar, model, identities, hits, metrics);
-    // The sidebar's own hairline right border doubles as a drag handle —
-    // it sits just past `inner` (which `render_sidebar` never draws into),
-    // so this can't collide with any row hit pushed there.
-    hits.push((
-        Rect::new(
-            layout.sidebar.right().saturating_sub(1),
-            layout.sidebar.y,
-            1,
-            layout.sidebar.height,
-        ),
-        WorkspaceHit::ResizeSidebar,
-    ));
+    if model.sidebar_form() != crate::ui::SidebarForm::Hidden {
+        render_sidebar(frame, layout.sidebar, model, identities, hits, metrics);
+        // The sidebar's own hairline right border doubles as a drag handle —
+        // it sits just past `inner` (which `render_sidebar` never draws into),
+        // so this can't collide with any row hit pushed there.
+        hits.push((
+            Rect::new(
+                layout.sidebar.right().saturating_sub(1),
+                layout.sidebar.y,
+                1,
+                layout.sidebar.height,
+            ),
+            WorkspaceHit::ResizeSidebar,
+        ));
+    }
     let (surface_area, inspector_area) = declared_split(model, layout.pane);
     // A plugin's view is drawn under its title, which nothing it draws can
     // cover.
