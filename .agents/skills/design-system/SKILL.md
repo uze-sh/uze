@@ -447,7 +447,8 @@ on "cancel" must not save first.
   agents: the sidebar's own tree in a card under the strip (the space as a
   header, its agents under it, and `+ space` at its foot), so choosing,
   renaming and creating are exactly the sidebar's. The menu floats and
-  moves nothing, has one fixed width (the sidebar's widest) and one fixed height
+  moves nothing, lights the agent name under the pointer (bright and bold, which says
+  the row clicks), has one fixed width (the sidebar's widest) and one fixed height
   whatever the tree holds (it never
   resizes as a space folds), is pointer-only and binds no key (Esc is the agent's), though walking
   the spaces or agents with their keys shows it and it closes 1.2 s after

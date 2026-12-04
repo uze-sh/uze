@@ -849,6 +849,9 @@ pub(super) struct SidebarAgent<'a> {
     /// The name being typed over the project the row names.
     pub(super) renaming_project: Option<&'a RenameBuffer>,
     pub(super) drop_target: bool,
+    /// The pointer is on the row, in the menu of agents, where the name
+    /// lights to say the row can be clicked.
+    pub(super) pointed_at: bool,
     pub(super) harness: Option<&'a str>,
     pub(super) tick: usize,
 }
@@ -988,6 +991,9 @@ impl<'a> SidebarAgent<'a> {
             renaming,
             renaming_project,
             drop_target,
+            pointed_at: model.focus
+                && model.menu_open
+                && model.hovered == Some(WorkspaceHit::SelectTab(tab.id)),
             harness: agent_identity_for_tab(identities, tab),
             in_active_space: is_active_space,
             tick: model.tick,
@@ -1245,7 +1251,17 @@ pub(super) fn draw_tree(
                     .map_or(0, |(mark, _)| 1 + Span::raw(mark.as_str()).width() as u16)
                 + TRAILING_PAD;
             let room = label_rect.width.saturating_sub(taken).max(1);
-            let label = agent.label(room);
+            let mut label = agent.label(room);
+            // The menu of agents is a list to point at: the name under the
+            // pointer lights, which says the row can be clicked.
+            if agent.pointed_at {
+                for span in &mut label {
+                    span.style = span
+                        .style
+                        .fg(theme::color(Token::TextBright))
+                        .add_modifier(Modifier::BOLD);
+                }
+            }
             // The task mark behind the label is the one click target that
             // opens the catalog (see `push_trailing_mark`): the status glyph
             // in front of the name is not, so the row's leading column stays
