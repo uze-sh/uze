@@ -595,3 +595,43 @@ fn the_menu_recedes_under_what_hangs_off_it() {
 
     assert_ne!(before, after, "the card is pushed back behind the popup");
 }
+
+#[test]
+fn a_surface_in_the_pane_takes_the_space_off_the_strip() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("focus-surface"));
+    let mut driven = driven(focused(), &home).on_a_roomy_terminal();
+    driven.frame();
+    assert!(
+        driven
+            .attach
+            .model
+            .hits
+            .iter()
+            .any(|(_, hit)| *hit == WorkspaceHit::OpenAgentMenu)
+    );
+
+    crate::ui::orchestrator::surfaces::open_code(
+        &mut driven.attach.model,
+        uze_extensions::code::FILES,
+    );
+    driven.frame();
+
+    assert!(
+        !driven
+            .attach
+            .model
+            .hits
+            .iter()
+            .any(|(_, hit)| *hit == WorkspaceHit::OpenAgentMenu),
+        "the space would read as a breadcrumb that opens the agents"
+    );
+    assert!(
+        driven
+            .attach
+            .model
+            .hits
+            .iter()
+            .any(|(_, hit)| *hit == WorkspaceHit::LeaveFocus),
+        "the way back stays"
+    );
+}

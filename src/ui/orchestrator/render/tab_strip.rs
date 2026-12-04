@@ -94,10 +94,17 @@ pub(in crate::ui::orchestrator) fn render_tab_strip(
             chip.push_str(&format!(" {}", theme::glyph(Symbol::MarkAttention)));
         }
         chip.push_str(&format!(" {}", theme::glyph(Symbol::ChevronRight)));
-        let chip_width = (Span::raw(chip.as_str()).width() as u16)
-            .min(inner.width.saturating_sub(leave_width + divider_width + 4) / 2 + 1);
+        // The space belongs to the agent's tabs: with a surface in the pane
+        // the strip is that surface's, and a space there would read as a
+        // breadcrumb that opens a menu of agents.
+        let chip_width = match leading {
+            LeadingSlot::AgentTabs => (Span::raw(chip.as_str()).width() as u16)
+                .min(inner.width.saturating_sub(leave_width + divider_width + 4) / 2 + 1),
+            LeadingSlot::Surface => 0,
+        };
         // The way back, a hairline, the chip, and the air after it.
-        let total = 1 + leave_width + 1 + divider_width + 1 + chip_width + 1;
+        let total =
+            1 + leave_width + 1 + divider_width + 1 + chip_width + u16::from(chip_width > 0);
         (
             leave,
             leave_width,
@@ -141,6 +148,9 @@ pub(in crate::ui::orchestrator) fn render_tab_strip(
             )),
             Rect::new(back.right() + 1, held.y, *divider_width, 1),
         );
+        if *chip_width == 0 {
+            return;
+        }
         let rect = Rect::new(back.right() + 1 + divider_width + 1, held.y, *chip_width, 1);
         let ink = match chip_state(model, WorkspaceHit::OpenAgentMenu) {
             ChipState::Resting if *attention => Token::StateWarning,
