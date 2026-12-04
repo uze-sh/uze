@@ -104,6 +104,9 @@ fn gaze(mood: Mood, phase: usize) -> Option<[usize; 2]> {
     }
 }
 
+/// How far an asleep creature is held back toward the ground, in percent.
+const ASLEEP: u16 = 45;
+
 /// The pixel row the eyes sit on, whatever the shape.
 const EYE_ROW: usize = 1;
 
@@ -132,6 +135,10 @@ impl Avatar {
     }
 
     /// The creature as two lines of cells, on `ground`.
+    ///
+    /// Each cell's ground is its lower pixel, so the row these are laid in
+    /// must keep a span's own ground rather than impose its own
+    /// (`row::pad_under`, never `row::pad_to`).
     pub(crate) fn rows(&self, ground: Color) -> [Vec<Span<'static>>; 2] {
         let (body, eyes) = self.inks();
         let pixels = self.pixels();
@@ -154,9 +161,12 @@ impl Avatar {
 
     fn inks(&self) -> (Color, Color) {
         match self.mood {
+            // The whole creature under the one veil: dim eyes on a veiled
+            // body were the same grey as it, and an eyeless blob is no
+            // creature at all.
             Mood::Asleep => (
-                theme::scrimmed_by(theme::color(self.hue), Token::TextPrimary, 45),
-                theme::color(Token::TextDim),
+                theme::scrimmed_by(theme::color(self.hue), Token::TextPrimary, ASLEEP),
+                theme::scrimmed_by(theme::color(Token::TextPrimary), Token::TextPrimary, ASLEEP),
             ),
             Mood::Glad => (theme::color(self.hue), theme::color(Token::StateSuccess)),
             Mood::Resting | Mood::Working => {

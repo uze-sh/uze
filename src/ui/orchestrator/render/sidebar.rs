@@ -1296,7 +1296,7 @@ pub(super) fn draw_tree(
                 push_trailing_mark(&mut spans, hits, label_rect, mark, *hue);
             }
             if let Some(surface) = surface {
-                row::pad_to(&mut spans, label_rect.width, surface);
+                row::pad_under(&mut spans, label_rect.width, surface);
             }
             frame.render_widget(Paragraph::new(Line::from(spans)), label_rect);
             hits.push((label_rect, WorkspaceHit::SelectTab(tab.id)));
@@ -1415,7 +1415,7 @@ pub(super) fn draw_tree(
                 spans.push(Span::raw(" ".repeat(TRAILING_PAD as usize)));
             }
             if let Some(surface) = surface {
-                row::pad_to(&mut spans, detail_rect.width, surface);
+                row::pad_under(&mut spans, detail_rect.width, surface);
             }
             frame.render_widget(Paragraph::new(Line::from(spans)), detail_rect);
             // The label and its dim branch/cwd caption read as one tree

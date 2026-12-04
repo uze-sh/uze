@@ -831,13 +831,18 @@ operator rather than assume.
   where they were, and the creature only pushes the name along. It is
   drawn in upper half blocks, because a quadrant is as tall as a cell
   (1:2) and a half block is square: six pixels wide by three tall, with
-  a pixel of air under it so the agent below never touches it. Its id
+  a pixel of air under it so the agent below never touches it. A half
+  block's lower pixel is the cell's ground, so the row it stands in is
+  padded with `row::pad_under`, which keeps a span's own ground:
+  `row::pad_to` imposes the row's and erases every lower pixel, leaving
+  thin detached bars and no eyes. Its id
   picks the hue (the theme's bright ANSI colours) and the shape, and its
   eyes follow the dot's four states: from side to side while it works,
   green and opening and closing once it finished unseen, open with an
-  occasional blink when selected, the colour held back when idle. Its
-  eyes are never the sidebar's one bright ink (`text.bright`). The first
-  row beside it is the name, the second the project and harness.
+  occasional blink when selected, the whole creature, eyes included,
+  under one veil when idle (the eyes stay cream, never the body's grey).
+  Its eyes are never the sidebar's one bright ink (`text.bright`). The
+  first row beside it is the name, the second the project and harness.
 - The animated star is the agents' alone. A shell running a program wears
   `Symbol::StatusRunning` (`▸`, still) in `state.success`, selected or
   not: the runtime knows a shell runs something, not that it is producing
