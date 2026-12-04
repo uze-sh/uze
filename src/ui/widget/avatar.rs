@@ -1,16 +1,13 @@
-//! An agent's face: a small coloured creature, three columns by two rows.
+//! An agent's face: a small coloured creature, six columns by two rows.
 //!
-//! A cell of the terminal holds a two-by-two block of quadrant glyphs, so
-//! the two-row item the sidebar gives an agent is a six-by-four picture:
-//! wider than tall, as a creature that fits a two-row item has to be. Each agent
-//! is one creature for good: its id picks the hue and the shape, so the
-//! same agent is always recognised, and what it is doing is said by its
-//! eyes, never by a second glyph beside it.
-//!
-//! The picture is made of three kinds of pixel, and a cell can hold only
-//! two colours. Every [`Shape`] therefore keeps its silhouette cuts out of
-//! the cells that carry eyes; [`cell`] still falls back to the body rather
-//! than ever drawing a third colour.
+//! A cell of the terminal is about twice as tall as it is wide, so the
+//! upper half block gives a square pixel: one per column, two per row. The
+//! two-row item the sidebar gives an agent is then a picture four pixels
+//! tall, and a creature six pixels wide by three tall stands in it with a
+//! pixel of air under its feet — wider than tall, and never touching the
+//! agent below. Each agent is one creature for good: its id picks the hue
+//! and the shape, so the same agent is always recognised, and what it is
+//! doing is said by its eyes.
 
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
@@ -19,10 +16,13 @@ use uze_theme::Token;
 use crate::ui::theme;
 
 const WIDTH: usize = 6;
+/// Pixel rows a cell pair holds; the last is left empty, as air.
 const HEIGHT: usize = 4;
+/// Pixel rows the creature itself takes.
+const BODY: usize = 3;
 
 /// Terminal columns a creature takes.
-pub(crate) const COLUMNS: u16 = (WIDTH / 2) as u16;
+pub(crate) const COLUMNS: u16 = WIDTH as u16;
 
 /// The hues an agent can be born in: the theme's own bright ANSI colours,
 /// so the creatures follow the theme the way every other colour does.
@@ -59,22 +59,13 @@ impl Shape {
         Shape::Feet,
     ];
 
-    fn rows(self) -> [&'static str; HEIGHT] {
+    fn rows(self) -> [&'static str; BODY] {
         match self {
-            Shape::Bot => [".XXXX.", "XXXXXX", "XXXXXX", "XXXXXX"],
-            Shape::Antenna => ["..XX..", ".XXXX.", "XXXXXX", "XXXXXX"],
-            Shape::Ears => ["XX..XX", "XXXXXX", "XXXXXX", "XXXXXX"],
-            Shape::Chunk => ["XXXXXX", "XXXXXX", "XXXXXX", ".XXXX."],
-            Shape::Feet => ["XXXXXX", "XXXXXX", "XXXXXX", "XX..XX"],
-        }
-    }
-
-    /// The pixel row the eyes sit on. The cells either side of the middle
-    /// carry them, so that row's pair of cells is never cut at the edge.
-    fn eye_row(self) -> usize {
-        match self {
-            Shape::Bot | Shape::Antenna | Shape::Ears => 2,
-            Shape::Chunk | Shape::Feet => 1,
+            Shape::Bot => [".XXXX.", "XXXXXX", "XXXXXX"],
+            Shape::Antenna => ["..XX..", "XXXXXX", "XXXXXX"],
+            Shape::Ears => ["X....X", "XXXXXX", "XXXXXX"],
+            Shape::Chunk => ["XXXXXX", "XXXXXX", ".XXXX."],
+            Shape::Feet => ["XXXXXX", "XXXXXX", "XX..XX"],
         }
     }
 }
@@ -113,6 +104,9 @@ fn gaze(mood: Mood, phase: usize) -> Option<[usize; 2]> {
     }
 }
 
+/// The pixel row the eyes sit on, whatever the shape.
+const EYE_ROW: usize = 1;
+
 /// One creature, and the two rows it is drawn in.
 pub(crate) struct Avatar {
     shape: Shape,
@@ -137,20 +131,21 @@ impl Avatar {
         }
     }
 
-    /// The creature as two lines of two cells, on `ground`.
+    /// The creature as two lines of cells, on `ground`.
     pub(crate) fn rows(&self, ground: Color) -> [Vec<Span<'static>>; 2] {
         let (body, eyes) = self.inks();
         let pixels = self.pixels();
+        let ink = |pixel: Pixel| match pixel {
+            Pixel::Ground => ground,
+            Pixel::Body => body,
+            Pixel::Eye => eyes,
+        };
         let line = |cell_row: usize| {
-            (0..WIDTH / 2)
-                .map(|cell_column| {
-                    let block = [
-                        pixels[cell_row * 2][cell_column * 2],
-                        pixels[cell_row * 2][cell_column * 2 + 1],
-                        pixels[cell_row * 2 + 1][cell_column * 2],
-                        pixels[cell_row * 2 + 1][cell_column * 2 + 1],
-                    ];
-                    cell(block, body, eyes, ground)
+            (0..WIDTH)
+                .map(|column| {
+                    let upper = pixels[cell_row * 2][column];
+                    let lower = pixels[cell_row * 2 + 1][column];
+                    Span::styled("\u{2580}", Style::default().fg(ink(upper)).bg(ink(lower)))
                 })
                 .collect()
         };
@@ -181,51 +176,11 @@ impl Avatar {
         }
         if let Some(columns) = gaze(self.mood, self.phase) {
             for column in columns {
-                grid[self.shape.eye_row()][column] = Pixel::Eye;
+                grid[EYE_ROW][column] = Pixel::Eye;
             }
         }
         grid
     }
-}
-
-/// The quadrant glyph for the pixels in `mask`, in reading order:
-/// top-left, top-right, bottom-left, bottom-right.
-const QUADRANTS: [char; 16] = [
-    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
-];
-
-/// One cell: its four pixels drawn with two colours. The pixel kind that
-/// is not the cell's most common one is the foreground; a third kind has
-/// nowhere to go and becomes body.
-fn cell(block: [Pixel; 4], body: Color, eyes: Color, ground: Color) -> Span<'static> {
-    let ink = |pixel: Pixel| match pixel {
-        Pixel::Ground => ground,
-        Pixel::Body => body,
-        Pixel::Eye => eyes,
-    };
-    let mut kinds: Vec<Pixel> = Vec::new();
-    for pixel in block {
-        if !kinds.contains(&pixel) {
-            kinds.push(pixel);
-        }
-    }
-    if kinds.len() > 2 {
-        kinds.retain(|kind| *kind != Pixel::Eye);
-    }
-    let (front, back) = match kinds.as_slice() {
-        [only] => (*only, *only),
-        [first, second] => (*first, *second),
-        _ => (Pixel::Body, Pixel::Ground),
-    };
-    let mask = block
-        .iter()
-        .enumerate()
-        .filter(|(_, pixel)| **pixel == front || (**pixel != back && front == Pixel::Body))
-        .fold(0usize, |mask, (index, _)| mask | (1 << index));
-    Span::styled(
-        QUADRANTS[mask].to_string(),
-        Style::default().fg(ink(front)).bg(ink(back)),
-    )
 }
 
 #[cfg(test)]
@@ -236,12 +191,15 @@ mod tests {
         avatar
             .rows(Color::Reset)
             .iter()
-            .flat_map(|row| row.iter().map(|span| span.content.to_string()))
+            .flat_map(|row| {
+                row.iter()
+                    .map(|span| format!("{:?}{:?}", span.style.fg, span.style.bg))
+            })
             .collect()
     }
 
     #[test]
-    fn a_creature_is_two_rows_of_four_cells() {
+    fn a_creature_is_two_rows_of_six_cells() {
         for seed in 0..40 {
             let rows = Avatar::of(seed, Mood::Resting, 5).rows(Color::Reset);
             assert!(
@@ -292,32 +250,26 @@ mod tests {
                     let mut avatar = Avatar::of(0, mood, 0);
                     avatar.shape = shape;
                     avatar.phase = phase;
-                    let open = gaze(mood, phase).is_some();
                     let pixels = avatar.pixels();
                     let eyes = pixels
                         .iter()
                         .flatten()
                         .filter(|pixel| **pixel == Pixel::Eye)
                         .count();
+                    let open = gaze(mood, phase).is_some();
                     assert_eq!(eyes, if open { 2 } else { 0 }, "{shape:?} {mood:?} {phase}");
-                    for cell_row in 0..2 {
-                        for cell_column in 0..WIDTH / 2 {
-                            let mut kinds = Vec::new();
-                            for (row, column) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-                                let pixel = pixels[cell_row * 2 + row][cell_column * 2 + column];
-                                if !kinds.contains(&(pixel as u8)) {
-                                    kinds.push(pixel as u8);
-                                }
-                            }
-                            assert!(
-                                kinds.len() <= 2,
-                                "{shape:?} cell ({cell_row},{cell_column}) needs three colours"
-                            );
-                        }
-                    }
+                    assert!(
+                        pixels[BODY].iter().all(|pixel| *pixel == Pixel::Ground),
+                        "{shape:?} leaves no air under its feet"
+                    );
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_creature_is_wider_than_it_is_tall() {
+        const { assert!(WIDTH > BODY) };
     }
 
     #[test]
