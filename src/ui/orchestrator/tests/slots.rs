@@ -670,7 +670,7 @@ fn an_item_stands_on_its_side_and_a_click_opens_what_it_names() {
     );
     assert!(
         bar[item..].trim_end().ends_with(&format!(
-            "today {}",
+            "today   {} manage",
             crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
         )),
         "against the modal's door, which holds the bar's right end: {bar}"
@@ -757,7 +757,10 @@ fn without_a_plugin_in_it_the_bar_holds_only_the_modals_door() {
     let bar = bar_row(&mut model);
     assert_eq!(
         bar.trim_matches(|c: char| c == ' ' || c == '│'),
-        crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage),
+        format!(
+            "{} manage",
+            crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
+        ),
         "nothing else is in it: {bar}"
     );
 }
@@ -785,7 +788,10 @@ fn the_restart_stands_beside_the_modals_door_ahead_of_every_plugin_item() {
         arrived: None,
     });
     let bar = bar_row(&mut bare);
-    let door = crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage);
+    let door = format!(
+        "{} manage",
+        crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
+    );
     assert!(bar.trim_end().ends_with(&door), "{bar}");
     assert!(
         bar.find("restart").expect("the restart stands") < bar.find(&door).unwrap(),
@@ -798,7 +804,10 @@ fn the_restart_stands_beside_the_modals_door_ahead_of_every_plugin_item() {
         waiting: Some("9.0.1".to_owned()),
         arrived: None,
     });
-    let door = crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage);
+    let door = format!(
+        "{} manage",
+        crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
+    );
     let bar = bar_row(&mut model);
     let item = bar.find("6h12 today").expect("the item still stands");
     let restart = bar.find("restart").expect("the restart stands");

@@ -40,25 +40,19 @@ pub(super) fn render_bar(
     let mut animates = false;
 
     // The door to the management modal is UZE's, and always at the right
-    // end, so it is where it was whatever form the sidebar is in. Only the
-    // mark's own colour answers the pointer, as the header's marks do.
-    let door = theme::glyph(Symbol::Manage);
-    let door_width = (Span::raw(door.as_str()).width() as u16).min(row.width);
+    // end, so it is where it was whatever form the sidebar is in. The one
+    // button of the bar: the accent's tint behind it at rest, filled under
+    // the pointer, so the way into everything UZE manages stands apart
+    // from the muted items beside it.
+    let held = chip_state(model, WorkspaceHit::OpenManage) != ChipState::Resting;
+    let door = widget::Button::new(
+        format!("{} manage", theme::glyph(Symbol::Manage)),
+        Token::Accent,
+    )
+    .strong(held);
+    let door_width = door.width().min(row.width);
     let door_rect = Rect::new(right_x.saturating_sub(door_width), row.y, door_width, 1);
-    // In the accent, so the way into everything UZE manages stands apart
-    // from the muted words beside it.
-    let door_ink = match chip_state(model, WorkspaceHit::OpenManage) {
-        ChipState::Pressed => theme::lifted_ink(theme::lifted(Token::Accent)),
-        ChipState::Hovered => theme::lifted(Token::Accent),
-        ChipState::Resting => theme::color(Token::Accent),
-    };
-    frame.render_widget(
-        Paragraph::new(Span::styled(
-            door,
-            Style::default().fg(door_ink).add_modifier(Modifier::BOLD),
-        )),
-        door_rect,
-    );
+    door.render(frame, door_rect);
     hits.push((door_rect, WorkspaceHit::OpenManage));
     right_x = door_rect.x.saturating_sub(GAP);
 
