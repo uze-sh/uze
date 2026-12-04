@@ -181,16 +181,19 @@ impl Attach<'_> {
                 .contains(ratatui::layout::Position::new(mouse.column, mouse.row))
                 || self.on_content_scrollbar(mouse.column, mouse.row)
                 || over.is_some_and(|hit| self.model.is_open_surfaces(hit)));
-        // A peek lasts while the operator is in the sidebar: a press the
-        // workspace itself answers, outside it, ends it and still acts, against the layout
-        // it was made in. Whatever is drawn over the workspace answers
-        // first, so a popup opened from the peek keeps it open.
-        if self.model.peeking
+        // The menu of agents lasts while the operator is in it: a press the
+        // workspace itself answers, outside it, closes it and still acts,
+        // against the layout it was made in. Whatever is drawn over the
+        // workspace answers first, so a popup opened from the menu keeps
+        // it open.
+        if self.model.menu_open
             && !self.model.something_is_over_the_workspace()
-            && mouse.column >= layout.sidebar.right()
-            && !matches!(over, Some(WorkspaceHit::PeekSidebar))
+            && !layout
+                .sidebar
+                .contains(ratatui::layout::Position::new(mouse.column, mouse.row))
+            && !matches!(over, Some(WorkspaceHit::OpenAgentMenu))
         {
-            self.model.end_peek();
+            self.model.close_menu();
         }
         self.hand_recent_the_keys_or_not(mouse.column, layout.sidebar, over);
         // A click in the inspector lends it the moves; one on the view
@@ -640,19 +643,10 @@ impl Attach<'_> {
             }
             _ if self.model.dragging_sidebar => {
                 let column = mouse.column.saturating_sub(layout.sidebar.x);
-                // Past the snap column the sidebar is a rail and its full
-                // width is left as it was, so dragging back out restores it.
-                let rail = column < crate::ui::SNAP_COLUMNS;
-                if self.model.sidebar_rail != rail {
-                    self.model.sidebar_rail = rail;
+                let new_width = crate::ui::clamp_sidebar_width(column, size.width);
+                if self.model.sidebar_width != Some(new_width) {
+                    self.model.sidebar_width = Some(new_width);
                     self.model.dirty = true;
-                }
-                if !rail {
-                    let new_width = crate::ui::clamp_sidebar_width(column, size.width);
-                    if self.model.sidebar_width != Some(new_width) {
-                        self.model.sidebar_width = Some(new_width);
-                        self.model.dirty = true;
-                    }
                 }
             }
             _ if self.model.dragging_space.is_some() => {
@@ -1618,9 +1612,12 @@ impl Attach<'_> {
                 if let Some(pane) = self.model.pane_for_tab(selected) {
                     resize_pane(&mut self.stream, &mut self.model, pane, columns, rows);
                 }
-                // Choosing keeps a peek open: the operator is still in the
-                // sidebar (to rename, reorder, resize) and leaves it by
-                // going to the pane.
+                // Choosing another agent from the menu is what it was opened
+                // for, and puts it away; the one in front is the operator
+                // staying to rename or reorder, so the menu stays.
+                if self.model.menu_open && !self.model.is_agent_in_front(tab, &self.identities) {
+                    self.model.close_menu();
+                }
                 if already_selected
                     && let Some(group) =
                         tab_drag_group(&self.model, &self.identities, layout, hit_rect, tab)
@@ -1956,20 +1953,18 @@ impl Attach<'_> {
                 self.model.hit_surface(slot, hit, space);
             }
             WorkspaceHit::OpenManage => self.open_manage(),
-            WorkspaceHit::HideSidebar => self.model.hide_sidebar(),
-            WorkspaceHit::PeekSidebar => match self.model.peeking {
-                true => self.model.end_peek(),
-                false => self.model.peek_sidebar(),
+            WorkspaceHit::EnterFocus => self.model.enter_focus(),
+            WorkspaceHit::LeaveFocus => self.model.leave_focus(),
+            WorkspaceHit::OpenAgentMenu => match self.model.menu_open {
+                true => self.model.close_menu(),
+                false => self.model.open_menu(),
             },
-            WorkspaceHit::PinSidebar => self.model.pin_sidebar(),
+            WorkspaceHit::AgentMenuSurface => {}
             // Only reachable while the modal is open, which `handle` routes
             // to `manage_mouse` before any hit is looked up.
             WorkspaceHit::ManageSurface | WorkspaceHit::CloseManage => {}
             WorkspaceHit::ResizeSidebar => {
-                // A peeked sidebar is drawn full, so its divider drags
-                // like the full one's and the peek stays.
-                self.model.dragging_sidebar =
-                    self.model.sidebar_form() != crate::ui::SidebarForm::Hidden;
+                self.model.dragging_sidebar = true;
             }
             WorkspaceHit::ResizeOverviewDrawer => {
                 self.model.dragging_overview_drawer = true;

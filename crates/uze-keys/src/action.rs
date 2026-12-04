@@ -396,10 +396,10 @@ actions! {
     ToggleRecent => "toggle-preserved-work", false,
         "Recent", "Show the agents no pane carries, across every project, and what each waits on";
     // No default chord: the keymap refuses the ones a shell in the pane
-    // uses (alt+b moves by word), and the sidebar's own controls and the
+    // uses (alt+b moves by word), and the layout's own controls and the
     // index reach it. Bind it in `surfaces`, which is live over the pane.
-    ToggleSidebar => "toggle-sidebar", false,
-        "Sidebar", "Hide the sidebar, or show it again in the form it was hidden from";
+    ToggleFocus => "toggle-focus", false,
+        "Focus", "Put the sidebar away to keep to the agent, or bring it back";
     // One key for the one thing that takes a row away: the work goes with
     // its checkout, its branch and its conversation, or, when its project
     // is gone from disk, the record is let go of.

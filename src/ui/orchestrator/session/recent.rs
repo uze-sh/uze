@@ -8,11 +8,12 @@ impl Attach<'_> {
     /// project holding some is read, each drawn from its last answer while
     /// the new one is out.
     pub(in crate::ui::orchestrator) fn open_recent(&mut self) {
-        // Recent is drawn in the column: from a rail or a hidden sidebar
-        // the column is opened for it, and put away when Recent is left.
-        if self.model.sidebar_form() != SidebarForm::Full {
-            self.model.peek_sidebar();
-            self.model.recent_peek = true;
+        // Recent is drawn where the tree is: in the focused layout the
+        // menu of agents is opened for it, and put away when Recent is
+        // left.
+        if self.model.focus && !self.model.menu_open {
+            self.model.open_menu();
+            self.model.recent_menu = true;
         }
         self.model.recent.open = true;
         self.model.recent.keys_elsewhere = false;
@@ -29,8 +30,8 @@ impl Attach<'_> {
         self.model.recent.keys_elsewhere = false;
         self.model.recent.asking = false;
         self.model.dirty = true;
-        if self.model.recent_peek {
-            self.model.end_peek();
+        if self.model.recent_menu {
+            self.model.close_menu();
         }
     }
 

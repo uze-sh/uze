@@ -560,8 +560,7 @@ pub(crate) fn attach_workspace(
         timeline_rows: layout.workspace.timeline_rows,
         collapsed_spaces: layout.workspace.collapsed_spaces.clone(),
         last_harness: layout.workspace.last_harness.clone(),
-        sidebar_rail: layout.workspace.sidebar_rail,
-        sidebar_hidden: layout.workspace.sidebar_hidden,
+        focus: layout.workspace.focus_mode,
         prompt_recorder: Some(prompt_recorder),
         layout_recorder: Some(layout_recorder),
         management_layout: layout.management.clone(),
@@ -643,7 +642,7 @@ pub(crate) fn attach_workspace(
         if let Flow::Exit(exit) = attach.pump(&receiver) {
             return Ok(exit);
         }
-        attach.model.settle_peek();
+        attach.model.settle_menu();
         let size = terminal.size()?;
         let geometry = compute_layout(
             Rect::new(0, 0, size.width, size.height),
@@ -691,6 +690,10 @@ pub(crate) fn attach_workspace(
             attach.model.hits = hits;
             attach.model.marquee = metrics.marquee;
             attach.model.tree_overflow = metrics.tree_overflow;
+            if attach.model.menu_open && attach.model.menu_rows != metrics.menu_rows {
+                attach.model.menu_rows = metrics.menu_rows;
+                attach.model.dirty = true;
+            }
             attach.model.remembered.tree_scroll = attach
                 .model
                 .remembered
@@ -780,7 +783,7 @@ pub(crate) fn attach_workspace(
 /// The form the first frame will draw, from the saved layout: the model
 /// that answers it per frame does not exist yet when the pane is sized.
 fn handshake_form(workspace: &uze_application::WorkspaceLayout) -> SidebarForm {
-    SidebarForm::remembered(workspace.sidebar_hidden, workspace.sidebar_rail)
+    SidebarForm::remembered(workspace.focus_mode)
 }
 
 /// What a burst of input does with the next event it reads.
@@ -1106,13 +1109,15 @@ pub(super) enum WorkspaceHit {
     /// only one outside it closes the modal.
     ReleaseNotesBody,
     ResizeSidebar,
-    /// The sidebar header's mark that hides it.
-    HideSidebar,
-    /// The top bar's control, while the sidebar is hidden: opens it for one
-    /// choice.
-    PeekSidebar,
-    /// The header's `pin`, while peeking: keeps the sidebar open.
-    PinSidebar,
+    /// The sidebar header's mark that puts it away for the focused layout.
+    EnterFocus,
+    /// The top strip's mark, in the focused layout: brings the sidebar back.
+    LeaveFocus,
+    /// The top strip's space and agent, in the focused layout: opens the
+    /// menu of agents.
+    OpenAgentMenu,
+    /// The menu of agents' own ground: a press there is the menu's.
+    AgentMenuSurface,
 }
 
 impl WorkspaceHit {
@@ -1939,20 +1944,20 @@ struct WorkspaceModel {
     /// User-dragged sidebar width; `None` falls back to `sidebar_width_for`.
     /// Client-local presentation state — never sent to the server.
     sidebar_width: Option<u16>,
-    /// Whether the sidebar is the rail, kept while it is hidden so showing
-    /// it again returns the form it was hidden from (see
-    /// `WorkspaceModel::sidebar_form`).
-    sidebar_rail: bool,
-    /// Whether the sidebar is hidden and its columns are the pane's.
-    sidebar_hidden: bool,
-    /// The sidebar is open at full width for one choice while it is hidden.
-    /// Never remembered: a restart reads `sidebar_hidden`.
-    peeking: bool,
-    /// The peek was opened by Recent, so leaving Recent ends it (a peek the
-    /// operator opened stays).
-    recent_peek: bool,
-    /// The peek was opened for a rename and ends with it.
-    rename_peek: bool,
+    /// Whether the workspace is in its focused layout: no sidebar column,
+    /// the pane takes its columns. Remembered.
+    focus: bool,
+    /// The menu of agents is open over the pane, in the focused layout:
+    /// the sidebar's own tree, floating. Never remembered.
+    menu_open: bool,
+    /// The menu was opened by Recent, so leaving Recent closes it (a menu
+    /// the operator opened stays).
+    recent_menu: bool,
+    /// The menu was opened for a rename and closes with it.
+    rename_menu: bool,
+    /// The rows the menu's content takes, as the last frame measured them:
+    /// the layout sizes the menu from it.
+    menu_rows: u16,
     /// What the sidebar's foot says about releases, as of `release_revision`.
     release: Option<crate::self_update::Notice>,
     release_revision: u64,
@@ -2606,6 +2611,14 @@ impl WorkspaceModel {
         })
     }
 
+    /// Whether `tab` is the agent in front: the one the selected space is
+    /// working with.
+    fn is_agent_in_front(&self, tab: TabId, identities: &[AgentIdentity]) -> bool {
+        self.session.as_ref().is_some_and(|session| {
+            space_context_agent(session.selected_space(), identities) == Some(tab)
+        })
+    }
+
     /// Where selecting `agent` from the sidebar should actually land — the
     /// tab it was last left on, when that tab is still open beside it, and
     /// otherwise the agent itself.
@@ -2886,8 +2899,7 @@ impl WorkspaceModel {
                 timeline_rows: self.timeline_rows,
                 collapsed_spaces: self.collapsed_spaces.clone(),
                 last_harness: self.last_harness.clone(),
-                sidebar_rail: self.sidebar_rail,
-                sidebar_hidden: self.sidebar_hidden,
+                focus_mode: self.focus,
             },
             first_steps: uze_application::FirstStepsLayout {
                 collapsed: self.first_steps_collapsed,
@@ -2917,26 +2929,21 @@ impl WorkspaceModel {
         }
     }
 
-    /// The form the sidebar is drawn in now: a peek is full whatever the
-    /// remembered form, and the one place this is decided, so the layout,
-    /// the render and the hits cannot disagree about it.
+    /// The layout the workspace is drawn in now, the one place this is
+    /// decided, so the layout, the render and the hits cannot disagree.
     pub(in crate::ui::orchestrator) fn sidebar_form(&self) -> SidebarForm {
-        if self.peeking {
-            SidebarForm::Full
-        } else {
-            SidebarForm::remembered(self.sidebar_hidden, self.sidebar_rail)
-        }
+        SidebarForm::remembered(self.focus)
     }
 
-    /// What the top bar's left edge says while the sidebar is hidden: the
-    /// space in front, and whether an agent other than the one in front
-    /// finished while the operator looked elsewhere. Shells are left out:
-    /// one that returns to its prompt is not somebody waiting.
-    pub(in crate::ui::orchestrator) fn hidden_sidebar_control(
+    /// What the top strip's left edge says in the focused layout: the space
+    /// in front, and whether an agent other than the one in front finished
+    /// while the operator looked elsewhere. Shells are left out: one that
+    /// returns to its prompt is not somebody waiting.
+    pub(in crate::ui::orchestrator) fn agent_chip(
         &self,
         identities: &[AgentIdentity],
     ) -> Option<(String, bool)> {
-        if !self.sidebar_hidden {
+        if !self.focus {
             return None;
         }
         let session = self.session.as_ref()?;
@@ -2973,48 +2980,50 @@ impl WorkspaceModel {
             || self.status_catalog.is_some()
     }
 
-    /// Hides the sidebar: the pane takes its columns. Remembered. Recent
-    /// is drawn in the column, so it goes with it.
-    pub(in crate::ui::orchestrator) fn hide_sidebar(&mut self) {
-        self.end_peek();
+    /// Puts the sidebar away: the pane takes its columns and the agents are
+    /// reached from the top strip. Remembered. Recent is drawn in the
+    /// column, so it goes with it.
+    pub(in crate::ui::orchestrator) fn enter_focus(&mut self) {
+        self.close_menu();
         self.close_recent_in_the_column();
-        self.sidebar_hidden = true;
+        self.focus = true;
         self.dirty = true;
         self.remember_sidebar();
     }
 
-    /// Shows a hidden sidebar in the form it was hidden from, with no peek.
-    pub(in crate::ui::orchestrator) fn show_sidebar(&mut self) {
-        self.peeking = false;
-        self.sidebar_hidden = false;
+    /// Brings the sidebar back.
+    pub(in crate::ui::orchestrator) fn leave_focus(&mut self) {
+        self.close_menu();
+        self.focus = false;
         self.dirty = true;
         self.remember_sidebar();
     }
 
-    /// Hides an open sidebar and shows a hidden one; a peek counts as open.
-    pub(in crate::ui::orchestrator) fn toggle_sidebar(&mut self) {
-        if self.sidebar_hidden && !self.peeking {
-            self.show_sidebar();
+    /// The focused layout when it is not on, the sidebar when it is.
+    pub(in crate::ui::orchestrator) fn toggle_focus(&mut self) {
+        if self.focus {
+            self.leave_focus();
         } else {
-            self.hide_sidebar();
+            self.enter_focus();
         }
     }
 
-    /// Opens a hidden or rail sidebar at full width for one choice.
-    pub(in crate::ui::orchestrator) fn peek_sidebar(&mut self) {
-        if self.sidebar_form() != SidebarForm::Full {
-            self.peeking = true;
+    /// Opens the menu of agents over the pane, in the focused layout.
+    pub(in crate::ui::orchestrator) fn open_menu(&mut self) {
+        if self.focus && !self.menu_open {
+            self.menu_open = true;
+            self.menu_rows = u16::MAX;
             self.dirty = true;
         }
     }
 
-    /// Puts a peeked sidebar away again, and with it Recent, which would
-    /// otherwise stay open in a column that is no longer drawn.
-    pub(in crate::ui::orchestrator) fn end_peek(&mut self) {
-        if self.peeking {
-            self.peeking = false;
-            self.recent_peek = false;
-            self.rename_peek = false;
+    /// Puts the menu away, and with it Recent, which would otherwise stay
+    /// open in a menu that is no longer drawn.
+    pub(in crate::ui::orchestrator) fn close_menu(&mut self) {
+        if self.menu_open {
+            self.menu_open = false;
+            self.recent_menu = false;
+            self.rename_menu = false;
             self.close_recent_in_the_column();
             self.dirty = true;
         }
@@ -3029,29 +3038,20 @@ impl WorkspaceModel {
         }
     }
 
-    /// A rename draws over a row of the column, so it opens the column when
-    /// it is not there, and ends the peek when the edit ends.
-    pub(in crate::ui::orchestrator) fn peek_for_rename(&mut self) {
-        if self.sidebar_form() != SidebarForm::Full {
-            self.peek_sidebar();
-            self.rename_peek = true;
+    /// A rename draws over a row of the tree, so it opens the menu when the
+    /// tree is not drawn, and closes it when the edit ends.
+    pub(in crate::ui::orchestrator) fn open_menu_for_rename(&mut self) {
+        if self.focus && !self.menu_open {
+            self.open_menu();
+            self.rename_menu = true;
         }
     }
 
-    /// Puts away a peek whose reason has ended.
-    pub(in crate::ui::orchestrator) fn settle_peek(&mut self) {
-        if self.rename_peek && self.renaming.is_none() {
-            self.end_peek();
+    /// Puts away a menu whose reason has ended.
+    pub(in crate::ui::orchestrator) fn settle_menu(&mut self) {
+        if self.rename_menu && self.renaming.is_none() {
+            self.close_menu();
         }
-    }
-
-    /// Keeps a peeked sidebar open, full, as the peek showed it.
-    pub(in crate::ui::orchestrator) fn pin_sidebar(&mut self) {
-        self.peeking = false;
-        self.sidebar_hidden = false;
-        self.sidebar_rail = false;
-        self.dirty = true;
-        self.remember_sidebar();
     }
 
     /// Keeps the sidebar's shape for the next run — sent, never written

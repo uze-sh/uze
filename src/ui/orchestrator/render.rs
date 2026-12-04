@@ -15,10 +15,10 @@ use crate::ui::widget::{
 
 mod bar;
 mod declared;
+mod menu;
 mod overrides;
 mod pane;
 mod popups;
-mod rail;
 mod recent;
 mod sidebar;
 mod space_overview;
@@ -28,10 +28,10 @@ use bar::*;
 #[cfg(test)]
 pub(super) use declared::overlay_card;
 use declared::*;
+use menu::render_agent_menu;
 use overrides::*;
 pub(super) use pane::*;
 pub(super) use popups::*;
-use rail::{render_rail, render_rail_tip};
 use recent::*;
 pub(super) use sidebar::*;
 use space_overview::*;
@@ -211,9 +211,13 @@ pub(super) struct Reserved {
     /// a drawer or an item there. Never by what an item answers, so the
     /// pane is sized by what is installed, not by what is drawn.
     pub(super) bar: bool,
-    /// The form the sidebar is drawn in: the columns it leaves are the
-    /// pane's. One field so every caller that sizes a pane names it.
+    /// The layout the workspace is in: the columns the sidebar leaves are
+    /// the pane's. One field so every caller that sizes a pane names it.
     pub(super) sidebar: crate::ui::SidebarForm,
+    /// The rows the focused layout's menu of agents takes while it is open.
+    /// It floats over the pane, so it moves nothing; the layout names its
+    /// rectangle so the pointer is resolved against what is drawn.
+    pub(super) menu_rows: Option<u16>,
 }
 
 /// The most an item of the bar takes, so one extension's line cannot push
@@ -223,6 +227,10 @@ pub(in crate::ui::orchestrator) const BAR_ITEM_MAX: u16 = 32;
 /// The fewest rows the pane keeps under its bands: a band that would
 /// leave it fewer is not laid out, so a short window keeps its agent.
 pub(super) const PANE_MIN_ROWS: u16 = 6;
+
+/// The rows under the menu of agents it leaves to the bar and the pane's
+/// edge, so a long list never covers the bar's `≡ uze`.
+const MENU_FOOT: u16 = 3;
 
 /// The one source of truth for workspace geometry — both the renderer and
 /// the input loop's resize/CreateTab sizing call this, so the PTY dimensions
@@ -248,8 +256,11 @@ pub(super) fn compute_layout(
     reserved: Reserved,
 ) -> WorkspaceLayout {
     let dock = reserved.dock;
-    let (sidebar, column) =
+    let (mut sidebar, column) =
         crate::ui::sidebar_and_column(frame_area, sidebar_width_override, reserved.sidebar);
+    let menu = reserved
+        .menu_rows
+        .filter(|_| reserved.sidebar == crate::ui::SidebarForm::Focus);
     let content_rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -282,6 +293,18 @@ pub(super) fn compute_layout(
         None => (area, None),
     };
     let (pane, bands) = take_bands(pane, &reserved.bands);
+    if let Some(rows) = menu {
+        // Under the strip, at the sidebar's own width: the same tree, at the
+        // size it always had, standing over the pane.
+        let (full, _) = crate::ui::sidebar_and_column(
+            frame_area,
+            sidebar_width_override,
+            crate::ui::SidebarForm::Full,
+        );
+        let top = content_rows[0].bottom();
+        let room = frame_area.bottom().saturating_sub(top + MENU_FOOT);
+        sidebar = Rect::new(full.x, top, full.width, rows.min(room));
+    }
     WorkspaceLayout {
         sidebar,
         tab_strip: content_rows[0],
@@ -324,6 +347,9 @@ pub(super) struct FrameMetrics {
     /// Rows of the space tree the sidebar could not show — how far the
     /// tree may be scrolled, and zero when it fits.
     pub(super) tree_overflow: u16,
+    /// The rows the menu of agents wants, content and frame, while it is
+    /// open.
+    pub(super) menu_rows: u16,
     /// What the open view's frame left behind: where its navigator
     /// settled, and the scrollbars it drew — see
     /// `extension_view::Rendered`.
@@ -362,12 +388,8 @@ pub(super) fn render(
     widget::root(frame, frame.area());
     let layout = compute_layout(frame.area(), model.sidebar_width, model.reserved());
     let form = model.sidebar_form();
-    if form == crate::ui::SidebarForm::Rail {
-        render_rail(frame, layout.sidebar, model, identities, hits, metrics);
-    } else if form == crate::ui::SidebarForm::Full {
+    if form == crate::ui::SidebarForm::Full {
         render_sidebar(frame, layout.sidebar, model, identities, hits, metrics);
-    }
-    if form != crate::ui::SidebarForm::Hidden {
         // The sidebar's own hairline right border doubles as a drag handle —
         // it sits just past `inner` (which `render_sidebar` never draws into),
         // so this can't collide with any row hit pushed there.
@@ -591,6 +613,21 @@ pub(super) fn render(
     {
         render_space_issues(frame, frame.area(), overview, model.hovered_hint(), hits);
     }
+    // The menu of agents stands over the pane and the strip, and answers
+    // the pointer ahead of them: its hits go first, since the first rect
+    // holding a press is the one that answers it.
+    if form == crate::ui::SidebarForm::Focus && model.menu_open {
+        let mut menu_hits = Vec::new();
+        render_agent_menu(
+            frame,
+            layout.sidebar,
+            model,
+            identities,
+            &mut menu_hits,
+            metrics,
+        );
+        hits.splice(0..0, menu_hits);
+    }
     // Over everything, the management modal included. Drawn beneath the
     // popups, a toast was covered by the very dropdowns that hang off the
     // strip above its corner, and one raised while a dialog was open sat
@@ -598,9 +635,6 @@ pub(super) fn render(
     // narrow and leaves on its own, so the corner it takes from a dialog
     // costs less than a message nobody can read or put away.
     render_toasts(frame, layout.pane, model, hits);
-    if form == crate::ui::SidebarForm::Rail {
-        render_rail_tip(frame, layout.sidebar, model, identities, hits);
-    }
 }
 
 /// The open extension, drawn where the pane is — a third kind of thing

@@ -268,7 +268,7 @@ fn the_sidebar_header_names_the_column_and_the_bar_offers_the_modal() {
         header.contains(&format!(
             "+ space {} {}",
             theme::glyph(crate::ui::theme::Symbol::TreeColumnDivider),
-            theme::glyph(crate::ui::theme::Symbol::SidebarHide)
+            theme::glyph(crate::ui::theme::Symbol::FocusEnter)
         )),
         "the control that puts the column away ends the header: {header:?}"
     );

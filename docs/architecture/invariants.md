@@ -3729,30 +3729,32 @@ putting it, never anything that leads back to UZE.
 
 ---
 
-## The workspace sidebar's forms
+## The workspace's two layouts
 
-### A hidden sidebar always leaves a way back, and a peek is never a form
+### The focused layout always leaves a way back, and the menu is never a layout
 
-While the sidebar is hidden the top bar's left edge is the control that
-opens it, whichever surface the pane shows, and a peek is never written to
-the layout: a restart during one starts hidden. A peek binds no key, so it
-cannot take `Esc` from the agent.
+In the focused layout the top strip's left edge is the control that brings
+the sidebar back, whichever surface the pane shows, and the menu of agents
+is never written to the layout: a restart with it open starts focused with
+it closed. The menu binds no key, so it cannot take `Esc` from the agent.
 
-> `src/ui/orchestrator/tests/forms.rs::a_hidden_sidebar_leaves_the_space_in_front_as_the_way_back`
-> `src/ui/orchestrator/tests/forms.rs::a_peek_is_not_remembered`
-> `src/ui/orchestrator/tests/forms.rs::escape_during_a_peek_is_the_agents_and_the_peek_stays`
+> `src/ui/orchestrator/tests/focus.rs::the_strip_begins_with_the_way_back_and_names_the_space_in_front`
+> `src/ui/orchestrator/tests/focus.rs::the_menu_is_not_remembered`
+> `src/ui/orchestrator/tests/focus.rs::escape_is_the_agents_with_the_menu_open`
 
-### The pane is sized by what is drawn, in every form
+### The pane is sized by what is drawn, in both layouts
 
 The attach handshake, the per-frame resize and the room a drawer shares
-read one form, so the first frame never resizes a pane that was just made.
+read one layout, so the first frame never resizes a pane that was just
+made, and the floating menu never resizes it at all.
 
-> `src/ui/orchestrator/tests/forms.rs::the_handshake_sizes_the_pane_as_the_frame_does`
-> `src/ui/orchestrator/tests/forms.rs::each_form_gives_the_pane_the_columns_the_sidebar_leaves`
+> `src/ui/orchestrator/tests/focus.rs::the_handshake_sizes_the_pane_as_the_frame_does`
+> `src/ui/orchestrator/tests/focus.rs::focus_gives_the_pane_the_columns_the_sidebar_leaves`
+> `src/ui/orchestrator/tests/focus.rs::pressing_the_chip_opens_the_menu_of_agents_over_the_pane`
 
-### The management modal's door is in the bar in every form
+### The management modal's door is in the bar in both layouts
 
-> `src/ui/orchestrator/tests/forms.rs::the_bar_stands_in_every_form`
+> `src/ui/orchestrator/tests/focus.rs::the_bar_stands_in_both_layouts`
 > `src/ui/orchestrator/tests/modal.rs::the_sidebar_header_names_the_column_and_the_bar_offers_the_modal`
 
 ---

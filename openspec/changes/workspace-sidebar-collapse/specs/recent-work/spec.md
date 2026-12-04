@@ -5,8 +5,9 @@ The workspace sidebar SHALL have two modes, the tree and recent, and SHALL
 show one of them at a time. The tree SHALL be the mode the client starts
 in. Recent SHALL be entered from the sidebar header or by its key, and
 left by its key, by escape, by a click outside it, or by resuming an
-agent. While the sidebar is not full, entering recent SHALL peek it, and
-leaving recent SHALL end that peek. Leaving recent and
+agent. In the focused layout, entering recent SHALL open the menu of
+agents showing it, and leaving recent SHALL close a menu that recent
+opened. Leaving recent and
 entering it again SHALL return to the row that was selected, while that
 row is still listed. No other surface SHALL list kept work.
 
@@ -18,6 +19,6 @@ row is still listed. No other surface SHALL list kept work.
 - **WHEN** the operator selects a row in recent, leaves recent and opens it again
 - **THEN** the same row is selected
 
-#### Scenario: Recent from a sidebar that is not full
-- **WHEN** the sidebar is a rail or hidden and the operator opens recent by its key
-- **THEN** the sidebar peeks at full width showing recent, and leaving recent returns it to the rail or hides it
+#### Scenario: Recent in the focused layout
+- **WHEN** the workspace is in the focused layout and the operator opens recent by its key
+- **THEN** the menu of agents opens showing recent, and leaving recent closes it

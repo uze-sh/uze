@@ -62,10 +62,10 @@ pub(super) fn render_bar(
     right_x = door_rect.x.saturating_sub(GAP);
 
     // The action index's door is the first-steps header in the sidebar's
-    // foot, which is not drawn while the sidebar is not full: the index is
-    // offered here instead, by its name. The chord is not drawn, since the
-    // bar is a place to click and the index itself lists every chord.
-    if model.sidebar_form() != crate::ui::SidebarForm::Full {
+    // foot, which is not drawn in the focused layout: the index is offered
+    // here instead, by its name. The chord is not drawn, since the bar is
+    // a place to click and the index itself lists every chord.
+    if model.focus {
         let action = uze_keys::Action::OpenActionIndex;
         let label = action.label().to_lowercase();
         let width = (Span::raw(label.as_str()).width() as u16).min(right_x.saturating_sub(left_x));

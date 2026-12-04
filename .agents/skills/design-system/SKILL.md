@@ -438,21 +438,21 @@ on "cancel" must not save first.
   drawer has no door; its item opens it. Items
   stand two columns apart, counted from what each draws, never from the
   room it asked for (its inset doubled the air).
-- The workspace sidebar has three forms: full, a rail of agent initials,
-  and hidden. Its header ends in `«`, which hides it; while hidden the
-  top bar begins with `▸ <space in front>`, which peeks it open for one
-  choice (with a `!` while another agent has finished), and while it
-  peeks `pin` stands where `«` stood. A peek is pointer-only and takes no
-  keys (Esc is the agent's), is never remembered, and lasts while the
-  operator is in the sidebar (choosing, renaming, reordering, resizing
-  keep it open): it ends on any press the workspace answers outside it,
-  that is, on going to the pane. Dragging the
-  divider under the snap column makes it the rail; the rail names the
-  agent under the pointer with a tip (`widget::Tip`: a raised card beside
-  the row, over the pane, no hit of its own: the name, and under it the
-  space at one end and the harness at the other); spaces are parted by a
-  blank row, never a rule, and `«` stands over the initials' column. While it is not full the bar
-  offers the action index beside `≡ uze`, by its name and never its chord, and an error is a toast.
+- The workspace has two layouts, and no form between them: the sidebar,
+  and the focused layout, which keeps to the agent. The sidebar's header
+  ends in `«`, which enters the focused layout; there the top strip begins
+  with `»`, which returns, and then the space in front and the agent in
+  front as one control with a chevron (`uze › ✦ agent ▾`, a `!` after the
+  space while another agent has finished). Pressing it opens the menu of
+  agents: the sidebar's own tree in a card under the strip (the space as a
+  header, its agents under it, and `+ space` at its foot), so choosing,
+  renaming and creating are exactly the sidebar's. The menu floats and
+  moves nothing, is pointer-only and binds no key (Esc is the agent's), is
+  never remembered, closes on choosing another agent and on any press the
+  workspace answers outside it. Neither layout offers anything the other
+  does not reach: in the focused layout the bar offers the action index
+  beside `≡ uze`, by its name and never its chord, and an error is a
+  toast.
 - A plugin's list in a sidebar section reads as the sidebar's own rows: no
   ground on hover or selection, its text held back at rest and lit in its
   own hues under the pointer or once chosen, as the tasks section is.

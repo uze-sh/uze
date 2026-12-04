@@ -463,11 +463,12 @@ vocabulary! {
         /// Opens the management modal — the control at the right end of the
         /// bar under the agent area.
         Manage = "manage",
-        /// Hides the workspace sidebar — the control its header ends in.
-        SidebarHide = "sidebar.hide",
-        /// Opens a hidden sidebar for one choice — the control the top bar
-        /// begins with while it is hidden.
-        SidebarPeek = "sidebar.peek",
+        /// Puts the workspace sidebar away for the focused layout — the
+        /// control its header ends in.
+        FocusEnter = "focus.enter",
+        /// Brings the sidebar back from the focused layout — the control
+        /// the top strip begins with there.
+        FocusLeave = "focus.leave",
         /// The code of a checkout — what the code surface opens onto.
         Code = "code",
         /// The shape of a project — what the architect surface opens onto.

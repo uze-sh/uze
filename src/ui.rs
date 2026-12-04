@@ -369,39 +369,22 @@ pub(crate) fn display_project_path(root: &std::path::Path) -> String {
 
 // --- Shared helpers ---------------------------------------------------------
 
-/// The form the workspace sidebar is drawn in. Full is the column the
-/// workspace always had; the rail is a narrow column of agent initials; hidden
-/// is no column, and the pane takes its columns.
+/// The layout the workspace is in. Normal is the sidebar column the
+/// workspace always had; focus has no column, the pane takes its columns,
+/// and the agents are reached from the top strip.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum SidebarForm {
     #[default]
     Full,
-    Rail,
-    Hidden,
+    Focus,
 }
 
 impl SidebarForm {
-    /// The form the two remembered flags name: hidden wins, so a hidden
-    /// rail returns to the rail when shown.
-    pub(crate) fn remembered(hidden: bool, rail: bool) -> Self {
-        if hidden {
-            Self::Hidden
-        } else if rail {
-            Self::Rail
-        } else {
-            Self::Full
-        }
+    /// The layout the remembered flag names.
+    pub(crate) fn remembered(focus: bool) -> Self {
+        if focus { Self::Focus } else { Self::Full }
     }
 }
-
-/// The column the divider is dragged past for the sidebar to become the
-/// rail, and back past for it to be full again. Between the two there is no
-/// width: a sidebar is the rail or at least [`MIN_SIDEBAR_WIDTH`], since a
-/// row of the full column needs its cwd and its alias on one line.
-pub(crate) const SNAP_COLUMNS: u16 = 16;
-
-/// The columns of the rail: four of content and the divider.
-pub(crate) const RAIL_WIDTH: u16 = 5;
 
 /// Narrowest the workspace sidebar can be dragged while it is full. Needs
 /// to comfortably fit an agent tab's indented detail line — connector +
@@ -444,8 +427,7 @@ fn sidebar_and_column(
         SidebarForm::Full => sidebar_width_override
             .map(|width| clamp_sidebar_width(width, area.width))
             .unwrap_or_else(|| sidebar_width_for(area.width)),
-        SidebarForm::Rail => RAIL_WIDTH.min(area.width),
-        SidebarForm::Hidden => 0,
+        SidebarForm::Focus => 0,
     };
     let columns = Layout::default()
         .direction(Direction::Horizontal)

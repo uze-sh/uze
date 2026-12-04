@@ -4967,7 +4967,7 @@
             }
           ]
         },
-        "sidebar.hide": {
+        "focus.enter": {
           "oneOf": [
             {
               "type": "string"
@@ -5001,7 +5001,7 @@
             }
           ]
         },
-        "sidebar.peek": {
+        "focus.leave": {
           "oneOf": [
             {
               "type": "string"

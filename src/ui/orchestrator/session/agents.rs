@@ -15,14 +15,9 @@ impl Attach<'_> {
         };
         // The column's own control when it is drawn; otherwise the nearest
         // thing the operator can see, never the screen's corner: the top
-        // bar's way back when hidden, the rail's first agent when a rail.
+        // strip's space and agent in the focused layout.
         found(&|hit, _| *hit == WorkspaceHit::NewAgentMenu)
-            .or_else(|| found(&|hit, _| *hit == WorkspaceHit::PeekSidebar))
-            .or_else(|| {
-                found(&|hit, rect| {
-                    matches!(hit, WorkspaceHit::SelectTab(_)) && rect.x < crate::ui::RAIL_WIDTH
-                })
-            })
+            .or_else(|| found(&|hit, _| *hit == WorkspaceHit::OpenAgentMenu))
             .unwrap_or_default()
     }
 

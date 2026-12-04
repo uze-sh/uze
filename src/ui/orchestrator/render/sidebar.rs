@@ -126,18 +126,11 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
             Rect::new(rect.x + start, rect.y, width, 1),
             WorkspaceHit::ToggleRecent,
         ));
-        // While peeking the hide mark gives way to `pin`: the sidebar is
-        // open for one choice, and keeping it open is the one thing left
-        // to ask of it.
-        let (more, more_hit, more_symbol) = match model.peeking {
-            true => ("pin".to_owned(), WorkspaceHit::PinSidebar, None),
-            false => (
-                theme::glyph(Symbol::SidebarHide).to_owned(),
-                WorkspaceHit::HideSidebar,
-                Some(Symbol::SidebarHide),
-            ),
-        };
-        let more_width = more_symbol.map_or(Span::raw(more.as_str()).width() as u16, theme::width);
+        // The one control that puts the column away, for the focused
+        // layout.
+        let more_hit = WorkspaceHit::EnterFocus;
+        let more = theme::glyph(Symbol::FocusEnter).to_owned();
+        let more_width = theme::width(Symbol::FocusEnter);
         // One column off the divider, the same pad every row of this column
         // keeps at its right edge.
         let more_rect = Rect::new(
@@ -257,7 +250,7 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
     // edge enough on its own. They pack, and the rows open again around
     // whichever one is expanded.
     let rearranging = model.dragging_space.is_some_and(|dragging| dragging.armed);
-    let mut gap_above = rows.slot(1).visible();
+    let gap_above = rows.slot(1).visible();
 
     // The timeline keeps the foot of the column whatever the spaces above
     // come to: a section trailing the last space would sink out of sight
@@ -378,86 +371,17 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
         rows.bottom = rect.y;
     }
 
-    // What the column cannot show is scrolled to, not lost: the tree grows
-    // with the work, and a space that fell off the foot of it — under a
-    // long tree above, or under the timeline holding the foot — used to be
-    // unreachable rather than merely out of view. The bound is measured
-    // here, where the tree's own window is known, and handed back for the
-    // wheel to stay inside (see `scroll_tree`).
-    let overflow =
-        tree_rows(model, session, identities, rearranging).saturating_sub(rows.remaining());
-    metrics.tree_overflow = overflow;
-    rows.scroll_past(model.remembered.tree_scroll.min(overflow));
-
-    let dropping = model
-        .dragging_space
-        .filter(|dragging| dragging.armed)
-        .and_then(|dragging| dragging.pending);
-    for (index, space) in session.workspace.spaces.iter().enumerate() {
-        let is_active_space = space.id == session.workspace.selected_space;
-        // The row under this space is also the row over the next one. It
-        // is wanted beside a space that is open — and always while a
-        // space is being carried, because it is the one place a drop can
-        // be drawn.
-        let margin = rearranging
-            || !model.space_folded(space)
-            || session.workspace.spaces[index + 1..]
-                .first()
-                .is_none_or(|next| !model.space_folded(next));
-        if dropping == Some(PendingDrop::Before(space.id)) {
-            draw_space_drop(frame, gap_above);
-        }
-        let header = rows.slot(1);
-        if header.is_full() {
-            break;
-        }
-        if let Some(header_rect) = header.visible() {
-            render_space_header(frame, header_rect, session, space, model, identities, hits);
-        }
-        // Where a space's work is, under its name — minimized, and only
-        // while it is the one in front: the name is what a person reads
-        // down a column of spaces, and a path under every one of them is a
-        // second column of text to read past to reach the first. Asked for
-        // by selecting it, which is when the answer is worth a row.
-        let folded = model.space_folded(space);
-        if folded && is_active_space {
-            render_space_caption(frame, &mut rows, hits, model, session, space, identities);
-        }
-        if folded {
-            gap_above = margin.then(|| rows.slot(1).visible()).flatten();
-            continue;
-        }
-
-        // Every fact a row draws, resolved once per agent, so drawing only
-        // decides where each goes.
-        let agent_tabs = agents_in_drawing_order(model, space, identities);
-        let agents: Vec<SidebarAgent<'_>> = agent_tabs
-            .iter()
-            .enumerate()
-            .map(|(index, tab)| {
-                SidebarAgent::resolve(
-                    model,
-                    identities,
-                    space,
-                    tab,
-                    index + 1 == agent_tabs.len(),
-                    is_active_space,
-                )
-            })
-            .collect();
-
-        if !agents.is_empty() {
-            let captions: Vec<TreeCaption> = agents
-                .iter()
-                .map(|agent| TreeCaption::resolve(model, agent))
-                .collect();
-            draw_tree(frame, &mut rows, hits, is_active_space, &agents, &captions);
-        }
-        gap_above = margin.then(|| rows.slot(1).visible()).flatten();
-    }
-    if dropping == Some(PendingDrop::End) {
-        draw_space_drop(frame, gap_above);
-    }
+    draw_spaces(
+        frame,
+        &mut rows,
+        model,
+        session,
+        identities,
+        hits,
+        metrics,
+        gap_above,
+        rearranging,
+    );
 
     if let Some(rect) = strip {
         let mut section_hits = Vec::new();
@@ -541,6 +465,104 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
         rows.bottom = column_bottom;
         rows.y = column_bottom - reserved;
         metrics.marquee |= render_timeline(frame, &timeline, model, grabbed(0), &mut rows, hits);
+    }
+}
+
+/// The spaces and their agents, down the column: the tree both the sidebar
+/// and the focused layout's agent menu are made of. `gap_above` is the
+/// blank row over the first space, taken by the caller before it reserves
+/// what the foot needs, since that row is the column's own margin.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_spaces(
+    frame: &mut ratatui::Frame<'_>,
+    rows: &mut Rows,
+    model: &WorkspaceModel,
+    session: &Session,
+    identities: &[AgentIdentity],
+    hits: &mut Vec<(Rect, WorkspaceHit)>,
+    metrics: &mut FrameMetrics,
+    mut gap_above: Option<Rect>,
+    rearranging: bool,
+) {
+    // What the column cannot show is scrolled to, not lost: the tree grows
+    // with the work, and a space that fell off the foot of it — under a
+    // long tree above, or under the timeline holding the foot — used to be
+    // unreachable rather than merely out of view. The bound is measured
+    // here, where the tree's own window is known, and handed back for the
+    // wheel to stay inside (see `scroll_tree`).
+    let overflow =
+        tree_rows(model, session, identities, rearranging).saturating_sub(rows.remaining());
+    metrics.tree_overflow = overflow;
+    rows.scroll_past(model.remembered.tree_scroll.min(overflow));
+
+    let dropping = model
+        .dragging_space
+        .filter(|dragging| dragging.armed)
+        .and_then(|dragging| dragging.pending);
+    for (index, space) in session.workspace.spaces.iter().enumerate() {
+        let is_active_space = space.id == session.workspace.selected_space;
+        // The row under this space is also the row over the next one. It
+        // is wanted beside a space that is open — and always while a
+        // space is being carried, because it is the one place a drop can
+        // be drawn.
+        let margin = rearranging
+            || !model.space_folded(space)
+            || session.workspace.spaces[index + 1..]
+                .first()
+                .is_none_or(|next| !model.space_folded(next));
+        if dropping == Some(PendingDrop::Before(space.id)) {
+            draw_space_drop(frame, gap_above);
+        }
+        let header = rows.slot(1);
+        if header.is_full() {
+            break;
+        }
+        if let Some(header_rect) = header.visible() {
+            render_space_header(frame, header_rect, session, space, model, identities, hits);
+        }
+        // Where a space's work is, under its name — minimized, and only
+        // while it is the one in front: the name is what a person reads
+        // down a column of spaces, and a path under every one of them is a
+        // second column of text to read past to reach the first. Asked for
+        // by selecting it, which is when the answer is worth a row.
+        let folded = model.space_folded(space);
+        if folded && is_active_space {
+            render_space_caption(frame, rows, hits, model, session, space, identities);
+        }
+        if folded {
+            gap_above = margin.then(|| rows.slot(1).visible()).flatten();
+            continue;
+        }
+
+        // Every fact a row draws, resolved once per agent, so drawing only
+        // decides where each goes.
+        let agent_tabs = agents_in_drawing_order(model, space, identities);
+        let agents: Vec<SidebarAgent<'_>> = agent_tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                SidebarAgent::resolve(
+                    model,
+                    identities,
+                    space,
+                    tab,
+                    index + 1 == agent_tabs.len(),
+                    is_active_space,
+                )
+            })
+            .collect();
+
+        if !agents.is_empty() {
+            let captions: Vec<TreeCaption> = agents
+                .iter()
+                .map(|agent| TreeCaption::resolve(model, agent))
+                .collect();
+            draw_tree(frame, rows, hits, is_active_space, &agents, &captions);
+        }
+        gap_above = margin.then(|| rows.slot(1).visible()).flatten();
+    }
+    if dropping == Some(PendingDrop::End) {
+        draw_space_drop(frame, gap_above);
     }
 }
 

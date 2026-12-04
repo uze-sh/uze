@@ -845,9 +845,9 @@ mod tests {
                 "deliver-all-tasks",
                 // Alt+b, the obvious chord, is a shell's backward-word, and
                 // the workspace takes a chord before the pane sees it. The
-                // sidebar's own hide mark and the index carry it; bind it
-                // in `surfaces`, live over the pane, to put it on a key.
-                "toggle-sidebar",
+                // layout's own marks and the index carry it; bind it in
+                // `surfaces`, live over the pane, to put it on a key.
+                "toggle-focus",
             ],
             "an action gained or lost a chord; say so here on purpose"
         );

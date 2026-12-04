@@ -298,8 +298,8 @@ fn affordances() -> BTreeMap<Action, Affordance> {
     put(Action::DeliverAllTasks, Index);
     put(Action::ToggleRecent, Control("the sidebar header's name"));
     put(
-        Action::ToggleSidebar,
-        Control("the sidebar header's hide mark, and the top bar's control while it is hidden"),
+        Action::ToggleFocus,
+        Control("the sidebar header's « mark, and the top strip's » mark in the focused layout"),
     );
     // A brake, pressed while an extension types where it should not: its
     // key over any pane, and the index's row, which lists it there.

@@ -35,197 +35,145 @@ and corrected; what follows is what the code says):
 - `AgentTabStatus` is `Working | Completed | Selected | Idle`; `Completed`
   is "finished while the user was looking elsewhere".
 - Recent seals the keyboard and is drawn inside the sidebar column.
+- The sidebar's tree (spaces, their agents, rename, create) is drawn by one block of `render_sidebar`; the menu reuses it by that block being a function (`draw_spaces`).
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Hide the sidebar, or shrink it to a rail, with the agent's pane reflowed to
-  the room, and always a visible way back.
+- Take the sidebar's columns for the agent's pane, with every agent still
+  one control away and always a visible way back.
 - No key is taken from the pane or the agent by this change.
 - Every gesture has a pointer affordance and is in the action index.
-- The full sidebar and the management modal behave exactly as today.
+- The sidebar and the management modal behave exactly as today.
 
 **Non-Goals:**
-- A floating sidebar: rejected by the operator; forms reflow the pane.
-- Widths between the rail and 28 columns: the rows do not fit them.
-- A default chord (see D7).
+- A rail of initials, or a sidebar that peeks open: both were built and
+  hand-tested, and dropped. A second form is a second set of rules (what
+  hides, what returns, what survives a peek) for a gain the menu gives
+  more simply.
+- Widths between the focused layout and 28 columns: the rows do not fit.
+- A default chord (see D5).
 - Changing what the rows show, how spaces fold, or Recent.
 
 ## Decisions
 
-### D1. Two additive booleans in the `workspace` section
+### D1. One additive boolean in the `workspace` section
 
-`WorkspaceLayout` gains `sidebar_rail: bool` and `sidebar_hidden: bool`
-(both default false; struct-level `#[serde(default)]` already applies, so no
-field-level attribute, which `a_record_field_defaults_only_when_it_is_additive`
-would count). The form is: hidden if `sidebar_hidden`, else rail if
-`sidebar_rail`, else full. Hiding a rail sets only `sidebar_hidden`, so
-showing it again returns the rail, across a restart too. The booleans (not an
-enum) mean a newer build's unknown value cannot make an older build discard
-the whole layout, which `or_default` would otherwise do. Additive by the
-`earlier-releases` rule: no shape, no rung, no floor change. The width keeps
-its meaning, so leaving the rail restores the last full width for free. Both
-the manual `Default` impl and the two literal constructors (`shape()` and the
-round-trip test) name the new fields. Machine-scoped, like everything in the
-file.
+`WorkspaceLayout` gains `focus_mode: bool` (default false; struct-level
+`#[serde(default)]` already applies, so no field-level attribute, which
+`a_record_field_defaults_only_when_it_is_additive` would count). A boolean
+rather than an enum means a newer build's unknown layout cannot make an
+older build discard the whole layout, which `or_default` would otherwise
+do. Additive by the `earlier-releases` rule: no shape, no rung, no floor
+change. The sidebar's width keeps its meaning, so leaving the focused
+layout restores it. Both the manual `Default` impl and the literal
+constructors name the field. Machine-scoped, like everything in the file.
 
-### D2. Peek is model state, never persisted, and takes no keys
+### D2. The menu is model state, floats, and takes no keys
 
-`WorkspaceModel.peeking: bool`. A peek is hidden plus the sidebar drawn full
-while the operator is in it. Choosing an agent does not end it (rename,
-reorder and resize all need it open). It ends on `pin`, on a press of its
-own control, or on a press the workspace itself answers outside the sidebar
-(the press then acts: "the first click acts"). "Outside" is decided after
-every open popup, picker, menu, dialog, modal and drawer has had the press
-(`mouse.rs` answers those first), so a popup opened from the peek, which
-floats over the pane, does not end it; the peek ends when that popup's
-choice is made. A press that ends a peek over the pane is delivered against
-the layout it was made in, before the pane reflows. Pressing the divider
-drags as in full and the peek stays. It binds
-no scope and no key, so it cannot take `Esc` from the agent and cannot seal
-the keyboard (which would also have failed
-`every_scope_that_seals_can_be_left`). Keyboard-only operators use
-`toggle-sidebar`, which never peeks.
+`WorkspaceModel.menu_open: bool`, never persisted. The menu is the sidebar's
+tree in a card under the strip, at the sidebar's width, so it floats over
+the pane and the PTY is never resized by it. It binds no scope and no key,
+so it cannot take `Esc` from the agent and cannot seal the keyboard (which
+would also have failed `every_scope_that_seals_can_be_left`). It closes on
+choosing another agent, on a press of its own control, and on a press the
+workspace itself answers outside it (the press then acts: "the first click
+acts"). "Outside" is decided after every open popup, picker, menu, dialog,
+modal and drawer has had the press, so a rename or the new-agent popup
+opened from the menu does not close it. Choosing the agent already in front
+keeps it open, which is how the operator stays to rename or reorder.
+Keyboard-only operators use `toggle-focus`.
 
-### D3. One effective sidebar, computed once
+### D3. One layout, computed once; the menu's rectangle is the layout's
 
-The model derives the effective form (peeking means full) and the sidebar
-`Rect`'s width from it, and all four `compute_layout` callers take that one
-value, so none of them derives it separately. `sidebar_and_column` takes the
-form: full is today's rule, rail is `RAIL_WIDTH = 5` (four content columns and
-the divider), hidden is 0 and the column is the whole frame. The drag's
-`ResizeSidebar` hit is not registered when hidden. A peek is in-flow, so the
-pane's PTY resizes when it opens and closes; that is the existing cost of a
-drawer opening, accepted over the overlay the operator rejected.
+`sidebar_and_column` takes the layout: sidebar is today's rule, focused is
+width 0 and the column is the frame. `Reserved` names the layout and, while
+the menu is open, the rows it wants (measured by the last frame, as
+`tree_overflow` is); `compute_layout` then answers the menu's rectangle as
+`layout.sidebar`, so the wheel, the drag of a space and the click
+classification, which already resolve against that rectangle, work in the
+menu unchanged. The menu's hits are registered ahead of every other hit,
+since the first rect holding a press answers it, and its own ground is a hit
+of nothing so a press on a blank row never reaches the pane.
 
-### D4. Dragging snaps and never overwrites the full width
+### D4. The menu reuses the sidebar's tree, not a copy of it
 
-In the drag branch: a pointer column under `SNAP_COLUMNS` (16) sets
-`sidebar_rail` and leaves `sidebar_width` untouched; at or over it clears
-`sidebar_rail` and writes `clamp_sidebar_width(column)` as today (always at
-least 28, so a rail restores to a width that fits). Releasing in the rail
-keeps it. The rail's divider registers `ResizeSidebar` so the same gesture
-leaves it.
+`draw_spaces` (extracted from `render_sidebar`) draws the spaces and their
+agents into any `Rows`; the sidebar and `render/menu.rs` both call it. A
+rename, a new space's name field, drag-to-reorder, folds and the wheel are
+therefore the sidebar's, by construction. The menu adds only its frame, a
+rule and the `+ space` foot, and shows Recent where Recent is open.
 
-### D5. The rail is its own renderer, over the same data
+### D5. One action, no default chord
 
-`render/rail.rs`, not a branch inside the 1800-line `render_sidebar`. One row
-per agent from `agents_in_drawing_order`: the row's status indicator
-(`AgentTabStatus`'s glyph, the same one the full row draws) and the agent's
-first grapheme as its initial; a `Rule` between spaces; the space in front
-lifted; the agent in front marked as in full. Folds are ignored and empty
-spaces omitted (the rail has no headers to fold or choose). It registers the
-same per-agent hit the full rows register, so the "a surface belongs to the
-agent" behaviour holds by construction, and it scrolls with the standard
-`Scrollbar` rules when rows outnumber the column. Colours are `Token`s,
-glyphs `Symbol`s.
-
-### D6. The hover label is a widget; anchoring is the rail's
-
-`widget::Tip` takes text and a rect and draws a label, nothing else (a widget
-owns no hit-testing, state or layout). `render/rail.rs` chooses the rect
-beside the hovered row and draws it after the pane; it registers no hit.
-Precedent: `tab_strip.rs`'s `status_hint` already names what the pointer is
-on, drawn in place; the tip floats because the rail's column cannot hold a
-name. The design-system gets a rule in the same change.
-
-### D7. One action, no default chord
-
-`Action::ToggleSidebar` (`toggle-sidebar`) is registered with no default
+`Action::ToggleFocus` (`toggle-focus`) is registered with no default
 binding. The index lists only actions with a binding in a reachable scope
 (`Keymap::available`), so it is also pushed in `offered_without_a_key`, as
 `DeliverAllTasks` is, and added with its reason to the list in
-`every_action_is_either_bound_or_deliberately_unbound`. The Keys screen
-builds its rows from bindings, so an unbound action is not listed there; it
-is found in the index and bound in `keys.json`, in a scope live over the
-pane and its surfaces (`surfaces`): a `workspace` binding is dead over every
-sealing surface.
-`alt+b` and its neighbours are refused by the keymap for the reason in
-Context, so none is chosen here; a chord can be added later as one binding
-plus its comment in `load.rs`. The pointer affordances are `WorkspaceHit`
-variants for hide (`«`), peek (`▸`) and pin, each answering a click as the
-action does.
+`every_action_is_either_bound_or_deliberately_unbound`. It is found in the
+index and bound in `keys.json`, in a scope live over the pane and its
+surfaces (`surfaces`). `alt+b` and its neighbours are refused by the keymap
+for the reason in Context, so none is chosen here.
 
-### D8. `≡ uze` moves to the bar, and the bar is always drawn
+### D6. `≡ uze` moves to the bar, and the bar is always drawn
 
-`≡ uze` is a UZE item at the bar's right end, ahead of the release notice
-(which keeps its place first among the plugin items), hit `OpenManage`,
-colour-only hover. `has_bar()` itself returns true, so render, the per-frame PTY size and
-`agent_room` agree. The attach handshake does not read it (it builds
-`Reserved::default()` before any model exists), so it builds
-`Reserved { bar: true, .. }` and the persisted form itself. Bundled items still
-draw nothing when empty. Cost: two rows (a hairline and the row) in every
-workspace that had no bar, and an amendment of the design-system's bar rules
-("the only place a plugin may stand", "never for an empty bundled item") in
-this change. Tests that assert there is no bar, and the journeys that click
-`≡` in the sidebar, move with it. The header keeps `+ space │ «`.
+`≡ uze` is a UZE item at the bar's right end, in the accent, ahead of the
+release notice (which keeps its place first among the plugin items), hit
+`OpenManage`, colour-only hover. `has_bar()` itself returns true, so
+render, the per-frame PTY size and `agent_room` agree. The attach handshake
+does not read it (it builds before any model exists), so it builds
+`Reserved { bar: true, .. }` and the persisted layout itself. Bundled items
+still draw nothing when empty. Cost: two rows (a hairline and the row) in
+every workspace that had no bar, and an amendment of the design-system's bar
+rules in this change.
 
-Alternatives: `≡` beside `▸` on the top strip (zero rows, but back beside the
-toggle the operator disliked); a bar drawn only in non-full forms (a door
-that changes place with the form).
+### D7. What leaves with the sidebar
 
-### D9. What leaves with the sidebar
+- The attention mark on the strip's control is `AgentTabStatus::Completed`
+  for agent tabs other than the one in front (shell tabs also enter
+  `completed_panes`, so the mark filters with `agent_tabs_of`).
+- Errors (`model.error`) become toasts in the focused layout.
+- The bar offers the action index as a `HintAction` left of `≡ uze` in the
+  focused layout, by its name and never its chord.
+- Renaming an agent opens the menu for the edit and closes it with it.
+- The new-agent popup's anchor falls back to the strip's control instead of
+  `Rect::default()`.
+- Opening Recent in the focused layout opens the menu showing Recent;
+  leaving Recent closes a menu Recent opened and no other; entering the
+  focused layout closes Recent.
 
-- The attention mark on `▸` is `AgentTabStatus::Completed` for agent tabs
-  other than the one in front (shell tabs also enter `completed_panes`, so
-  the mark filters with `agent_tabs_of`), drawn with the theme's attention
-  mark.
-- Errors (`model.error`) become toasts while the sidebar is not full.
-- The bar carries only the restart while a release waits; the notice after
-  the restart, the extension notices, plugin sections, the spec summary,
-  first steps and the timeline stay in full, reached by a peek.
-- Renaming an agent (F2 draws over the row's label) peeks the sidebar for the
-  edit and ends the peek with it.
-- The action index, whose door is the first-steps header in the sidebar, is
-  offered by a `HintAction` in the bar, left of `≡ uze`, while the sidebar is
-  not full: click equals key, drawn as the action's name alone (no chord: the
-  bar is for clicking, and the index lists every chord). Quit stays on its chord and in the index.
-- The new-agent popup's anchor falls back to the top bar's control (hidden)
-  or the rail's first row (rail) instead of `Rect::default()`.
-- Opening Recent from a rail or hidden peeks the sidebar showing Recent;
-  leaving Recent ends a peek Recent opened and no other; an action that ends
-  a peek closes Recent (today a click in the pane hands Recent's keys back
-  and leaves it drawn, which would leave it open in a column not drawn);
-  hiding closes Recent.
+### D8. Symbols and themes
 
-### D10. Symbols and themes
-
-New symbols for hide (`«`) and peek (`▸`), added to the dark, ascii and nerd
-themes and the theme schema; `ChevronCollapsed` is not reused (it means a
-folded section). `Symbol::Manage`'s doc stops saying "a column's header ends
-in". The `pin` and `uze` words are labels, not glyphs.
+New symbols for entering (`«`) and leaving (`»`) the focused layout, added
+to the dark and ascii themes and the theme schema; the chevron is the
+existing `Dropdown`. `ChevronCollapsed` is not reused (it means a folded
+section). `Symbol::Manage`'s doc stops saying "a column's header ends in".
 
 ## Risks / Trade-offs
 
-- [Everything anchored to `layout.sidebar` assumes width above zero:
-  `render.rs`'s resize hit, wheel handling in `mouse.rs`, Recent's hit-test,
-  `SelectTab` classification in `mouse.rs` and `tabs.rs`, the extension size
-  fallback, `gestures.rs` `space_blocks`, `new_agent_anchor`] → each is a
-  task with a test at width 0 and 5.
+- [Everything anchored to `layout.sidebar` assumes it is the column: the
+  menu's rectangle takes its place while open, and is empty otherwise] →
+  the menu's rectangle is what those sites already resolve against, and the
+  focused layout's tests cover each.
 - [The bar always drawn costs two rows and rewrites a design-system rule] →
   operator chose it; the rule is amended in the change.
-- [Peek resizes the PTY and may disturb a pane selection] → same as a
-  drawer; to be checked by hand (task 9.2).
-- [The snap threshold feels wrong] → one constant, tuned by hand with the
-  rail on screen before merge.
-- [Without a chord, hiding is pointer or index only] → deliberate; a binding
-  is one line later.
-- [A `Tip` is new chrome] → one widget, one rule, a test that it registers no
-  hit.
-- [Many agents sharing an initial] → the tip names them for the pointer; the
-  full sidebar is one peek away.
+- [The menu covers part of the pane while open] → it is a menu: pointer-only,
+  closed by any press outside it, and the strip stays visible over it.
+- [Without a chord, entering the focused layout is pointer or index only] →
+  deliberate; a binding is one line later.
+- [The menu's height is measured by the last frame] → the first frame after
+  opening draws at the room available and the next corrects it.
 
 ## Migration Plan
 
-Additive. A layout without the booleans opens full; an older build reading a
-newer file ignores them (and, writing it back, drops them: alternating two
-builds on one machine forgets the form, which is acceptable for a
-preference). No rung, no floor change. Rollback is ignoring the
-fields.
+Additive. A layout without the boolean opens with the sidebar; an older
+build reading a newer file ignores it (and, writing it back, drops it:
+alternating two builds on one machine forgets the layout, which is
+acceptable for a preference). No rung, no floor change. Rollback is
+ignoring the field.
 
 ## Open Questions
 
-- The exact snap column (16 is a first value).
 - The bar hint's wording for the index.
 
 Diagrams: no container, dependency or relationship changes, so nothing under

@@ -1,0 +1,60 @@
+journey: the sidebar is put away with «, the agents are reached from the top strip, and the layout keeps it
+tags: [tui, workspace]
+about: |
+  The workspace has two layouts: the sidebar, and a focused layout that
+  gives the sidebar's columns to the pane. `«` in the sidebar's header
+  enters it; the top strip then begins with `»` (the way back) and the
+  space in front, which opens a menu of the agents. The layout is the
+  client's own preference, so the screen is what tells each gesture landed
+  and the machine is what is checked: the layout file the client keeps.
+
+world:
+  project: demo-app
+  commits:
+    - message: "chore: initial commit"
+      files:
+        README.md: "# demo-app\n"
+  manifest: |
+    workspace:
+      worktree: always
+      target: main
+      slots: 2
+
+scenes:
+  - scene: « puts the sidebar away, the strip names the space, and the layout keeps it
+    when:
+      - open: ["{uze}", "workspace"]
+        expect: demo-app
+        expect_timeout: 20
+        pause: 1.0
+      - click: "«"
+        say: put the sidebar away
+        in: sidebar
+        expect: "»"
+        expect_timeout: 10
+        pause: 1.0
+    then:
+      - json: "{uze_home}/state/layout.json"
+        at: workspace.focus_mode
+        equals: "true"
+        about: the layout keeps the focused layout for the next run
+
+  - scene: and then the space opens the menu of agents, and » brings the sidebar back
+    when:
+      - click: "demo-app"
+        say: open the menu of agents from the strip
+        in: strip
+        expect: "+ space"
+        expect_timeout: 10
+        pause: 1.0
+      - click: "»"
+        say: bring the sidebar back
+        in: strip
+        expect: "«"
+        expect_timeout: 10
+        pause: 1.0
+    then:
+      - json: "{uze_home}/state/layout.json"
+        at: workspace.focus_mode
+        equals: "false"
+        about: leaving the focused layout is remembered too
