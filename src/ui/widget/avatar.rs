@@ -132,6 +132,9 @@ const ASLEEP: u16 = 45;
 /// How far a light body is darkened for its eyes, in percent: dark enough
 /// to show, tinted so it is still the creature's own.
 const DARK_EYES: u16 = 78;
+/// How much of a sleeper's closed lid is the body's own colour: a faint
+/// line, not the bar an awake blink draws.
+const LID: u16 = 55;
 
 /// How far a blushing body flushes toward its pink, in percent.
 const BLUSH: u16 = 55;
@@ -191,7 +194,8 @@ impl Avatar {
     /// body, and a dark shade of the body's own hue on a light one (cream
     /// all but vanished on the mint and the pastels), never a flat black.
     /// A sleeping creature is held back toward the ground, eyes chosen
-    /// after that so they stay on it. A blush flushes the whole body
+    /// after that so they stay on it, then faded into the body: a closed
+    /// eye is a faint lid. A blush flushes the whole body
     /// toward a pink the body is not already.
     fn inks(&self) -> (Color, Color) {
         let mut body = theme::color(self.hue);
@@ -213,6 +217,11 @@ impl Avatar {
             theme::scrimmed_by(body, self.hue, DARK_EYES)
         } else {
             theme::color(Token::TextPrimary)
+        };
+        let eyes = if self.mood == Mood::Asleep {
+            faded_into(eyes, body, LID)
+        } else {
+            eyes
         };
         (body, eyes)
     }
@@ -299,6 +308,17 @@ impl Avatar {
         }
         grid
     }
+}
+
+/// `color` with `share` percent of `into` mixed in. Both are the theme's
+/// own colours, always RGB; anything else is left as it was.
+fn faded_into(color: Color, into: Color, share: u16) -> Color {
+    let (Color::Rgb(r, g, b), Color::Rgb(tr, tg, tb)) = (color, into) else {
+        return color;
+    };
+    let mix =
+        |from: u8, to: u8| ((u16::from(from) * (100 - share) + u16::from(to) * share) / 100) as u8;
+    Color::Rgb(mix(r, tr), mix(g, tg), mix(b, tb))
 }
 
 /// The braille face's dots for `pose`, by dot row and column, before
@@ -642,8 +662,9 @@ mod tests {
         for seed in 0..40 {
             for mood in [Mood::Resting, Mood::Working, Mood::Glad, Mood::Asleep] {
                 let (body, eyes) = Avatar::of(seed, mood, 0, None).inks();
+                let needed = if mood == Mood::Asleep { 25 } else { 60 };
                 assert!(
-                    luma(body).abs_diff(luma(eyes)) >= 60,
+                    luma(body).abs_diff(luma(eyes)) >= needed,
                     "seed {seed} {mood:?}: eyes {eyes:?} on {body:?}"
                 );
                 assert_ne!(eyes, theme::color(Token::TextBright));
