@@ -56,6 +56,33 @@ pub(super) fn render_bar(
     hits.push((door_rect, WorkspaceHit::OpenManage));
     right_x = door_rect.x.saturating_sub(GAP);
 
+    // The action index's door is the first-steps header in the sidebar's
+    // foot, which is not drawn while the sidebar is not full: the index is
+    // offered here instead, naming its chord when it has one.
+    if model.sidebar_form() != crate::ui::SidebarForm::Full {
+        let action = uze_keys::Action::OpenActionIndex;
+        let label = match uze_keys::active().chord_for(
+            action,
+            &[uze_keys::Scope::Global, uze_keys::Scope::Workspace],
+        ) {
+            Some(chord) => format!(
+                "{} {}",
+                crate::ui::widget::hint::key_text(chord),
+                action.label().to_lowercase()
+            ),
+            None => action.label().to_lowercase(),
+        };
+        let width = (Span::raw(label.as_str()).width() as u16).min(right_x.saturating_sub(left_x));
+        let rect = Rect::new(right_x.saturating_sub(width), row.y, width, 1);
+        let ink = match chip_state(model, WorkspaceHit::HintAction(action)) {
+            ChipState::Resting => Token::TextMuted,
+            _ => Token::TextPrimary,
+        };
+        frame.render_widget(Paragraph::new(Span::styled(label, theme::fg(ink))), rect);
+        hits.push((rect, WorkspaceHit::HintAction(action)));
+        right_x = rect.x.saturating_sub(GAP);
+    }
+
     // The restart into an installed release takes the right end before
     // anything a plugin puts there: it is UZE's, and the one thing in the
     // bar that is news. Text on the bar's own ground, in the hue of what

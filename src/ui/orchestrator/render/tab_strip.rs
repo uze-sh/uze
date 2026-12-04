@@ -79,6 +79,46 @@ pub(in crate::ui::orchestrator) fn render_tab_strip(
         return inner;
     };
 
+    // While the sidebar is hidden the strip's left edge is the way back to
+    // it, and is laid out before anything else: what the strip then draws
+    // starts after it, and it is drawn last, over whatever a narrow
+    // terminal pushed there.
+    let way_back = model
+        .hidden_sidebar_control(identities)
+        .map(|(space, attention)| {
+            let mut label = format!("{} {}", theme::glyph(Symbol::SidebarPeek), space);
+            if attention {
+                label.push_str(&format!(" {}", theme::glyph(Symbol::MarkAttention)));
+            }
+            let width = (Span::raw(label.as_str()).width() as u16).min(inner.width / 2);
+            (label, attention, width)
+        });
+    let way_back_width = way_back.as_ref().map_or(0, |(_, _, width)| *width + 2);
+    let held = inner;
+    let inner = Rect::new(
+        inner.x + way_back_width.min(inner.width),
+        inner.y,
+        inner.width.saturating_sub(way_back_width),
+        inner.height,
+    );
+    let draw_way_back = |frame: &mut ratatui::Frame<'_>, hits: &mut Vec<(Rect, WorkspaceHit)>| {
+        let Some((label, attention, width)) = &way_back else {
+            return;
+        };
+        let rect = Rect::new(held.x, held.y, *width, 1);
+        let ink = match chip_state(model, WorkspaceHit::PeekSidebar) {
+            ChipState::Resting if *attention => Token::StateWarning,
+            ChipState::Resting => Token::TextSecondary,
+            ChipState::Hovered => Token::TextBright,
+            ChipState::Pressed => Token::TextBright,
+        };
+        frame.render_widget(
+            Paragraph::new(Span::styled(label.clone(), theme::fg_bold(ink))),
+            rect,
+        );
+        hits.push((rect, WorkspaceHit::PeekSidebar));
+    };
+
     // The header's right end goes down first — before a tab is measured,
     // let alone drawn — and that order is the whole arrangement. The
     // controls take the columns they need from the right edge inward, and
@@ -371,12 +411,14 @@ pub(in crate::ui::orchestrator) fn render_tab_strip(
             // Over the tabs' tail, as it always was: a message takes the
             // room the actions left, whatever the tabs had put there.
             render_notice_chip(frame, model, inner, trailing_right);
+            draw_way_back(frame, hits);
             slot
         }
         // Here the message goes first and the slot ends where it begins,
         // because the surface's navigation is drawn into it afterwards.
         LeadingSlot::Surface => {
             let notice_left = render_notice_chip(frame, model, inner, trailing_right);
+            draw_way_back(frame, hits);
             Rect::new(inner.x, inner.y, notice_left.saturating_sub(inner.x), 1)
         }
     }

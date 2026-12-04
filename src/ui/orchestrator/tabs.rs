@@ -630,6 +630,7 @@ pub(super) fn begin_rename(model: &mut WorkspaceModel, target: MenuTarget) {
         }
         MenuTarget::Recent => return,
     };
+    model.peek_for_rename();
     model.renaming = Some((rename_target, RenameBuffer::new(label)));
 }
 
@@ -641,6 +642,7 @@ pub(super) fn begin_project_rename(model: &mut WorkspaceModel, tab: TabId) {
         return;
     };
     let label = model.project_named(&project);
+    model.peek_for_rename();
     model.renaming = Some((
         RenameTarget::Project { tab, root: project },
         RenameBuffer::new(label),

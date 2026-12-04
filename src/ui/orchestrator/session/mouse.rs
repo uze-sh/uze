@@ -181,6 +181,17 @@ impl Attach<'_> {
                 .contains(ratatui::layout::Position::new(mouse.column, mouse.row))
                 || self.on_content_scrollbar(mouse.column, mouse.row)
                 || over.is_some_and(|hit| self.model.is_open_surfaces(hit)));
+        // A peek is for one choice: a press the workspace itself answers,
+        // outside the sidebar, ends it and still acts, against the layout
+        // it was made in. Whatever is drawn over the workspace answers
+        // first, so a popup opened from the peek keeps it open.
+        if self.model.peeking
+            && !self.model.something_is_over_the_workspace()
+            && mouse.column >= layout.sidebar.right()
+            && !matches!(over, Some(WorkspaceHit::PeekSidebar))
+        {
+            self.model.end_peek();
+        }
         self.hand_recent_the_keys_or_not(mouse.column, layout.sidebar, over);
         // A click in the inspector lends it the moves; one on the view
         // gives them back.
@@ -1600,7 +1611,12 @@ impl Attach<'_> {
                 if let Some(pane) = self.model.pane_for_tab(selected) {
                     resize_pane(&mut self.stream, &mut self.model, pane, columns, rows);
                 }
+                // Choosing from a peek is what it was opened for, and
+                // puts the sidebar away; reordering is not offered from it.
+                let peeked = self.model.peeking;
+                self.model.end_peek();
                 if already_selected
+                    && !peeked
                     && let Some(group) =
                         tab_drag_group(&self.model, &self.identities, layout, hit_rect, tab)
                 {
@@ -1936,13 +1952,20 @@ impl Attach<'_> {
             }
             WorkspaceHit::OpenManage => self.open_manage(),
             WorkspaceHit::HideSidebar => self.model.hide_sidebar(),
-            WorkspaceHit::PeekSidebar => self.model.peek_sidebar(),
+            WorkspaceHit::PeekSidebar => match self.model.peeking {
+                true => self.model.end_peek(),
+                false => self.model.peek_sidebar(),
+            },
             WorkspaceHit::PinSidebar => self.model.pin_sidebar(),
             // Only reachable while the modal is open, which `handle` routes
             // to `manage_mouse` before any hit is looked up.
             WorkspaceHit::ManageSurface | WorkspaceHit::CloseManage => {}
             WorkspaceHit::ResizeSidebar => {
-                self.model.dragging_sidebar = true;
+                // The divider of a peeked sidebar ends the peek; a sidebar
+                // that is then not drawn has nothing to drag.
+                self.model.end_peek();
+                self.model.dragging_sidebar =
+                    self.model.sidebar_form() != crate::ui::SidebarForm::Hidden;
             }
             WorkspaceHit::ResizeOverviewDrawer => {
                 self.model.dragging_overview_drawer = true;

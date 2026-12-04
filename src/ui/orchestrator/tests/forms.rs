@@ -2,8 +2,10 @@
 //! nothing is anchored to a column that is not drawn.
 
 use super::WorkspaceHit;
+use super::WorkspaceModel;
 use super::render::compute_layout;
 use super::support::*;
+use crate::ui::theme::{self, Symbol};
 use crate::ui::{RAIL_WIDTH, SidebarForm};
 use ratatui::layout::Rect;
 use uze_application::UzeHome;
@@ -127,4 +129,280 @@ fn the_bar_stands_in_every_form() {
         model.sidebar_rail = rail;
         assert!(model.reserved().bar, "hidden {hidden}, rail {rail}");
     }
+}
+
+fn hidden_with_two_agents() -> WorkspaceModel {
+    let mut model = two_agent_session("/repo", "/repo");
+    model.sidebar_hidden = true;
+    model
+}
+
+fn hit_of(driven: &Driven<'_>, wanted: WorkspaceHit) -> Rect {
+    driven.hit(|hit| *hit == wanted)
+}
+
+#[test]
+fn a_hidden_sidebar_leaves_the_space_in_front_as_the_way_back() {
+    let mut model = hidden_with_two_agents();
+    let rows = frame_rows(&mut model);
+    let label = model
+        .session
+        .as_ref()
+        .unwrap()
+        .selected_space()
+        .label
+        .clone();
+
+    assert!(
+        rows[0]
+            .trim_start()
+            .starts_with(&format!("{} {label}", theme::glyph(Symbol::SidebarPeek))),
+        "the top bar begins with the control: {:?}",
+        rows[0]
+    );
+}
+
+#[test]
+fn choosing_an_agent_from_a_peek_puts_the_sidebar_away() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-choose"));
+    let mut driven = driven(hidden_with_two_agents(), &home);
+    driven.frame();
+    let control = hit_of(&driven, WorkspaceHit::PeekSidebar);
+    driven.press(control.x, control.y);
+    assert!(driven.attach.model.peeking);
+    driven.frame();
+
+    let row = driven
+        .attach
+        .model
+        .hits
+        .iter()
+        .find_map(|(rect, hit)| (*hit == WorkspaceHit::SelectTab(super::TabId(2))).then_some(*rect))
+        .expect("the second agent's row");
+    driven.press(row.x + 2, row.y);
+
+    assert!(!driven.attach.model.peeking);
+    assert!(
+        driven.attach.model.sidebar_hidden,
+        "it is hidden again, not shown"
+    );
+}
+
+#[test]
+fn a_press_in_the_pane_ends_a_peek_and_still_reaches_the_pane() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-away"));
+    let mut driven = driven(hidden_with_two_agents(), &home);
+    driven.frame();
+    let control = hit_of(&driven, WorkspaceHit::PeekSidebar);
+    driven.press(control.x, control.y);
+    driven.frame();
+
+    let pane = compute_layout(driven.area, None, driven.attach.model.reserved()).pane;
+    driven.press(pane.x + pane.width - 2, pane.y + 2);
+
+    assert!(!driven.attach.model.peeking);
+}
+
+#[test]
+fn pressing_the_control_again_ends_the_peek() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-again"));
+    let mut driven = driven(hidden_with_two_agents(), &home);
+    driven.frame();
+    let control = hit_of(&driven, WorkspaceHit::PeekSidebar);
+    driven.press(control.x, control.y);
+    driven.frame();
+    let control = hit_of(&driven, WorkspaceHit::PeekSidebar);
+    driven.press(control.x, control.y);
+    assert!(!driven.attach.model.peeking);
+}
+
+#[test]
+fn what_a_popup_answers_does_not_end_the_peek() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-popup"));
+    let mut model = hidden_with_two_agents();
+    model.peeking = true;
+    model.renaming = Some((
+        super::RenameTarget::Tab(super::TabId(1)),
+        super::RenameBuffer::new("x".into()),
+    ));
+    let mut driven = driven(model, &home);
+    driven.frame();
+    let pane = compute_layout(driven.area, None, driven.attach.model.reserved()).pane;
+    driven.press(pane.x + 3, pane.y + 3);
+
+    assert!(driven.attach.model.peeking, "the rename answered the press");
+}
+
+#[test]
+fn escape_during_a_peek_is_the_agents_and_the_peek_stays() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-escape"));
+    let mut model = hidden_with_two_agents();
+    model.peeking = true;
+    let mut driven = driven(model, &home);
+    driven.press_key(key_event(uze_keys::Chord::parse("esc").unwrap()));
+    assert!(driven.attach.model.peeking);
+}
+
+#[test]
+fn pinning_keeps_the_sidebar_open_full_even_from_a_hidden_rail() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-pin"));
+    let mut model = hidden_with_two_agents();
+    model.sidebar_rail = true;
+    model.peeking = true;
+    let mut driven = driven(model, &home);
+    driven.frame();
+    let pin = hit_of(&driven, WorkspaceHit::PinSidebar);
+    driven.press(pin.x, pin.y);
+
+    let model = &driven.attach.model;
+    assert!(!model.peeking && !model.sidebar_hidden && !model.sidebar_rail);
+    assert_eq!(model.sidebar_form(), SidebarForm::Full);
+}
+
+#[test]
+fn a_peek_is_not_remembered() {
+    let mut model = hidden_with_two_agents();
+    model.peeking = true;
+    let shape = model.shape();
+    assert!(shape.workspace.sidebar_hidden, "a restart starts hidden");
+}
+
+#[test]
+fn toggling_hides_and_shows_in_the_form_it_was_hidden_from() {
+    let mut model = two_agent_session("/repo", "/repo");
+    model.sidebar_rail = true;
+    model.toggle_sidebar();
+    assert_eq!(model.sidebar_form(), SidebarForm::Hidden);
+    assert!(!model.peeking);
+    model.toggle_sidebar();
+    assert_eq!(model.sidebar_form(), SidebarForm::Rail);
+}
+
+#[test]
+fn another_agent_finishing_marks_the_control_and_a_shell_never_does() {
+    let mut model = hidden_with_two_agents();
+    let identities = identities_fixture();
+    assert_eq!(
+        model.hidden_sidebar_control(&identities).map(|c| c.1),
+        Some(false)
+    );
+
+    model
+        .remembered
+        .completed_panes
+        .insert(uze_terminal::PaneId(2));
+    assert_eq!(
+        model.hidden_sidebar_control(&identities).map(|c| c.1),
+        Some(true)
+    );
+
+    let (mut with_shells, first, _second) = two_agents_with_shells();
+    with_shells.sidebar_hidden = true;
+    let shell_pane = with_shells.session.as_ref().unwrap().workspace.spaces[0]
+        .tabs
+        .iter()
+        .find(|tab| tab.label.ends_with("shell"))
+        .map(|tab| tab.pane.id)
+        .expect("a shell");
+    select_tab(&mut with_shells, first);
+    with_shells.remembered.completed_panes.insert(shell_pane);
+    assert_eq!(
+        with_shells.hidden_sidebar_control(&identities).map(|c| c.1),
+        Some(false),
+        "a shell returning to its prompt is not an agent waiting"
+    );
+}
+
+#[test]
+fn an_error_is_a_toast_while_the_sidebar_is_not_full() {
+    let mut hidden = hidden_with_two_agents();
+    hidden.apply(
+        uze_terminal::ClientEvent::Error {
+            message: "no room".into(),
+        },
+        &identities_fixture(),
+    );
+    assert!(!hidden.remembered.toasts.is_empty(), "said as a toast");
+
+    let mut full = two_agent_session("/repo", "/repo");
+    full.apply(
+        uze_terminal::ClientEvent::Error {
+            message: "no room".into(),
+        },
+        &identities_fixture(),
+    );
+    assert!(
+        full.remembered.toasts.is_empty(),
+        "the column says it itself"
+    );
+}
+
+#[test]
+fn hiding_closes_recent_and_leaving_a_recent_peek_ends_it() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-recent"));
+    let mut model = two_agent_session("/repo", "/repo");
+    model.sidebar_rail = true;
+    let mut driven = driven(model, &home);
+
+    driven.attach.open_recent();
+    assert!(driven.attach.model.peeking && driven.attach.model.recent.open);
+    driven.attach.close_recent();
+    assert!(
+        !driven.attach.model.peeking,
+        "Recent opened it, so leaving ends it"
+    );
+    assert!(!driven.attach.model.recent.open);
+
+    driven.attach.model.peek_sidebar();
+    driven.attach.open_recent();
+    driven.attach.close_recent();
+    assert!(
+        driven.attach.model.peeking,
+        "a peek the operator opened stays"
+    );
+
+    driven.attach.open_recent();
+    driven.attach.model.hide_sidebar();
+    assert!(
+        !driven.attach.model.recent.open,
+        "never open in a column not drawn"
+    );
+}
+
+#[test]
+fn the_new_agent_popup_never_anchors_at_the_screens_corner() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-anchor"));
+    let mut driven = driven(hidden_with_two_agents(), &home);
+    driven.frame();
+    let anchor = driven.attach.new_agent_anchor();
+    assert_eq!(anchor, hit_of(&driven, WorkspaceHit::PeekSidebar));
+}
+
+#[test]
+fn the_bar_offers_the_index_while_the_sidebar_is_not_full_and_a_click_opens_it() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("forms-index"));
+    let mut driven = driven(hidden_with_two_agents(), &home);
+    driven.frame();
+    let hint = hit_of(
+        &driven,
+        WorkspaceHit::HintAction(uze_keys::Action::OpenActionIndex),
+    );
+    driven.press(hint.x, hint.y);
+    assert!(driven.attach.model.action_index.is_some());
+
+    let mut full = driven_full(&home);
+    full.frame();
+    assert!(
+        !full
+            .attach
+            .model
+            .hits
+            .iter()
+            .any(|(_, hit)| *hit == WorkspaceHit::HintAction(uze_keys::Action::OpenActionIndex)),
+        "the first-steps header is its door in full"
+    );
+}
+
+fn driven_full(home: &UzeHome) -> Driven<'_> {
+    driven(two_agent_session("/repo", "/repo"), home)
 }

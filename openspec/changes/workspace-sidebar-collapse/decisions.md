@@ -1,0 +1,41 @@
+# Decisions — workspace-sidebar-collapse
+
+## D1 — The sidebar's form travels in `Reserved`, with Full as its default
+
+- status:   pending
+- task:     3.1, 3.2
+- commit:   e29bdedd
+- trigger:  `compute_layout` has four production callers and some twenty test callers; a new parameter on it would touch all of them.
+- decided:  `Reserved` (what the layout takes from the agent area) gains `sidebar: SidebarForm`, Default `Full`. The model's `reserved()` fills it from `sidebar_form()`; the handshake and `agent_room` name it themselves; a test that passes `Reserved::default()` is still a full sidebar.
+- rejected: A fourth parameter on `compute_layout`, which makes each caller derive the form separately and is how they disagree.
+- blast:    `render.rs::Reserved`, `compute_layout`, `declared/band.rs::reserved`, `mouse.rs::agent_room`, `orchestrator.rs` handshake.
+
+## D2 — Pressing the divider during a peek ends the peek and starts no drag
+
+- status:   pending
+- task:     5.3
+- commit:
+- trigger:  The spec says the peek ends and the drag proceeds as in the full form; a sidebar that is hidden again has no column left to drag, so a drag would move nothing the operator can see.
+- decided:  `ResizeSidebar` ends the peek and sets `dragging_sidebar` only if the form is then not hidden. From a rail that peeked (rename, Recent), the drag proceeds on the full sidebar's divider as before.
+- rejected: Pinning on a divider press (a peek that turns into a form without being asked); a drag against a column that is not drawn.
+- blast:    `mouse.rs`, the `ResizeSidebar` arm.
+
+## D3 — A peek can open a rail as well as a hidden sidebar
+
+- status:   pending
+- task:     5.6, 5.7
+- commit:
+- trigger:  Recent and renaming need the full column, and the spec has both return a rail to the rail.
+- decided:  `peek_sidebar` opens any form that is not full; `recent_peek` and `rename_peek` record why, so leaving Recent or ending the rename ends only the peek they opened.
+- rejected: Opening the rail permanently for these (it would forget the form).
+- blast:    `orchestrator.rs` peek methods, `session/recent.rs`, `tabs.rs`.
+
+## D4 — The bar's index hint sits just left of `≡ uze`, and the restart left of it
+
+- status:   pending
+- task:     5.8
+- commit:
+- trigger:  Both the spec's "left of `≡ uze`" and the release notice's old place at the right end want the same column.
+- decided:  Right to left: `≡ uze`, the index hint (not full only), the restart, then a plugin's items.
+- rejected: The hint left of the restart: the one thing in the bar that is news should stay nearest the door.
+- blast:    `render/bar.rs`.

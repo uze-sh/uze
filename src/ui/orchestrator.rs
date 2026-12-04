@@ -643,6 +643,7 @@ pub(crate) fn attach_workspace(
         if let Flow::Exit(exit) = attach.pump(&receiver) {
             return Ok(exit);
         }
+        attach.model.settle_peek();
         let size = terminal.size()?;
         let geometry = compute_layout(
             Rect::new(0, 0, size.width, size.height),
@@ -1947,6 +1948,11 @@ struct WorkspaceModel {
     /// The sidebar is open at full width for one choice while it is hidden.
     /// Never remembered: a restart reads `sidebar_hidden`.
     peeking: bool,
+    /// The peek was opened by Recent, so leaving Recent ends it (a peek the
+    /// operator opened stays).
+    recent_peek: bool,
+    /// The peek was opened for a rename and ends with it.
+    rename_peek: bool,
     /// What the sidebar's foot says about releases, as of `release_revision`.
     release: Option<crate::self_update::Notice>,
     release_revision: u64,
@@ -2922,9 +2928,56 @@ impl WorkspaceModel {
         }
     }
 
-    /// Hides the sidebar: the pane takes its columns. Remembered.
+    /// What the top bar's left edge says while the sidebar is hidden: the
+    /// space in front, and whether an agent other than the one in front
+    /// finished while the operator looked elsewhere. Shells are left out:
+    /// one that returns to its prompt is not somebody waiting.
+    pub(in crate::ui::orchestrator) fn hidden_sidebar_control(
+        &self,
+        identities: &[AgentIdentity],
+    ) -> Option<(String, bool)> {
+        if !self.sidebar_hidden {
+            return None;
+        }
+        let session = self.session.as_ref()?;
+        let in_front = session.selected_tab().pane.id;
+        let attention = session.workspace.spaces.iter().any(|space| {
+            render::agent_tabs_of(space, identities)
+                .into_iter()
+                .any(|tab| {
+                    tab.pane.id != in_front
+                        && self.remembered.completed_panes.contains(&tab.pane.id)
+                })
+        });
+        Some((session.selected_space().label.clone(), attention))
+    }
+
+    /// Whether something drawn over the workspace answers a press before
+    /// the workspace does: a dialog, a popup, a menu, a question. What
+    /// such a thing answers is its own, and moves nothing beneath it.
+    pub(in crate::ui::orchestrator) fn something_is_over_the_workspace(&self) -> bool {
+        self.approval.is_some()
+            || self.extension_offer.is_some()
+            || self.agent_write.is_some()
+            || self.interrupt.is_some()
+            || self.proposal.is_some()
+            || self.asks_overview_question()
+            || self.shows_space_issues()
+            || self.release_notes.is_some()
+            || self.action_index.is_some()
+            || self.renaming.is_some()
+            || self.directory_step.is_some()
+            || self.agent_picker.is_some()
+            || self.context_menu.is_some()
+            || self.commit_detail_open()
+            || self.status_catalog.is_some()
+    }
+
+    /// Hides the sidebar: the pane takes its columns. Remembered. Recent
+    /// is drawn in the column, so it goes with it.
     pub(in crate::ui::orchestrator) fn hide_sidebar(&mut self) {
-        self.peeking = false;
+        self.end_peek();
+        self.close_recent_in_the_column();
         self.sidebar_hidden = true;
         self.dirty = true;
         self.remember_sidebar();
@@ -2947,19 +3000,48 @@ impl WorkspaceModel {
         }
     }
 
-    /// Opens a hidden sidebar at full width for one choice.
+    /// Opens a hidden or rail sidebar at full width for one choice.
     pub(in crate::ui::orchestrator) fn peek_sidebar(&mut self) {
-        if self.sidebar_hidden {
+        if self.sidebar_form() != SidebarForm::Full {
             self.peeking = true;
             self.dirty = true;
         }
     }
 
-    /// Puts a peeked sidebar away again.
+    /// Puts a peeked sidebar away again, and with it Recent, which would
+    /// otherwise stay open in a column that is no longer drawn.
     pub(in crate::ui::orchestrator) fn end_peek(&mut self) {
         if self.peeking {
             self.peeking = false;
+            self.recent_peek = false;
+            self.rename_peek = false;
+            self.close_recent_in_the_column();
             self.dirty = true;
+        }
+    }
+
+    fn close_recent_in_the_column(&mut self) {
+        if self.recent.open {
+            self.recent.open = false;
+            self.recent.keys_elsewhere = false;
+            self.recent.asking = false;
+            self.dirty = true;
+        }
+    }
+
+    /// A rename draws over a row of the column, so it opens the column when
+    /// it is not there, and ends the peek when the edit ends.
+    pub(in crate::ui::orchestrator) fn peek_for_rename(&mut self) {
+        if self.sidebar_form() != SidebarForm::Full {
+            self.peek_sidebar();
+            self.rename_peek = true;
+        }
+    }
+
+    /// Puts away a peek whose reason has ended.
+    pub(in crate::ui::orchestrator) fn settle_peek(&mut self) {
+        if self.rename_peek && self.renaming.is_none() {
+            self.end_peek();
         }
     }
 

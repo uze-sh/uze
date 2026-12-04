@@ -8,6 +8,12 @@ impl Attach<'_> {
     /// project holding some is read, each drawn from its last answer while
     /// the new one is out.
     pub(in crate::ui::orchestrator) fn open_recent(&mut self) {
+        // Recent is drawn in the column: from a rail or a hidden sidebar
+        // the column is opened for it, and put away when Recent is left.
+        if self.model.sidebar_form() != SidebarForm::Full {
+            self.model.peek_sidebar();
+            self.model.recent_peek = true;
+        }
         self.model.recent.open = true;
         self.model.recent.keys_elsewhere = false;
         self.model.recent.asking = false;
@@ -18,11 +24,14 @@ impl Attach<'_> {
         self.model.dirty = true;
     }
 
-    pub(super) fn close_recent(&mut self) {
+    pub(in crate::ui::orchestrator) fn close_recent(&mut self) {
         self.model.recent.open = false;
         self.model.recent.keys_elsewhere = false;
         self.model.recent.asking = false;
         self.model.dirty = true;
+        if self.model.recent_peek {
+            self.model.end_peek();
+        }
     }
 
     /// A press while recent is open gives it the keyboard when it lands in
@@ -37,22 +46,7 @@ impl Attach<'_> {
         over: Option<WorkspaceHit>,
     ) {
         let model = &self.model;
-        let drawn_over = model.approval.is_some()
-            || model.extension_offer.is_some()
-            || model.agent_write.is_some()
-            || model.interrupt.is_some()
-            || model.proposal.is_some()
-            || model.asks_overview_question()
-            || model.shows_space_issues()
-            || model.release_notes.is_some()
-            || model.action_index.is_some()
-            || model.renaming.is_some()
-            || model.directory_step.is_some()
-            || model.agent_picker.is_some()
-            || model.context_menu.is_some()
-            || model.commit_detail_open()
-            || model.status_catalog.is_some();
-        if !model.recent.open || drawn_over {
+        if !model.recent.open || model.something_is_over_the_workspace() {
             return;
         }
         // A click anywhere but the search leaves it, on the words typed;

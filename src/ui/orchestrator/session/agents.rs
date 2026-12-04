@@ -6,11 +6,23 @@ impl Attach<'_> {
     /// Where the harness picker opens when no click placed it: under the
     /// button that opens it by pointer, wherever it was asked from — one
     /// menu, in one place.
-    pub(super) fn new_agent_anchor(&self) -> Rect {
-        self.model
-            .hits
-            .iter()
-            .find_map(|(rect, hit)| (*hit == WorkspaceHit::NewAgentMenu).then_some(*rect))
+    pub(in crate::ui::orchestrator) fn new_agent_anchor(&self) -> Rect {
+        let found = |wanted: &dyn Fn(&WorkspaceHit, Rect) -> bool| {
+            self.model
+                .hits
+                .iter()
+                .find_map(|(rect, hit)| wanted(hit, *rect).then_some(*rect))
+        };
+        // The column's own control when it is drawn; otherwise the nearest
+        // thing the operator can see, never the screen's corner: the top
+        // bar's way back when hidden, the rail's first agent when a rail.
+        found(&|hit, _| *hit == WorkspaceHit::NewAgentMenu)
+            .or_else(|| found(&|hit, _| *hit == WorkspaceHit::PeekSidebar))
+            .or_else(|| {
+                found(&|hit, rect| {
+                    matches!(hit, WorkspaceHit::SelectTab(_)) && rect.x < crate::ui::RAIL_WIDTH
+                })
+            })
             .unwrap_or_default()
     }
 
