@@ -88,7 +88,7 @@ Keyboard-only operators use `toggle-focus`.
 
 `sidebar_and_column` takes the layout: sidebar is today's rule, focused is
 width 0 and the column is the frame. `Reserved` names the layout and, while
-the menu is open, the rows it wants (measured by the last frame, as
+the menu is open, the rows it keeps (a fixed height, where the tree measures its own overflow, as
 `tree_overflow` is); `compute_layout` then answers the menu's rectangle as
 `layout.sidebar`, so the wheel, the drag of a space and the click
 classification, which already resolve against that rectangle, work in the
@@ -161,8 +161,9 @@ section). `Symbol::Manage`'s doc stops saying "a column's header ends in".
   closed by any press outside it, and the strip stays visible over it.
 - [Without a chord, entering the focused layout is pointer or index only] →
   deliberate; a binding is one line later.
-- [The menu's height is measured by the last frame] → the first frame after
-  opening draws at the room available and the next corrects it.
+- [A menu sized by its tree moves under the pointer as a space folds] →
+  the card has one fixed height (28 rows, shortened to the room there is);
+  the tree scrolls inside it.
 
 ## Migration Plan
 

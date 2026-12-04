@@ -15,7 +15,7 @@ use crate::ui::widget::{
 
 mod bar;
 mod declared;
-mod menu;
+pub(super) mod menu;
 mod overrides;
 mod pane;
 mod popups;

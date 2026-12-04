@@ -471,22 +471,36 @@ fn dragging_the_divider_resizes_the_sidebar_without_a_snap() {
 }
 
 #[test]
-fn the_menu_opens_at_the_height_it_keeps() {
+fn the_menu_keeps_its_height_whatever_the_tree_holds() {
     let home = UzeHome::at(uze_testkit::temp::scratch("focus-height"));
     let mut driven = driven(focused(), &home).on_a_roomy_terminal();
     open_menu(&mut driven);
-    let area = driven.area;
-    let rows = frame_rows_at(&mut driven.attach.model, area);
-    let bottom = rows
-        .iter()
-        .position(|row| row.contains("+ space"))
-        .expect("the card's foot")
-        + 1;
+    let foot_of = |driven: &mut Driven<'_>| {
+        let area = driven.area;
+        frame_rows_at(&mut driven.attach.model, area)
+            .iter()
+            .position(|row| row.contains("+ space"))
+            .expect("the card's foot")
+    };
+    let open = foot_of(&mut driven);
 
-    assert!(
-        bottom < 14,
-        "two agents do not fill the screen on the first frame: {bottom}"
+    let fold = hit_of(
+        &driven,
+        WorkspaceHit::ToggleSpaceCollapsed(
+            driven
+                .attach
+                .model
+                .session
+                .as_ref()
+                .expect("session")
+                .selected_space()
+                .id,
+        ),
     );
+    driven.press(fold.x, fold.y);
+    driven.frame();
+
+    assert_eq!(open, foot_of(&mut driven), "folding a space moves nothing");
 }
 
 #[test]
