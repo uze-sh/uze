@@ -850,11 +850,14 @@ operator rather than assume.
   flushes the whole body toward a pink (`theme::leaned`).
 - The creature's face has two styles (`story::Face`). The quadrant face
   (`Face::Blocks`) is THE look and the default. Now and then an
-  expressive beat (the tantrum's scowl and blush, the hop's beam, a
-  surprise, the double take's 'oh', a wink, a smiling greeting) shows a
-  braille face (`Face::Dots`): the three middle cells of the top row keep
-  the body as their background and carry cream braille dots, a block six
-  dots by four, fine enough for a mouth and slanted brows. It is rare on
+  expressive beat that stays legible in dots (the tantrum's blush, the
+  hop's beam, a wink, a stare, a smiling greeting) shows a braille face
+  (`Face::Dots`): the three middle cells of the top row keep the body as
+  their background and carry cream braille dots, a block six dots by
+  four, with a grin, a smile behind shut eyes, a shy mouth or none. A few
+  dots on purpose: the operator found a scowl with brows and a clenched
+  mouth, and a surprise with a round 'o', an unreadable crowd, so those
+  two stay in quadrants, where their brows and wide eyes read. It is rare on
   purpose, since its surprise is what makes it expressive: a story asks
   for it per beat in its declarative data, a window grants it on one roll
   in three, never in two stories running, so a creature goes a minute or

@@ -310,12 +310,17 @@ impl Avatar {
 /// The braille face's dots for `pose`, by dot row and column, before
 /// anything is clipped: a test holds every one inside the face.
 ///
+/// Few dots on purpose: at a cell's size a crowd of them stops reading as
+/// a face. Only the faces that stay legible are drawn in braille (a
+/// grin, a smile behind shut eyes, a shy mouth, a stare); a scowl and a
+/// surprise stay in quadrants, where their brows and wide eyes read.
+///
 /// ```text
-///  neutral   smile    scowl    surprise  beaming
-///  ......   ......   o....o   .o..o.    oo..oo
-///  .o..o.   .o..o.   .o..o.   .o..o.    ......
-///  ......   o....o   ..oo..   ..oo..    o....o
-///  ..oo..   .oooo.   .o..o.   ..oo..    .oooo.
+///  neutral   grin     smile    shy
+///  ......   ......   oo..oo   ......
+///  .o..o.   .o..o.   ......   .o..o.
+///  ......   ......   .o..o.   ......
+///  ..oo..   .oooo.   ..oo..   ...oo.
 /// ```
 ///
 /// (rows 0 to 3 top to bottom; the eyes stand on row 1, and look up to
@@ -330,6 +335,9 @@ fn face_points(pose: Pose, mouth: Mouth) -> Vec<(isize, isize)> {
     let eye_row = if pose.gaze == Gaze::Up { 0 } else { 1 };
     // Shut eyes over a smile are lifted by the cheeks, clear of it.
     let lid_row = if mouth == Mouth::Smile { 0 } else { 1 };
+    // A smile behind shut eyes curves up under the lids; with an eye open
+    // its corners would touch the eye above them, so it is a flat grin.
+    let both_shut = pose.left == Eye::Shut && pose.right == Eye::Shut;
     for (eye, column, outward) in [(pose.left, 1, -1), (pose.right, 4, 1)] {
         match eye {
             Eye::Open => points.push((eye_row, column + dx)),
@@ -343,9 +351,8 @@ fn face_points(pose: Pose, mouth: Mouth) -> Vec<(isize, isize)> {
     }
     points.extend(match mouth {
         Mouth::Neutral => vec![(3, 2), (3, 3)],
-        Mouth::Smile => vec![(2, 0), (3, 1), (3, 2), (3, 3), (3, 4), (2, 5)],
-        Mouth::Frown => vec![(3, 1), (2, 2), (2, 3), (3, 4)],
-        Mouth::Oh => vec![(2, 2), (2, 3), (3, 2), (3, 3)],
+        Mouth::Smile if both_shut => vec![(2, 1), (3, 2), (3, 3), (2, 4)],
+        Mouth::Smile => vec![(3, 1), (3, 2), (3, 3), (3, 4)],
         Mouth::Shy => vec![(3, 2 + dx), (3, 3 + dx)],
     });
     let shift = isize::from(pose.shift);

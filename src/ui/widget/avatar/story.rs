@@ -51,11 +51,8 @@ pub(super) enum Gaze {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mouth {
     Neutral,
+    /// A grin, or a smile once the eyes are shut.
     Smile,
-    /// Clenched: the scowl's.
-    Frown,
-    /// The round 'o' of surprise.
-    Oh,
     /// A small wavering mouth, leaning the way the eyes look.
     Shy,
 }
@@ -259,7 +256,7 @@ const DOUBLE_TAKE: Story = Story {
     beats: &[
         beat(Pose::ASIDE, 3, 5),
         beat(Pose::NEUTRAL, 2, 3),
-        beat(Pose::WIDE.dots(Mouth::Oh), 3, 5),
+        beat(Pose::WIDE, 3, 5),
     ],
 };
 const BLINK: Story = Story {
@@ -287,11 +284,11 @@ const AWKWARD_STARE: Story = Story {
 const TANTRUM: Story = Story {
     name: "tantrum",
     beats: &[
-        beat(Pose::FROWN.dots(Mouth::Frown), 2, 3),
+        beat(Pose::FROWN, 2, 3),
         beat(Pose::wobble(-1), 1, 1),
         beat(Pose::wobble(1), 1, 1),
         beat(Pose::wobble(-1), 1, 1),
-        beat(Pose::FROWN.dots(Mouth::Frown), 2, 4),
+        beat(Pose::FROWN, 2, 4),
         beat(Pose::BASHFUL.dots(Mouth::Shy), 4, 7),
         beat(Pose::PEEK.dots(Mouth::Shy), 1, 2),
         beat(Pose::BASHFUL.dots(Mouth::Shy), 2, 4),
@@ -326,7 +323,7 @@ const HAPPY_HOP: Story = Story {
 };
 const SURPRISE: Story = Story {
     name: "surprise",
-    beats: &[beat(Pose::WIDE.dots(Mouth::Oh), 4, 8)],
+    beats: &[beat(Pose::WIDE, 4, 8)],
 };
 /// Eyes opening and closing, calling for attention.
 const FLUTTER: Story = Story {
@@ -409,10 +406,7 @@ const GREETINGS: [Story; 10] = [
     },
     Story {
         name: "oh!",
-        beats: &[
-            beat(Pose::WIDE.dots(Mouth::Oh), 3, 5),
-            beat(Pose::NEUTRAL, 1, 2),
-        ],
+        beats: &[beat(Pose::WIDE, 3, 5), beat(Pose::NEUTRAL, 1, 2)],
     },
     Story {
         name: "shy peek",
