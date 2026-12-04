@@ -6,7 +6,7 @@ Usage: codex [OPTIONS] [PROMPT]
        codex [OPTIONS] <COMMAND> [ARGS]
 
 Commands:
-  agents            Browse all agent sessions on the shared local app-server daemon
+  agents            Open the agent command center to browse and switch sessions
   exec              Run Codex non-interactively [aliases: e]
   review            Run a code review non-interactively
   login             Manage login
@@ -68,6 +68,12 @@ Options:
       --strict-config
           Error out when config.toml contains fields that are not recognized by this version of
           Codex
+
+      --cloud
+          Open the session on Codex Cloud
+
+      --env <ENV_ID>
+          Use this saved Cloud environment when starting a thread with --cloud
 
   -i, --image <FILE>...
           Optional image(s) to attach to the initial prompt

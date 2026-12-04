@@ -1501,10 +1501,24 @@ fn a_draft_waiting_rides_the_bar_and_opens_the_comments() {
         "nothing waits, nothing drawn"
     );
 
-    assert!(!model.has_bar(), "an empty bundled item takes no row");
-    assert!(!model.reserved().bar);
+    let slot = |model: &WorkspaceModel| {
+        model
+            .bar_items()
+            .into_iter()
+            .find(|slot| slot.owner == super::Owner::Builtin(uze_extensions::review::CATALOG.id))
+            .map(|slot| model.bar_item_view(slot).is_some())
+    };
+    assert_eq!(
+        slot(&model),
+        Some(false),
+        "an empty bundled item draws nothing"
+    );
     drafted(&mut model, "src/naming.rs");
-    assert!(model.reserved().bar, "a draft waiting stands the bar up");
+    assert_eq!(
+        slot(&model),
+        Some(true),
+        "a draft waiting gives it something to draw"
+    );
     let mut driven = driven(model, &home);
     // Room for the comments beside the pane, which a narrow window
     // refuses to open.
@@ -1671,5 +1685,4 @@ fn the_comments_item_stands_only_beside_the_agents_pane() {
     assert!(standing(&model), "beside the agent");
     crate::ui::orchestrator::open_review(&mut model);
     assert!(!standing(&model), "not over the review");
-    assert!(!model.has_bar(), "nor a row taken for it");
 }

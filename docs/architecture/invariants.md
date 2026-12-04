@@ -3729,6 +3729,36 @@ putting it, never anything that leads back to UZE.
 
 ---
 
+## The workspace's two layouts
+
+### The focused layout always leaves a way back, and the menu is never a layout
+
+In the focused layout the top strip's left edge is the control that brings
+the sidebar back, whichever surface the pane shows, and the menu of agents
+is never written to the layout: a restart with it open starts focused with
+it closed. The menu binds no key, so it cannot take `Esc` from the agent.
+
+> `src/ui/orchestrator/tests/focus.rs::the_strip_begins_with_the_way_back_and_names_the_space_in_front`
+> `src/ui/orchestrator/tests/focus.rs::the_menu_is_not_remembered`
+> `src/ui/orchestrator/tests/focus.rs::escape_is_the_agents_with_the_menu_open`
+
+### The pane is sized by what is drawn, in both layouts
+
+The attach handshake, the per-frame resize and the room a drawer shares
+read one layout, so the first frame never resizes a pane that was just
+made, and the floating menu never resizes it at all.
+
+> `src/ui/orchestrator/tests/focus.rs::the_handshake_sizes_the_pane_as_the_frame_does`
+> `src/ui/orchestrator/tests/focus.rs::focus_gives_the_pane_the_columns_the_sidebar_leaves`
+> `src/ui/orchestrator/tests/focus.rs::pressing_the_chip_opens_the_menu_of_agents_over_the_pane`
+
+### The management modal's door is in the bar in both layouts
+
+> `src/ui/orchestrator/tests/focus.rs::the_bar_stands_in_both_layouts`
+> `src/ui/orchestrator/tests/modal.rs::the_sidebar_header_names_the_column_and_the_bar_offers_the_modal`
+
+---
+
 ## This page
 
 ### Every citation on this page names a test that exists

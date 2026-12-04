@@ -139,6 +139,7 @@ impl Attach<'_> {
         if self.model.release_waiting().is_some() {
             offered.push(Action::RestartUze);
         }
+        offered.push(Action::ToggleFocus);
         offered
     }
 
@@ -540,6 +541,7 @@ impl Attach<'_> {
                 }
             }
             Action::ToggleRecent => self.open_recent(),
+            Action::ToggleFocus => self.model.toggle_focus(),
             Action::ReviewExtensions => self.model.review_extensions(),
             _ => {}
         }
@@ -574,7 +576,21 @@ impl Attach<'_> {
                 .spaces
                 .iter()
                 .find(|candidate| candidate.id == space)?;
-            Some((space.selected_tab, space_own_tab(space, &self.identities)))
+            // The focused layout draws no row for the space itself, so
+            // landing on its own shell would show a strip with no agent in
+            // it: the space is entered by its agent instead.
+            let landing_tab = if self.model.focus {
+                space_context_agent(space, &self.identities)
+                    .or_else(|| {
+                        agents_in_drawing_order(&self.model, space, &self.identities)
+                            .first()
+                            .map(|tab| tab.id)
+                    })
+                    .or_else(|| space_own_tab(space, &self.identities))
+            } else {
+                space_own_tab(space, &self.identities)
+            };
+            Some((space.selected_tab, landing_tab))
         });
         if let Some((selected, own)) = landing {
             self.model
@@ -606,6 +622,7 @@ impl Attach<'_> {
         }) else {
             return;
         };
+        self.model.follow_navigation(std::time::Instant::now());
         self.land_on_space(target, columns, rows);
     }
 
@@ -633,6 +650,7 @@ impl Attach<'_> {
         }) else {
             return;
         };
+        self.model.follow_navigation(std::time::Instant::now());
         self.land_on_tab(target, columns, rows);
     }
 }

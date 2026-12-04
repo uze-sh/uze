@@ -79,6 +79,105 @@ pub(in crate::ui::orchestrator) fn render_tab_strip(
         return inner;
     };
 
+    // In the focused layout the strip's left edge is the way back to the
+    // sidebar, and then the space the agent in front is in, which opens the
+    // menu of agents. Laid out before anything else: what the strip draws
+    // starts after it, and it is drawn last, over whatever a narrow
+    // terminal pushed there.
+    let lead = model.agent_chip(identities).map(|(space, attention)| {
+        let leave = theme::glyph(Symbol::FocusLeave);
+        let leave_width = theme::width(Symbol::FocusLeave);
+        let divider = theme::glyph(Symbol::TreeColumnDivider);
+        let divider_width = theme::width(Symbol::TreeColumnDivider);
+        let mut chip = space;
+        if attention {
+            chip.push_str(&format!(" {}", theme::glyph(Symbol::MarkAttention)));
+        }
+        chip.push_str(&format!(" {}", theme::glyph(Symbol::ChevronRight)));
+        // The space belongs to the agent's tabs: with a surface in the pane
+        // the strip is that surface's, and a space there would read as a
+        // breadcrumb that opens a menu of agents.
+        let chip_width = match leading {
+            LeadingSlot::AgentTabs => (Span::raw(chip.as_str()).width() as u16)
+                .min(inner.width.saturating_sub(leave_width + divider_width + 4) / 2 + 1),
+            LeadingSlot::Surface => 0,
+        };
+        // The way back, a hairline, the chip, and the air after it. A strip
+        // too narrow for the chip keeps the way back alone.
+        let with_chip =
+            1 + leave_width + 1 + divider_width + 1 + chip_width + u16::from(chip_width > 0);
+        let chip_width = if with_chip > inner.width {
+            0
+        } else {
+            chip_width
+        };
+        let total = if chip_width == 0 {
+            1 + leave_width + 1 + divider_width + 1
+        } else {
+            with_chip
+        };
+        (
+            leave,
+            leave_width,
+            divider,
+            divider_width,
+            chip,
+            chip_width,
+            attention,
+            total,
+        )
+    });
+    let lead_width = lead.as_ref().map_or(0, |lead| lead.7);
+    let held = inner;
+    let inner = Rect::new(
+        inner.x + lead_width.min(inner.width),
+        inner.y,
+        inner.width.saturating_sub(lead_width),
+        inner.height,
+    );
+    let draw_lead = |frame: &mut ratatui::Frame<'_>, hits: &mut Vec<(Rect, WorkspaceHit)>| {
+        let Some((leave, leave_width, divider, divider_width, chip, chip_width, attention, _)) =
+            &lead
+        else {
+            return;
+        };
+        let back = Rect::new(held.x, held.y, 1 + leave_width, 1);
+        let back_ink = match chip_state(model, WorkspaceHit::LeaveFocus) {
+            ChipState::Resting => Token::TextMuted,
+            ChipState::Hovered => Token::TextPrimary,
+            ChipState::Pressed => Token::TextBright,
+        };
+        frame.render_widget(
+            Paragraph::new(Span::styled(format!(" {leave}"), theme::fg_bold(back_ink))),
+            back,
+        );
+        hits.push((back, WorkspaceHit::LeaveFocus));
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                divider.to_owned(),
+                theme::fg(Token::SurfaceHover),
+            )),
+            Rect::new(back.right() + 1, held.y, *divider_width, 1),
+        );
+        if *chip_width == 0 {
+            return;
+        }
+        let rect = Rect::new(back.right() + 1 + divider_width + 1, held.y, *chip_width, 1);
+        let ink = match chip_state(model, WorkspaceHit::OpenAgentMenu) {
+            ChipState::Resting if *attention => Token::StateWarning,
+            ChipState::Resting => Token::TextSecondary,
+            _ => Token::TextBright,
+        };
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                text::elide(chip, usize::from(*chip_width)),
+                theme::fg(ink),
+            )),
+            rect,
+        );
+        hits.push((rect, WorkspaceHit::OpenAgentMenu));
+    };
+
     // The header's right end goes down first — before a tab is measured,
     // let alone drawn — and that order is the whole arrangement. The
     // controls take the columns they need from the right edge inward, and
@@ -371,12 +470,14 @@ pub(in crate::ui::orchestrator) fn render_tab_strip(
             // Over the tabs' tail, as it always was: a message takes the
             // room the actions left, whatever the tabs had put there.
             render_notice_chip(frame, model, inner, trailing_right);
+            draw_lead(frame, hits);
             slot
         }
         // Here the message goes first and the slot ends where it begins,
         // because the surface's navigation is drawn into it afterwards.
         LeadingSlot::Surface => {
             let notice_left = render_notice_chip(frame, model, inner, trailing_right);
+            draw_lead(frame, hits);
             Rect::new(inner.x, inner.y, notice_left.saturating_sub(inner.x), 1)
         }
     }
@@ -491,9 +592,14 @@ fn render_agent_tabs(
         // the same rule that keeps the sidebar's own agent rows unclosable.
         let show_close = renaming_this.is_none() && can_close && !is_agent;
         let close_width = theme::width(Symbol::MarkClose);
+        // In the focused layout the agent in front is also where the menu
+        // of agents opens from: a chevron at its end says so.
+        let menu_mark = is_agent && model.focus && renaming_this.is_none();
+        let menu_width = theme::width(Symbol::Dropdown);
         let content_width = marker.width() as u16
             + tab_label.iter().map(Span::width).sum::<usize>() as u16
-            + if show_close { 1 + close_width } else { 0 };
+            + if show_close { 1 + close_width } else { 0 }
+            + if menu_mark { 1 + menu_width } else { 0 };
         // 1 column of padding on each side, reserved whether or not this
         // tab is selected — only the theme::color(Token::SurfaceRaised) fill toggles with
         // `selected`, never the width. Sizing the chip itself to
@@ -523,6 +629,26 @@ fn render_agent_tabs(
                     1,
                 ),
                 WorkspaceHit::CloseTab(tab.id),
+            ));
+        }
+        if menu_mark {
+            let ink = match chip_state(model, WorkspaceHit::OpenAgentMenu) {
+                ChipState::Resting if !model.menu_open => Token::TextMuted,
+                _ => Token::TextBright,
+            };
+            chip.push(Span::raw(" "));
+            chip.push(Span::styled(
+                theme::glyph(Symbol::Dropdown),
+                theme::fg_bold(ink),
+            ));
+            hits.push((
+                Rect::new(
+                    chip_start + chip::PAD + content_width - menu_width,
+                    slot.y,
+                    menu_width,
+                    1,
+                ),
+                WorkspaceHit::OpenAgentMenu,
             ));
         }
         chip.push(Span::raw(" "));

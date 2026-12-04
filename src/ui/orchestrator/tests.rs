@@ -45,6 +45,7 @@ mod extension_keys;
 mod extension_offer;
 #[cfg(test)]
 mod extensions;
+mod focus;
 #[cfg(test)]
 mod foot;
 #[cfg(test)]

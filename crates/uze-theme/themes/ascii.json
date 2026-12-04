@@ -152,6 +152,8 @@
     "prompt": ">",
     "menu": "=",
     "manage": "=",
+    "focus.enter": "<<",
+    "focus.leave": ">>",
     "code": "",
     "architect": "",
     "spec": "",

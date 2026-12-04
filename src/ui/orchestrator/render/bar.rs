@@ -38,6 +38,29 @@ pub(super) fn render_bar(
     let mut right_x = row.right();
     let mut animates = false;
 
+    // The door to the management modal is UZE's, and always at the right
+    // end, so it is where it was whatever form the sidebar is in. Only the
+    // mark's own colour answers the pointer, as the header's marks do.
+    let door = format!("{} uze", theme::glyph(Symbol::Manage));
+    let door_width = (Span::raw(door.as_str()).width() as u16).min(row.width);
+    let door_rect = Rect::new(right_x.saturating_sub(door_width), row.y, door_width, 1);
+    // In the accent, so the way into everything UZE manages stands apart
+    // from the muted words beside it.
+    let door_ink = match chip_state(model, WorkspaceHit::OpenManage) {
+        ChipState::Pressed => theme::lifted_ink(theme::lifted(Token::Accent)),
+        ChipState::Hovered => theme::lifted(Token::Accent),
+        ChipState::Resting => theme::color(Token::Accent),
+    };
+    frame.render_widget(
+        Paragraph::new(Span::styled(
+            door,
+            Style::default().fg(door_ink).add_modifier(Modifier::BOLD),
+        )),
+        door_rect,
+    );
+    hits.push((door_rect, WorkspaceHit::OpenManage));
+    right_x = door_rect.x.saturating_sub(GAP);
+
     // The restart into an installed release takes the right end before
     // anything a plugin puts there: it is UZE's, and the one thing in the
     // bar that is news. Text on the bar's own ground, in the hue of what

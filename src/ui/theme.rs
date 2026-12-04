@@ -175,11 +175,16 @@ pub(crate) fn scrimmed(color: Color, absent: Token) -> Color {
     /// the flat wash that would make the screen underneath unreadable as a
     /// place, which is the thing a backdrop is for.
     const TOWARD_BACKDROP: u16 = 80;
+    scrimmed_by(color, absent, TOWARD_BACKDROP)
+}
 
+/// [`scrimmed`] by a chosen share, in percent: a dropdown's veil is a
+/// light one, only there to tell the layers apart.
+pub(crate) fn scrimmed_by(color: Color, absent: Token, toward_backdrop: u16) -> Color {
     let ground = uze_theme::active().color(Token::SurfaceBackground);
     let (red, green, blue) = channels(color, absent);
     let toward = |from: u8, to: u8| {
-        ((u16::from(from) * (100 - TOWARD_BACKDROP) + u16::from(to) * TOWARD_BACKDROP) / 100) as u8
+        ((u16::from(from) * (100 - toward_backdrop) + u16::from(to) * toward_backdrop) / 100) as u8
     };
     Color::Rgb(
         toward(red, ground.0),

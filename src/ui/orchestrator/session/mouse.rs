@@ -45,6 +45,9 @@ impl Attach<'_> {
     /// last frame left behind (`WorkspaceModel::hits`) for everything that
     /// resolves to chrome.
     pub(super) fn mouse(&mut self, mouse: MouseEvent, viewport: &Viewport) -> Flow {
+        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+            self.model.menu_following_until = None;
+        }
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => self.press(mouse, viewport),
             MouseEventKind::Drag(MouseButton::Left) => self.drag(mouse, viewport),
@@ -174,13 +177,34 @@ impl Attach<'_> {
                     | WorkspaceHit::ResizeOverviewDrawer
             )
         );
+        // The menu of agents floats over the pane: a press on its card is the
+        // menu's, never the surface's under it.
+        let on_menu = self.model.menu_open
+            && layout
+                .sidebar
+                .contains(ratatui::layout::Position::new(mouse.column, mouse.row));
         let on_surface = !on_host
+            && !on_menu
             && !self.model.under_floating_drawer(mouse.column, mouse.row)
             && (layout
                 .pane
                 .contains(ratatui::layout::Position::new(mouse.column, mouse.row))
                 || self.on_content_scrollbar(mouse.column, mouse.row)
                 || over.is_some_and(|hit| self.model.is_open_surfaces(hit)));
+        // The menu of agents lasts while the operator is in it: a press the
+        // workspace itself answers, outside it, closes it and still acts,
+        // against the layout it was made in. Whatever is drawn over the
+        // workspace answers first, so a popup opened from the menu keeps
+        // it open.
+        if self.model.menu_open
+            && !self.model.something_is_over_the_workspace()
+            && !layout
+                .sidebar
+                .contains(ratatui::layout::Position::new(mouse.column, mouse.row))
+            && !matches!(over, Some(WorkspaceHit::OpenAgentMenu))
+        {
+            self.model.close_menu();
+        }
         self.hand_recent_the_keys_or_not(mouse.column, layout.sidebar, over);
         // A click in the inspector lends it the moves; one on the view
         // gives them back.
@@ -628,10 +652,8 @@ impl Attach<'_> {
                 self.model.drag_dock_edge(room, mouse.column, mouse.row);
             }
             _ if self.model.dragging_sidebar => {
-                let new_width = crate::ui::clamp_sidebar_width(
-                    mouse.column.saturating_sub(layout.sidebar.x),
-                    size.width,
-                );
+                let column = mouse.column.saturating_sub(layout.sidebar.x);
+                let new_width = crate::ui::clamp_sidebar_width(column, size.width);
                 if self.model.sidebar_width != Some(new_width) {
                     self.model.sidebar_width = Some(new_width);
                     self.model.dirty = true;
@@ -1600,6 +1622,12 @@ impl Attach<'_> {
                 if let Some(pane) = self.model.pane_for_tab(selected) {
                     resize_pane(&mut self.stream, &mut self.model, pane, columns, rows);
                 }
+                // Choosing another agent from the menu is what it was opened
+                // for, and puts it away; the one in front is the operator
+                // staying to rename or reorder, so the menu stays.
+                if self.model.menu_open && !self.model.is_agent_in_front(tab, &self.identities) {
+                    self.model.close_menu();
+                }
                 if already_selected
                     && let Some(group) =
                         tab_drag_group(&self.model, &self.identities, layout, hit_rect, tab)
@@ -1935,6 +1963,13 @@ impl Attach<'_> {
                 self.model.hit_surface(slot, hit, space);
             }
             WorkspaceHit::OpenManage => self.open_manage(),
+            WorkspaceHit::EnterFocus => self.model.enter_focus(),
+            WorkspaceHit::LeaveFocus => self.model.leave_focus(),
+            WorkspaceHit::OpenAgentMenu => match self.model.menu_open {
+                true => self.model.close_menu(),
+                false => self.model.open_menu(),
+            },
+            WorkspaceHit::AgentMenuSurface => {}
             // Only reachable while the modal is open, which `handle` routes
             // to `manage_mouse` before any hit is looked up.
             WorkspaceHit::ManageSurface | WorkspaceHit::CloseManage => {}
@@ -1969,6 +2004,7 @@ impl Attach<'_> {
         let frame = Rect::new(0, 0, viewport.size.width, viewport.size.height);
         let reserved = render::Reserved {
             bar: self.model.has_bar(),
+            sidebar: self.model.sidebar_form(),
             ..render::Reserved::default()
         };
         compute_layout(frame, self.model.sidebar_width, reserved).pane

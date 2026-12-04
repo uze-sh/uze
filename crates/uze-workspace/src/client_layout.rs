@@ -29,9 +29,8 @@ use crate::{Result, home::UzeHome, persistence::write_atomic};
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ClientLayout {
-    /// The column both modes draw — one value rather than one per mode,
-    /// because the workspace and the management sidebar are the same
-    /// column to the person dragging it.
+    /// The column the workspace sidebar was dragged to. The management modal
+    /// has no menu column of its own, so this is the workspace's alone.
     pub sidebar: SidebarLayout,
     pub workspace: WorkspaceLayout,
     pub management: ManagementLayout,
@@ -88,6 +87,12 @@ pub struct WorkspaceLayout {
     /// The harness the last agent was started with, by integration id: the
     /// one a new agent offers first.
     pub last_harness: Option<String>,
+    /// Whether the workspace is in its focused layout: no sidebar, the
+    /// agent's pane takes its columns. Additive. A boolean rather than an
+    /// enum: a layout a newer build adds is an unknown field here, never a
+    /// value this build cannot parse, which would open the whole file's
+    /// defaults.
+    pub focus_mode: bool,
 }
 
 impl Default for WorkspaceLayout {
@@ -100,6 +105,7 @@ impl Default for WorkspaceLayout {
             timeline_rows: None,
             collapsed_spaces: BTreeSet::new(),
             last_harness: None,
+            focus_mode: false,
         }
     }
 }
@@ -200,6 +206,7 @@ mod tests {
                 timeline_rows: Some(6),
                 collapsed_spaces: BTreeSet::from([3]),
                 last_harness: Some("claude-code".to_owned()),
+                focus_mode: true,
             },
             management: ManagementLayout {
                 route: Some("plugins".to_owned()),
@@ -222,6 +229,56 @@ mod tests {
     /// Folds were kept by a space's root before a space had no root. The
     /// field is not this layout's any more, so a file holding it reads
     /// with every space unfolded and everything else as it was.
+    #[test]
+    fn a_layout_written_before_focus_mode_opens_the_sidebar() {
+        let home = temp_home("before-forms");
+        std::fs::create_dir_all(home.state_dir()).unwrap();
+        std::fs::write(
+            home.client_layout_path(),
+            br#"{ "sidebar": { "width": 34 }, "workspace": { "timeline_rows": 6 } }"#,
+        )
+        .unwrap();
+
+        let layout = load(&home);
+        assert_eq!(layout.sidebar.width, Some(34));
+        assert!(!layout.workspace.focus_mode);
+    }
+
+    #[test]
+    fn focus_mode_is_remembered() {
+        for focus in [false, true] {
+            let home = temp_home("focus");
+            let mut layout = ClientLayout::default();
+            layout.workspace.focus_mode = focus;
+
+            save(&home, &layout).unwrap();
+
+            assert_eq!(load(&home).workspace.focus_mode, focus);
+        }
+    }
+
+    /// A field a later build adds is one this one does not know. It is
+    /// ignored, and the width, folds and route are kept.
+    #[test]
+    fn a_layout_field_this_build_does_not_know_keeps_the_rest_of_the_file() {
+        let home = temp_home("unknown-form");
+        std::fs::create_dir_all(home.state_dir()).unwrap();
+        std::fs::write(
+            home.client_layout_path(),
+            br#"{ "sidebar": { "width": 36 },
+                 "workspace": { "focus_mode": true, "sidebar_floating": "left",
+                                "collapsed_spaces": [7] },
+                 "management": { "route": "keys" } }"#,
+        )
+        .unwrap();
+
+        let layout = load(&home);
+        assert!(layout.workspace.focus_mode);
+        assert_eq!(layout.sidebar.width, Some(36));
+        assert_eq!(layout.workspace.collapsed_spaces, BTreeSet::from([7]));
+        assert_eq!(layout.management.route.as_deref(), Some("keys"));
+    }
+
     #[test]
     fn folds_kept_by_root_read_as_none() {
         let home = temp_home("folds-by-root");

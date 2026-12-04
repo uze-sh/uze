@@ -5,6 +5,7 @@
 //! it opens over itself reads as one product, not two.
 
 use super::tui_application;
+use crate::ui::SidebarForm;
 use crate::ui::extension_host::{EngineHost, WorkspaceHost};
 use crate::ui::extension_view;
 use crate::ui::root_picker::RootPicker;
@@ -93,6 +94,9 @@ const POLL: Duration = Duration::from_millis(16);
 /// The most input events handled between two frames, so a flood of input
 /// cannot hold the frame back indefinitely.
 const EVENTS_PER_FRAME: usize = 64;
+/// How long the menu of agents stays after the last key that walked the
+/// spaces or agents.
+const MENU_FOLLOW: Duration = Duration::from_millis(1200);
 
 /// The theme's `status.working` frames configure the hidden `indicatif`
 /// spinner that schedules this animation. Ratatui owns the alternate screen,
@@ -446,7 +450,11 @@ pub(crate) fn attach_workspace(
     let geometry = compute_layout(
         Rect::new(0, 0, size.width, size.height),
         layout.sidebar.width,
-        render::Reserved::default(),
+        render::Reserved {
+            bar: true,
+            sidebar: handshake_form(&layout.workspace),
+            ..render::Reserved::default()
+        },
     );
     let (columns, rows) = (geometry.pane.width, geometry.pane.height);
 
@@ -555,6 +563,7 @@ pub(crate) fn attach_workspace(
         timeline_rows: layout.workspace.timeline_rows,
         collapsed_spaces: layout.workspace.collapsed_spaces.clone(),
         last_harness: layout.workspace.last_harness.clone(),
+        focus: layout.workspace.focus_mode,
         prompt_recorder: Some(prompt_recorder),
         layout_recorder: Some(layout_recorder),
         management_layout: layout.management.clone(),
@@ -636,6 +645,7 @@ pub(crate) fn attach_workspace(
         if let Flow::Exit(exit) = attach.pump(&receiver) {
             return Ok(exit);
         }
+        attach.model.settle_menu(Instant::now());
         let size = terminal.size()?;
         let geometry = compute_layout(
             Rect::new(0, 0, size.width, size.height),
@@ -767,6 +777,12 @@ pub(crate) fn attach_workspace(
     let _ = layout_writer.join();
     memory.remembered = attach.model.remembered;
     outcome
+}
+
+/// The form the first frame will draw, from the saved layout: the model
+/// that answers it per frame does not exist yet when the pane is sized.
+fn handshake_form(workspace: &uze_application::WorkspaceLayout) -> SidebarForm {
+    SidebarForm::remembered(workspace.focus_mode)
 }
 
 /// What a burst of input does with the next event it reads.
@@ -1092,6 +1108,15 @@ pub(super) enum WorkspaceHit {
     /// only one outside it closes the modal.
     ReleaseNotesBody,
     ResizeSidebar,
+    /// The sidebar header's mark that puts it away for the focused layout.
+    EnterFocus,
+    /// The top strip's mark, in the focused layout: brings the sidebar back.
+    LeaveFocus,
+    /// The top strip's space and agent, in the focused layout: opens the
+    /// menu of agents.
+    OpenAgentMenu,
+    /// The menu of agents' own ground: a press there is the menu's.
+    AgentMenuSurface,
 }
 
 impl WorkspaceHit {
@@ -1918,6 +1943,22 @@ struct WorkspaceModel {
     /// User-dragged sidebar width; `None` falls back to `sidebar_width_for`.
     /// Client-local presentation state — never sent to the server.
     sidebar_width: Option<u16>,
+    /// Whether the workspace is in its focused layout: no sidebar column,
+    /// the pane takes its columns. Remembered.
+    focus: bool,
+    /// The menu of agents is open over the pane, in the focused layout:
+    /// the sidebar's own tree, floating. Never remembered.
+    menu_open: bool,
+    /// The menu was opened by walking the spaces or agents with the keys,
+    /// and closes once the walking stops: a terminal reports no key
+    /// release, so a short quiet is what ends it. Any press makes the menu
+    /// the operator's, which then stays.
+    menu_following_until: Option<Instant>,
+    /// The menu was opened by Recent, so leaving Recent closes it (a menu
+    /// the operator opened stays).
+    recent_menu: bool,
+    /// The menu was opened for a rename and closes with it.
+    rename_menu: bool,
     /// What the sidebar's foot says about releases, as of `release_revision`.
     release: Option<crate::self_update::Notice>,
     release_revision: u64,
@@ -2571,6 +2612,14 @@ impl WorkspaceModel {
         })
     }
 
+    /// Whether `tab` is the agent in front: the one the selected space is
+    /// working with.
+    fn is_agent_in_front(&self, tab: TabId, identities: &[AgentIdentity]) -> bool {
+        self.session.as_ref().is_some_and(|session| {
+            space_context_agent(session.selected_space(), identities) == Some(tab)
+        })
+    }
+
     /// Where selecting `agent` from the sidebar should actually land — the
     /// tab it was last left on, when that tab is still open beside it, and
     /// otherwise the agent itself.
@@ -2851,6 +2900,7 @@ impl WorkspaceModel {
                 timeline_rows: self.timeline_rows,
                 collapsed_spaces: self.collapsed_spaces.clone(),
                 last_harness: self.last_harness.clone(),
+                focus_mode: self.focus,
             },
             first_steps: uze_application::FirstStepsLayout {
                 collapsed: self.first_steps_collapsed,
@@ -2877,6 +2927,158 @@ impl WorkspaceModel {
                 self.manage_chrome = Some(frame.chrome);
             }
             _ => self.manage_chrome = None,
+        }
+    }
+
+    /// The layout the workspace is drawn in now, the one place this is
+    /// decided, so the layout, the render and the hits cannot disagree.
+    pub(in crate::ui::orchestrator) fn sidebar_form(&self) -> SidebarForm {
+        SidebarForm::remembered(self.focus)
+    }
+
+    /// What the top strip's left edge says in the focused layout: the space
+    /// in front, and whether an agent other than the one in front finished
+    /// while the operator looked elsewhere. Shells are left out: one that
+    /// returns to its prompt is not somebody waiting.
+    pub(in crate::ui::orchestrator) fn agent_chip(
+        &self,
+        identities: &[AgentIdentity],
+    ) -> Option<(String, bool)> {
+        if !self.focus {
+            return None;
+        }
+        let session = self.session.as_ref()?;
+        let in_front = session.selected_tab().pane.id;
+        let attention = session.workspace.spaces.iter().any(|space| {
+            render::agent_tabs_of(space, identities)
+                .into_iter()
+                .any(|tab| {
+                    tab.pane.id != in_front
+                        && self.remembered.completed_panes.contains(&tab.pane.id)
+                })
+        });
+        Some((session.selected_space().label.clone(), attention))
+    }
+
+    /// Whether something drawn over the workspace answers a press before
+    /// the workspace does: a dialog, a popup, a menu, a question. What
+    /// such a thing answers is its own, and moves nothing beneath it.
+    pub(in crate::ui::orchestrator) fn something_is_over_the_workspace(&self) -> bool {
+        self.approval.is_some()
+            || self.extension_offer.is_some()
+            || self.agent_write.is_some()
+            || self.interrupt.is_some()
+            || self.proposal.is_some()
+            || self.asks_overview_question()
+            || self.shows_space_issues()
+            || self.release_notes.is_some()
+            || self.action_index.is_some()
+            || self.renaming.is_some()
+            || self.directory_step.is_some()
+            || self.agent_picker.is_some()
+            || self.context_menu.is_some()
+            || self.commit_detail_open()
+            || self.status_catalog.is_some()
+    }
+
+    /// Puts the sidebar away: the pane takes its columns and the agents are
+    /// reached from the top strip. Remembered. Recent is drawn in the
+    /// column, so it goes with it.
+    pub(in crate::ui::orchestrator) fn enter_focus(&mut self) {
+        self.close_menu();
+        self.close_recent_in_the_column();
+        self.focus = true;
+        self.dirty = true;
+        self.remember_sidebar();
+    }
+
+    /// Brings the sidebar back.
+    pub(in crate::ui::orchestrator) fn leave_focus(&mut self) {
+        self.close_menu();
+        self.focus = false;
+        self.dirty = true;
+        self.remember_sidebar();
+    }
+
+    /// The focused layout when it is not on, the sidebar when it is.
+    pub(in crate::ui::orchestrator) fn toggle_focus(&mut self) {
+        if self.focus {
+            self.leave_focus();
+        } else {
+            self.enter_focus();
+        }
+    }
+
+    /// Opens the menu of agents over the pane, in the focused layout.
+    pub(in crate::ui::orchestrator) fn open_menu(&mut self) {
+        if self.focus && !self.menu_open {
+            self.menu_open = true;
+            self.dirty = true;
+        }
+    }
+
+    /// Puts the menu away, and with it Recent, which would otherwise stay
+    /// open in a menu that is no longer drawn.
+    pub(in crate::ui::orchestrator) fn close_menu(&mut self) {
+        self.menu_following_until = None;
+        if self.menu_open {
+            self.menu_open = false;
+            self.recent_menu = false;
+            self.rename_menu = false;
+            self.close_recent_in_the_column();
+            self.dirty = true;
+        }
+    }
+
+    fn close_recent_in_the_column(&mut self) {
+        if self.recent.open {
+            self.recent.open = false;
+            self.recent.keys_elsewhere = false;
+            self.recent.asking = false;
+            self.dirty = true;
+        }
+    }
+
+    /// A rename draws over a row of the tree, so it opens the menu when the
+    /// tree is not drawn, and closes it when the edit ends.
+    pub(in crate::ui::orchestrator) fn open_menu_for_rename(&mut self) {
+        if self.focus && !self.menu_open {
+            self.open_menu();
+            self.rename_menu = true;
+        }
+    }
+
+    /// Puts away a menu whose reason has ended.
+    pub(in crate::ui::orchestrator) fn settle_menu(&mut self, now: Instant) {
+        if self.rename_menu && self.renaming.is_none() {
+            self.close_menu();
+        }
+        if let Some(until) = self.menu_following_until {
+            if self.renaming.is_some()
+                || self.directory_step.is_some()
+                || self.context_menu.is_some()
+                || self.agent_picker.is_some()
+                || self.recent.open
+            {
+                self.menu_following_until = None;
+            } else if now >= until {
+                self.close_menu();
+            }
+        }
+    }
+
+    /// Shows the menu while the operator walks the spaces or agents with
+    /// the keys, so the walk is seen; it closes once the walking stops.
+    /// A menu the operator opened is left as it is.
+    pub(in crate::ui::orchestrator) fn follow_navigation(&mut self, now: Instant) {
+        if !self.focus {
+            return;
+        }
+        if !self.menu_open {
+            self.open_menu();
+            self.menu_following_until = Some(now + MENU_FOLLOW);
+        } else if self.menu_following_until.is_some() {
+            self.menu_following_until = Some(now + MENU_FOLLOW);
         }
     }
 

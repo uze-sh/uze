@@ -61,6 +61,16 @@ impl WorkspaceModel {
             ClientEvent::Damage(_) => unreachable!("absorbed above"),
             ClientEvent::SelectionText { pane, text } => self.copy(pane, text),
             ClientEvent::Error { message } | ClientEvent::Refused { message } => {
+                // The sidebar draws the error under its header; the focused
+                // layout has no header, and says it as a toast.
+                if self.focus {
+                    self.raise_toast(
+                        crate::ui::widget::ToastKind::Failed,
+                        message.clone(),
+                        "",
+                        None,
+                    );
+                }
                 self.error = Some(message)
             }
             ClientEvent::Detached

@@ -15,6 +15,7 @@ use crate::ui::widget::{
 
 mod bar;
 mod declared;
+pub(super) mod menu;
 mod overrides;
 mod pane;
 mod popups;
@@ -27,6 +28,7 @@ use bar::*;
 #[cfg(test)]
 pub(super) use declared::overlay_card;
 use declared::*;
+use menu::render_agent_menu;
 use overrides::*;
 pub(super) use pane::*;
 pub(super) use popups::*;
@@ -209,6 +211,13 @@ pub(super) struct Reserved {
     /// a drawer or an item there. Never by what an item answers, so the
     /// pane is sized by what is installed, not by what is drawn.
     pub(super) bar: bool,
+    /// The layout the workspace is in: the columns the sidebar leaves are
+    /// the pane's. One field so every caller that sizes a pane names it.
+    pub(super) sidebar: crate::ui::SidebarForm,
+    /// The focused layout's menu of agents is open. It floats over the
+    /// pane, so it moves nothing; the layout names its rectangle so the
+    /// pointer is resolved against what is drawn.
+    pub(super) menu: bool,
 }
 
 /// The most an item of the bar takes, so one extension's line cannot push
@@ -218,6 +227,10 @@ pub(in crate::ui::orchestrator) const BAR_ITEM_MAX: u16 = 32;
 /// The fewest rows the pane keeps under its bands: a band that would
 /// leave it fewer is not laid out, so a short window keeps its agent.
 pub(super) const PANE_MIN_ROWS: u16 = 6;
+
+/// The rows under the menu of agents it leaves to the bar and the pane's
+/// edge, so a long list never covers the bar's `≡ uze`.
+const MENU_FOOT: u16 = 3;
 
 /// The one source of truth for workspace geometry — both the renderer and
 /// the input loop's resize/CreateTab sizing call this, so the PTY dimensions
@@ -243,7 +256,9 @@ pub(super) fn compute_layout(
     reserved: Reserved,
 ) -> WorkspaceLayout {
     let dock = reserved.dock;
-    let (sidebar, column) = crate::ui::sidebar_and_column(frame_area, sidebar_width_override);
+    let (mut sidebar, column) =
+        crate::ui::sidebar_and_column(frame_area, sidebar_width_override, reserved.sidebar);
+    let menu = reserved.menu && reserved.sidebar == crate::ui::SidebarForm::Focus;
     let content_rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -276,6 +291,15 @@ pub(super) fn compute_layout(
         None => (area, None),
     };
     let (pane, bands) = take_bands(pane, &reserved.bands);
+    if menu {
+        // Under the strip, at the widest the sidebar ever is: the menu's
+        // width is its own, so it never follows the sidebar's drag or the
+        // terminal's width bucket.
+        let top = content_rows[0].bottom();
+        let room = frame_area.bottom().saturating_sub(top + MENU_FOOT);
+        let width = crate::ui::MAX_SIDEBAR_WIDTH.min(frame_area.width);
+        sidebar = Rect::new(frame_area.x, top, width, menu::MENU_ROWS.min(room));
+    }
     WorkspaceLayout {
         sidebar,
         tab_strip: content_rows[0],
@@ -355,19 +379,22 @@ pub(super) fn render(
 ) {
     widget::root(frame, frame.area());
     let layout = compute_layout(frame.area(), model.sidebar_width, model.reserved());
-    render_sidebar(frame, layout.sidebar, model, identities, hits, metrics);
-    // The sidebar's own hairline right border doubles as a drag handle —
-    // it sits just past `inner` (which `render_sidebar` never draws into),
-    // so this can't collide with any row hit pushed there.
-    hits.push((
-        Rect::new(
-            layout.sidebar.right().saturating_sub(1),
-            layout.sidebar.y,
-            1,
-            layout.sidebar.height,
-        ),
-        WorkspaceHit::ResizeSidebar,
-    ));
+    let form = model.sidebar_form();
+    if form == crate::ui::SidebarForm::Full {
+        render_sidebar(frame, layout.sidebar, model, identities, hits, metrics);
+        // The sidebar's own hairline right border doubles as a drag handle —
+        // it sits just past `inner` (which `render_sidebar` never draws into),
+        // so this can't collide with any row hit pushed there.
+        hits.push((
+            Rect::new(
+                layout.sidebar.right().saturating_sub(1),
+                layout.sidebar.y,
+                1,
+                layout.sidebar.height,
+            ),
+            WorkspaceHit::ResizeSidebar,
+        ));
+    }
     let (surface_area, inspector_area) = declared_split(model, layout.pane);
     // A plugin's view is drawn under its title, which nothing it draws can
     // cover.
@@ -434,6 +461,45 @@ pub(super) fn render(
     // the client's own questions and popups.
     if model.overlay_slot().is_some() {
         metrics.marquee |= render_overlay(frame, frame.area(), model, hits);
+    }
+    // In the focused layout every dropdown hangs over a veil on the agent's
+    // column, its strip and its bar included: dropdowns, veil, then the
+    // pane. Both layers share one ground, so the veil is what tells them
+    // apart.
+    let column = Rect::new(
+        layout.tab_strip.x,
+        layout.tab_strip.y,
+        layout.tab_strip.width,
+        layout
+            .bar
+            .map_or(layout.pane.bottom(), |bar| bar.bottom())
+            .saturating_sub(layout.tab_strip.y),
+    );
+    if form == crate::ui::SidebarForm::Focus
+        && (model.menu_open
+            || model.directory_step.is_some()
+            || model.agent_picker.is_some()
+            || model.context_menu.is_some()
+            || model.status_catalog.is_some()
+            || model.commit_detail.is_some())
+    {
+        crate::ui::widget::scrim::veil(frame, column);
+    }
+    // The menu of agents stands over the veil, under every popup that hangs
+    // off one of its rows (rename, the new-agent popup, a context menu), and
+    // answers the pointer ahead of the workspace: its hits go first, since
+    // the first rect holding a press is the one that answers it.
+    if form == crate::ui::SidebarForm::Focus && model.menu_open {
+        let mut menu_hits = Vec::new();
+        render_agent_menu(
+            frame,
+            layout.sidebar,
+            model,
+            identities,
+            &mut menu_hits,
+            metrics,
+        );
+        hits.splice(0..0, menu_hits);
     }
     // Drawn last so it sits on top of the pane — same ordering the
     // management modal's dialogs use in its own `render`. Anchored to

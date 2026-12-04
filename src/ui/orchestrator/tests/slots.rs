@@ -669,8 +669,11 @@ fn an_item_stands_on_its_side_and_a_click_opens_what_it_names() {
         "right of the doors: {bar}"
     );
     assert!(
-        bar[item..].trim_end().ends_with("today"),
-        "against the bar's right end: {bar}"
+        bar[item..].trim_end().ends_with(&format!(
+            "today {} uze",
+            crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
+        )),
+        "against the modal's door, which holds the bar's right end: {bar}"
     );
     let drawer = slot_of(&model, "panel");
     let column = u16::try_from(bar[..item].chars().count()).unwrap();
@@ -730,24 +733,36 @@ fn an_extension_not_enabled_here_has_no_door_in_the_bar() {
         hosted.record = Some(None);
     }
     assert!(model.bar_doors().is_empty(), "nothing it shows runs here");
-    assert!(!model.has_bar(), "so the bar takes no row for it");
+    let bar = bar_row(&mut model);
+    assert!(
+        !bar.contains("board") && !bar.contains("timesheet"),
+        "so the bar draws nothing of it: {bar}"
+    );
 }
 
 #[test]
-fn without_a_plugin_in_it_the_bar_takes_no_row() {
+fn without_a_plugin_in_it_the_bar_holds_only_the_modals_door() {
     let mut model = hosting(vec![compiled(
         "notes",
         vec![surface("meter", uze_contract::Slot::Status)],
     )]);
-    assert!(!model.has_bar());
-    assert_eq!(layout(&model).bar, None);
+    assert!(model.has_bar(), "the door to the modal always stands in it");
+    assert!(layout(&model).bar.is_some());
     let with_one = hosting_a_bar(uze_contract::BarAlign::Left);
     assert_eq!(
-        layout(&with_one).pane.height + 2,
+        layout(&with_one).pane.height,
         layout(&model).pane.height,
-        "the bar's hairline and row"
+        "a plugin's item does not take a second row"
     );
-    let _ = frame_rows_at(&mut model, ROOMY);
+    let bar = bar_row(&mut model);
+    assert_eq!(
+        bar.trim_matches(|c: char| c == ' ' || c == '│'),
+        format!(
+            "{} uze",
+            crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
+        ),
+        "nothing else is in it: {bar}"
+    );
 }
 
 /// A plugin that puts nothing in the bar.
@@ -762,15 +777,26 @@ fn no_bar() -> WorkspaceModel {
 /// every plugin's item there, and stands the bar up for it when no plugin
 /// does.
 #[test]
-fn the_restart_takes_the_bars_right_end_and_stands_the_bar_up() {
+fn the_restart_stands_beside_the_modals_door_ahead_of_every_plugin_item() {
     let mut bare = no_bar();
-    assert_eq!(layout(&bare).bar, None, "no release, no plugin, no bar");
+    assert!(
+        layout(&bare).bar.is_some(),
+        "the door stands without a plugin"
+    );
     bare.release = Some(crate::self_update::Notice {
         waiting: Some("9.0.1".to_owned()),
         arrived: None,
     });
     let bar = bar_row(&mut bare);
-    assert!(bar.trim_end().ends_with("restart"), "{bar}");
+    let door = format!(
+        "{} uze",
+        crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
+    );
+    assert!(bar.trim_end().ends_with(&door), "{bar}");
+    assert!(
+        bar.find("restart").expect("the restart stands") < bar.find(&door).unwrap(),
+        "the restart is left of the door: {bar}"
+    );
 
     let mut model = hosting_a_bar(uze_contract::BarAlign::Right);
     answers(&mut model, "notes", "6h12 today");
@@ -778,11 +804,15 @@ fn the_restart_takes_the_bars_right_end_and_stands_the_bar_up() {
         waiting: Some("9.0.1".to_owned()),
         arrived: None,
     });
+    let door = format!(
+        "{} uze",
+        crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
+    );
     let bar = bar_row(&mut model);
     let item = bar.find("6h12 today").expect("the item still stands");
     let restart = bar.find("restart").expect("the restart stands");
-    assert!(restart > item, "the restart is first from the right: {bar}");
-    assert!(bar.trim_end().ends_with("restart"), "{bar}");
+    assert!(restart > item, "the restart is ahead of the items: {bar}");
+    assert!(bar.trim_end().ends_with(&door), "{bar}");
 }
 
 /// The restart answers a click as its action answers the index: both

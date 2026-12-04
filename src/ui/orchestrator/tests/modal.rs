@@ -256,16 +256,31 @@ fn the_modal_reopens_where_it_was_closed() {
 }
 
 /// The sidebar opens with the surface's name, the way to grow it and the
-/// way into the other one, a rule between the two controls.
+/// way to put it away, a rule between the two controls; the way into the
+/// modal stands at the right end of the bar, whatever the sidebar is.
 #[test]
-fn the_sidebar_header_names_the_column_and_offers_the_modal() {
+fn the_sidebar_header_names_the_column_and_the_bar_offers_the_modal() {
     let mut model = agent_with_task(WorkStateView::Ready, 1);
     let rows = frame_rows(&mut model);
     let header = &rows[0];
     assert!(header.contains("work"), "the surface is named: {header:?}");
     assert!(
-        header.contains(&theme::glyph(crate::ui::theme::Symbol::Manage)),
-        "the control that opens the modal ends the row: {header:?}"
+        header.contains(&format!(
+            "+ space {} {}",
+            theme::glyph(crate::ui::theme::Symbol::TreeColumnDivider),
+            theme::glyph(crate::ui::theme::Symbol::FocusEnter)
+        )),
+        "the control that puts the column away ends the header: {header:?}"
+    );
+    let manage = theme::glyph(crate::ui::theme::Symbol::Manage);
+    assert!(
+        !header.contains(&manage),
+        "the modal's door is not the header's: {header:?}"
+    );
+    let bar = rows.last().expect("the bar's row");
+    assert!(
+        bar.trim_end().ends_with(&format!("{manage} uze")),
+        "the modal's door ends the bar: {bar:?}"
     );
     assert!(
         rows[1]

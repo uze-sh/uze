@@ -430,11 +430,39 @@ on "cancel" must not save first.
   mirror at the content column's foot) takes what any extension adds, and
   is the only place a plugin may stand: the doors to its views and
   drawers, the items it draws. A bundled extension may use both. The bar
-  takes its row while a plugin puts something there, or while a bundled
-  item has something to say (the review's comments), never for an empty
-  bundled item. A bundled drawer has no door; its item opens it. Items
+  is always drawn, since UZE's own `≡ uze` stands at its right end (the
+  management modal's door, in every form of the sidebar, in the accent: the
+  one item of the bar that is not muted); what a plugin
+  adds fills it, and a bundled item with nothing to say (the review's
+  comments) still draws nothing in it, never an empty cell. A bundled
+  drawer has no door; its item opens it. Items
   stand two columns apart, counted from what each draws, never from the
   room it asked for (its inset doubled the air).
+- The workspace has two layouts, and no form between them: the sidebar,
+  and the focused layout, which keeps to the agent. The sidebar's header
+  ends in `«`, which enters the focused layout; there the top strip begins
+  with `»`, which returns, and then the space in front and the agent in
+  front as one control with a chevron (`uze › ✦ agent ▾`, a `!` after the
+  space while another agent has finished). Pressing it opens the menu of
+  agents: the sidebar's own tree in a card under the strip (the space as a
+  header, its agents under it, and `+ space` at its foot), so choosing,
+  renaming and creating are exactly the sidebar's. The menu floats and
+  moves nothing, has one fixed width (the sidebar's widest) and one fixed height
+  whatever the tree holds (it never
+  resizes as a space folds), is pointer-only and binds no key (Esc is the agent's), though walking
+  the spaces or agents with their keys shows it and it closes 1.2 s after
+  the last such key (a terminal reports no key release), unless a press
+  made it the operator's, is
+  never remembered, closes on choosing another agent and on any press the
+  workspace answers outside it. In the focused layout every dropdown (the
+  menu itself, the new-agent popup, a context menu, the status catalog)
+  hangs over a light veil on the agent's column, its strip and bar
+  included: dropdowns, veil, agent pane. Both layers share one ground, so
+  the veil only tells them apart and is much lighter than a modal's scrim. In the focused layout an error is a
+  toast; the bar gains no hint of UZE's own, only the shortcuts declared.
+- An agent's name lights (text colour only, no weight) under the pointer in
+  the tree, in the sidebar and in the menu of agents alike, since one
+  component draws both: it is how a row says it can be clicked.
 - A plugin's list in a sidebar section reads as the sidebar's own rows: no
   ground on hover or selection, its text held back at rest and lit in its
   own hues under the pointer or once chosen, as the tasks section is.
@@ -449,9 +477,8 @@ on "cancel" must not save first.
   consent and a question about what it would do to an agent.
 - A release is said at two moments, once each. Installed and not
   running: the restart at the right end of the bar under the agent area,
-  in the success hue as text with no fill (`↑ v1.0.0 · restart`), first
-  from the right ahead of every plugin item, standing the bar up for
-  itself. Running after the restart: the sidebar's notice, its version and
+  in the success hue as text with no fill (`↑ v1.0.0 · restart`), next to
+  `≡ uze` and ahead of every plugin item. Running after the restart: the sidebar's notice, its version and
   "see what's new", which opens the release's notes. Never the notice
   before the restart, and never "restart" in the sidebar.
 - A plugin has no standing line to say it has nothing to say: no "no

@@ -6,11 +6,18 @@ impl Attach<'_> {
     /// Where the harness picker opens when no click placed it: under the
     /// button that opens it by pointer, wherever it was asked from — one
     /// menu, in one place.
-    pub(super) fn new_agent_anchor(&self) -> Rect {
-        self.model
-            .hits
-            .iter()
-            .find_map(|(rect, hit)| (*hit == WorkspaceHit::NewAgentMenu).then_some(*rect))
+    pub(in crate::ui::orchestrator) fn new_agent_anchor(&self) -> Rect {
+        let found = |wanted: &dyn Fn(&WorkspaceHit, Rect) -> bool| {
+            self.model
+                .hits
+                .iter()
+                .find_map(|(rect, hit)| wanted(hit, *rect).then_some(*rect))
+        };
+        // The column's own control when it is drawn; otherwise the nearest
+        // thing the operator can see, never the screen's corner: the top
+        // strip's space and agent in the focused layout.
+        found(&|hit, _| *hit == WorkspaceHit::NewAgentMenu)
+            .or_else(|| found(&|hit, _| *hit == WorkspaceHit::OpenAgentMenu))
             .unwrap_or_default()
     }
 
@@ -19,6 +26,20 @@ impl Attach<'_> {
     /// [`WorkspaceModel::directory_to_offer`]), and the harness the last
     /// agent was started with.
     pub(super) fn offer_directories(&mut self, anchor: Rect) {
+        // From the menu of agents the popup stands beside the menu's card,
+        // its first row level with the `new` that asked, as the context
+        // menu's panel does: under the `new` it would cover the card.
+        let anchor = self
+            .model
+            .menu_open
+            .then(|| {
+                self.model.hits.iter().find_map(|(rect, hit)| {
+                    (*hit == WorkspaceHit::AgentMenuSurface)
+                        .then(|| Rect::new(rect.right() + 1, anchor.y.saturating_sub(1), 1, 1))
+                })
+            })
+            .flatten()
+            .unwrap_or(anchor);
         let Some(space) = self
             .model
             .session

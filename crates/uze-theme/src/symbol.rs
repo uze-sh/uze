@@ -460,9 +460,15 @@ vocabulary! {
         Prompt = "prompt",
         /// Opens a menu.
         Menu = "menu",
-        /// Opens the management modal — the control a column's header
-        /// ends in.
+        /// Opens the management modal — the control at the right end of the
+        /// bar under the agent area.
         Manage = "manage",
+        /// Puts the workspace sidebar away for the focused layout — the
+        /// control its header ends in.
+        FocusEnter = "focus.enter",
+        /// Brings the sidebar back from the focused layout — the control
+        /// the top strip begins with there.
+        FocusLeave = "focus.leave",
         /// The code of a checkout — what the code surface opens onto.
         Code = "code",
         /// The shape of a project — what the architect surface opens onto.
