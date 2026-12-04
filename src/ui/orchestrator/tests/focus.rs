@@ -281,7 +281,6 @@ fn what_a_popup_answers_does_not_close_the_menu() {
     let home = UzeHome::at(uze_testkit::temp::scratch("focus-popup"));
     let mut model = focused();
     model.menu_open = true;
-    model.menu_rows = u16::MAX;
     model.renaming = Some((
         super::RenameTarget::Tab(super::TabId(1)),
         super::RenameBuffer::new("x".into()),
@@ -734,4 +733,15 @@ fn the_menu_has_one_width_whatever_the_sidebar_was_dragged_to() {
 
     assert!(widths.iter().all(|width| *width == widths[0]), "{widths:?}");
     assert_eq!(widths[0], crate::ui::MAX_SIDEBAR_WIDTH);
+}
+
+#[test]
+fn a_menu_opened_on_a_short_terminal_has_its_height_when_it_grows() {
+    let mut model = focused();
+    model.menu_open = true;
+    let short = compute_layout(Rect::new(0, 0, 80, 8), None, model.reserved()).sidebar;
+    let tall = compute_layout(Rect::new(0, 0, 80, 60), None, model.reserved()).sidebar;
+
+    assert!(short.height < tall.height);
+    assert_eq!(tall.height, super::render::menu::MENU_ROWS);
 }

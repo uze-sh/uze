@@ -29,7 +29,7 @@ impl WorkspaceModel {
                 .collect(),
             bar: self.has_bar(),
             sidebar: self.sidebar_form(),
-            menu_rows: self.menu_open.then_some(self.menu_rows),
+            menu: self.menu_open,
         }
     }
 

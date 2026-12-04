@@ -693,10 +693,6 @@ pub(crate) fn attach_workspace(
             attach.model.hits = hits;
             attach.model.marquee = metrics.marquee;
             attach.model.tree_overflow = metrics.tree_overflow;
-            if attach.model.menu_open && attach.model.menu_rows != metrics.menu_rows {
-                attach.model.menu_rows = metrics.menu_rows;
-                attach.model.dirty = true;
-            }
             attach.model.remembered.tree_scroll = attach
                 .model
                 .remembered
@@ -1963,9 +1959,6 @@ struct WorkspaceModel {
     recent_menu: bool,
     /// The menu was opened for a rename and closes with it.
     rename_menu: bool,
-    /// The rows the menu's content takes, as the last frame measured them:
-    /// the layout sizes the menu from it.
-    menu_rows: u16,
     /// What the sidebar's foot says about releases, as of `release_revision`.
     release: Option<crate::self_update::Notice>,
     release_revision: u64,
@@ -3020,7 +3013,6 @@ impl WorkspaceModel {
     pub(in crate::ui::orchestrator) fn open_menu(&mut self) {
         if self.focus && !self.menu_open {
             self.menu_open = true;
-            self.menu_rows = u16::MAX;
             self.dirty = true;
         }
     }

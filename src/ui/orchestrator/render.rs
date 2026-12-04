@@ -214,10 +214,10 @@ pub(super) struct Reserved {
     /// The layout the workspace is in: the columns the sidebar leaves are
     /// the pane's. One field so every caller that sizes a pane names it.
     pub(super) sidebar: crate::ui::SidebarForm,
-    /// The rows the focused layout's menu of agents takes while it is open.
-    /// It floats over the pane, so it moves nothing; the layout names its
-    /// rectangle so the pointer is resolved against what is drawn.
-    pub(super) menu_rows: Option<u16>,
+    /// The focused layout's menu of agents is open. It floats over the
+    /// pane, so it moves nothing; the layout names its rectangle so the
+    /// pointer is resolved against what is drawn.
+    pub(super) menu: bool,
 }
 
 /// The most an item of the bar takes, so one extension's line cannot push
@@ -258,9 +258,7 @@ pub(super) fn compute_layout(
     let dock = reserved.dock;
     let (mut sidebar, column) =
         crate::ui::sidebar_and_column(frame_area, sidebar_width_override, reserved.sidebar);
-    let menu = reserved
-        .menu_rows
-        .filter(|_| reserved.sidebar == crate::ui::SidebarForm::Focus);
+    let menu = reserved.menu && reserved.sidebar == crate::ui::SidebarForm::Focus;
     let content_rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -293,14 +291,14 @@ pub(super) fn compute_layout(
         None => (area, None),
     };
     let (pane, bands) = take_bands(pane, &reserved.bands);
-    if let Some(rows) = menu {
+    if menu {
         // Under the strip, at the widest the sidebar ever is: the menu's
         // width is its own, so it never follows the sidebar's drag or the
         // terminal's width bucket.
         let top = content_rows[0].bottom();
         let room = frame_area.bottom().saturating_sub(top + MENU_FOOT);
         let width = crate::ui::MAX_SIDEBAR_WIDTH.min(frame_area.width);
-        sidebar = Rect::new(frame_area.x, top, width, rows.min(room));
+        sidebar = Rect::new(frame_area.x, top, width, menu::MENU_ROWS.min(room));
     }
     WorkspaceLayout {
         sidebar,
@@ -344,9 +342,6 @@ pub(super) struct FrameMetrics {
     /// Rows of the space tree the sidebar could not show — how far the
     /// tree may be scrolled, and zero when it fits.
     pub(super) tree_overflow: u16,
-    /// The rows the menu of agents wants, content and frame, while it is
-    /// open.
-    pub(super) menu_rows: u16,
     /// What the open view's frame left behind: where its navigator
     /// settled, and the scrollbars it drew — see
     /// `extension_view::Rendered`.
