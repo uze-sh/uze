@@ -6,7 +6,7 @@ use super::render::compute_layout;
 use super::support::*;
 use crate::ui::{RAIL_WIDTH, SidebarForm};
 use ratatui::layout::Rect;
-use uze_core::UzeHome;
+use uze_application::UzeHome;
 
 const AREA: Rect = Rect::new(0, 0, 120, 40);
 
