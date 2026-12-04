@@ -2,13 +2,13 @@
 //! and the variables this integration reads.
 //!
 //! Described from `help.txt` and `resume-help.txt`, the `--help` of
-//! codex-cli 0.166.0 and of its `resume`: overrides follow `resume <id>` on
+//! codex-cli 0.174.0 and of its `resume`: overrides follow `resume <id>` on
 //! a resumed launch, so every flag here must be one `codex resume` takes
 //! too. Codex has no session flag to own: resuming is a subcommand, and the
 //! check refuses a positional. What UZE composes travels as `-c` keys,
 //! which `--help` does not list and the Codex conformance proves instead.
 //! Every flag the snapshot defines is catalogued or left out for a reason
-//! the tests name; `--worktree` and `--remote`, which take the session out
+//! the tests name; `--worktree`, `--remote` and `--cloud`, which take the session out
 //! of the agent's checkout or off this machine, are UZE's and refused.
 
 use uze_core::flag_catalog::{
@@ -173,6 +173,18 @@ const FLAGS: &[FlagSpec] = &[
         FlagValue::Free("env_var"),
         "variable holding the remote app server's token",
         Uze("it takes --remote, and uze finds the agent's conversation on this machine"),
+    ),
+    FlagSpec::new(
+        &["--cloud"],
+        FlagValue::None,
+        "the session on Codex Cloud",
+        Uze(ON_THIS_MACHINE),
+    ),
+    FlagSpec::new(
+        &["--env"],
+        FlagValue::Free("env_id"),
+        "the saved Cloud environment a --cloud thread starts in",
+        Uze("it takes --cloud, and uze finds the agent's conversation on this machine"),
     ),
 ];
 
