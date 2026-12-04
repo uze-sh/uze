@@ -434,7 +434,7 @@ on "cancel" must not save first.
   management modal's, `<mark> uze`, in every form of the sidebar, as
   the bar's one button: filled in the accent at rest (`Button::solid`, one
   column of air each side), lifted a little under the pointer; the one item of the bar that is not muted);
-  an extension that is told nothing (it needs consent or enabling) draws no item of its own, since its reason is the same sentence for every one: the bar counts them in one warning (`<attention mark> N need attention`, the words the modal's footer gives its own health, in the warning hue) beside the door, and its click opens the Extensions screen on the first; the management modal's header is its tabs alone, since its name stands in the bar's door; items are parted by one faint dot with a space on each side (`text.separator`
+  an extension that is told nothing (it needs consent or enabling) draws no item of its own, since its reason is the same sentence for every one: the bar counts them in one warning (`<attention mark> N issues`, in the warning hue) beside the door, and its click opens the Extensions screen on the first; the management modal's header is its tabs alone, since its name stands in the bar's door; items are parted by one faint dot with a space on each side (`text.separator`
   in `text.faint`), never a rule or a bare gap; what a plugin
   adds fills it, and a bundled item with nothing to say (the review's
   comments) still draws nothing in it, never an empty cell. A bundled
