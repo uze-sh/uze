@@ -194,10 +194,10 @@ fn the_section_bar_ends_with_where_the_agent_works_and_no_title_repeats_it() {
     );
     assert_eq!(
         rows.iter()
-            .filter(|row| row.contains("~/repo/.worktrees/a1"))
+            .filter(|row| row.contains("~/repo/.worktrees/a1") && !row.contains("path  "))
             .count(),
         1,
-        "said once, with no title row above the bar: {rows:#?}"
+        "said once outside the drawer, with no title row above the bar: {rows:#?}"
     );
 }
 
@@ -2428,6 +2428,14 @@ fn the_worktrees_are_measured_off_the_frame_and_a_stale_answer_is_dropped() {
     assert!(
         rows.iter().any(|row| row.contains("Measuring worktrees")),
         "the section does not say it is measuring:\n{}",
+        rows.join("\n")
+    );
+    // The drawer's column stands while it measures, so the answer fills the
+    // layout rather than redrawing it: its cause line is drawn too.
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("measuring the space's worktrees")),
+        "the layout of the answer is not standing while it is measured:\n{}",
         rows.join("\n")
     );
 
