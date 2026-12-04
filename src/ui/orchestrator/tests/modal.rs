@@ -279,7 +279,7 @@ fn the_sidebar_header_names_the_column_and_the_bar_offers_the_modal() {
     );
     let bar = rows.last().expect("the bar's row");
     assert!(
-        bar.trim_end().ends_with(&format!("{manage} uze")),
+        bar.trim_end().ends_with(&manage),
         "the modal's door ends the bar: {bar:?}"
     );
     assert!(

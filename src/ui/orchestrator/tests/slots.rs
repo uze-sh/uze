@@ -670,7 +670,7 @@ fn an_item_stands_on_its_side_and_a_click_opens_what_it_names() {
     );
     assert!(
         bar[item..].trim_end().ends_with(&format!(
-            "today {} uze",
+            "today {}",
             crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
         )),
         "against the modal's door, which holds the bar's right end: {bar}"
@@ -757,10 +757,7 @@ fn without_a_plugin_in_it_the_bar_holds_only_the_modals_door() {
     let bar = bar_row(&mut model);
     assert_eq!(
         bar.trim_matches(|c: char| c == ' ' || c == '│'),
-        format!(
-            "{} uze",
-            crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
-        ),
+        crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage),
         "nothing else is in it: {bar}"
     );
 }
@@ -788,10 +785,7 @@ fn the_restart_stands_beside_the_modals_door_ahead_of_every_plugin_item() {
         arrived: None,
     });
     let bar = bar_row(&mut bare);
-    let door = format!(
-        "{} uze",
-        crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
-    );
+    let door = crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage);
     assert!(bar.trim_end().ends_with(&door), "{bar}");
     assert!(
         bar.find("restart").expect("the restart stands") < bar.find(&door).unwrap(),
@@ -804,10 +798,7 @@ fn the_restart_stands_beside_the_modals_door_ahead_of_every_plugin_item() {
         waiting: Some("9.0.1".to_owned()),
         arrived: None,
     });
-    let door = format!(
-        "{} uze",
-        crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
-    );
+    let door = crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage);
     let bar = bar_row(&mut model);
     let item = bar.find("6h12 today").expect("the item still stands");
     let restart = bar.find("restart").expect("the restart stands");
@@ -915,14 +906,14 @@ fn the_restart_is_green_text_on_the_bars_ground() {
     );
 }
 
-/// Two items on the bar stand two columns apart, counted from what each
-/// draws: the room each asks for carries an inset that used to double the
-/// air between them.
+/// Two items on the bar are parted by one faint dot with a space on each
+/// side, counted from what each draws: the room each asks for carries an
+/// inset that used to double the air between them.
 #[test]
-fn items_on_the_bar_stand_two_columns_apart() {
+fn items_on_the_bar_are_parted_by_a_dot() {
     let mut model = hosting_a_bar(uze_contract::BarAlign::Right);
     answers(&mut model, "notes", "6h12 today");
     drafted(&mut model, "src/naming.rs");
     let bar = bar_row(&mut model);
-    assert!(bar.contains("1 draft  6h12 today"), "{bar:?}");
+    assert!(bar.contains("1 draft · 6h12 today"), "{bar:?}");
 }

@@ -430,9 +430,11 @@ on "cancel" must not save first.
   mirror at the content column's foot) takes what any extension adds, and
   is the only place a plugin may stand: the doors to its views and
   drawers, the items it draws. A bundled extension may use both. The bar
-  is always drawn, since UZE's own `≡ uze` stands at its right end (the
-  management modal's door, in every form of the sidebar, in the accent: the
-  one item of the bar that is not muted); what a plugin
+  is always drawn, since UZE's own door stands at its right end (the
+  management modal's, a settings mark alone with no label, in every form of
+  the sidebar, in the accent: the one item of the bar that is not muted);
+  items are parted by one faint dot with a space on each side (`text.separator`
+  in `text.faint`), never a rule or a bare gap; what a plugin
   adds fills it, and a bundled item with nothing to say (the review's
   comments) still draws nothing in it, never an empty cell. A bundled
   drawer has no door; its item opens it. Items
@@ -478,7 +480,7 @@ on "cancel" must not save first.
 - A release is said at two moments, once each. Installed and not
   running: the restart at the right end of the bar under the agent area,
   in the success hue as text with no fill (`↑ v1.0.0 · restart`), next to
-  `≡ uze` and ahead of every plugin item. Running after the restart: the sidebar's notice, its version and
+  the door and ahead of every plugin item. Running after the restart: the sidebar's notice, its version and
   "see what's new", which opens the release's notes. Never the notice
   before the restart, and never "restart" in the sidebar.
 - A plugin has no standing line to say it has nothing to say: no "no

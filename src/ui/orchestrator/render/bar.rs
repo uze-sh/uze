@@ -14,8 +14,9 @@ const ITEM_MAX: u16 = super::BAR_ITEM_MAX;
 /// The columns kept between the bar's groups and items.
 const GAP: u16 = 1;
 /// The air between two items, counted from what each draws rather than
-/// from the room it asked for, whose inset doubled the gap.
-const ITEM_GAP: u16 = 2;
+/// from the room it asked for, whose inset doubled the gap. Three columns:
+/// the faint dot that parts two items has a space on each side of it.
+const ITEM_GAP: u16 = 3;
 /// The most a plugin's door's name takes of the bar: a title is the
 /// plugin's to make long.
 const DOOR_LABEL: usize = 16;
@@ -41,7 +42,7 @@ pub(super) fn render_bar(
     // The door to the management modal is UZE's, and always at the right
     // end, so it is where it was whatever form the sidebar is in. Only the
     // mark's own colour answers the pointer, as the header's marks do.
-    let door = format!("{} uze", theme::glyph(Symbol::Manage));
+    let door = theme::glyph(Symbol::Manage);
     let door_width = (Span::raw(door.as_str()).width() as u16).min(row.width);
     let door_rect = Rect::new(right_x.saturating_sub(door_width), row.y, door_width, 1);
     // In the accent, so the way into everything UZE manages stands apart
@@ -142,6 +143,8 @@ pub(super) fn render_bar(
     };
     // The right end goes down first, from the edge inward, so an item on
     // the left can never take the room of one on the right.
+    let mut right_inner: Option<u16> = None;
+    let mut left_end: Option<u16> = None;
     for (slot, view) in items
         .iter()
         .filter(|(slot, _)| matches!(slot.surface.slot, SurfaceSlot::Bar { right: true }))
@@ -154,7 +157,14 @@ pub(super) fn render_bar(
         }
         let rect = Rect::new(x, row.y, width, 1);
         animates |= render_item(frame, rect, model, slot, view, hits);
-        let drawn_from = drawn_columns(frame, rect).map_or(x, |(first, _)| first);
+        let drawn = drawn_columns(frame, rect);
+        if let Some((first, last)) = drawn {
+            if let Some(inner) = right_inner {
+                part_items(frame, row.y, last + 1, inner);
+            }
+            right_inner = Some(first);
+        }
+        let drawn_from = drawn.map_or(x, |(first, _)| first);
         right_x = drawn_from.saturating_sub(ITEM_GAP);
     }
     for (slot, view) in items
@@ -167,10 +177,37 @@ pub(super) fn render_bar(
         }
         let rect = Rect::new(left_x, row.y, width, 1);
         animates |= render_item(frame, rect, model, slot, view, hits);
-        let drawn_to = drawn_columns(frame, rect).map_or(rect.right(), |(_, last)| last + 1);
+        let drawn = drawn_columns(frame, rect);
+        if let Some((first, last)) = drawn {
+            if let Some(end) = left_end {
+                part_items(frame, row.y, end, first);
+            }
+            left_end = Some(last + 1);
+        }
+        let drawn_to = drawn.map_or(rect.right(), |(_, last)| last + 1);
         left_x = drawn_to.saturating_add(ITEM_GAP);
     }
     animates
+}
+
+/// The faint dot between two items, in the middle of the air `from..to`
+/// they leave: the only thing that says where one ends and the next
+/// begins, quiet enough not to read as an item itself.
+fn part_items(frame: &mut ratatui::Frame<'_>, y: u16, from: u16, to: u16) {
+    let glyph = theme::glyph(Symbol::HintSeparator);
+    let mark = glyph.trim();
+    let width = Span::raw(mark).width() as u16;
+    if to < from.saturating_add(width + 2) {
+        return;
+    }
+    let x = from + (to - from - width) / 2;
+    frame.render_widget(
+        Paragraph::new(Span::styled(
+            mark.to_owned(),
+            Style::default().fg(theme::color(Token::TextFaint)),
+        )),
+        Rect::new(x, y, width, 1),
+    );
 }
 
 /// The first and last columns of `rect` an item drew something in.
