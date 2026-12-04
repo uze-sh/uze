@@ -495,3 +495,87 @@ fn the_menu_opens_at_the_height_it_keeps() {
         "two agents do not fill the screen on the first frame: {bottom}"
     );
 }
+
+#[test]
+fn what_hangs_off_a_row_of_the_menu_works_and_stands_over_it() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("focus-actions"));
+    let mut driven = driven(focused(), &home).on_a_roomy_terminal();
+    open_menu(&mut driven);
+
+    // `new` on the space asks for an agent: its popup opens and the menu stays.
+    let new = hit_of(&driven, WorkspaceHit::NewAgentMenu);
+    driven.press(new.x, new.y);
+    assert!(
+        driven.attach.model.directory_step.is_some(),
+        "the popup opened"
+    );
+    assert!(driven.attach.model.menu_open, "the menu stays under it");
+    driven.frame();
+    let popup = driven
+        .attach
+        .model
+        .hits
+        .iter()
+        .rev()
+        .find_map(|(rect, hit)| matches!(hit, WorkspaceHit::NewAgentBody).then_some(*rect))
+        .expect("the popup's body");
+    let area = driven.area;
+    let rows = frame_rows_at(&mut driven.attach.model, area);
+    let drawn: String = rows[usize::from(popup.y)]
+        .chars()
+        .skip(usize::from(popup.x))
+        .take(usize::from(popup.width))
+        .collect();
+    assert!(
+        !drawn.contains('│'),
+        "the popup is drawn over the menu's card, not under it: {drawn:?}"
+    );
+}
+
+#[test]
+fn a_right_click_on_a_row_of_the_menu_opens_its_context_menu() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("focus-context"));
+    let mut driven = driven(focused(), &home).on_a_roomy_terminal();
+    open_menu(&mut driven);
+    let row = driven
+        .attach
+        .model
+        .hits
+        .iter()
+        .find_map(|(rect, hit)| {
+            (matches!(hit, WorkspaceHit::SelectTab(_)) && rect.y > 1).then_some(*rect)
+        })
+        .expect("an agent's row");
+    driven.mouse(
+        row.x + 2,
+        row.y,
+        crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Right),
+    );
+    assert!(driven.attach.model.context_menu.is_some());
+    assert!(driven.attach.model.menu_open, "the menu stays under it");
+}
+
+#[test]
+fn a_double_click_on_a_row_of_the_menu_renames_it() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("focus-rename"));
+    let mut driven = driven(focused(), &home).on_a_roomy_terminal();
+    open_menu(&mut driven);
+    let front = driven.attach.model.selected_tab();
+    let row = driven
+        .attach
+        .model
+        .hits
+        .iter()
+        .find_map(|(rect, hit)| {
+            matches!(hit, WorkspaceHit::SelectTab(tab) if Some(*tab) == front && rect.y > 1)
+                .then_some(*rect)
+        })
+        .expect("the agent in front's row");
+    driven.press(row.x + 2, row.y);
+    driven.press(row.x + 2, row.y);
+    assert!(driven.attach.model.renaming.is_some(), "the edit opened");
+    assert!(
+        driven.attach.model.menu_open,
+        "in the menu, where it is drawn"
+    );
+}

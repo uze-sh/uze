@@ -470,6 +470,22 @@ pub(super) fn render(
     if model.overlay_slot().is_some() {
         metrics.marquee |= render_overlay(frame, frame.area(), model, hits);
     }
+    // The menu of agents stands over the pane and the strip, under every
+    // popup that hangs off one of its rows (rename, the new-agent popup, a
+    // context menu), and answers the pointer ahead of the workspace: its hits go first, since the first rect
+    // holding a press is the one that answers it.
+    if form == crate::ui::SidebarForm::Focus && model.menu_open {
+        let mut menu_hits = Vec::new();
+        render_agent_menu(
+            frame,
+            layout.sidebar,
+            model,
+            identities,
+            &mut menu_hits,
+            metrics,
+        );
+        hits.splice(0..0, menu_hits);
+    }
     // Drawn last so it sits on top of the pane — same ordering the
     // management modal's dialogs use in its own `render`. Anchored to
     // `picker.anchor` (the "✦" button's own rect) rather than centered on
@@ -612,21 +628,6 @@ pub(super) fn render(
         .filter(|overview| overview.issues_open)
     {
         render_space_issues(frame, frame.area(), overview, model.hovered_hint(), hits);
-    }
-    // The menu of agents stands over the pane and the strip, and answers
-    // the pointer ahead of them: its hits go first, since the first rect
-    // holding a press is the one that answers it.
-    if form == crate::ui::SidebarForm::Focus && model.menu_open {
-        let mut menu_hits = Vec::new();
-        render_agent_menu(
-            frame,
-            layout.sidebar,
-            model,
-            identities,
-            &mut menu_hits,
-            metrics,
-        );
-        hits.splice(0..0, menu_hits);
     }
     // Over everything, the management modal included. Drawn beneath the
     // popups, a toast was covered by the very dropdowns that hang off the
