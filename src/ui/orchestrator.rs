@@ -1353,7 +1353,7 @@ fn is_incremental_repaint(damage: &PaneDamage) -> bool {
 /// open and close until somebody opens it, so the clock turns for it.
 /// Whether a creature is still greeting the operator for being selected.
 fn workspace_has_a_greeting(model: &WorkspaceModel) -> bool {
-    model.greeting_age().is_some()
+    model.greeting_under_way().is_some()
 }
 
 fn workspace_has_unseen_completion(model: &WorkspaceModel, identities: &[AgentIdentity]) -> bool {
@@ -1922,11 +1922,13 @@ struct FootGrab {
     fold: WorkspaceHit,
 }
 
-/// When an agent became the selected one, on the activity clock.
+/// When an agent became the selected one, on the activity clock, and
+/// which selection it was: each greets differently.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Greeting {
     tab: TabId,
     since: usize,
+    serial: u64,
 }
 
 #[derive(Default)]
@@ -1940,9 +1942,13 @@ struct WorkspaceModel {
     error: Option<String>,
     tick: usize,
     /// The agent last made the selected one, and the tick it was: its
-    /// creature greets the operator for [`avatar::GREETING_TICKS`] from
-    /// then, and the activity clock turns that long for it.
+    /// creature greets the operator for as long as that greeting lasts
+    /// (at most `avatar::GREETING_TICKS`) from then, and the activity
+    /// clock turns that long for it.
     greeting: Option<Greeting>,
+    /// Greetings given so far: each one's serial, so no two selections
+    /// greet alike.
+    greetings: u64,
     /// Until when each pane's own repaints are the echo of input we
     /// forwarded to it, rather than the agent working (see
     /// [`AGENT_ECHO_GRACE`] and [`AGENT_PASTE_GRACE`]).
@@ -2850,25 +2856,34 @@ impl WorkspaceModel {
             return;
         };
         if self.greeting.is_none_or(|greeting| greeting.tab != current) {
+            self.greetings = self.greetings.wrapping_add(1);
             self.greeting = Some(Greeting {
                 tab: current,
                 since: self.tick,
+                serial: self.greetings,
             });
         }
     }
 
-    /// Ticks since the greeting in progress began, while it lasts.
-    fn greeting_age(&self) -> Option<usize> {
+    /// The greeting in progress, while it lasts, as its creature is told
+    /// of it.
+    fn greeting_under_way(&self) -> Option<(TabId, avatar::Greeted)> {
         let greeting = self.greeting?;
         let age = self.tick.wrapping_sub(greeting.since);
-        (age < avatar::GREETING_TICKS).then_some(age)
+        (age < avatar::greeting_ticks(greeting.tab.0, greeting.serial)).then_some((
+            greeting.tab,
+            avatar::Greeted {
+                age,
+                serial: greeting.serial,
+            },
+        ))
     }
 
-    /// [`Self::greeting_age`], for `tab`'s creature alone.
-    pub(super) fn greeting_age_of(&self, tab: TabId) -> Option<usize> {
-        self.greeting
-            .filter(|greeting| greeting.tab == tab)
-            .and_then(|_| self.greeting_age())
+    /// [`Self::greeting_under_way`], for `tab`'s creature alone.
+    pub(super) fn greeting_of(&self, tab: TabId) -> Option<avatar::Greeted> {
+        self.greeting_under_way()
+            .filter(|(greeted, _)| *greeted == tab)
+            .map(|(_, greeting)| greeting)
     }
 
     fn selected_tab(&self) -> Option<TabId> {

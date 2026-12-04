@@ -1182,11 +1182,14 @@ fn a_creature_keeps_its_own_ground_on_its_row() {
 
 /// Selecting an agent is the one moment a resting creature moves: it
 /// greets the operator, and the activity clock turns for exactly as long
-/// as the greeting lasts. Once it ends nothing turns the clock for it and
+/// as that greeting lasts. Once it ends nothing turns the clock for it and
 /// the creature rests open-eyed, so no frame can be left mid-blink.
 #[test]
 fn a_selected_creature_greets_while_the_clock_turns_and_then_rests() {
-    use super::{avatar::GREETING_TICKS, workspace_has_a_greeting};
+    use super::{
+        avatar::{GREETING_TICKS, greeting_ticks},
+        workspace_has_a_greeting,
+    };
     let home = UzeHome::at(uze_testkit::temp::scratch("greeting"));
     let mut model = three_spaces();
     let session = model.session.clone().expect("session");
@@ -1194,7 +1197,11 @@ fn a_selected_creature_greets_while_the_clock_turns_and_then_rests() {
         ClientEvent::SessionUpdated { session },
         &identities_fixture(),
     );
-    let greeted = model.greeting.expect("the selected agent greets").tab;
+    let first = model.greeting.expect("the selected agent greets");
+    let greeted = first.tab;
+    assert_eq!(first.serial, 1);
+    let length = greeting_ticks(greeted.0, first.serial);
+    assert!(length <= GREETING_TICKS);
     let greeting = sidebar(&model, &identities_fixture()).rows;
 
     let mut driven = driven(model, &home);
@@ -1205,7 +1212,7 @@ fn a_selected_creature_greets_while_the_clock_turns_and_then_rests() {
         beats += 1;
         assert!(beats <= GREETING_TICKS, "the greeting never ended");
     }
-    assert_eq!(beats, GREETING_TICKS);
+    assert_eq!(beats, length);
     let attach = &mut driven.attach;
     let resting = sidebar(&attach.model, &identities_fixture()).rows;
     assert_ne!(greeting, resting, "the greeting drew nothing");
@@ -1241,8 +1248,12 @@ fn a_selected_creature_greets_while_the_clock_turns_and_then_rests() {
         &identities_fixture(),
     );
     assert_eq!(
-        attach.model.greeting.map(|greeting| greeting.tab),
-        Some(other)
+        attach
+            .model
+            .greeting
+            .map(|greeting| (greeting.tab, greeting.serial)),
+        Some((other, 2)),
+        "each greeting is the next selection"
     );
     assert!(workspace_has_a_greeting(&attach.model));
 }

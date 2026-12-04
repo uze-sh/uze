@@ -870,7 +870,7 @@ pub(super) struct SidebarAgent<'a> {
     pub(super) tick: usize,
     /// Ticks since this agent became the selected one, while its creature
     /// is still greeting.
-    pub(super) greeted: Option<usize>,
+    pub(super) greeted: Option<avatar::Greeted>,
 }
 
 /// The project `tab`'s agent works in, once it is known. Every row names
@@ -1012,7 +1012,7 @@ impl<'a> SidebarAgent<'a> {
             harness: agent_identity_for_tab(identities, tab),
             in_active_space: is_active_space,
             tick: model.tick,
-            greeted: model.greeting_age_of(tab.id),
+            greeted: model.greeting_of(tab.id),
         }
     }
 

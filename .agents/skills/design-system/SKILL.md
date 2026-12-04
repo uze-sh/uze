@@ -848,19 +848,38 @@ operator rather than assume.
   a dark ink: the operator rejected black eyes, and a missing eye was a
   frozen blink, not contrast. Brows share the eye colour; a blush
   flushes the whole body toward a pink (`theme::leaned`).
+- The creature's face has two styles (`story::Face`). The quadrant face
+  (`Face::Blocks`) is THE look and the default. Now and then an
+  expressive beat (the tantrum's scowl and blush, the hop's beam, a
+  surprise, the double take's 'oh', a wink, a smiling greeting) shows a
+  braille face (`Face::Dots`): the three middle cells of the top row keep
+  the body as their background and carry cream braille dots, a block six
+  dots by four, fine enough for a mouth and slanted brows. It is rare on
+  purpose, since its surprise is what makes it expressive: a story asks
+  for it per beat in its declarative data, a window grants it on one roll
+  in three, never in two stories running, so a creature goes a minute or
+  more without it. Crouched, the face is hidden and the blocks stay. The
+  first cell of the top row is never a face cell, so a creature's first
+  column still reads as a block glyph.
 - The creature's motion is the working agent's, because only a turning
   clock can move it: a working creature runs short micro-stories (a
   sneaky glance, a double take, a tantrum that deflates into a blush, a
   wink it pretends never happened, a think looking up) at random on the
   activity clock, a pure function of its id and the tick, with long
   neutral stretches between so the gags stay rare enough to be funny and
-  no two creatures move in step. One that finished unseen hops and
+  no two creatures move in step. The stories are dealt like a shuffled
+  deck, so the same one never runs twice in a row, and a side a story
+  played to is seldom drawn twice running: repetition reads as robotic. One that finished unseen hops and
   flutters its eyes on the same clock. A resting creature (selected) is
   still and open-eyed and an idle one asleep with its eyes shut: nothing
   redraws an agent at rest, and a resting face that could blink was once
   left frozen shut. The one exception is the greeting when an agent
-  becomes the selected one: it perks up for a few beats while the clock
-  turns for the greeting alone, then rests open-eyed. The first row
+  becomes the selected one, and only when the selection changes to it:
+  it greets for a few beats while the clock turns for that greeting
+  alone, then rests open-eyed. Each selection greets differently (a
+  serial on the model, hashed with the id, picks one of many variants,
+  its beat lengths and its side), always within `GREETING_TICKS`, and
+  every variant closes on a neutral open-eyed tick. The first row
   beside it is the name, the second the project and harness.
 - The animated star is the agents' alone. A shell running a program wears
   `Symbol::StatusRunning` (`▸`, still) in `state.success`, selected or

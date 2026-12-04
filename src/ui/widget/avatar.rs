@@ -13,6 +13,11 @@
 //! pixel. Every [`Shape`] therefore keeps its silhouette cuts out of the
 //! cells its eyes stand in; [`cell`] still falls back to the body rather
 //! than ever drawing a third colour.
+//!
+//! Now and then an expressive beat draws the face in braille instead:
+//! the three middle cells of the top row, whole body in every shape, keep
+//! the body as their ground and carry the face as cream dots, two across
+//! and four down to a cell, fine enough for a mouth and slanted brows.
 
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
@@ -22,8 +27,10 @@ use crate::ui::theme;
 
 mod story;
 
+#[cfg(test)]
 pub(crate) use story::GREETING_TICKS;
-use story::{Eye, Gaze, Pose};
+use story::{Eye, Face, Gaze, Mouth, Pose};
+pub(crate) use story::{Greeted, greeting_ticks};
 
 /// Pixels across, two to a terminal column.
 const WIDTH: usize = 10;
@@ -102,6 +109,17 @@ impl Shape {
 /// The pixel row the eyes sit on.
 const EYE_ROW: usize = 1;
 
+/// The top row's cells the braille face is drawn over: pixel columns 2 to
+/// 7, whole body in every shape.
+const FACE_CELLS: std::ops::Range<usize> = 1..4;
+/// Braille dots across the face, two to a cell.
+const FACE_DOT_COLUMNS: usize = 2 * (FACE_CELLS.end - FACE_CELLS.start);
+/// Braille dots down the face: four to the cell row.
+const FACE_DOT_ROWS: usize = 4;
+
+/// The braille face as dots, by row and column.
+type FaceDots = [[bool; FACE_DOT_COLUMNS]; FACE_DOT_ROWS];
+
 /// What the creature is doing, which is what its agent is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mood {
@@ -142,7 +160,7 @@ pub(crate) struct Avatar {
 impl Avatar {
     /// The creature `seed` names, caught at `tick` of the activity clock,
     /// having become the selected agent `greeted` ticks ago, if it did.
-    pub(crate) fn of(seed: u64, mood: Mood, tick: usize, greeted: Option<usize>) -> Self {
+    pub(crate) fn of(seed: u64, mood: Mood, tick: usize, greeted: Option<Greeted>) -> Self {
         let spread = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
         let hue = HUES[(spread % HUES.len() as u64) as usize];
         let shape = Shape::ALL[((spread / HUES.len() as u64) % Shape::ALL.len() as u64) as usize];
@@ -161,10 +179,17 @@ impl Avatar {
     /// (`row::pad_under`, never `row::pad_to`).
     pub(crate) fn rows(&self, ground: Color) -> [Vec<Span<'static>>; 2] {
         let (body, eyes) = self.inks();
-        let pixels = self.pixels();
+        let dots = self.face_dots();
+        let pixels = self.pixels(dots.is_some());
         let line = |cell_row: usize| {
             (0..WIDTH / 2)
                 .map(|cell_column| {
+                    if let Some(dots) = &dots
+                        && cell_row == 0
+                        && FACE_CELLS.contains(&cell_column)
+                    {
+                        return braille_cell(dots, cell_column - FACE_CELLS.start, body, eyes);
+                    }
                     let at = |row: usize, column: usize| {
                         pixels[cell_row * 2 + row][cell_column * 2 + column]
                     };
@@ -198,7 +223,37 @@ impl Avatar {
         }
     }
 
-    fn pixels(&self) -> [[Pixel; WIDTH]; HEIGHT] {
+    /// The braille face, when the pose asks for it and can have it: not
+    /// while crouched, the eyes squeezed out of sight, and only where the
+    /// face's cells are whole body, since each keeps the body as ground.
+    fn face_dots(&self) -> Option<FaceDots> {
+        let Face::Dots(mouth) = self.pose.face else {
+            return None;
+        };
+        let body = self.pixels(true);
+        let whole = body[..2].iter().all(|row| {
+            row[FACE_CELLS.start * 2..FACE_CELLS.end * 2]
+                .iter()
+                .all(|pixel| *pixel == Pixel::Body)
+        });
+        if self.pose.crouch || !whole {
+            return None;
+        }
+        let mut dots = [[false; FACE_DOT_COLUMNS]; FACE_DOT_ROWS];
+        for (row, column) in face_points(self.pose, mouth) {
+            if let (Ok(row), Ok(column)) = (usize::try_from(row), usize::try_from(column))
+                && row < FACE_DOT_ROWS
+                && column < FACE_DOT_COLUMNS
+            {
+                dots[row][column] = true;
+            }
+        }
+        Some(dots)
+    }
+
+    /// The picture, its eyes and brows left out when the braille face
+    /// draws them.
+    fn pixels(&self, dotted: bool) -> [[Pixel; WIDTH]; HEIGHT] {
         let pose = self.pose;
         let lift = usize::from(pose.crouch);
         let mut grid = [[Pixel::Ground; WIDTH]; HEIGHT];
@@ -216,6 +271,9 @@ impl Avatar {
                     put(row, column as isize, Pixel::Body);
                 }
             }
+        }
+        if dotted {
+            return grid;
         }
         let (dx, row) = match pose.gaze {
             Gaze::Ahead => (0, EYE_ROW),
@@ -246,6 +304,78 @@ impl Avatar {
             put(EYE_ROW - 1, 6 + dx + 1, Pixel::Eye);
         }
         grid
+    }
+}
+
+/// The braille face's dots for `pose`, by dot row and column, before
+/// anything is clipped: a test holds every one inside the face.
+///
+/// ```text
+///  neutral   smile    scowl    surprise  beaming
+///  ......   ......   o....o   .o..o.    oo..oo
+///  .o..o.   .o..o.   .o..o.   .o..o.    ......
+///  ......   o....o   ..oo..   ..oo..    o....o
+///  ..oo..   .oooo.   .o..o.   ..oo..    .oooo.
+/// ```
+///
+/// (rows 0 to 3 top to bottom; the eyes stand on row 1, and look up to
+/// row 0.)
+fn face_points(pose: Pose, mouth: Mouth) -> Vec<(isize, isize)> {
+    let mut points = Vec::new();
+    let dx = match pose.gaze {
+        Gaze::Left => -1,
+        Gaze::Right => 1,
+        Gaze::Ahead | Gaze::Up => 0,
+    };
+    let eye_row = if pose.gaze == Gaze::Up { 0 } else { 1 };
+    // Shut eyes over a smile are lifted by the cheeks, clear of it.
+    let lid_row = if mouth == Mouth::Smile { 0 } else { 1 };
+    for (eye, column, outward) in [(pose.left, 1, -1), (pose.right, 4, 1)] {
+        match eye {
+            Eye::Open => points.push((eye_row, column + dx)),
+            Eye::Wide => points.extend([(0, column + dx), (1, column + dx)]),
+            Eye::Shut => points.extend([(lid_row, column), (lid_row, column + outward)]),
+            Eye::Hidden => {}
+        }
+    }
+    if pose.brows {
+        points.extend([(0, dx), (0, 5 + dx)]);
+    }
+    points.extend(match mouth {
+        Mouth::Neutral => vec![(3, 2), (3, 3)],
+        Mouth::Smile => vec![(2, 0), (3, 1), (3, 2), (3, 3), (3, 4), (2, 5)],
+        Mouth::Frown => vec![(3, 1), (2, 2), (2, 3), (3, 4)],
+        Mouth::Oh => vec![(2, 2), (2, 3), (3, 2), (3, 3)],
+        Mouth::Shy => vec![(3, 2 + dx), (3, 3 + dx)],
+    });
+    let shift = isize::from(pose.shift);
+    points
+        .into_iter()
+        .map(|(row, column)| (row, column + shift))
+        .collect()
+}
+
+/// The braille glyph's bit for the dot at `row` of a cell's `left` or
+/// right column, in Unicode's own order.
+const BRAILLE_BITS: [[u32; 2]; FACE_DOT_ROWS] =
+    [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+
+/// The face's `index`th cell: its dots in the eyes' ink over the body, or
+/// the body alone when it has none, as any whole-body cell is drawn.
+fn braille_cell(dots: &FaceDots, index: usize, body: Color, eyes: Color) -> Span<'static> {
+    let mut bits = 0;
+    for (row, line) in dots.iter().enumerate() {
+        for side in 0..2 {
+            if line[index * 2 + side] {
+                bits |= BRAILLE_BITS[row][side];
+            }
+        }
+    }
+    match char::from_u32(0x2800 + bits) {
+        Some(glyph) if bits != 0 => {
+            Span::styled(glyph.to_string(), Style::default().fg(eyes).bg(body))
+        }
+        _ => Span::styled("█", Style::default().fg(body).bg(body)),
     }
 }
 
@@ -354,16 +484,21 @@ mod tests {
                 let mut avatar = Avatar::of(0, Mood::Working, 0, None);
                 avatar.shape = shape;
                 avatar.pose = pose;
-                let pixels = avatar.pixels();
-                let asked: usize = [pose.left, pose.right]
-                    .iter()
-                    .map(|eye| match eye {
-                        Eye::Open => 1,
-                        Eye::Shut | Eye::Wide => 2,
-                        Eye::Hidden => 0,
-                    })
-                    .sum::<usize>()
-                    + if pose.brows { 2 } else { 0 };
+                let dotted = avatar.face_dots().is_some();
+                let pixels = avatar.pixels(dotted);
+                let asked: usize = if dotted {
+                    0
+                } else {
+                    [pose.left, pose.right]
+                        .iter()
+                        .map(|eye| match eye {
+                            Eye::Open => 1,
+                            Eye::Shut | Eye::Wide => 2,
+                            Eye::Hidden => 0,
+                        })
+                        .sum::<usize>()
+                        + if pose.brows { 2 } else { 0 }
+                };
                 let eyes = pixels
                     .iter()
                     .flatten()
@@ -387,6 +522,80 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every braille pose is granted its face on every shape, unless it
+    /// crouches, and every dot it asks for lies inside the face block.
+    #[test]
+    fn every_braille_pose_fits_its_face() {
+        for pose in story::every_pose() {
+            let Face::Dots(mouth) = pose.face else {
+                continue;
+            };
+            for (row, column) in face_points(pose, mouth) {
+                assert!(
+                    (0..FACE_DOT_ROWS as isize).contains(&row)
+                        && (0..FACE_DOT_COLUMNS as isize).contains(&column),
+                    "{pose:?}: dot ({row},{column}) falls off the face"
+                );
+            }
+            for shape in Shape::ALL {
+                let mut avatar = Avatar::of(0, Mood::Working, 0, None);
+                avatar.shape = shape;
+                avatar.pose = pose;
+                assert_eq!(
+                    avatar.face_dots().is_some(),
+                    !pose.crouch,
+                    "{shape:?} {pose:?}"
+                );
+            }
+        }
+    }
+
+    /// Braille is drawn in the face's three cells of the top row and
+    /// nowhere else, each on the body's own colour.
+    #[test]
+    fn braille_is_drawn_only_over_the_face() {
+        for shape in Shape::ALL {
+            for pose in story::every_pose() {
+                let mut avatar = Avatar::of(0, Mood::Working, 0, None);
+                avatar.shape = shape;
+                avatar.pose = pose;
+                let (body, _) = avatar.inks();
+                for (row, cells) in avatar.rows(Color::Reset).iter().enumerate() {
+                    for (column, span) in cells.iter().enumerate() {
+                        if span
+                            .content
+                            .chars()
+                            .any(|c| ('\u{2800}'..='\u{28FF}').contains(&c))
+                        {
+                            assert!(
+                                row == 0 && FACE_CELLS.contains(&column),
+                                "{shape:?} {pose:?}: braille at ({row},{column})"
+                            );
+                            assert_eq!(span.style.bg, Some(body));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The dots land where Unicode's bit order puts them.
+    #[test]
+    fn the_neutral_braille_face_reads_as_two_eyes_and_a_mouth() {
+        let mut avatar = Avatar::of(0, Mood::Working, 0, None);
+        avatar.shape = Shape::Blob;
+        avatar.pose = Pose {
+            face: Face::Dots(Mouth::Neutral),
+            ..Pose::NEUTRAL
+        };
+        let [top, _] = avatar.rows(Color::Reset);
+        let face: String = top[FACE_CELLS]
+            .iter()
+            .map(|span| span.content.to_string())
+            .collect();
+        assert_eq!(face, "\u{2810}\u{28C0}\u{2802}");
     }
 
     /// The creature takes all five of its columns, and where it starts and
@@ -418,8 +627,11 @@ mod tests {
         assert!((0..400).all(|tick| drawn(&Avatar::of(9, Mood::Resting, tick, None)) == still));
         let open = Avatar::of(9, Mood::Resting, 0, None);
         assert_eq!(open.pose, Pose::NEUTRAL);
-        let after = Avatar::of(9, Mood::Resting, 50, Some(GREETING_TICKS));
-        assert_eq!(drawn(&after), still);
+        for serial in 0..20 {
+            let age = greeting_ticks(9, serial) - 1;
+            let after = Avatar::of(9, Mood::Resting, 50, Some(Greeted { age, serial }));
+            assert_eq!(drawn(&after), still);
+        }
     }
 
     /// The eyes are cream, never the dark ink of the theme's background:
