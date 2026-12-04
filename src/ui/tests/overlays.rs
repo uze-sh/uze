@@ -153,11 +153,12 @@ fn the_index_narrows_as_you_type_and_performs_what_you_choose() {
 }
 
 /// A dialog open inside the manage modal recedes the modal's own chrome
-/// with the rest: its title row sits outside the surface `render` dims, and
+/// with the rest: its header row sits outside the surface `render` dims, and
 /// was left lit above the scrim.
 #[test]
-fn a_dialog_in_the_manage_modal_recedes_its_title_too() {
+fn a_dialog_in_the_manage_modal_recedes_its_header_too() {
     let title_style = |model: &TuiModel| {
+        let open_tab = format!(" {} ", model.route.label());
         let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
         terminal
             .draw(|frame| {
@@ -176,9 +177,9 @@ fn a_dialog_in_the_manage_modal_recedes_its_title_too() {
                 let row: String = (0..buffer.area.width)
                     .map(|x| buffer[(x, y)].symbol())
                     .collect();
-                row.find(" uze ").map(|at| (at as u16 + 1, y))
+                row.find(&open_tab).map(|at| (at as u16 + 1, y))
             })
-            .expect("the modal's title");
+            .expect("the modal's open tab");
         buffer[(x, y)].fg
     };
     let mut model = model_with_plugins(&["flow"]);
@@ -189,7 +190,7 @@ fn a_dialog_in_the_manage_modal_recedes_its_title_too() {
     assert_ne!(
         title_style(&model),
         lit,
-        "the title recedes behind the dialog"
+        "the header recedes behind the dialog"
     );
 }
 

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use ratatui::{
     layout::Rect,
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Clear,
 };
 
 use uze_application::{FirstStepsLayout, ManagementLayout, UzeHome};
@@ -495,11 +495,7 @@ pub(crate) fn render(
 pub(crate) const FIRST_STEPS: [uze_keys::Action; 2] =
     [uze_keys::Action::Refresh, uze_keys::Action::OpenActionIndex];
 
-/// The columns the modal's name takes at the head of the tab strip, so
-/// the first tab starts at the same column whatever the name.
-const NAME_WIDTH: usize = 12;
-
-/// The header: the modal's name, a tab per screen, and the key that
+/// The header: a tab per screen, and the key that
 /// closes it at the other end — which is also the close target, so it
 /// answers the pointer the way the close mark it replaced did. Answers
 /// with that target's rect.
@@ -526,15 +522,7 @@ fn render_header(
     // it, so the target the hint hands back is the rect it was given.
     let _ = close_hint.render(frame, close);
 
-    let name = format!("{:<NAME_WIDTH$}", "uze");
-    frame.render_widget(
-        Paragraph::new(Span::styled(name, theme::fg_bold(Token::TextBright))),
-        Rect {
-            width: (NAME_WIDTH as u16).min(area.width),
-            ..area
-        },
-    );
-    let x = area.x + NAME_WIDTH as u16;
+    let x = area.x;
     let room_end = close.x.saturating_sub(tabs::GAP);
     let routes = model::routes();
     let strip: Vec<(Tab, Route)> = routes
