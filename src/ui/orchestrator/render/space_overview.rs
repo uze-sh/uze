@@ -590,9 +590,13 @@ fn nothing_to_list(
             project.plugins.plugins.is_empty() && project.plugins.lock_problem.is_none()
         }),
         Section::Memory => no_facts(&space.memory),
-        Section::Worktrees => {
-            !matches!(&overview.worktrees.answer, Some(Some(_))) || overview.worktrees().is_empty()
-        }
+        // Measuring keeps the drawer's column standing, empty, so the
+        // answer arriving fills the layout instead of redrawing it.
+        Section::Worktrees => match &overview.worktrees.answer {
+            None => false,
+            Some(None) => true,
+            Some(Some(_)) => overview.worktrees().is_empty(),
+        },
         Section::Settings => false,
     }
 }

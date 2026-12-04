@@ -2430,6 +2430,14 @@ fn the_worktrees_are_measured_off_the_frame_and_a_stale_answer_is_dropped() {
         "the section does not say it is measuring:\n{}",
         rows.join("\n")
     );
+    // The drawer's column stands while it measures, so the answer fills the
+    // layout rather than redrawing it: its cause line is drawn too.
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("measuring the space's worktrees")),
+        "the layout of the answer is not standing while it is measured:\n{}",
+        rows.join("\n")
+    );
 
     let model = &mut driven.attach.model;
     let stale = WorktreesResolution {
