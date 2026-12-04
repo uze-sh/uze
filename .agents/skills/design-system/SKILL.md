@@ -843,10 +843,13 @@ operator rather than assume.
   it stands in is padded with `row::pad_under`, which keeps a span's own
   ground: `row::pad_to` imposes the row's and erases the body around
   every eye. Its id picks the hue (the theme's bright ANSI colours) and
-  the shape. The eyes are cream (`text.primary`), veiled with the body
-  when idle, never the sidebar's one bright ink (`text.bright`) and never
-  a dark ink: the operator rejected black eyes, and a missing eye was a
-  frozen blink, not contrast. Brows share the eye colour; a blush
+  the shape. The eyes take the ink that shows on the body: cream
+  (`text.primary`) on a dark one, a dark shade of the body's own hue
+  (`DARK_EYES`) on a light one, chosen after the idle veil. Never the
+  sidebar's one bright ink (`text.bright`) and never flat black: the
+  operator rejected black eyes, then found cream all but gone on the
+  mint body. A missing eye can also be a blink frozen shut, so a test
+  holds the contrast on every body. Brows share the eye colour; a blush
   flushes the whole body toward a pink (`theme::leaned`).
 - The creature's face has two styles (`story::Face`). The quadrant face
   (`Face::Blocks`) is THE look and the default. Now and then an

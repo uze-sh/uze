@@ -16,7 +16,7 @@
 //!
 //! Now and then an expressive beat draws the face in braille instead:
 //! the three middle cells of the top row, whole body in every shape, keep
-//! the body as their ground and carry the face as cream dots, two across
+//! the body as their ground and carry the face as dots in the eyes' ink, two across
 //! and four down to a cell, fine enough for a mouth and slanted brows.
 
 use ratatui::style::{Color, Style};
@@ -146,6 +146,10 @@ enum Pixel {
 /// How far an asleep creature is held back toward the ground, in percent.
 const ASLEEP: u16 = 45;
 
+/// How far a light body is darkened for its eyes, in percent: dark enough
+/// to show, tinted so it is still the creature's own.
+const DARK_EYES: u16 = 78;
+
 /// How far a blushing body flushes toward its pink, in percent.
 const BLUSH: u16 = 55;
 
@@ -200,9 +204,12 @@ impl Avatar {
         [line(0), line(1)]
     }
 
-    /// The body, and the eyes: cream, and held back with the body when it
-    /// sleeps so they stay on it. A blush flushes the body toward a pink
-    /// the body is not already.
+    /// The body, and the eyes in the ink that shows on it: cream on a dark
+    /// body, and a dark shade of the body's own hue on a light one (cream
+    /// all but vanished on the mint and the pastels), never a flat black.
+    /// A sleeping creature is held back toward the ground, eyes chosen
+    /// after that so they stay on it. A blush flushes the whole body
+    /// toward a pink the body is not already.
     fn inks(&self) -> (Color, Color) {
         let mut body = theme::color(self.hue);
         if self.pose.blush {
@@ -213,14 +220,18 @@ impl Avatar {
             };
             body = theme::leaned(body, pink, BLUSH);
         }
-        let eyes = theme::color(Token::TextPrimary);
-        match self.mood {
-            Mood::Asleep => (
-                theme::scrimmed_by(body, self.hue, ASLEEP),
-                theme::scrimmed_by(eyes, Token::TextPrimary, ASLEEP),
-            ),
-            Mood::Glad | Mood::Resting | Mood::Working => (body, eyes),
+        if self.mood == Mood::Asleep {
+            body = theme::scrimmed_by(body, self.hue, ASLEEP);
         }
+        // `ink_on` answers a dark body with the sidebar's one bright ink,
+        // which is never a creature's.
+        let light = theme::ink_on(body) != theme::color(Token::TextBright);
+        let eyes = if light {
+            theme::scrimmed_by(body, self.hue, DARK_EYES)
+        } else {
+            theme::color(Token::TextPrimary)
+        };
+        (body, eyes)
     }
 
     /// The braille face, when the pose asks for it and can have it: not
@@ -641,12 +652,27 @@ mod tests {
         }
     }
 
-    /// The eyes are cream, never the dark ink of the theme's background:
-    /// the operator turned black eyes down. A missing eye was a blink
-    /// frozen shut, not contrast.
+    /// The eyes show on every body: cream on a dark one, a dark shade of
+    /// the body on a light one. The operator turned flat black eyes down,
+    /// and found cream all but gone on the mint body. A missing eye was
+    /// also once a blink frozen shut, so contrast is checked, not assumed.
     #[test]
-    fn the_eyes_are_cream() {
-        let (_, eyes) = Avatar::of(4, Mood::Working, 0, None).inks();
-        assert_eq!(eyes, theme::color(Token::TextPrimary));
+    fn the_eyes_show_on_every_body() {
+        let luma = |color: Color| match color {
+            Color::Rgb(r, g, b) => {
+                (299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b)) / 1000
+            }
+            _ => 0,
+        };
+        for seed in 0..40 {
+            for mood in [Mood::Resting, Mood::Working, Mood::Glad, Mood::Asleep] {
+                let (body, eyes) = Avatar::of(seed, mood, 0, None).inks();
+                assert!(
+                    luma(body).abs_diff(luma(eyes)) >= 60,
+                    "seed {seed} {mood:?}: eyes {eyes:?} on {body:?}"
+                );
+                assert_ne!(eyes, theme::color(Token::TextBright));
+            }
+        }
     }
 }
