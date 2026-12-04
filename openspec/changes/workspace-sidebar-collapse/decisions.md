@@ -26,7 +26,7 @@
 - task:     3.1, 5.3
 - commit:
 - trigger:  The wheel over the tree, the drag of a space and the classification of a click on a row already resolve against `layout.sidebar`; a second rectangle would mean teaching each of them about it.
-- decided:  `compute_layout` answers the menu's card as `layout.sidebar` (under the strip, at the sidebar's width, a fixed 28 rows, shortened to the room there is). The menu's hits are spliced in ahead of every other hit, since the first rect holding a press answers it, and its ground is a hit of nothing.
+- decided:  `compute_layout` answers the menu's card as `layout.sidebar` (under the strip, at the sidebar's widest width, a fixed 28 rows, shortened to the room there is). The menu's hits are spliced in ahead of every other hit, since the first rect holding a press answers it, and its ground is a hit of nothing.
 - rejected: A `menu` field beside `sidebar` that every site would have to check; registering the menu's hits last (the pane would answer first).
 - blast:    `render.rs::compute_layout`, `render/menu.rs`, `FrameMetrics::menu_rows`.
 

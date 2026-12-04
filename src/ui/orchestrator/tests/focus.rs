@@ -717,3 +717,21 @@ fn a_popup_off_a_followed_menu_makes_it_the_operators() {
     model.settle_menu();
     assert!(model.menu_open, "a rename in the menu is not cut short");
 }
+
+#[test]
+fn the_menu_has_one_width_whatever_the_sidebar_was_dragged_to() {
+    let mut model = focused();
+    model.menu_open = true;
+    let area = Rect::new(0, 0, 120, 40);
+    let widths: Vec<u16> = [None, Some(28), Some(40)]
+        .into_iter()
+        .map(|dragged| {
+            compute_layout(area, dragged, model.reserved())
+                .sidebar
+                .width
+        })
+        .collect();
+
+    assert!(widths.iter().all(|width| *width == widths[0]), "{widths:?}");
+    assert_eq!(widths[0], crate::ui::MAX_SIDEBAR_WIDTH);
+}

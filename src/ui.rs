@@ -397,7 +397,7 @@ const MIN_SIDEBAR_WIDTH: u16 = 28;
 /// Widest the sidebar can be dragged, regardless of how wide the
 /// terminal is — it's navigation, not the workspace; past this it's just
 /// width the content column could otherwise use.
-const MAX_SIDEBAR_WIDTH: u16 = 40;
+pub(crate) const MAX_SIDEBAR_WIDTH: u16 = 40;
 /// Dragging the sidebar's border never shrinks its content column below
 /// this many columns.
 const MIN_CONTENT_WIDTH: u16 = 30;

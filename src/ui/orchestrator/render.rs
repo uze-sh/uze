@@ -294,16 +294,13 @@ pub(super) fn compute_layout(
     };
     let (pane, bands) = take_bands(pane, &reserved.bands);
     if let Some(rows) = menu {
-        // Under the strip, at the sidebar's own width: the same tree, at the
-        // size it always had, standing over the pane.
-        let (full, _) = crate::ui::sidebar_and_column(
-            frame_area,
-            sidebar_width_override,
-            crate::ui::SidebarForm::Full,
-        );
+        // Under the strip, at the widest the sidebar ever is: the menu's
+        // width is its own, so it never follows the sidebar's drag or the
+        // terminal's width bucket.
         let top = content_rows[0].bottom();
         let room = frame_area.bottom().saturating_sub(top + MENU_FOOT);
-        sidebar = Rect::new(full.x, top, full.width, rows.min(room));
+        let width = crate::ui::MAX_SIDEBAR_WIDTH.min(frame_area.width);
+        sidebar = Rect::new(frame_area.x, top, width, rows.min(room));
     }
     WorkspaceLayout {
         sidebar,
