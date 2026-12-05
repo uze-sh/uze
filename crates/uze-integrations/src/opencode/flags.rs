@@ -66,7 +66,7 @@ const FLAGS: &[FlagSpec] = &[
         Uze(CONTINUITY),
     ),
     FlagSpec::new(
-        &[FIRST_TURN_FLAG],
+        &[FIRST_TURN_FLAG, "-p"],
         FlagValue::Free("prompt"),
         "first prompt",
         Uze("uze gives the agent's first turn itself"),
