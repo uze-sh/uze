@@ -163,6 +163,16 @@ timeout 240 agy --print {shlex.quote(prompt)} --dangerously-skip-permissions \\
         is dropped silently, with an id from its own catalogue as much as
         without one. UZE leaves `harness.antigravity.model` out, so the agent
         still arrives, on the session's model."""
+        if prop == "hooks.blocks-when-wrapper-cannot-run":
+            # Measured on 1.5.25, whose changelog says it: a user or
+            # workspace `PreToolUse` hook now fails open on an execution
+            # error (a missing binary included); only a hook that exits 0
+            # with `{"decision": "deny"}` blocks.
+            return (
+                "Antigravity 1.5.25 fails a `PreToolUse` hook open when its "
+                "command cannot start, so a handler that never runs lets the "
+                "call through"
+            )
         if prop == "hooks.shell-workdir-parameter":
             # Measured on 1.4.12: a `run_command` call carrying `Cwd` is
             # answered "invalid arguments: additional properties 'Cwd' not
