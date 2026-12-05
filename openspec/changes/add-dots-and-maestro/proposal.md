@@ -3,67 +3,71 @@
 UZE assumes one project, one `.git`, and a person who starts each agent by
 hand. Work now spans ten or fifteen repositories, most of them in teams
 where nobody else uses UZE, so an `agents.yaml` cannot be committed to them,
-and what is left over (the roles, the rules, which repositories belong
-together) is shared by the team but belongs to no repository.
+and what is left over (which repositories belong together, the team's
+rules, the instructions for coordinating them) is shared by the team but
+belongs to no repository.
 
 ## What Changes
 
 - **A dots is a Git repository a team shares and the directory an agent is
-  opened in.** It holds `agents.yaml`, `AGENTS.md`, `.agents/roles`,
-  `.agents/rules`, `.agents/skills`, and the clones of the repositories it
-  declares, which it ignores. It is not a new file format: it is a project
-  whose manifest declares `repos:`.
+  opened in.** It holds `agents.yaml`, `AGENTS.md`, `.agents/` (rules,
+  skills, portable agents) and the clones of the repositories it declares,
+  which it ignores. It is not a new file format: it is a project whose
+  manifest declares `repos:`. There is no `dots.yaml` and no `dots.lock`.
 - **`agents.yaml` gains a `repos:` section** whose entries read like a
-  marketplace's: where it comes from (`git`, `ref`, `path`) and, in the same
-  entry, how agents work there (the policy keys, `setup`, `roles`). An entry
-  overrides the manifest's common policy key by key. There is no `dots.yaml`
-  and no `dots.lock`.
-- **`agents.local.yaml` is a personal overlay** of the same shape, ignored by
-  Git, that wins over `agents.yaml` and is never pushed.
+  marketplace's: where a repository comes from (`git`, `ref`, `path`) and,
+  in the same entry, the policy that applies there. An entry overrides the
+  manifest's common policy key by key.
+- **A directory inside a declared clone belongs to the dots**: it inherits
+  the dots' policy, and policy edits for it go to the dots' entry, never
+  into the clone. A repository the manifest does not list stays a project
+  of its own.
+- **`agents.local.yaml` is a personal overlay**, ignored by Git, limited to
+  a few named keys, and never part of the lock or an approval.
 - **`uze dots init | add | pull | push | check`** create, fetch, sync and
-  validate a dots. `uze install` clones the repositories the manifest
-  declares. `uze dots` maintains the ignore list; `check` reports what is
-  out of step.
-- **Roles are files**, `.agents/roles/<name>.md`: instructions as prose, and
-  frontmatter for the harness, the access profile (`read`, `review`,
-  `write`) and the context scope (`project`, `workspace`).
-- **A maestro is one agent that runs in the dots root**, is not isolated, is
-  given the dots' `AGENTS.md` at launch (never written into a checkout), and
-  spawns role agents on demand with `uze agent spawn`. A spawned `write`
-  agent is always isolated in a checkout of its own; the choice is not a
-  setting.
-- **Creating a space in the workspace can load a dots**: the popup lists the
-  dots the machine knows, and loading one shows per-item progress (fetch,
-  each clone, plugins) and asks the operator to approve the commands the
-  dots declares.
+  validate a dots; `uze install` clones what the manifest declares.
+- **A space may be created with a preset**: a dots, or a single project's
+  root. A preset space has that root, its new-agent step asks for the
+  harness only, and the agent it starts is a **maestro**. A space without a
+  preset is unchanged.
+- **A maestro starts other agents with `uze agent spawn`**: a repository and
+  a task, optionally `--from <ref>` and `--no-checkout`. A spawned agent is
+  isolated like any agent UZE isolates, the task travels with its launch,
+  and spawning is bounded by a cap per dots and the operator's grant. The
+  core has no roles: what an agent is for is its task text and the
+  maestro's instructions.
+- **Loading a preset in the client shows each step** (fetch, each clone,
+  plugins, approval) and survives one failing.
 - **BREAKING (follow-up change):** the `workspace:` section is renamed
   `defaults:`, because "workspace" now names the client. This change leaves
-  the section as it is; twelve capability specs name it, so the rename is
-  its own change (see design.md).
+  the section as it is (see design.md).
 
 ## Capabilities
 
 ### New Capabilities
 
-- `dots`: the shared repository, the `repos:` section, the local overlay,
-  the verbs that keep it, and how the repositories it declares are cloned.
-- `agent-roles`: roles as files, access profiles and the placement each
-  implies, the maestro, and how a maestro spawns agents.
+- `dots`: the shared repository, `repos:`, membership, the local overlay,
+  clones, and the verbs that keep it.
+- `agent-spawn`: the maestro and the one verb it starts agents with.
 
 ### Modified Capabilities
 
-- `command-grammar`: `uze install` also clones the declared repositories;
-  `uze dots` is a verb family.
-- `space-groups`: a space can be created from a dots.
-- `agent-context-channel`: a maestro's launch is given the dots' `AGENTS.md`.
+- `command-grammar`: the project root crosses a `.git` into a declaring
+  dots; `uze install` clones declared repositories; `uze dots` is a verb
+  family.
+- `space-groups`: a space may carry a preset and its root; loading a preset.
+- `agent-isolation`: a space may be created with a preset; the project's
+  `worktree` default does not govern spawned agents.
+- `agent-context-channel`: a maestro is given the map of the repositories;
+  a spawned agent's task travels with its launch.
 
 ## Impact
 
-- `uze-core`: `agents.yaml` carries a new root section, `repos:`, read by
-  the part of UZE that uses it, like `workspace:`.
-- `uze-workspace`: roles, placement by access profile, the spawn grant and
-  cap.
-- `uze-application`: the dots service the CLI and the client both call.
-- `src/cli`, `src/ui`: the `dots` verbs, the `agent spawn` verb, the
-  "load a dots" step of creating a space.
+- `uze-core`: `agents.yaml` carries a new root section, `repos:`; the core
+  reads only the source half (`git`, `ref`, `path`), the workspace reads the
+  policy half.
+- `uze-workspace`: membership, the overlay, spawn, the cap and the grant.
+- `uze-application`: one dots service that the CLI and the client both call.
+- `src/cli`, `src/ui`: the `dots` verbs, `agent spawn`, the preset choice
+  and the loading steps.
 - Not touched: the package store, `agents.lock`, the harness integrations.

@@ -1,16 +1,63 @@
 ## ADDED Requirements
 
 ### Requirement: `uze dots` is the verb family of the shared repository
-`uze dots` SHALL have the verbs `init`, `add`, `pull`, `push` and `check`,
-each with one meaning, and SHALL act on the dots in the current project.
-Outside a dots each SHALL be refused with what it needs, and none SHALL
-create a project file as a side effect except `init` and `add`.
+`uze dots` SHALL have the verbs `init`, `add`, `pull`, `push` and `check`.
+`init` and `add` SHALL run where there is no dots yet; the others SHALL act
+on the dots of the current project and, outside one, SHALL be refused
+saying the project is not a dots. `pull` and `push` SHALL each do what the
+Git verb of that name does and the extra their requirement states, never a
+second spelling of it. `uze dots add` SHALL be refused in a directory that
+is already a project.
 
 #### Scenario: A verb outside a dots
 - **WHEN** `uze dots pull` runs in a project that declares no `repos:`
 - **THEN** it exits with a usage error saying the project is not a dots, and writes nothing
 
+#### Scenario: Add in a project
+- **WHEN** `uze dots add <git>` runs in a directory that already holds an `agents.yaml`
+- **THEN** it exits with a usage error and writes nothing
+
 ## MODIFIED Requirements
+
+### Requirement: A directory is a project only on evidence, and may be none
+
+The project root SHALL be resolved by walking up from the working directory
+and taking, in this order: the nearest ancestor holding `agents.yaml`; else
+the repository root; else the nearest ancestor holding `AGENTS.md`. A
+repository root SHALL end the walk, except where the parent directory's
+manifest lists that directory under `repos:`, in which case the root is that
+manifest's. When none of the three is found, there SHALL be **no project**,
+and no command SHALL treat the working directory as one.
+
+`AGENTS.md` SHALL NOT take precedence over a repository root: UZE writes
+it, so it shows that something ran there, not that a project begins there.
+
+#### Scenario: A nested AGENTS.md does not become the project root
+- **WHEN** a repository holds `AGENTS.md` in a subdirectory and no
+  `agents.yaml` anywhere
+- **THEN** the project root is the repository root
+
+#### Scenario: A plain directory is not a project
+- **WHEN** a command runs in a directory that has no `agents.yaml`, is not
+  inside a repository, and has no `AGENTS.md`
+- **THEN** there is no project, and no project file is created anywhere
+
+#### Scenario: A manifest wins over the repository it sits in
+- **WHEN** a repository holds `agents.yaml` in a subdirectory
+- **THEN** that subdirectory is the project root
+
+#### Scenario: A worktree is a repository
+- **WHEN** a command runs inside a Git worktree, where the repository marker
+  is a file rather than a directory
+- **THEN** the worktree's root is found as a repository root
+
+#### Scenario: A declared clone is a member of its dots
+- **WHEN** a command runs in `back/` and the parent's `agents.yaml` lists `back` under `repos:`
+- **THEN** the project root is the dots
+
+#### Scenario: A repository the parent does not list
+- **WHEN** a command runs in a repository whose parent directory holds an `agents.yaml` that does not list it
+- **THEN** the project root is that repository
 
 ### Requirement: Install reproduces the project and adds nothing
 
