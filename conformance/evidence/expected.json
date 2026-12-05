@@ -183,6 +183,17 @@
     },
     {
       "harness": "antigravity",
+      "check": "hooks-fail-closed-unrun-tool-blocked",
+      "suite": "hooks",
+      "reason": "Antigravity 1.5.25 changed user and workspace `PreToolUse` hooks to fail open on execution errors (missing binaries, timeouts, invalid JSON); only a hook that exits 0 with a deny decision blocks the call, so a handler that never runs lets it through",
+      "measurement": "with the delivered wrapper deleted, the denied shell call ran",
+      "versions": [
+        "1.5.25"
+      ],
+      "observed_at": "2026-12-05"
+    },
+    {
+      "harness": "antigravity",
       "check": "hooks-post-deny-reason-relayed",
       "suite": "hooks > post-tool-deny",
       "reason": "Antigravity documents a PostToolUse hook's output as an empty object and reads no decision there. Up to 1.4.2 an output it could not read replaced the tool's result with an error carrying the hook's text, which is how the reason reached the conversation; 1.4.3 logs it and keeps the result (google-antigravity/antigravity-cli#1282). The declaration fails the day a post-tool denial's reason reaches the model.",
