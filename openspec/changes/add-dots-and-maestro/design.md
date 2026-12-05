@@ -1,0 +1,170 @@
+## Context
+
+Observed in the tree today:
+
+- `agents.yaml` is "one file, sections by owner" (`uze-core`'s
+  `project/manifest.rs`): `marketplaces:` is read by the package manager;
+  `workspace:` is carried unread and parsed by `uze-workspace`. Reading
+  rejects unknown fields, so a new section is registered on purpose.
+- The project root is the nearest ancestor holding `agents.yaml`, but the
+  walk ends at the first `.git` (`project_root.rs`), and a test pins that a
+  repository never inherits a manifest from above it. The terminal anchor
+  does not stop there, so the two already disagree inside a clone.
+- A space is a group of agents bound to no directory (ADR-058); isolation
+  is a property of the agent (ADR-053), which already refuses a placement
+  that cannot isolate; work is kept in Git refs and a checkout is capacity
+  (ADR-062).
+- Two placements exist, isolated and in place (`Placement` in
+  `worktree.rs`). `split_work` already cuts a checkout from another agent's
+  branch and gives it a branch of its own.
+- An agent started in the space's root is read but never delivered
+  (`agent-isolation`), which is what a maestro needs.
+- The launch's context is composed per launch and never written into a
+  checkout (`agent-context-channel`); `AGENTS.md` is the operator's and
+  exactly one production writer exists.
+- What a project's commands run is gated by the operator's approval
+  (ADR-055); `uze-workspace` already has a file lock.
+
+See proposal.md for why.
+
+## Goals / Non-Goals
+
+**Goals:**
+- One manifest, one parser, one `check`; a dots is a use of `agents.yaml`.
+- Nothing UZE-specific has to be committed to a repository that does not
+  use UZE, including when someone runs `uze add` inside a clone.
+- A maestro that starts agents from a problem, within a cap and a grant the
+  operator controls, without UZE knowing any team's vocabulary.
+
+**Non-Goals:**
+- Renaming `workspace:` to `defaults:`: designed here, shipped by the change
+  that follows (Decision 9).
+- Roles or access profiles in the core. A team that wants a vocabulary ships
+  it as a plugin or portable agents that turn it into `--from` and
+  `--no-checkout`.
+- Adopting an existing local clone by path, or locking repository commits.
+- An atomic delivery across repositories: delivery stays per repository and
+  stays the operator's action.
+- Enforcing read-only for an agent started with `--no-checkout`.
+- Moving `artifacts:`, which stays where it is read today.
+
+## Decisions
+
+1. **One manifest survives, and it is `agents.yaml`.** `dots.yaml` would
+   repeat `marketplaces:` and the policy, `uze add` would have to write two
+   files, and the root resolver would have to choose between them.
+   *Rejected:* `dots.yaml`/`dots.lock` (a lock of commits is what submodules
+   do, and the intent is a branch); renaming everything (about 775
+   occurrences in 61 files for no behavior). Two independent reviews chose
+   this.
+
+2. **A repository entry reads like a marketplace's.** Source and use sit in
+   one entry, and identity is structural. `uze-core` reads only the source
+   half (`git`, `ref`, `path`), so a package command never fails over a
+   policy typo; `uze-workspace` reads the policy half and refuses unknown
+   keys, as `declaration.rs` does for `workspace:`. The clone is made by the
+   dots service, not by the package manager's `install`, which may not name
+   the workspace; the CLI's `install` calls that service when `repos:` is
+   declared.
+
+3. **Membership is a walk that crosses one `.git`.** The resolver and the
+   terminal anchor agree: at a repository root the walk looks at the parent's
+   manifest and continues only if it lists that directory. This is the
+   precedence the operator asked for ("inherit the parent's policy as long
+   as the manifest declares it"). Policy edits for a member go to the dots'
+   entry, so no manifest is created in a repository that does not use UZE. A
+   tracked `agents.yaml` the repository holds still wins inside it; that is
+   an assumption to confirm.
+
+4. **Clones live in the dots, ignored through marked lines in
+   `.git/info/exclude`.** The dots' working tree is where an agent is opened,
+   so clones sit beside `AGENTS.md`. A committed `.gitignore` would change
+   with `repos:` and collide across a team. UZE marks its lines so it can
+   remove a dropped entry's and report a hand-edited one.
+
+5. **No roles in the core.** The earlier design had a role file with an
+   access profile (read, review, write). Review fit neither placement kind,
+   Git refuses one branch in two worktrees, and read-only cannot be
+   enforced. A spawned agent is isolated like any agent, cut from the target
+   or from `--from <ref>`, which `split_work` already does for subagents; a
+   tester is an isolated agent cut from the developer's branch, with no new
+   placement. `--no-checkout` maps to the existing in-place placement and is
+   needed anyway outside Git. Purpose lives in the task text, the maestro's
+   instructions and, for a team that wants a vocabulary, portable agents.
+
+6. **A maestro is a root tenant that composes.** It is the existing "agent
+   in the root" with a context section of the repository map. The dots'
+   `AGENTS.md` is not sent again: the harness reads it. It spawns through
+   `uze agent spawn` under the `uze agent` audience rule. Spawned agents
+   open beside it as siblings, not children, because child rules
+   (`checkout-accounting`) block delivery of unjoined children and refuse a
+   split from a non-isolated caller.
+
+7. **The grant is asked in the client.** ADR-055's approval verb needs a
+   terminal and refuses inside an agent UZE launched, so a maestro cannot
+   grant itself. The grant is kept per dots in the tier of the approval of
+   commands. The cap is `max_spawned`, per dots, counted over live panes and
+   checked before a slot is asked for; the overlay may only lower it.
+
+8. **A preset is an optional field of a space, not a kind.** ADR-053's
+   first round failed because a kind asked the way of working before an
+   agent existed. Here nothing is asked: a space with no preset is created
+   by its name, as today. A preset gives the space a root, which partly
+   reverses ADR-058 for that mode only. The preset can be a dots or a single
+   project root; a project with no `repos:` is a dots of one. The client and
+   the CLI call one `UzeApplication` service; the client runs it on a thread
+   and answers by channel, so nothing it draws waits on a repository.
+
+9. **The `workspace:` rename is staged.** Twelve specs name the section.
+   This change reads `workspace:` as the common policy, and a following
+   change renames it with its deltas and the earlier-release handling in one
+   place. The new key `max_spawned` and the overlay's `harness` live in that
+   section until then.
+
+10. **`workspace.worktree` does not govern spawns.** `manual` means "where
+    the operator chose", and nobody chose for an unattended spawn; leaving
+    it on the operator's branch is the collision ADR-053 forbids.
+
+Updates to `docs/architecture/`: `containers.mmd` and `core-components.mmd`
+gain the dots service; `workspace-components.mmd` gains the preset and the
+loading steps; `agent-lifecycle.mmd` gains the spawn path;
+`subagent-checkouts.mmd` notes that a spawn is not a split. `make artifacts`
+and `cargo test -p uze-extensions` run in the tasks.
+
+## Candidate ADRs
+
+- **A dots is a use of `agents.yaml`, not a format.** Hard to reverse once
+  teams share dots repositories; `dots.yaml`/`dots.lock` were rejected.
+- **A space may carry a preset and its root.** Supersedes ADR-058 in part
+  for that mode, and amends the "creating a space asks nothing but its
+  name" scenario.
+
+## Risks / Trade-offs
+
+- [Nested repositories under a Git repository] → marked exclude lines,
+  verified by `check`; a hand-edited line is reported, not repaired.
+- [Cross-repository changes have no atomic delivery] → each repository
+  delivers on its own and only the operator delivers; ordering is the
+  maestro's instruction, not a UZE guarantee.
+- [A pulled dots can carry commands] → approval is a loading step, and a
+  pull that changes a command asks again.
+- [Disk: fifteen repositories times several agents] → checkouts are reusable
+  slots sized by agents live at once, plus `max_spawned`; primary clones are
+  not counted by `uze usage` today.
+- [An agent started with `--no-checkout` can still write] → not enforced;
+  the harness's own permissions are the lever.
+- [A tracked manifest in a clone winning is an assumption] → flipping it
+  changes one scenario.
+- [Spawn into another repository may not resume as an ordinary launch does]
+  → proven against the real harness in the Lab before the verb ships.
+
+## Migration Plan
+
+Additive: a project without `repos:` behaves as before, and a space without
+a preset is unchanged. The new verbs and `agent spawn` are new. Rollback is
+not using them; the `workspace:` rename is its own change.
+
+## Open Questions
+
+- Whether `ref` may name a tag or a commit; the first version takes a branch.
+- Whether `uze usage` should count the primary clones of a dots.
