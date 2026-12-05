@@ -4,6 +4,19 @@ All notable changes to UZE are documented here, generated from Conventional
 Commits by `git-cliff` (`make changelog`). Until v1, UZE ships only SemVer
 pre-releases — see `docs/versioning.md`.
 
+## [1.0.0-beta.27](https://github.com/uze-sh/uze/compare/v1.0.0-beta.26...v1.0.0-beta.27) - 2026-12-05
+
+### Features
+
+- **workspace:** Add a focused layout with a floating menu of agents ([#413](https://github.com/uze-sh/uze/pull/413)) ([216d94a](https://github.com/uze-sh/uze/commit/216d94a44e27b9a855cfc898199395a167f22e37))
+- **extensions:** Switch the architect extension off by default ([#414](https://github.com/uze-sh/uze/pull/414)) ([d4ee632](https://github.com/uze-sh/uze/commit/d4ee6327d7c3357793fae91f04abc997638a36e6))
+- **ui:** Restyle the bar's door, separate items with a dot, count withheld extensions ([#416](https://github.com/uze-sh/uze/pull/416)) ([274cd2f](https://github.com/uze-sh/uze/commit/274cd2f79f22525d6f02a0eeebf94dfa72fee5b1))
+
+### Fixes
+
+- **ui:** Drop the held surface when the space overview opens over it ([#415](https://github.com/uze-sh/uze/pull/415)) ([2d14386](https://github.com/uze-sh/uze/commit/2d1438684c8babf8e480e7f09e09f30a6e0cd705))
+- **ui:** Draw the space overview's drawer before its reads arrive ([#417](https://github.com/uze-sh/uze/pull/417)) ([f45678f](https://github.com/uze-sh/uze/commit/f45678fb0189ed2a9a2d7b077f3701743a8aae6e))
+
 ## [1.0.0-beta.26](https://github.com/uze-sh/uze/compare/v1.0.0-beta.25...v1.0.0-beta.26) - 2026-12-03
 
 ### Fixes
