@@ -6,19 +6,19 @@ with, so none of it has to be committed to the repositories themselves.
 
 ## ADDED Requirements
 
-### Requirement: A dots is a project whose manifest declares repositories
-A dots SHALL be a project whose `agents.yaml` declares `repos:`, each entry
-naming a repository by `git`, with an optional `ref` and `path`. A key an
+### Requirement: A dots is a project whose manifest declares the projects it groups
+A dots SHALL be a project whose `agents.yaml` declares `projects:`, each entry
+naming a Git repository by `git`, with an optional `ref` and `path`. A key an
 entry or its policy does not know SHALL be refused, naming the entry and the
 key.
 
 #### Scenario: A repository is declared
-- **WHEN** `agents.yaml` declares `repos.back` with a `git` and a `ref`
-- **THEN** the dots lists `back` as a repository, at `back/` unless `path` says otherwise
+- **WHEN** `agents.yaml` declares `projects.back` with a `git` and a `ref`
+- **THEN** the dots lists `back` as one of its projects, at `back/` unless `path` says otherwise
 
 #### Scenario: A mistyped key is an error
 - **WHEN** an entry writes `delivry: push`
-- **THEN** the manifest is refused and the message names `repos.back` and `delivry`
+- **THEN** the manifest is refused and the message names `projects.back` and `delivry`
 
 ### Requirement: An entry's path is a destination inside the dots
 An entry's `path` SHALL be the directory its clone is made at: relative,
@@ -32,7 +32,7 @@ rule.
 
 ### Requirement: A directory in a declared clone belongs to the dots
 Where the walk for a project root meets a repository whose parent
-directory's manifest lists that directory in `repos:`, the root SHALL be
+directory's manifest lists that directory in `projects:`, the root SHALL be
 that manifest's, for the clone and for any checkout of it. Policy edits for
 such a directory SHALL go to the dots' entry and SHALL NOT create a manifest
 in the clone. A repository the manifest does not list SHALL remain a project
@@ -40,14 +40,14 @@ of its own.
 
 #### Scenario: An agent in a clone reads the dots' policy
 - **WHEN** an agent works in `back/`, which the dots declares
-- **THEN** the dots' policy and `repos.back` apply to it
+- **THEN** the dots' policy and `projects.back` apply to it
 
 #### Scenario: A policy edit never lands in the clone
 - **WHEN** a policy is changed for an agent working in `back/`
-- **THEN** the dots' `repos.back` entry changes and `back/` gains no file
+- **THEN** the dots' `projects.back` entry changes and `back/` gains no file
 
 #### Scenario: An unlisted repository is its own project
-- **WHEN** a repository stands inside the dots and `repos:` does not list it
+- **WHEN** a repository stands inside the dots and `projects:` does not list it
 - **THEN** it is a project of its own and inherits nothing
 
 ### Requirement: An entry overrides the common policy key by key
@@ -57,7 +57,7 @@ tracked `agents.yaml` the repository itself holds SHALL win over both
 inside that repository.
 
 #### Scenario: One key is overridden
-- **WHEN** the common policy sets `delivery: push` and `branch: conventional`, and `repos.back` sets only `delivery: pull-request`
+- **WHEN** the common policy sets `delivery: push` and `branch: conventional`, and `projects.back` sets only `delivery: pull-request`
 - **THEN** agents in `back` deliver by pull request and name branches as conventional
 
 #### Scenario: The repository's own tracked manifest wins
@@ -86,7 +86,7 @@ hand-edited line and leave it, and SHALL NOT commit a clone. A clone SHALL
 be moved only by fast-forward, on an explicit action.
 
 #### Scenario: A new repository is ignored
-- **WHEN** a repository is added to `repos:` and cloned
+- **WHEN** a repository is added to `projects:` and cloned
 - **THEN** the dots' `git status` does not list it
 
 #### Scenario: A clone that cannot fast-forward is left alone
@@ -94,7 +94,7 @@ be moved only by fast-forward, on an explicit action.
 - **THEN** it is not moved and the report says why
 
 #### Scenario: A dropped entry leaves the exclude
-- **WHEN** an entry is removed from `repos:`
+- **WHEN** an entry is removed from `projects:`
 - **THEN** its marked exclude line is removed and its clone is left on disk
 
 ### Requirement: Install clones what the dots declares

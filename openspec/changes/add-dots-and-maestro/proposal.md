@@ -13,8 +13,8 @@ belongs to no repository.
   opened in.** It holds `agents.yaml`, `AGENTS.md`, `.agents/` (rules,
   skills, portable agents) and the clones of the repositories it declares,
   which it ignores. It is not a new file format: it is a project whose
-  manifest declares `repos:`. There is no `dots.yaml` and no `dots.lock`.
-- **`agents.yaml` gains a `repos:` section** whose entries read like a
+  manifest declares `projects:`. There is no `dots.yaml` and no `dots.lock`.
+- **`agents.yaml` gains a `projects:` section** whose entries read like a
   marketplace's: where a repository comes from (`git`, `ref`, `path`) and,
   in the same entry, the policy that applies there. An entry overrides the
   manifest's common policy key by key.
@@ -30,12 +30,23 @@ belongs to no repository.
   root. A preset space has that root, its new-agent step asks for the
   harness only, and the agent it starts is a **maestro**. A space without a
   preset is unchanged.
-- **A maestro starts other agents with `uze agent spawn`**: a repository and
-  a task, optionally `--from <ref>` and `--no-checkout`. A spawned agent is
-  isolated like any agent UZE isolates, the task travels with its launch,
-  and spawning is bounded by a cap per dots and the operator's grant. The
-  core has no roles: what an agent is for is its task text and the
+- **The agent grammar has two nouns.** `uze agent work` is about the
+  agent's own work and speaks upward (`name`, and the new `done "<summary>"`,
+  the result left for whoever started it). `uze agent team` is about the
+  agents it started and speaks downward: `add`, `list`, `show`, `merge`.
+  `team add --project <name>` is how a maestro starts an independent agent
+  in a project, optionally with `--from <ref>` or `--no-checkout`; `team add
+  --here` is today's `work split`, and `team merge` is today's `work join`.
+  An agent added to a project is isolated like any agent UZE isolates, its
+  task travels with its launch, and adding is bounded by a cap per dots and
+  the operator's grant. There is no channel between running agents: the
+  reader asks with `team list` and `team show`, and no verb types into a
+  pane. The core has no roles: what an agent is for is its task text and the
   maestro's instructions.
+- **BREAKING:** `uze agent work split|join|list` become `uze agent team
+  add --here|merge|list`, with no alias, and every surface that names them
+  (launch instructions, the plugin's Skills, the docs reference, journeys,
+  the Lab's probes, the CLI rule) moves with them.
 - **Loading a preset in the client shows each step** (fetch, each clone,
   plugins, approval) and survives one failing.
 - **BREAKING (follow-up change):** the `workspace:` section is renamed
@@ -46,15 +57,15 @@ belongs to no repository.
 
 ### New Capabilities
 
-- `dots`: the shared repository, `repos:`, membership, the local overlay,
+- `dots`: the shared repository, `projects:`, membership, the local overlay,
   clones, and the verbs that keep it.
-- `agent-spawn`: the maestro and the one verb it starts agents with.
+- `agent-team`: the maestro, `uze agent team`, and `uze agent work done`.
 
 ### Modified Capabilities
 
 - `command-grammar`: the project root crosses a `.git` into a declaring
   dots; `uze install` clones declared repositories; `uze dots` is a verb
-  family.
+  family; the agent grammar has `work` and `team`.
 - `space-groups`: a space may carry a preset and its root; loading a preset.
 - `agent-isolation`: a space may be created with a preset; the project's
   `worktree` default does not govern spawned agents.
@@ -63,11 +74,11 @@ belongs to no repository.
 
 ## Impact
 
-- `uze-core`: `agents.yaml` carries a new root section, `repos:`; the core
+- `uze-core`: `agents.yaml` carries a new root section, `projects:`; the core
   reads only the source half (`git`, `ref`, `path`), the workspace reads the
   policy half.
 - `uze-workspace`: membership, the overlay, spawn, the cap and the grant.
 - `uze-application`: one dots service that the CLI and the client both call.
-- `src/cli`, `src/ui`: the `dots` verbs, `agent spawn`, the preset choice
+- `src/cli`, `src/ui`: the `dots` verbs, `agent team`, `agent work done`, the preset choice
   and the loading steps.
 - Not touched: the package store, `agents.lock`, the harness integrations.

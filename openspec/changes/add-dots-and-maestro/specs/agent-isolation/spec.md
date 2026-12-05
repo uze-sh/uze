@@ -2,7 +2,7 @@
 
 ### Requirement: A spawned agent is placed by its spawn, not by the project's default
 `workspace.worktree` SHALL NOT govern an agent a maestro spawns: it SHALL be
-isolated as `agent-spawn` says, whether the project declares `always`,
+isolated as `agent-team` says, whether the project declares `always`,
 `manual` or nothing. An agent the operator starts keeps the default the
 project declares.
 

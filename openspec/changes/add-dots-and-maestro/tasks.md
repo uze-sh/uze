@@ -1,13 +1,13 @@
 ## 1. The manifest
 
-- [ ] 1.1 Register `repos:` as a root section of `agents.yaml` in `uze-core`, carried unread by the package manager, with a core reader for the source half only (`git`, `ref`, `path`)
+- [ ] 1.1 Register `projects:` as a root section of `agents.yaml` in `uze-core`, carried unread by the package manager, with a core reader for the source half only (`git`, `ref`, `path`)
 - [ ] 1.2 In `uze-workspace`, read the policy half of an entry, refusing unknown keys with the entry and key named, and make an entry override the common policy key by key as one parser over the existing policy type
 - [ ] 1.3 Validate `path` (relative, inside the dots, outside `.git` and `.agents`, no overlap) with the entry and rule named
 - [ ] 1.4 Add `max_spawned` to the policy, and read `agents.local.yaml` limited to `max_spawned` (lower only) and `harness`, outside the lock and every approval
 
 ## 2. Project root and membership
 
-- [ ] 2.1 Make the project-root resolver cross one `.git` into a parent manifest that lists the directory in `repos:`, and update the test that pins "a repository never inherits a manifest from above it" to the new rule
+- [ ] 2.1 Make the project-root resolver cross one `.git` into a parent manifest that lists the directory in `projects:`, and update the test that pins "a repository never inherits a manifest from above it" to the new rule
 - [ ] 2.2 Make the terminal anchor agree with the resolver inside a member clone and inside a checkout of it
 - [ ] 2.3 Route policy edits for a member to the dots' entry and prove no manifest is created in the clone, including for `uze add` run inside it
 - [ ] 2.4 Let a tracked `agents.yaml` in a clone win inside that clone
@@ -15,20 +15,26 @@
 ## 3. The dots service and verbs
 
 - [ ] 3.1 Add the dots service to `uze-application`: init, add, pull, push, clone-missing, check, behind one lock on the dots
-- [ ] 3.2 Keep marked lines in `.git/info/exclude` in step with `repos:`: add, remove a dropped entry's, report a hand-edited line
+- [ ] 3.2 Keep marked lines in `.git/info/exclude` in step with `projects:`: add, remove a dropped entry's, report a hand-edited line
 - [ ] 3.3 Clone missing repositories one at a time through the sanctioned Git path chosen for team-declared URLs, report each failure alone, exit non-zero when any failed, and move an existing clone only by fast-forward on an explicit action
 - [ ] 3.4 Key the approval of an entry's commands on the dots' root over the merged commands, never the overlay, and ask again when a pull changes one
 - [ ] 3.5 Keep a machine record of the dots this machine knows, named in `UzeHome`, in the tier its deletion costs
-- [ ] 3.6 Add `uze dots init|add|pull|push|check` in `src/cli`, classify each in `command_performance.rs`, and have `uze install` call the dots service when `repos:` is declared; `init` writes no `AGENTS.md`
+- [ ] 3.6 Add `uze dots init|add|pull|push|check` in `src/cli`, classify each in `command_performance.rs`, and have `uze install` call the dots service when `projects:` is declared; `init` writes no `AGENTS.md`
 
-## 4. Maestro and spawn
+## 4. Maestro and the agent grammar
 
 - [ ] 4.1 Start a maestro in the preset's root with no checkout, branch or delivery, and compose its context section from the repository map with the cut rule, without repeating `AGENTS.md`
-- [ ] 4.2 Add `uze agent spawn --repo --task [--from] [--no-checkout] [--harness]` under the agent audience, refused outside a maestro and from a spawned agent
-- [ ] 4.3 Place a spawned agent in a checkout cut from the target or `--from`, refuse with the reason where it cannot isolate, and make `workspace.worktree` not govern it
-- [ ] 4.4 Open a spawned agent in its maestro's space as a sibling, not a child, and deliver its task with its launch, never typed into the pane
-- [ ] 4.5 Enforce `max_spawned` over live panes before a slot is asked for, and the first-spawn grant asked in the client and kept per dots, refused with where to grant when no client runs
-- [ ] 4.6 Prove spawn against the real harnesses in the Lab, including a spawn into a repository other than the maestro's
+- [ ] 4.2 Add `uze agent team add --task` with exactly one of `--project <name>` (`--from`, `--no-checkout`, `--harness`) or `--here`, refused outside a maestro, from an agent a maestro started, and for an agent with no checkout of its own
+- [ ] 4.3 Place an agent added to a project in a checkout cut from the target or `--from`, refuse with the reason where it cannot isolate, and make `workspace.worktree` not govern it
+- [ ] 4.4 Open an agent added to a project in its maestro's space as a sibling, not a child, and deliver its task with its launch, never typed into the pane
+- [ ] 4.5 Enforce `max_spawned` over live panes before a slot is asked for, and the first-addition grant asked in the client and kept per dots, refused with where to grant when no client runs
+- [ ] 4.6 Add `uze agent work done` (bounded summary, replaced by a later call) and `uze agent team list|show|merge`, reading only agents the caller started and refusing `merge` for an independent agent
+- [ ] 4.7 Prove `team add` against the real harnesses in the Lab, including an addition to a project other than the maestro's
+
+## 4b. Moving the old verbs
+
+- [ ] 4b.1 Move `work split|join|list` to `team add --here|merge|list` in the CLI, with the old spellings refused and the message naming the new one, and update `command_performance.rs`
+- [ ] 4b.2 Update every surface that names them: the launch instructions in `uze-workspace`, the plugin's `worktree` Skill and `.agents/skills/security-audit`, `.agents/rules/cli-commands.md`, `web/content/docs/reference/agent-cli.mdx` and the glossary, the journey that checks the launch region, and the Lab's launch-instruction probe
 
 ## 5. The client
 

@@ -58,13 +58,13 @@ See proposal.md for why.
    occurrences in 61 files for no behavior). Two independent reviews chose
    this.
 
-2. **A repository entry reads like a marketplace's.** Source and use sit in
+2. **A project entry reads like a marketplace's, under `projects:`.** The key is `projects`, not `repos`: it is UZE's own word for a directory agents work in, it already names the sidebar's rows, and it leaves room for a listed directory that is not a Git repository. A listed clone is a member of the dots' project, so the root an agent resolves is the dots. Source and use sit in
    one entry, and identity is structural. `uze-core` reads only the source
    half (`git`, `ref`, `path`), so a package command never fails over a
    policy typo; `uze-workspace` reads the policy half and refuses unknown
    keys, as `declaration.rs` does for `workspace:`. The clone is made by the
    dots service, not by the package manager's `install`, which may not name
-   the workspace; the CLI's `install` calls that service when `repos:` is
+   the workspace; the CLI's `install` calls that service when `projects:` is
    declared.
 
 3. **Membership is a walk that crosses one `.git`.** The resolver and the
@@ -79,7 +79,7 @@ See proposal.md for why.
 4. **Clones live in the dots, ignored through marked lines in
    `.git/info/exclude`.** The dots' working tree is where an agent is opened,
    so clones sit beside `AGENTS.md`. A committed `.gitignore` would change
-   with `repos:` and collide across a team. UZE marks its lines so it can
+   with `projects:` and collide across a team. UZE marks its lines so it can
    remove a dropped entry's and report a hand-edited one.
 
 5. **No roles in the core.** The earlier design had a role file with an
@@ -95,8 +95,8 @@ See proposal.md for why.
 6. **A maestro is a root tenant that composes.** It is the existing "agent
    in the root" with a context section of the repository map. The dots'
    `AGENTS.md` is not sent again: the harness reads it. It spawns through
-   `uze agent spawn` under the `uze agent` audience rule. Spawned agents
-   open beside it as siblings, not children, because child rules
+   `uze agent team add --project` under the `uze agent` audience rule.
+   Agents it adds open beside it as siblings, not children, because child rules
    (`checkout-accounting`) block delivery of unjoined children and refuse a
    split from a non-isolated caller.
 
@@ -111,7 +111,7 @@ See proposal.md for why.
    agent existed. Here nothing is asked: a space with no preset is created
    by its name, as today. A preset gives the space a root, which partly
    reverses ADR-058 for that mode only. The preset can be a dots or a single
-   project root; a project with no `repos:` is a dots of one. The client and
+   project root; a project with no `projects:` is a dots of one. The client and
    the CLI call one `UzeApplication` service; the client runs it on a thread
    and answers by channel, so nothing it draws waits on a repository.
 
@@ -124,6 +124,28 @@ See proposal.md for why.
 10. **`workspace.worktree` does not govern spawns.** `manual` means "where
     the operator chose", and nobody chose for an unattended spawn; leaving
     it on the operator's branch is the collision ADR-053 forbids.
+
+11. **The agent grammar has two nouns, and no channel between agents.**
+    `work` is about my own work and speaks upward; `team` is about who I
+    started and speaks downward. `team add` has one verb and two relations,
+    `--project` for an independent agent and `--here` for a child, which
+    replaces `work split`; `team merge` replaces `work join` and is refused
+    for an independent agent, whose work the operator delivers; `work done`
+    leaves the result for whoever started the agent. Messages between running
+    agents are not built: harnesses are request-and-response loops that read
+    only when they call a verb, so an open socket cannot wake one mid-turn,
+    widens what a compromised agent reaches (see the containment audits), and
+    gives nothing the existing launch-key-verified journal (as `report`) does
+    not. The reader asks, and typing into a pane stays reserved to the
+    project's instructions and the extension bridge. *Rejected:* a socket or
+    open channel between agents; `ask` from a worker (a blocking call meets
+    the harnesses' tool timeouts, and the answer would need a typed pane);
+    an MCP inbox (the same pull, only nicer to read; a later change).
+    *Cost:* the rename reaches the launch instructions, the plugin's Skills
+    (`worktree`, `security-audit`), `web/content/docs/reference/agent-cli.mdx`
+    and the glossary, journeys, the Lab's launch-instruction probe, the CLI
+    rule and `command_performance.rs`; `checkout-accounting` names the verbs
+    only generically and needs no delta.
 
 Updates to `docs/architecture/`: `containers.mmd` and `core-components.mmd`
 gain the dots service; `workspace-components.mmd` gains the preset and the
@@ -160,8 +182,8 @@ and `cargo test -p uze-extensions` run in the tasks.
 
 ## Migration Plan
 
-Additive: a project without `repos:` behaves as before, and a space without
-a preset is unchanged. The new verbs and `agent spawn` are new. Rollback is
+Additive: a project without `projects:` behaves as before, and a space without
+a preset is unchanged. The `dots` verbs are new. Rollback is
 not using them; the `workspace:` rename is its own change.
 
 ## Open Questions
