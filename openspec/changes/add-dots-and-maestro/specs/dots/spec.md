@@ -20,6 +20,20 @@ key.
 - **WHEN** an entry writes `delivry: push`
 - **THEN** the manifest is refused and the message names `projects.back` and `delivry`
 
+### Requirement: A dots may carry a label that names it for people
+`agents.yaml` MAY declare `label:` at its top level, one to sixty printable
+characters, and the client SHALL use it to name a space created from the
+dots. The label SHALL NOT identify the dots: identity stays its origin, and
+changing the label SHALL NOT change what is approved or cloned.
+
+#### Scenario: A label names the space
+- **WHEN** a space is created from a dots whose manifest says `label: Payments squad`
+- **THEN** the space is named `Payments squad`
+
+#### Scenario: A label is not an identity
+- **WHEN** the label changes and nothing else
+- **THEN** no approval is asked again and no clone moves
+
 ### Requirement: An entry's path is a destination inside the dots
 An entry's `path` SHALL be the directory its clone is made at: relative,
 inside the dots, not within `.git` or `.agents`, and not overlapping another

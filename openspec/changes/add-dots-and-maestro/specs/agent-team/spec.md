@@ -139,10 +139,107 @@ independent agent, saying the operator delivers it.
 - **THEN** it is refused, saying the operator delivers that agent's work
 
 ### Requirement: A running agent is not messaged
-No verb of the agent grammar SHALL type into another agent's pane. What one
-agent leaves another SHALL be read by the reader when it asks, through
-`team list` and `team show`.
+No verb of the agent grammar SHALL type into an agent's pane or reach a
+running agent. What an agent leaves SHALL be read when the reader asks. The
+one thing that reaches an agent is an answer to one that is waiting, which
+is a new turn of its own session.
 
 #### Scenario: No follow-up is typed
-- **WHEN** a maestro wants an agent it added to change course
-- **THEN** no verb sends it text, and the maestro adds another agent or waits for `work done`
+- **WHEN** a maestro wants a running agent to change course
+- **THEN** no verb sends it text, and the maestro adds another agent or waits for it to finish or ask
+
+### Requirement: An independent agent runs headless and is a record, not a pane
+An agent added with `--project` SHALL run as a headless harness turn whose
+state UZE keeps in a record: starting, running, waiting, done, ended,
+failed or died. The record SHALL name who started it, the harness, the
+session, the run and the checkout. No pane SHALL be needed for it to run.
+
+#### Scenario: The maestro's pane is not the worker's
+- **WHEN** a maestro adds an agent
+- **THEN** a record appears and the agent runs with no pane, and ending the maestro's pane leaves it running
+
+### Requirement: A state moves only along the lifecycle
+A terminal state (done, ended, failed, died) SHALL never move. Waiting SHALL
+move only to running, by an answer. A report from an earlier run SHALL be
+ignored, and two answers to one question SHALL resume it once.
+
+#### Scenario: A finished agent cannot be made to wait
+- **WHEN** an agent already done reports that it is waiting
+- **THEN** it is refused and the record is unchanged
+
+#### Scenario: Two answers, one resume
+- **WHEN** a maestro answers a waiting agent twice
+- **THEN** the agent resumes once and the second answer is refused
+
+### Requirement: How a harness ended is what its exit says, not the pipe's
+An agent that exits with a failure code SHALL be died, and one that exits
+cleanly without reporting SHALL be ended. The harness's own exit status
+SHALL be the evidence, kept apart from the stream that was read from it.
+
+#### Scenario: A crash
+- **WHEN** the harness exits with a failure code and reported nothing
+- **THEN** the agent is died, not ended
+
+### Requirement: `uze agent work waiting` asks the question the agent is blocked on
+`uze agent work waiting "<reason>"` SHALL move the calling agent to waiting
+with the reason, bounded in bytes, for the agent that started it, and SHALL
+end the turn. It SHALL NOT type into any pane.
+
+#### Scenario: A worker is blocked
+- **WHEN** a worker runs `uze agent work waiting "which client version?"`
+- **THEN** it is waiting with that reason and the maestro sees it as a question
+
+### Requirement: `uze agent team answer` is a new turn of the agent's session
+`uze agent team answer <id> "<text>"` SHALL resume the waiting agent's own
+session with the text as a new turn, under the posture the agent first ran
+with. Only the agent that started it SHALL answer, and SHALL be refused when
+the agent's role sends what it asks to the operator.
+
+#### Scenario: The maestro answers
+- **WHEN** a maestro answers a worker waiting on it
+- **THEN** the worker resumes its session, running again, with the answer as its next turn
+
+#### Scenario: The role keeps the question for the operator
+- **WHEN** a maestro answers an agent whose role sends the question to the operator
+- **THEN** it is refused and the agent stays waiting
+
+#### Scenario: The operator answers
+- **WHEN** the operator answers from a shell outside any agent
+- **THEN** the agent resumes and the answer is recorded as the operator's
+
+### Requirement: `uze agent team wait` blocks until something needs the maestro
+`uze agent team wait` SHALL return when every agent the caller started is
+finished, or with `--any` when one finishes or asks, or after a timeout. A
+call SHALL NOT lose an event that happened between two calls.
+
+#### Scenario: A question between two waits
+- **WHEN** a worker asks while the maestro is not waiting, and the maestro then waits with `--any`
+- **THEN** the call returns at once with that question
+
+### Requirement: What an agent says is data to its reader
+A summary or reason an agent leaves SHALL be bounded and shown as inert
+text: it SHALL never be run, never become a command, and never change the
+record's state. The record, not any agent's account of it, is the truth.
+
+#### Scenario: A summary that claims success
+- **WHEN** a worker's summary says all tests passed and its record says failed
+- **THEN** the record's state is what is shown first
+
+### Requirement: A worker's view is read-only and reads what the harness already keeps
+The client SHALL show an independent agent's task, state and events read from
+the harness's own session store, with no copy kept by UZE and no input box.
+A read SHALL NOT wait on a repository or the store, and an unreadable store
+SHALL show the events the run reported.
+
+#### Scenario: Reading a long session
+- **WHEN** a session holds thousands of events
+- **THEN** the view stays responsive and draws the most recent ones
+
+### Requirement: The client offers the harness's own way to take over
+For a worker that is not running, the client SHALL show the harness's own
+command to reopen its session. UZE SHALL NOT answer a harness's trust or
+permission prompt on the operator's behalf.
+
+#### Scenario: Taking over
+- **WHEN** the operator selects a waiting worker
+- **THEN** the client shows the command that reopens that session in its checkout

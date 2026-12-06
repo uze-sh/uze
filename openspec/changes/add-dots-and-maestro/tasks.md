@@ -31,6 +31,18 @@
 - [ ] 4.6 Add `uze agent work done` (bounded summary, replaced by a later call) and `uze agent team list|show|merge`, reading only agents the caller started and refusing `merge` for an independent agent
 - [ ] 4.7 Prove `team add` against the real harnesses in the Lab, including an addition to a project other than the maestro's
 
+## 4a. The worker's lifecycle and roles
+
+- [ ] 4a.1 Keep an independent agent's record (state, started-by, harness, session, run, checkout) with a guarded transition table, under the dots' lock
+- [ ] 4a.2 Run the worker as a headless turn per harness inside `IntegrationPort`, and record how it ended from the harness's own exit status
+- [ ] 4a.3 Add `uze agent work waiting` and `uze agent team answer|wait`: an answer is one atomic resume of the session that re-applies the posture, and `wait` keeps a per-caller cursor
+- [ ] 4a.4 Append state changes to the bounded launch-key journal and make the snapshot the truth; show a worker's summary as inert text
+- [ ] 4a.5 Read a portable agent's `name`, `nickname` and `permissions` (refusing unknown fields and bad nicknames) and translate the policy per harness with a native or degraded report
+- [ ] 4a.6 Route what the role did not foresee to `maestro` or `operator`, and refuse a maestro's answer to the operator's question
+- [ ] 4a.7 Ask for approval again when a pull changes a role's permissions
+- [ ] 4a.8 Read `label:` from `agents.yaml` and name a space from it
+- [ ] 4a.9 Prove the translation and the answer path against the real harnesses in the Lab, including Antigravity's write outside the checkout
+
 ## 4b. Moving the old verbs
 
 - [ ] 4b.1 Move `work split|join|list` to `team add --here|merge|list` in the CLI, with the old spellings refused and the message naming the new one, and update `command_performance.rs`
@@ -41,6 +53,7 @@
 - [ ] 5.1 Add the preset choice to creating a space: the known dots, a URL, a project's root, and none, so a space with none still asks only its name
 - [ ] 5.2 Make a preset space's new-agent step ask for the harness only, unavailable while loading
 - [ ] 5.3 Draw the loading steps from a read model, run the work on a thread through a channel, and make a failed step retryable alone, with the commands to approve readable first
+- [ ] 5.5 Draw a worker's read-only task view from the harness's own session store on a thread, draw only the latest events, and show the harness's command to reopen the session without answering its trust prompt
 - [ ] 5.4 Record the preset's root on the space in the persisted workspace, with its shape on the persistence ladder
 
 ## 6. Proof and records

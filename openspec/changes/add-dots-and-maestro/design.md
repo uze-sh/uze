@@ -147,6 +147,45 @@ See proposal.md for why.
     rule and `command_performance.rs`; `checkout-accounting` names the verbs
     only generically and needs no delta.
 
+12. **A worker is a record with a lifecycle, not a pane.** An independent
+    agent runs as a headless harness turn and UZE keeps its state in a record
+    with a guarded table: terminal states never move, only waiting returns to
+    running (by an answer), a report from an earlier run is ignored, and a
+    read-modify-write is taken under the dots' lock. How it ended is the
+    harness's own exit status, kept apart from the stream, because a pipe
+    hides it. The pattern is a task state machine (as in A2A and ACP) with a
+    reconciled snapshot, not a log of deltas.
+
+13. **The maestro is told through a bounded journal beside the snapshot.**
+    Each change of state appends a note to the launch-key journal that
+    `reports.rs` already keeps; the snapshot is the truth and the journal only
+    wakes the reader. `team wait` keeps a per-caller cursor so an event between
+    two calls is not lost. Delivery is at-least-once with an idempotent
+    reader, not exactly-once. *Rejected:* a socket or push channel (see 11).
+
+14. **Answering is a resume, never a keystroke.** `team answer` resumes the
+    agent's own session as a new turn and re-applies the posture it first ran
+    with (the resumed turn of one harness did not carry its sandbox). It is
+    one atomic move, so of two answers one resumes. Whoever the role names
+    answers, and the operator can always answer from outside an agent.
+
+15. **A role is a neutral declaration with a measured translation.** The
+    frontmatter carries `permissions` in UZE's vocabulary and each harness
+    gets it in its own words. Measured on the four harnesses, the same
+    forbidden actions were stopped but by different mechanisms: a tool rule
+    (Claude), a permission layer (OpenCode), a sandbox setting and no command
+    rule (Codex, so degraded), and a command rule that did not cover a file
+    tool (Antigravity, so writing outside is degraded). A rule that cannot be
+    carried is reported degraded, never allowed. The policy works without an
+    operating-system sandbox; a command pattern is not a security boundary.
+    A worker's summary is bounded text and never a command, and an agent's
+    account never outranks the record.
+
+16. **A harness's trust prompt is the operator's.** The client shows the
+    command that reopens a session and does not accept a harness's folder
+    trust on the operator's behalf. Three of the four harnesses ask before
+    showing a session; that is stated, not hidden.
+
 Updates to `docs/architecture/`: `containers.mmd` and `core-components.mmd`
 gain the dots service; `workspace-components.mmd` gains the preset and the
 loading steps; `agent-lifecycle.mmd` gains the spawn path;
@@ -177,6 +216,13 @@ and `cargo test -p uze-extensions` run in the tasks.
   the harness's own permissions are the lever.
 - [A tracked manifest in a clone winning is an assumption] → flipping it
   changes one scenario.
+- [A harness cannot carry a rule] → reported degraded per harness; the
+  policy never widens to make it fit, and no sandbox is required.
+- [A role from a shared repository widens a permission] → approval is asked
+  again on a pull that changes `allow`, `deny` or `otherwise`.
+- [A harness reports a denial in its own way] → only Claude and, for text,
+  OpenCode say so in the stream; the worker's own `work waiting` is the
+  uniform signal.
 - [Spawn into another repository may not resume as an ordinary launch does]
   → proven against the real harness in the Lab before the verb ships.
 
@@ -190,3 +236,8 @@ not using them; the `workspace:` rename is its own change.
 
 - Whether `ref` may name a tag or a commit; the first version takes a branch.
 - Whether `uze usage` should count the primary clones of a dots.
+- Who owns a headless worker's process in production: the PoC uses its own
+  process group; the design is a hidden pseudoterminal owned by the runtime,
+  not yet tried.
+- Whether the maestro's `otherwise` answers are audited per answer or per run.
+- Whether `agents.yaml` already has a field that `label:` duplicates.

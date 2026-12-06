@@ -43,6 +43,17 @@ belongs to no repository.
   reader asks with `team list` and `team show`, and no verb types into a
   pane. The core has no roles: what an agent is for is its task text and the
   maestro's instructions.
+- **An independent agent is a headless worker that UZE tracks as a record.**
+  It has a lifecycle with guarded transitions, asks with `work waiting`, and
+  is answered with `team answer`, which resumes its own session as a new
+  turn. The maestro waits with `team wait` and is told when one finishes or
+  asks. The client shows a read-only task view fed by the harness's own
+  session store.
+- **A portable agent may declare `nickname` and `permissions`** (`allow`,
+  `deny`, `otherwise`) in its frontmatter, in UZE's vocabulary, carried to
+  each harness natively and reported native or degraded. What the role did
+  not foresee waits for the maestro or the operator, as the role says.
+- **`agents.yaml` may declare `label:`**, the name a dots gives its space.
 - **BREAKING:** `uze agent work split|join|list` become `uze agent team
   add --here|merge|list`, with no alias, and every surface that names them
   (launch instructions, the plugin's Skills, the docs reference, journeys,
@@ -59,7 +70,10 @@ belongs to no repository.
 
 - `dots`: the shared repository, `projects:`, membership, the local overlay,
   clones, and the verbs that keep it.
-- `agent-team`: the maestro, `uze agent team`, and `uze agent work done`.
+- `agent-team`: the maestro, `uze agent team`, `uze agent work done` and
+  `waiting`, the worker's lifecycle, answers and the read-only task view.
+- `agent-roles`: a portable agent's nickname and permissions, and their
+  translation to each harness.
 
 ### Modified Capabilities
 
