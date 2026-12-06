@@ -41,8 +41,9 @@ belongs to no repository.
   task travels with its launch, and adding is bounded by a cap per dots and
   the operator's grant. There is no channel between running agents: the
   reader asks with `team list` and `team show`, and no verb types into a
-  pane. The core has no roles: what an agent is for is its task text and the
-  maestro's instructions.
+  pane. The core has no role kinds: what an agent is for is its task text, the
+  maestro's instructions and, if the team wants, a portable agent's declared
+  permissions.
 - **An independent agent is a headless worker that UZE tracks as a record.**
   It has a lifecycle with guarded transitions, asks with `work waiting`, and
   is answered with `team answer`, which resumes its own session as a new
@@ -95,4 +96,8 @@ belongs to no repository.
 - `uze-application`: one dots service that the CLI and the client both call.
 - `src/cli`, `src/ui`: the `dots` verbs, `agent team`, `agent work done`, the preset choice
   and the loading steps.
-- Not touched: the package store, `agents.lock`, the harness integrations.
+- `uze-integrations`: per harness, the headless turn, the session reader and
+  the translation of a role's permissions (the only crate that names one).
+- `portable-agents` gains `nickname` and `permissions`, read by UZE and never
+  projected.
+- Not touched: the package store and `agents.lock`.

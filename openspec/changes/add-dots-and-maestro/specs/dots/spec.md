@@ -22,13 +22,19 @@ key.
 
 ### Requirement: A dots may carry a label that names it for people
 `agents.yaml` MAY declare `label:` at its top level, one to sixty printable
-characters, and the client SHALL use it to name a space created from the
-dots. The label SHALL NOT identify the dots: identity stays its origin, and
-changing the label SHALL NOT change what is approved or cloned.
+characters, and the client SHALL offer it as the default name of a space
+created from the dots. The operator's own label for the project, which
+`project-labels` keeps on this machine, SHALL win. The label SHALL NOT
+identify the dots: identity stays its origin, and changing it SHALL NOT
+change what is approved or cloned.
 
 #### Scenario: A label names the space
-- **WHEN** a space is created from a dots whose manifest says `label: Payments squad`
-- **THEN** the space is named `Payments squad`
+- **WHEN** a space is created from a dots whose manifest says `label: Payments squad` and the operator has set none
+- **THEN** the space is offered the name `Payments squad`
+
+#### Scenario: The operator's label wins
+- **WHEN** the operator has labelled the project on this machine
+- **THEN** the operator's label is shown
 
 #### Scenario: A label is not an identity
 - **WHEN** the label changes and nothing else

@@ -27,7 +27,7 @@
 - [ ] 4.2 Add `uze agent team add --task` with exactly one of `--project <name>` (`--from`, `--no-checkout`, `--harness`) or `--here`, refused outside a maestro, from an agent a maestro started, and for an agent with no checkout of its own
 - [ ] 4.3 Place an agent added to a project in a checkout cut from the target or `--from`, refuse with the reason where it cannot isolate, and make `workspace.worktree` not govern it
 - [ ] 4.4 Open an agent added to a project in its maestro's space as a sibling, not a child, and deliver its task with its launch, never typed into the pane
-- [ ] 4.5 Enforce `max_spawned` over live panes before a slot is asked for, and the first-addition grant asked in the client and kept per dots, refused with where to grant when no client runs
+- [ ] 4.5 Enforce `max_spawned` over non-terminal records (waiting and children included) before a slot is asked for, and the first-addition grant asked in the client and kept per dots, refused with where to grant when no client runs
 - [ ] 4.6 Add `uze agent work done` (bounded summary, replaced by a later call) and `uze agent team list|show|merge`, reading only agents the caller started and refusing `merge` for an independent agent
 - [ ] 4.7 Prove `team add` against the real harnesses in the Lab, including an addition to a project other than the maestro's
 
@@ -41,6 +41,9 @@
 - [ ] 4a.6 Route what the role did not foresee to `maestro` or `operator`, and refuse a maestro's answer to the operator's question
 - [ ] 4a.7 Ask for approval again when a pull changes a role's permissions
 - [ ] 4a.8 Read `label:` from `agents.yaml` and name a space from it
+- [ ] 4a.10 Extend `portable-agents` with `nickname` and `permissions` (read, never projected) and add `--agent <name>` to `team add`
+- [ ] 4a.11 Key a role's approval on a digest of its normalized permissions, list degraded rules for acceptance, and bar the maestro from writing `.agents/`
+- [ ] 4a.12 Accept an operator's answer only through the client, and refuse it from any process UZE launched
 - [ ] 4a.9 Prove the translation and the answer path against the real harnesses in the Lab, including Antigravity's write outside the checkout
 
 ## 4b. Moving the old verbs

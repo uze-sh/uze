@@ -39,9 +39,9 @@ See proposal.md for why.
 **Non-Goals:**
 - Renaming `workspace:` to `defaults:`: designed here, shipped by the change
   that follows (Decision 9).
-- Roles or access profiles in the core. A team that wants a vocabulary ships
-  it as a plugin or portable agents that turn it into `--from` and
-  `--no-checkout`.
+- A role vocabulary in the core (reviewer, tester). UZE reads a portable
+  agent's declared permissions (Decision 15), and a team that wants a
+  vocabulary ships it as a plugin or portable agents.
 - Adopting an existing local clone by path, or locking repository commits.
 - An atomic delivery across repositories: delivery stays per repository and
   stays the operator's action.
@@ -82,7 +82,7 @@ See proposal.md for why.
    with `projects:` and collide across a team. UZE marks its lines so it can
    remove a dropped entry's and report a hand-edited one.
 
-5. **No roles in the core.** The earlier design had a role file with an
+5. **No role kinds in the core.** The earlier design had a role file with an
    access profile (read, review, write). Review fit neither placement kind,
    Git refuses one branch in two worktrees, and read-only cannot be
    enforced. A spawned agent is isolated like any agent, cut from the target
@@ -103,7 +103,8 @@ See proposal.md for why.
 7. **The grant is asked in the client.** ADR-055's approval verb needs a
    terminal and refuses inside an agent UZE launched, so a maestro cannot
    grant itself. The grant is kept per dots in the tier of the approval of
-   commands. The cap is `max_spawned`, per dots, counted over live panes and
+   commands. The cap is `max_spawned`, per dots, counted over the records that are
+   not in a terminal state (waiting included, children included) and
    checked before a slot is asked for; the overlay may only lower it.
 
 8. **A preset is an optional field of a space, not a kind.** ADR-053's
@@ -178,8 +179,17 @@ See proposal.md for why.
     tool (Antigravity, so writing outside is degraded). A rule that cannot be
     carried is reported degraded, never allowed. The policy works without an
     operating-system sandbox; a command pattern is not a security boundary.
-    A worker's summary is bounded text and never a command, and an agent's
-    account never outranks the record.
+    A worker's summary is bounded text, stripped of control characters and
+    framed as quoted data, never a command, and an agent's account never
+    outranks the record. Degraded means not enforced: it is listed for the
+    operator to accept before a launch. The approval is keyed on a digest of
+    the normalized permissions, so a change from any origin asks again, and
+    the maestro does not write under `.agents/`. An answer is text, not a
+    grant: only a change to the role permits what it denies. `otherwise`
+    covers a voluntary `work waiting` as well as an unforeseen action, and the
+    action is the harness's denial where one is reported, else the agent's
+    claim. These fields extend `portable-agents` and are never projected into
+    a harness file.
 
 16. **A harness's trust prompt is the operator's.** The client shows the
     command that reopens a session and does not accept a harness's folder
@@ -240,4 +250,9 @@ not using them; the `workspace:` rename is its own change.
   process group; the design is a hidden pseudoterminal owned by the runtime,
   not yet tried.
 - Whether the maestro's `otherwise` answers are audited per answer or per run.
-- Whether `agents.yaml` already has a field that `label:` duplicates.
+- `label:` yields to the operator's own label (`project-labels`); whether the
+  key is still the right name once the `workspace:` rename lands.
+- Whether `team wait`'s default timeout and the grant's wait stay below every
+  harness's tool limit; measured only for the harnesses the Lab runs.
+- A waiting worker keeps its checkout; whether that is compatible with the
+  reuse of slots (ADR-062) under a long wait.

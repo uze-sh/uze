@@ -44,6 +44,19 @@ own. The task SHALL be given with the launch.
 - **WHEN** an agent a maestro started runs `uze agent team add --project back`
 - **THEN** it is refused, saying only a maestro may
 
+### Requirement: `team add` may run the new agent under a portable agent
+`uze agent team add` MAY take `--agent <name>`, a portable agent whose
+declared permissions the new agent SHALL run under. An unknown name SHALL be
+refused, and without the flag the agent runs under the project's defaults.
+
+#### Scenario: A named portable agent
+- **WHEN** a maestro adds an agent with `--agent qa`
+- **THEN** it runs under `qa`'s permissions and is shown by `qa`'s nickname
+
+#### Scenario: An unknown portable agent
+- **WHEN** `--agent` names one that does not exist
+- **THEN** nothing starts and the refusal names it
+
 ### Requirement: An agent added to a project is isolated like any agent UZE isolates
 An agent added with `--project` SHALL be placed in a checkout of its own on
 a branch of its own, cut from the project's target unless `--from <ref>`
@@ -64,7 +77,7 @@ clone with no branch and no delivery.
 - **THEN** nothing starts and the reason says it cannot be isolated
 
 ### Requirement: An independent agent opens beside its maestro and is not its child
-An agent added with `--project` SHALL open in the space its maestro is in,
+An agent added with `--project` SHALL be listed in the space its maestro is in,
 SHALL run with the maestro's harness unless `--harness` names another, and
 SHALL NOT be the maestro's child: ending the maestro SHALL leave it running,
 and its work SHALL be delivered by the operator.
@@ -74,9 +87,9 @@ and its work SHALL be delivered by the operator.
 - **THEN** both keep running in the same space
 
 ### Requirement: Adding project agents is bounded by a cap per dots
-The system SHALL refuse an `add --project` that would pass `max_spawned`,
-counting the agents added in that dots that have a live pane, and the refusal
-SHALL name the cap and the count. The cap SHALL be checked before a slot is
+The system SHALL refuse an `add` that would pass `max_spawned`, counting the
+agents of that dots, of either relation, that are not in a terminal state
+(waiting included), and the refusal SHALL name the cap and the count. The cap SHALL be checked before a slot is
 asked for.
 
 #### Scenario: The cap holds
@@ -150,8 +163,9 @@ is a new turn of its own session.
 
 ### Requirement: An independent agent runs headless and is a record, not a pane
 An agent added with `--project` SHALL run as a headless harness turn whose
-state UZE keeps in a record: starting, running, waiting, done, ended,
-failed or died. The record SHALL name who started it, the harness, the
+state UZE keeps in a record: starting (until the harness launches), running,
+waiting, done, ended (exited cleanly with no report), failed (the harness
+reported an error) or died (exited with a failure and no report). The record SHALL name who started it, the harness, the
 session, the run and the checkout. No pane SHALL be needed for it to run.
 
 #### Scenario: The maestro's pane is not the worker's
@@ -182,8 +196,10 @@ SHALL be the evidence, kept apart from the stream that was read from it.
 
 ### Requirement: `uze agent work waiting` asks the question the agent is blocked on
 `uze agent work waiting "<reason>"` SHALL move the calling agent to waiting
-with the reason, bounded in bytes, for the agent that started it, and SHALL
-end the turn. It SHALL NOT type into any pane.
+with the reason, bounded in bytes, for the agent that started it. The launch
+tells the agent to stop, and what the turn emits afterwards SHALL NOT move
+the record. A waiting agent SHALL keep its checkout until it is answered or
+ends. The verb SHALL NOT type into any pane.
 
 #### Scenario: A worker is blocked
 - **WHEN** a worker runs `uze agent work waiting "which client version?"`
@@ -192,8 +208,10 @@ end the turn. It SHALL NOT type into any pane.
 ### Requirement: `uze agent team answer` is a new turn of the agent's session
 `uze agent team answer <id> "<text>"` SHALL resume the waiting agent's own
 session with the text as a new turn, under the posture the agent first ran
-with. Only the agent that started it SHALL answer, and SHALL be refused when
-the agent's role sends what it asks to the operator.
+with. Only the agent that started it, or the operator through the client, SHALL
+answer. The maestro SHALL be refused when the agent's role sends what it asks
+to the operator. An answer from outside the client SHALL be refused inside any
+agent UZE launched, which is known by its launch key and not by a pane.
 
 #### Scenario: The maestro answers
 - **WHEN** a maestro answers a worker waiting on it
@@ -204,22 +222,28 @@ the agent's role sends what it asks to the operator.
 - **THEN** it is refused and the agent stays waiting
 
 #### Scenario: The operator answers
-- **WHEN** the operator answers from a shell outside any agent
+- **WHEN** the operator answers in the client
 - **THEN** the agent resumes and the answer is recorded as the operator's
+
+#### Scenario: A worker poses as the operator
+- **WHEN** a process UZE launched tries to answer as the operator
+- **THEN** it is refused
 
 ### Requirement: `uze agent team wait` blocks until something needs the maestro
 `uze agent team wait` SHALL return when every agent the caller started is
-finished, or with `--any` when one finishes or asks, or after a timeout. A
-call SHALL NOT lose an event that happened between two calls.
+finished, or with `--any` when one finishes or asks, or after a timeout that
+defaults to less than the harnesses' tool limits. A call SHALL NOT lose an
+event that happened between two calls.
 
 #### Scenario: A question between two waits
 - **WHEN** a worker asks while the maestro is not waiting, and the maestro then waits with `--any`
 - **THEN** the call returns at once with that question
 
 ### Requirement: What an agent says is data to its reader
-A summary or reason an agent leaves SHALL be bounded and shown as inert
-text: it SHALL never be run, never become a command, and never change the
-record's state. The record, not any agent's account of it, is the truth.
+A summary or reason an agent leaves SHALL be bounded, stripped of control
+characters wherever it is shown, and framed as quoted data wherever it
+enters another agent's context: it SHALL never be run, never become a
+command, and never change the record's state. The record, not any agent's account of it, is the truth.
 
 #### Scenario: A summary that claims success
 - **WHEN** a worker's summary says all tests passed and its record says failed
@@ -237,8 +261,9 @@ SHALL show the events the run reported.
 
 ### Requirement: The client offers the harness's own way to take over
 For a worker that is not running, the client SHALL show the harness's own
-command to reopen its session. UZE SHALL NOT answer a harness's trust or
-permission prompt on the operator's behalf.
+command to reopen its session, and SHALL refuse `team answer` for it while
+it is taken over. UZE SHALL NOT answer a harness's trust or permission prompt
+on the operator's behalf.
 
 #### Scenario: Taking over
 - **WHEN** the operator selects a waiting worker
