@@ -491,7 +491,10 @@ class Screen:
         # header shares its line, and `+ space` there is not the strip's `+`.
         # The bar is its mirror at the screen's foot, where plugins' doors
         # and items stand.
-        pane = (self.sidebar + 1, 9999)
+        # In the focused layout the sidebar is away and the strip starts at
+        # the screen's edge with `»`, the way back.
+        away = self.pane().lstrip().startswith("»")
+        pane = (1 if away else self.sidebar + 1, 9999)
         return {
             "sidebar": (1, self.sidebar),
             "pane": pane,
