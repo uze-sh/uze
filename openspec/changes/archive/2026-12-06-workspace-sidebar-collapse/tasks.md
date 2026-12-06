@@ -37,7 +37,7 @@
 
 - [x] 6.1 `.agents/skills/design-system/SKILL.md`: the bar's rules (always drawn; `≡ uze` in the accent first from the right) and the two layouts
 - [x] 6.2 `docs/architecture/invariants.md`: the way back, the menu never remembered and keyless, the pane sized by what is drawn, the manage door in the bar, each tied to its test
-- [ ] 6.3 A journey scene that enters the focused layout, opens the menu and returns, checked against the saved layout (written; not run here)
+- [x] 6.3 A journey scene that enters the focused layout, opens the menu and returns, checked against the saved layout
 
 ## 7. Verify
 
