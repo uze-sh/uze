@@ -722,6 +722,16 @@ shape when a release moves it).
 
 ---
 
+## Codex's catalog is asked for its descriptions
+
+Codex 0.176 made `features.omit_skill_descriptions` stable and on by
+default: the catalog lists each Skill as a name and a path (measured on
+0.177.4). The contract's Skill markers are written in descriptions, so the
+Lab's Codex config turns the omission off. Delivery is unaffected: the
+same Skills are listed either way. Moving the markers into names instead
+would not observe an update, which changes a Skill's bytes and not its
+name.
+
 ## Prompts the Lab answers
 
 **Context.** Codex's interactive installer asked "Start Codex now?" on

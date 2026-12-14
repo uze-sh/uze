@@ -351,12 +351,12 @@ accepts, which is why the table sums to more than the number of crates.
 | `schemars_derive` | 1.2.3 | MIT |
 | `scopeguard` | 1.2.0 | MIT OR Apache-2.0 |
 | `semver` | 1.0.28 | MIT OR Apache-2.0 |
-| `serde` | 1.0.229 | MIT OR Apache-2.0 |
-| `serde_core` | 1.0.229 | MIT OR Apache-2.0 |
-| `serde_derive` | 1.0.229 | MIT OR Apache-2.0 |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 |
+| `serde_core` | 1.0.230 | MIT OR Apache-2.0 |
+| `serde_derive` | 1.0.230 | MIT OR Apache-2.0 |
 | `serde_derive_internals` | 0.30.0 | MIT OR Apache-2.0 |
 | `serde_ignored` | 0.1.14 | MIT OR Apache-2.0 |
-| `serde_json` | 1.0.154 | MIT OR Apache-2.0 |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 |
 | `serial2` | 0.2.38 | BSD-2-Clause OR Apache-2.0 |
 | `sha2` | 0.11.1 | MIT OR Apache-2.0 |
 | `sharded-slab` | 0.1.7 | MIT |

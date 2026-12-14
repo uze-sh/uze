@@ -74,7 +74,7 @@ jobs:
         with:
           # git-cliff needs the full history plus existing tags.
           fetch-depth: 0
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
         with:
           # Every tool pinned: a job that pushes to this repository runs no
           # binary chosen by whoever published last. cargo-release and
@@ -83,7 +83,7 @@ jobs:
           # pre-release-hook shells out to (see release.toml) — a gate that
           # cannot run is a gate that does not gate.
           tool: cargo-release@1.1.5,git-cliff@2.13.1,cargo-deny@0.20.2,cargo-about@0.9.2,ruff@0.16.4
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -330,7 +330,7 @@ jobs:
           # Build exactly the commit Gate passed for, by its hash.
           ref: ${{ needs.detect.outputs.sha }}
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
@@ -420,7 +420,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
         with:
           # git-cliff pinned to the same version `propose` uses: both render
           # the same commits, and a reader comparing the changelog against the
