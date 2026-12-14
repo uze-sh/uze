@@ -66,6 +66,10 @@ cp /app/fixtures/auth.json /work/home/.codex/auth.json
 # before `uze install`, which keeps it, since a top-level key must precede
 # the tables UZE adds.
 printf 'sandbox_mode = "danger-full-access"\n' > /work/home/.codex/config.toml
+# decision: the catalog keeps its descriptions. Codex 0.176 omits them by
+# default, and the Lab's Skill markers are written there: without them a
+# delivered Skill reads as absent and a removed one as gone on no evidence.
+printf 'features.omit_skill_descriptions = false\n' >> /work/home/.codex/config.toml
 {materialize_marketplace(cfg)}
 uze market add /work/market >/dev/null 2>&1
 for p in {plugins}; do uze add $p@uze-lab -m >/dev/null 2>&1; done
