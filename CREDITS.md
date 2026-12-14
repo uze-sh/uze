@@ -138,7 +138,7 @@ accepts, which is why the table sums to more than the number of crates.
 
 | Licence | Crates |
 | --- | --- |
-| Apache License 2.0 (`Apache-2.0`) | 221 |
+| Apache License 2.0 (`Apache-2.0`) | 223 |
 | MIT License (`MIT`) | 83 |
 | Unicode License v3 (`Unicode-3.0`) | 20 |
 | Creative Commons Zero v1.0 Universal (`CC0-1.0`) | 1 |
@@ -156,7 +156,7 @@ accepts, which is why the table sums to more than the number of crates.
 | `alacritty_terminal` | 0.26.0 | Apache-2.0 |
 | `allocator-api2` | 0.2.21 | MIT OR Apache-2.0 |
 | `anstream` | 1.0.0 | MIT OR Apache-2.0 |
-| `anstyle` | 1.0.14 | MIT OR Apache-2.0 |
+| `anstyle` | 1.0.15 | MIT OR Apache-2.0 |
 | `anstyle-parse` | 1.0.0 | MIT OR Apache-2.0 |
 | `anstyle-query` | 1.1.5 | MIT OR Apache-2.0 |
 | `anstyle-wincon` | 3.0.11 | MIT OR Apache-2.0 |
@@ -261,7 +261,7 @@ accepts, which is why the table sums to more than the number of crates.
 | `ident_case` | 1.0.1 | MIT OR Apache-2.0 |
 | `idna` | 1.1.0 | MIT OR Apache-2.0 |
 | `idna_adapter` | 1.2.2 | Apache-2.0 OR MIT |
-| `image-webp` | 0.2.4 | MIT OR Apache-2.0 |
+| `image-webp` | 0.2.5 | MIT OR Apache-2.0 |
 | `indexmap` | 2.14.2 | Apache-2.0 OR MIT |
 | `indicatif` | 0.18.6 | MIT |
 | `indoc` | 2.0.7 | MIT OR Apache-2.0 |
@@ -338,7 +338,7 @@ accepts, which is why the table sums to more than the number of crates.
 | `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 |
 | `rhai` | 1.27.0 | MIT OR Apache-2.0 |
 | `rhai_codegen` | 3.3.0 | MIT OR Apache-2.0 |
-| `rmcp` | 3.12.0 | Apache-2.0 |
+| `rmcp` | 3.12.1 | Apache-2.0 |
 | `rmcp-macros` | 3.12.1 | Apache-2.0 |
 | `rustc-hash` | 2.1.3 | Apache-2.0 OR MIT |
 | `rustc_version` | 0.4.1 | MIT OR Apache-2.0 |
@@ -358,7 +358,7 @@ accepts, which is why the table sums to more than the number of crates.
 | `serde_ignored` | 0.1.14 | MIT OR Apache-2.0 |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 |
 | `serial2` | 0.2.38 | BSD-2-Clause OR Apache-2.0 |
-| `sha2` | 0.11.1 | MIT OR Apache-2.0 |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 |
 | `sharded-slab` | 0.1.7 | MIT |
 | `shared_library` | 0.1.9 | Apache-2.0 OR MIT |
 | `shell-words` | 1.1.1 | MIT OR Apache-2.0 |
@@ -439,8 +439,10 @@ accepts, which is why the table sums to more than the number of crates.
 | `winapi-util` | 0.1.11 | Unlicense OR MIT |
 | `winapi-x86_64-pc-windows-gnu` | 0.4.0 | MIT OR Apache-2.0 |
 | `windows-link` | 0.2.1 | MIT OR Apache-2.0 |
+| `windows-link` | 0.101.0 | MIT OR Apache-2.0 |
 | `windows-sys` | 0.59.0 | MIT OR Apache-2.0 |
 | `windows-sys` | 0.61.2 | MIT OR Apache-2.0 |
+| `windows-sys` | 0.101.0 | MIT OR Apache-2.0 |
 | `windows-targets` | 0.52.6 | MIT OR Apache-2.0 |
 | `windows_aarch64_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |
 | `windows_aarch64_msvc` | 0.52.6 | MIT OR Apache-2.0 |
