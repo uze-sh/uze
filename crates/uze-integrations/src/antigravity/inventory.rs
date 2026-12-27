@@ -103,9 +103,9 @@ impl Locations<'_> {
 }
 
 /// What one plugin agy staged brings. Its skills and agents are known to
-/// agy by the plugin's namespace (`code:polish`), and the agents uze wrote
-/// spell that namespace with `_` (`code_reviewer`), which is read back as
-/// the `:` every other harness shows.
+/// agy by the plugin's namespace (`code:polish`). An agent's file is named
+/// by its label as the file system holds it, so the character after the
+/// namespace is whatever stood for the `:` there, and is read back as `:`.
 fn plugin_resources(plugin: &Path) -> Vec<FoundResource> {
     let name = file_name(plugin);
     let removal = format!("agy plugin uninstall {name}");
@@ -129,8 +129,8 @@ fn plugin_resources(plugin: &Path) -> Vec<FoundResource> {
     }
     for file in plugin_agent_files(plugin) {
         let stem = file_stem(&file);
-        let agent = match stem.strip_prefix(&format!("{name}_")) {
-            Some(rest) => format!("{name}:{rest}"),
+        let agent = match bare_agent_name(&stem, &name) {
+            Some(bare) => format!("{name}:{bare}"),
             None => format!("{name}:{stem}"),
         };
         found.push(belongs(FoundResource::new(
@@ -146,6 +146,15 @@ fn plugin_resources(plugin: &Path) -> Vec<FoundResource> {
         found.push(belongs(hook));
     }
     found
+}
+
+/// The agent's own name in a file stem that leads with its plugin's
+/// namespace and one separator.
+fn bare_agent_name<'a>(stem: &'a str, namespace: &str) -> Option<&'a str> {
+    let mut rest = stem.strip_prefix(namespace)?.chars();
+    let separator = rest.next()?;
+    let bare = rest.as_str();
+    (!separator.is_alphanumeric() && !bare.is_empty()).then_some(bare)
 }
 
 /// A plugin's agents: the directories its `agents.json` declares, and
