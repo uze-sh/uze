@@ -1,7 +1,7 @@
 {
  "harness": "claude",
- "harness_version": "2.1.314 (Claude Code)",
- "recorded_at": "2026-10-30",
+ "harness_version": "2.1.358 (Claude Code)",
+ "recorded_at": "2026-12-27",
  "tools": {
   "Agent": [
    "description",
@@ -13,28 +13,47 @@
    "subagent_type"
   ],
   "Artifact": [
+   "acknowledge_duplicate",
    "action",
    "as_level",
+   "asked_in",
+   "auto_open",
    "capabilities",
    "collection",
    "contract",
+   "cursor",
    "data",
    "db_op",
    "description",
+   "design_systems",
    "doc_id",
    "edits",
    "favicon",
    "file_path",
+   "files",
    "force",
    "icon",
+   "intent",
    "label",
    "limit",
    "out_dir",
+   "overwrite_unread",
+   "page",
+   "page_token",
+   "path",
+   "paths",
    "pin",
    "prompt",
    "query",
+   "root",
    "scope",
+   "search",
+   "text",
+   "thread_id",
    "title",
+   "type",
+   "type_query",
+   "type_url",
    "url",
    "writes"
   ],
@@ -77,6 +96,7 @@
   ],
   "ListAgents": [
    "channel",
+   "cursor",
    "q"
   ],
   "Monitor": [
@@ -106,9 +126,6 @@
   "Skill": [
    "args",
    "skill"
-  ],
-  "SubagentHandback": [
-   "message"
   ],
   "ToolSearch": [
    "max_results",

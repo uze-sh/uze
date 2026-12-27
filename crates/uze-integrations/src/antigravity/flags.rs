@@ -1,7 +1,7 @@
 //! The flags an Antigravity CLI launch takes, as offered to an operator's
 //! overrides. This integration manages no variable of its own.
 //!
-//! Described from `help.txt`, the `--help` of agy 1.5.18; every flag it
+//! Described from `help.txt`, the `--help` of agy 1.6.4; every flag it
 //! defines is catalogued or left out for a reason the tests name, and only
 //! flags that act in print mode alone are left out.
 
@@ -15,6 +15,7 @@ use super::session::{FIRST_TURN_FLAG, RESUME_FLAG};
 
 const CONTINUITY: &str = "uze continues this agent's conversation itself";
 const INTERACTIVE: &str = "a workspace agent is interactive";
+const IN_ITS_PANE: &str = "a workspace agent runs in its pane's terminal";
 const ON_THIS_MACHINE: &str = "uze finds the agent's conversation among this machine's sessions";
 
 /// Read as Go's `flag` package reads agy's command line ("Usage of agy:").
@@ -29,7 +30,7 @@ const FLAGS: &[FlagSpec] = &[
     ),
     FlagSpec::new(
         &["--effort"],
-        FlagValue::OneOf(&["low", "medium", "high", "xhigh", "max"]),
+        FlagValue::OneOf(&["none", "low", "medium", "high", "xhigh", "max"]),
         "reasoning effort for the session",
         Operator,
     ),
@@ -87,6 +88,30 @@ const FLAGS: &[FlagSpec] = &[
         FlagValue::None,
         "a remote connection for the session on startup",
         Operator,
+    ),
+    FlagSpec::new(
+        &["--server"],
+        FlagValue::None,
+        "a running shared CLI server, or no session",
+        Operator,
+    ),
+    FlagSpec::new(
+        &["--no-server"],
+        FlagValue::None,
+        "an embedded language server, never the shared one",
+        Operator,
+    ),
+    FlagSpec::new(
+        &["--hub"],
+        FlagValue::None,
+        "the web UI on a local port, in place of the terminal UI",
+        Uze(IN_ITS_PANE),
+    ),
+    FlagSpec::new(
+        &["--hub-port"],
+        FlagValue::Free("port"),
+        "port for the web UI",
+        Uze(IN_ITS_PANE),
     ),
     FlagSpec::new(
         &["--remote-agent"],
