@@ -11,22 +11,6 @@ pub(in crate::ui::orchestrator) fn agent_activity_frame(tick: usize) -> String {
     theme::frame(Symbol::StatusWorking, tick)
 }
 
-#[cfg(test)]
-mod activity_frame_tests {
-    use super::*;
-
-    #[test]
-    fn a_working_agent_changes_frame_on_every_tick() {
-        for tick in 0..100 {
-            assert_ne!(
-                agent_activity_frame(tick),
-                agent_activity_frame(tick + 1),
-                "tick {tick} rests on its frame"
-            );
-        }
-    }
-}
-
 /// The horizontal tab strip above the pane: the *selected space's* shell
 /// tabs only — agent tabs live exclusively in the sidebar now (see
 /// [`render_sidebar`]), so a tab [`agent_identity_for_tab`] recognizes
@@ -1046,5 +1030,21 @@ fn held_back(token: Token) -> Token {
         Token::StateDanger => Token::StateDangerMuted,
         Token::StateWarning => Token::StateWarningMuted,
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod activity_frame_tests {
+    use super::*;
+
+    #[test]
+    fn a_working_agent_changes_frame_on_every_tick() {
+        for tick in 0..100 {
+            assert_ne!(
+                agent_activity_frame(tick),
+                agent_activity_frame(tick + 1),
+                "tick {tick} rests on its frame"
+            );
+        }
     }
 }
