@@ -81,7 +81,7 @@
       ],
       "fields": {},
       "call": {
-        "TypeName": "flow_auditor",
+        "TypeName": "flow:auditor",
         "Role": "Lab",
         "Prompt": "lab subagent"
       }

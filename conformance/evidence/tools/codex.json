@@ -1,7 +1,7 @@
 {
  "harness": "codex",
- "harness_version": "codex-cli 0.166.0",
- "recorded_at": "2026-10-30",
+ "harness_version": "codex-cli 0.180.0",
+ "recorded_at": "2026-12-27",
  "tools": {
   "clock.sleep": [
    "duration_ms"
@@ -32,11 +32,12 @@
    "timeout_ms"
   ],
   "functions.exec": [],
-  "functions.request_user_input": [
-   "questions"
-  ],
+  "functions.list_agent_models": [],
   "functions.request_user_input_async": [
    "questions"
+  ],
+  "functions.send_message_to_user_async": [
+   "message"
   ],
   "functions.wait": [
    "cell_id",

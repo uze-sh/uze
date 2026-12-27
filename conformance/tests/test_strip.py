@@ -57,6 +57,17 @@ class SquashTest(unittest.TestCase):
         self.assertEqual(ansi_strip(raw), "Yes,Itrustthisfolder")
         self.assertIn(squash("Yes, I trust this folder"), squash(ansi_strip(raw)))
 
+    def test_the_trust_answer_matches_either_wording(self):
+        """2.1.353 asks "Trust this repository?" in a git checkout and
+        "Trust this folder?" elsewhere; the driver answers both."""
+        from harnesses.claude.scenarios import TRUST_ANSWER
+
+        for raw in (
+            "Yes,\x1b[1CI\x1b[1Ctrust\x1b[1Cthis\x1b[1Cfolder",
+            "Yes,\x1b[1CI\x1b[1Ctrust\x1b[1Cthis\x1b[1Crepository",
+        ):
+            self.assertIn(squash(TRUST_ANSWER), squash(ansi_strip(raw)))
+
     def test_squash_drops_newlines_and_runs_of_spaces(self):
         self.assertEqual(squash("  No,\n exit  "), "No,exit")
 

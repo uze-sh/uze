@@ -553,21 +553,14 @@ impl IntegrationPort for AntigravityIntegration {
     /// candidate — never a bare alias, never collision-dependent naming
     /// (ADR-026). `agy plugin validate` accepts `:` in skill names
     /// (verified against 1.1.19). MCP stays on the default fully-qualified
-    /// policy — capability naming policies are never mixed. An agent's
-    /// label swaps `:` for `_` (`flow_auditor`): 1.4.4 tags every request
-    /// of a subagent with `subagent_type=<name>` and refuses to start one
-    /// whose name holds a colon (google-antigravity/antigravity-cli#1308).
+    /// policy — capability naming policies are never mixed. An agent
+    /// keeps the same label: a subagent whose name holds a colon starts
+    /// again since 1.4.8 (google-antigravity/antigravity-cli#1308,
+    /// measured on 1.6.4).
     fn exposure_name_candidates(&self, resource: &Resource) -> Vec<String> {
         if resource.capability.kind.is_invoked_by_label() {
             let active_name = active_plugin_name(&self.uze_home, resource);
-            let candidates = qualified_exposure_name_candidates(resource, &active_name);
-            if resource.capability.kind == CapabilityKind::Agent {
-                return candidates
-                    .iter()
-                    .map(|label| subagent_name(label))
-                    .collect();
-            }
-            return candidates;
+            return qualified_exposure_name_candidates(resource, &active_name);
         }
         default_exposure_name_candidates(resource)
     }
@@ -888,12 +881,6 @@ const ANTIGRAVITY_AGENT_DIALECT: AgentDialect = AgentDialect {
     carries_unknown: true,
 };
 
-/// The name Antigravity can start a subagent by: its label with `_` where
-/// UZE writes `:`.
-fn subagent_name(label: &str) -> String {
-    label.replace(':', "_")
-}
-
 impl AntigravityIntegration {
     fn agent_exposure_plan(&self, resource: &Resource) -> ExposurePlan {
         let not_carried = AgentDocument::parse(&resource.capability.payload)
@@ -904,14 +891,7 @@ impl AntigravityIntegration {
             .clone()
             .or_else(|| self.exposure_name_candidates(resource).into_iter().next())
             .unwrap_or_else(|| resource.name());
-        // A receipt written before 1.4.4 keeps its file under the colon
-        // label; only the name Antigravity starts it by has to change.
-        let content = markdown_agent(
-            &subagent_name(&label),
-            resource,
-            &ANTIGRAVITY_AGENT,
-            &self.harness_keys(),
-        );
+        let content = markdown_agent(&label, resource, &ANTIGRAVITY_AGENT, &self.harness_keys());
         let route = projection_route(
             "Antigravity CLI natively discovers Markdown custom agents from its global agents directory and names each by its frontmatter `name`, and offers them to the agent a person starts on through `invoke_subagent`; UZE writes the definition there under the agent's label, receipt-owned by its content.",
             &not_carried,
@@ -1179,7 +1159,7 @@ mod port_tests {
             "{path:?}"
         );
         let written = fs::read_to_string(&path).unwrap();
-        assert!(written.contains("name: flow_auditor"), "{written}");
+        assert!(written.contains("name: flow:auditor"), "{written}");
     }
 
     /// `agy mcp add` writes the server into `mcp_config.json`; one already
