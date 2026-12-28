@@ -546,52 +546,6 @@ pub(crate) fn tokens(count: u32) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_figure_is_always_an_estimate() {
-        assert_eq!(tokens(140), "~140");
-        assert_eq!(tokens(1000), "~1k");
-        assert_eq!(tokens(4620), "~4.6k");
-    }
-
-    #[test]
-    fn nothing_is_collected_before_the_screen_settles_or_while_one_stands() {
-        let mut screen = MachineScreen::default();
-        let start = Instant::now();
-        assert!(screen.wanted(start, false).is_none(), "just arrived");
-        assert!(screen.wanted(start + SETTLE, false).is_some(), "settled");
-        assert!(
-            screen.wanted(start + SETTLE * 2, false).is_none(),
-            "one is in flight"
-        );
-        let id = screen.collecting.unwrap();
-        assert!(screen.absorb(id, None, Some(SystemTime::now()), true));
-        assert!(
-            screen.wanted(start + SETTLE * 3, false).is_none(),
-            "the last one still stands"
-        );
-        assert!(
-            screen.wanted(start + SETTLE * 3, true).is_some(),
-            "f5 asks again"
-        );
-    }
-
-    #[test]
-    fn leaving_cancels_and_a_late_answer_is_dropped() {
-        let mut screen = MachineScreen::default();
-        let start = Instant::now();
-        screen.wanted(start, false);
-        let (id, cancel, _) = screen.wanted(start + SETTLE, false).unwrap();
-        screen.leave();
-        assert!(cancel.0.load(Ordering::Relaxed));
-        assert!(!screen.absorb(id, Some(MachineOverview::default()), None, true));
-        assert!(screen.overview.is_none());
-    }
-}
-
 // --- Gestures -----------------------------------------------------------
 
 use super::model::{Focus, Overlay, Route, TuiModel};
@@ -810,5 +764,51 @@ impl MachineScreen {
             .resources
             .iter()
             .position(|candidate| candidate.id == resource.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_figure_is_always_an_estimate() {
+        assert_eq!(tokens(140), "~140");
+        assert_eq!(tokens(1000), "~1k");
+        assert_eq!(tokens(4620), "~4.6k");
+    }
+
+    #[test]
+    fn nothing_is_collected_before_the_screen_settles_or_while_one_stands() {
+        let mut screen = MachineScreen::default();
+        let start = Instant::now();
+        assert!(screen.wanted(start, false).is_none(), "just arrived");
+        assert!(screen.wanted(start + SETTLE, false).is_some(), "settled");
+        assert!(
+            screen.wanted(start + SETTLE * 2, false).is_none(),
+            "one is in flight"
+        );
+        let id = screen.collecting.unwrap();
+        assert!(screen.absorb(id, None, Some(SystemTime::now()), true));
+        assert!(
+            screen.wanted(start + SETTLE * 3, false).is_none(),
+            "the last one still stands"
+        );
+        assert!(
+            screen.wanted(start + SETTLE * 3, true).is_some(),
+            "f5 asks again"
+        );
+    }
+
+    #[test]
+    fn leaving_cancels_and_a_late_answer_is_dropped() {
+        let mut screen = MachineScreen::default();
+        let start = Instant::now();
+        screen.wanted(start, false);
+        let (id, cancel, _) = screen.wanted(start + SETTLE, false).unwrap();
+        screen.leave();
+        assert!(cancel.0.load(Ordering::Relaxed));
+        assert!(!screen.absorb(id, Some(MachineOverview::default()), None, true));
+        assert!(screen.overview.is_none());
     }
 }

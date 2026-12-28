@@ -9,7 +9,8 @@
       "measurement": "the model-only Skill is listed in the person's skill catalog",
       "versions": [
         "codex-cli 0.160.1",
-        "codex-cli 0.166.0"
+        "codex-cli 0.166.0",
+        "codex-cli 0.180.0"
       ],
       "observed_at": "2026-10-05"
     },
@@ -21,7 +22,8 @@
       "measurement": "typing `$flow:analyze` put the model-only Skill's body in the model request",
       "versions": [
         "codex-cli 0.160.1",
-        "codex-cli 0.166.0"
+        "codex-cli 0.166.0",
+        "codex-cli 0.180.0"
       ],
       "observed_at": "2026-10-05"
     },
@@ -34,7 +36,8 @@
       "versions": [
         "opencode v2.0.23",
         "opencode v2.0.24",
-        "opencode v2.2.5"
+        "opencode v2.2.5",
+        "opencode v2.6.7"
       ],
       "observed_at": "2026-10-05"
     },
@@ -47,7 +50,8 @@
       "versions": [
         "opencode v2.0.23",
         "opencode v2.0.24",
-        "opencode v2.2.5"
+        "opencode v2.2.5",
+        "opencode v2.6.7"
       ],
       "observed_at": "2026-10-05"
     },
@@ -63,7 +67,8 @@
         "1.4.4",
         "1.4.8",
         "1.4.12",
-        "1.5.0"
+        "1.5.0",
+        "1.6.4"
       ],
       "observed_at": "2026-10-05"
     },
@@ -76,7 +81,8 @@
       "versions": [
         "2.1.290 (Claude Code)",
         "2.1.314 (Claude Code)",
-        "2.1.326 (Claude Code)"
+        "2.1.326 (Claude Code)",
+        "2.1.358 (Claude Code)"
       ],
       "observed_at": "2026-10-05"
     },
@@ -89,7 +95,8 @@
       "versions": [
         "2.1.290 (Claude Code)",
         "2.1.314 (Claude Code)",
-        "2.1.326 (Claude Code)"
+        "2.1.326 (Claude Code)",
+        "2.1.358 (Claude Code)"
       ],
       "observed_at": "2026-10-05"
     },
@@ -101,7 +108,8 @@
       "measurement": "the census saw the call reach hooks as `apply_patch` with `{\"command\"}` alone, and no group ran with the alias",
       "versions": [
         "codex-cli 0.160.1",
-        "codex-cli 0.166.0"
+        "codex-cli 0.166.0",
+        "codex-cli 0.180.0"
       ],
       "observed_at": "2026-10-06"
     },
@@ -113,7 +121,8 @@
       "measurement": "the census saw the call reach hooks as `apply_patch` with `{\"command\"}` alone, and no group ran with the alias",
       "versions": [
         "codex-cli 0.160.1",
-        "codex-cli 0.166.0"
+        "codex-cli 0.166.0",
+        "codex-cli 0.180.0"
       ],
       "observed_at": "2026-10-06"
     },
@@ -126,7 +135,8 @@
       "versions": [
         "2.1.290 (Claude Code)",
         "2.1.314 (Claude Code)",
-        "2.1.326 (Claude Code)"
+        "2.1.326 (Claude Code)",
+        "2.1.358 (Claude Code)"
       ],
       "observed_at": "2026-10-06"
     },
@@ -138,7 +148,8 @@
       "measurement": "the transform group ran on the `Monitor` command as `shell`, and the command ran as the model asked (`from-carrier`), not rewritten",
       "versions": [
         "2.1.314 (Claude Code)",
-        "2.1.326 (Claude Code)"
+        "2.1.326 (Claude Code)",
+        "2.1.358 (Claude Code)"
       ],
       "observed_at": "2026-10-30"
     },
@@ -150,7 +161,8 @@
       "measurement": "the prompt OpenCode showed for the asked call did not carry the handler's reason",
       "versions": [
         "opencode v2.0.24",
-        "opencode v2.2.5"
+        "opencode v2.2.5",
+        "opencode v2.6.7"
       ],
       "observed_at": "2026-10-06"
     },
@@ -162,7 +174,8 @@
       "measurement": "with the delivered wrapper deleted, the denied shell call ran",
       "versions": [
         "codex-cli 0.162.1",
-        "codex-cli 0.166.0"
+        "codex-cli 0.166.0",
+        "codex-cli 0.180.0"
       ],
       "observed_at": "2026-10-14"
     },
@@ -177,7 +190,8 @@
         "1.4.4",
         "1.4.8",
         "1.4.12",
-        "1.5.0"
+        "1.5.0",
+        "1.6.4"
       ],
       "observed_at": "2026-10-19"
     },
@@ -188,7 +202,8 @@
       "reason": "Antigravity 1.5.25 changed user and workspace `PreToolUse` hooks to fail open on execution errors (missing binaries, timeouts, invalid JSON); only a hook that exits 0 with a deny decision blocks the call, so a handler that never runs lets it through",
       "measurement": "with the delivered wrapper deleted, the denied shell call ran",
       "versions": [
-        "1.5.25"
+        "1.5.25",
+        "1.6.4"
       ],
       "observed_at": "2026-12-05"
     },
@@ -203,7 +218,8 @@
         "1.4.4",
         "1.4.8",
         "1.4.12",
-        "1.5.0"
+        "1.5.0",
+        "1.6.4"
       ],
       "observed_at": "2026-10-20"
     },
@@ -216,7 +232,8 @@
       "versions": [
         "1.4.8",
         "1.4.12",
-        "1.5.0"
+        "1.5.0",
+        "1.6.4"
       ],
       "observed_at": "2026-10-27"
     },
@@ -229,7 +246,8 @@
       "versions": [
         "1.4.8",
         "1.4.12",
-        "1.5.0"
+        "1.5.0",
+        "1.6.4"
       ],
       "observed_at": "2026-10-27"
     },
@@ -242,7 +260,8 @@
       "versions": [
         "1.4.8",
         "1.4.12",
-        "1.5.0"
+        "1.5.0",
+        "1.6.4"
       ],
       "observed_at": "2026-10-27"
     },
@@ -255,7 +274,8 @@
       "versions": [
         "1.4.8",
         "1.4.12",
-        "1.5.0"
+        "1.5.0",
+        "1.6.4"
       ],
       "observed_at": "2026-10-27"
     },
@@ -268,7 +288,8 @@
       "versions": [
         "1.4.8",
         "1.4.12",
-        "1.5.0"
+        "1.5.0",
+        "1.6.4"
       ],
       "observed_at": "2026-10-27"
     },
@@ -280,7 +301,8 @@
       "measurement": "the shell calls naming a directory (`Cwd`) reached no hook and left no trace of having run",
       "versions": [
         "1.4.12",
-        "1.5.0"
+        "1.5.0",
+        "1.6.4"
       ],
       "observed_at": "2026-10-31"
     },
@@ -292,7 +314,8 @@
       "measurement": "after `cd <dir>` the post-tool HOOK_WORKDIR named the directory the shell was left in, not the one the command started in",
       "versions": [
         "2.1.314 (Claude Code)",
-        "2.1.326 (Claude Code)"
+        "2.1.326 (Claude Code)",
+        "2.1.358 (Claude Code)"
       ],
       "observed_at": "2026-10-31"
     }

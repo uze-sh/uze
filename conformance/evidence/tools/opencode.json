@@ -1,7 +1,7 @@
 {
  "harness": "opencode",
- "harness_version": "opencode v2.2.5",
- "recorded_at": "2026-10-30",
+ "harness_version": "opencode v2.6.7",
+ "recorded_at": "2026-12-27",
  "tools": {
   "edit": [
    "newString",
@@ -45,7 +45,6 @@
   ],
   "subagent": [
    "agent",
-   "background",
    "description",
    "model",
    "prompt",

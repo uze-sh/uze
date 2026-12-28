@@ -75,6 +75,11 @@ def claude_container(cfg, prov_ip, final_cmd, plugins="flow mcp-plugin", tty=Tru
 #: projection, so it asks twice.
 ADDED_DIRECTORY = "Adding a new directory"
 
+#: What the launch trust question's "yes" starts with: "Yes, I trust this
+#: folder", and in a git checkout "Yes, I trust this repository", asked of
+#: the repository a linked worktree belongs to (2.1.353).
+TRUST_ANSWER = "Yes, I trust this"
+
 
 def added_directory_pending(plain):
     """Whether the latest screen is an `--add-dir` trust question nobody
@@ -120,7 +125,7 @@ def drive_onboarding(child):
         ADDED_DIRECTORY,
         "Welcome to Claude Code",
         "Security guide",
-        "Yes, I trust this folder",
+        TRUST_ANSWER,
         "Detected a custom API key",
         "theme",
         "Security notes",
@@ -164,7 +169,7 @@ def drive_onboarding(child):
                 child.send("\x1b[B")
                 time.sleep(0.3)
             child.send("\r")
-        elif "Yes,Itrustthisfolder" in j and "No,exit" in j:
+        elif common.squash(TRUST_ANSWER) in j and "No,exit" in j:
             # 2.1.250: keep "Yes" selected (down from "No, exit") before
             # confirming, and re-confirm if the guide stays up.
             if "❯No,exit" in j:

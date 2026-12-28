@@ -123,8 +123,11 @@ fn a_plugins_skills_and_agents_carry_its_namespace_and_its_claim() {
     );
     gemini.write("config/plugins/code/skills/polish/SKILL.md", SKILL);
     gemini.write(
-        "config/plugins/code/agents/code_reviewer.md",
-        "---\nname: code_reviewer\ndescription: Reviews.\n---\n",
+        &format!(
+            "config/plugins/code/agents/{}",
+            uze_core::path::file_name_for("code:reviewer.md")
+        ),
+        "---\nname: code:reviewer\ndescription: Reviews.\n---\n",
     );
     let found = gemini.found();
     let claim = Some(Claim::Owned {

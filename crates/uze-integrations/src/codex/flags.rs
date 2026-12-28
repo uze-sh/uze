@@ -2,7 +2,7 @@
 //! and the variables this integration reads.
 //!
 //! Described from `help.txt` and `resume-help.txt`, the `--help` of
-//! codex-cli 0.174.0 and of its `resume`: overrides follow `resume <id>` on
+//! codex-cli 0.180.0 and of its `resume`: overrides follow `resume <id>` on
 //! a resumed launch, so every flag here must be one `codex resume` takes
 //! too. Codex has no session flag to own: resuming is a subcommand, and the
 //! check refuses a positional. What UZE composes travels as `-c` keys,
@@ -17,8 +17,8 @@ use uze_core::flag_catalog::{
     FlagSpec, FlagValue,
 };
 
-/// `--enable <feature>` and `--disable <feature>` are, as `--help` says,
-/// `-c features.<feature>=true|false`.
+/// `--enable <feature>` and `--disable <feature>` are
+/// `-c features.<feature>=true|false`, as `--help` said until 0.180.0.
 const FEATURES: &str = "features";
 
 const IN_ITS_CHECKOUT: &str =
@@ -32,7 +32,7 @@ const FLAGS: &[FlagSpec] = &[
     FlagSpec::new(
         &["--config", "-c"],
         FlagValue::Free("key=value"),
-        "a config.toml value for this launch",
+        "a legacy config.toml key for this launch (deprecated)",
         Keyed {
             owned: &["agents", "hooks.SessionStart", "hooks.state"],
             conditional: &["notify", "features.memories"],
@@ -210,10 +210,27 @@ mod tests {
         assert_catalog_covers_help(&CATALOG, LEFT_OUT, include_str!("help.txt"));
     }
 
+    /// What `codex resume` parses only to refuse, and leaves out of its
+    /// `--help` (0.180.0).
+    const REFUSED_BY_RESUME: &[&str] = &["--worktree"];
+
     /// A resumed launch is `codex resume <id> <overrides>`, so a flag only
-    /// the fresh launch takes would break every resume.
+    /// the fresh launch takes would break every resume, unless UZE refuses
+    /// it before any launch.
     #[test]
-    fn every_catalogued_spelling_is_taken_by_resume() {
-        assert_catalog_in_help(&CATALOG, include_str!("resume-help.txt"));
+    fn every_spelling_an_override_may_carry_is_taken_by_resume() {
+        let (refused, taken): (Vec<FlagSpec>, Vec<FlagSpec>) = CATALOG
+            .iter()
+            .copied()
+            .partition(|flag| REFUSED_BY_RESUME.contains(&flag.name()));
+        assert_eq!(refused.len(), REFUSED_BY_RESUME.len());
+        for flag in &refused {
+            assert!(
+                matches!(flag.owner, Uze(_)),
+                "{} reaches a resume that refuses it",
+                flag.name()
+            );
+        }
+        assert_catalog_in_help(&taken, include_str!("resume-help.txt"));
     }
 }

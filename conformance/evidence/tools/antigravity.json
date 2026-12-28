@@ -1,7 +1,7 @@
 {
  "harness": "antigravity",
- "harness_version": "1.5.0",
- "recorded_at": "2026-11-04",
+ "harness_version": "1.6.4",
+ "recorded_at": "2026-12-27",
  "tools": {
   "ask_question": [
    "questions"
@@ -21,6 +21,7 @@
   ],
   "edit_file": [
    "ArtifactMetadata",
+   "Edits",
    "Path",
    "Replacement",
    "Target"
@@ -51,10 +52,15 @@
    "TaskId"
   ],
   "read_file": [
+   "AudioOptions",
    "ByteOffset",
+   "DocumentOptions",
    "EndLine",
+   "ImageOptions",
    "Path",
-   "StartLine"
+   "SpreadsheetOptions",
+   "StartLine",
+   "VideoOptions"
   ],
   "read_resource": [
    "ServerName",
@@ -63,8 +69,17 @@
   "run_command": [
    "CommandLine",
    "IsDaemon",
+   "NotificationTimeoutSeconds",
    "WaitMsBeforeAsync",
    "toolSummary"
+  ],
+  "run_workflow": [
+   "Args",
+   "Cwd",
+   "Description",
+   "Script",
+   "ScriptPath",
+   "WaitMsBeforeAsync"
   ],
   "schedule": [
    "CronExpression",
@@ -83,11 +98,20 @@
    "Message",
    "Recipient"
   ],
-  "view_file": [
-   "AbsolutePath",
-   "ContentOffset",
-   "EndLine",
-   "StartLine"
+  "swarm": [
+   "action",
+   "all",
+   "brief",
+   "fork",
+   "model",
+   "n",
+   "name",
+   "tasks",
+   "title",
+   "workspace"
+  ],
+  "update_steps": [
+   "steps"
   ],
   "write_file": [
    "Append",
