@@ -210,7 +210,7 @@ pub(crate) fn print_root_help() {
     println!(
         "{} {}",
         progress::title("uze"),
-        progress::label(env!("CARGO_PKG_VERSION"))
+        progress::label(uze::version::displayed())
     );
     println!("{}", progress::label(env!("CARGO_PKG_DESCRIPTION")));
     println!();

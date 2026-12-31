@@ -528,7 +528,7 @@ pub fn change_report(verb: &str, lines: &str, outcome: &str) -> String {
     let header = format!(
         "{} {}\n",
         title(format!("uze {verb}")),
-        label(format!("v{}", env!("CARGO_PKG_VERSION")))
+        label(format!("v{}", uze::version::displayed()))
     );
     if lines.is_empty() {
         format!("{header}\n{outcome}{took}\n")

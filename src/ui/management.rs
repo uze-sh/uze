@@ -556,7 +556,7 @@ fn render_footer(
         Token::TextDim
     };
     let version = Line::from(Span::styled(
-        format!("v{}", crate::self_update::running()),
+        format!("v{}", crate::version::displayed()),
         theme::fg(tone),
     ));
     let mut trailers = vec![(version, Hit::RunningReleaseNotes)];

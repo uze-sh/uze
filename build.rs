@@ -1,3 +1,7 @@
+//! Two things only a build can settle: the label a build that is not a
+//! release carries (`UZE_BUILD_LABEL`, read back by `src/version.rs`), and
+//! the application manifest on Windows.
+//!
 //! Embeds `src/uze.manifest` in every binary of this package on Windows:
 //! paths past the Win32 limit, where the system allows them, and UTF-8 as
 //! the code page of every byte string an API or a child process is handed.
@@ -10,8 +14,13 @@
 use std::{env, fs, path::PathBuf};
 
 const MANIFEST: &str = "src/uze.manifest";
+const BUILD_LABEL: &str = "UZE_BUILD_LABEL";
+const LONGEST_BUILD_LABEL: usize = 40;
 
 fn main() {
+    println!("cargo:rerun-if-env-changed={BUILD_LABEL}");
+    println!("cargo:rustc-env={BUILD_LABEL}={}", build_label());
+
     println!("cargo:rerun-if-changed={MANIFEST}");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -20,6 +29,23 @@ fn main() {
     let resources = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR")).join("manifest.res");
     fs::write(&resources, compiled_manifest(&manifest)).expect("the compiled manifest");
     println!("cargo:rustc-link-arg-bins={}", resources.display());
+}
+
+/// The label given to this build, empty when there is none. It is printed
+/// to a terminal, so anything but short plain text is refused.
+fn build_label() -> String {
+    let label = match env::var(BUILD_LABEL) {
+        Ok(label) => label,
+        Err(env::VarError::NotPresent) => return String::new(),
+        Err(error) => panic!("{BUILD_LABEL}: {error}"),
+    };
+    let plain = |c: char| c.is_ascii_alphanumeric() || " .-_".contains(c);
+    assert!(
+        label.len() <= LONGEST_BUILD_LABEL && label.chars().all(plain),
+        "{BUILD_LABEL} must be at most {LONGEST_BUILD_LABEL} ASCII letters, digits, \
+         spaces, `.`, `-` or `_`, got {label:?}"
+    );
+    label
 }
 
 /// A `.res` file holding `manifest` as the application's manifest: the

@@ -15,6 +15,10 @@ name: Preview
 # `-D` is not optional everywhere: `gh` 2.46 refuses the download into the
 # current directory as a path traversal.
 #
+# The binary keeps the version number of the tree it was built from and says
+# beside it that it is a preview and of which commit (`build.rs` reads
+# `UZE_BUILD_LABEL`). A ref older than that label builds without one.
+#
 # Nothing but the build runs here. A preview says the tree compiles for the
 # platform, never that it passed the gate: `ci.yml` answers that.
 
@@ -96,14 +100,34 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ needs.target.outputs.target }}
+      - name: Name the build after its commit
+        id: label
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse --short=7 HEAD)"
+          echo "label=preview ${commit}" >> "${GITHUB_OUTPUT}"
       # No build cache, as in `release.yml`: the caches this repository keeps
       # are of the test profile, and a run that builds an arbitrary ref must
       # not write one a pull request's run would restore.
       - name: Build
         shell: bash
         env:
+          UZE_BUILD_LABEL: ${{ steps.label.outputs.label }}
           BUILD_TARGET: ${{ needs.target.outputs.target }}
         run: cargo build --locked --release --bin uze --target "${BUILD_TARGET}"
+      # What the summary reports is what the binary itself answers: a ref
+      # older than the build label builds without one, and says so here.
+      - name: Ask the binary what it is
+        id: built
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ needs.target.outputs.target }}
+        run: |
+          set -euo pipefail
+          answer="$("target/${BUILD_TARGET}/release/uze" --version)"
+          echo "${answer}"
+          echo "version=${answer}" >> "${GITHUB_OUTPUT}"
       # A tarball, not the bare file: an artifact does not keep the
       # executable bit. The licence files travel with the binary as they do
       # in a release (Apache-2.0 4(a) and 4(d)).
@@ -140,11 +164,14 @@ jobs:
         env:
           PLATFORM: ${{ inputs.platform }}
           REF: ${{ inputs.ref }}
+          ANSWER: ${{ steps.built.outputs.version }}
         run: |
           {
             echo "### uze preview"
             echo
             echo "Built \`${REF}\` at \`$(git rev-parse HEAD)\` for \`${PLATFORM}\`. Not a release; the artifact expires in 3 days."
+            echo
+            echo "\`uze --version\` answers: \`${ANSWER}\`."
             echo
             echo '```'
             echo "gh run download ${GITHUB_RUN_ID} -R ${GITHUB_REPOSITORY} -n uze-preview-${PLATFORM} -D uze-preview"
