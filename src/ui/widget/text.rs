@@ -12,6 +12,7 @@
 //! belongs to the screen that happened to need it first.
 
 use ratatui::{
+    buffer::CellWidth,
     style::Style,
     text::{Line, Span},
 };
@@ -75,24 +76,31 @@ pub(crate) fn elide(text: &str, width: usize) -> String {
     kept
 }
 
-/// [`elide`], measured by grapheme as a line lays its text out rather than
-/// by character: a symbol its variation selector widens (`⚙️`) counts the
-/// two cells it is drawn in. For a label something else is placed right
-/// after.
+/// The cells `text` is laid out in on one line, summed by grapheme as a
+/// line lays it: a symbol its variation selector widens (`⚙️`) counts two,
+/// and letters the whole string would join (`لا`) count each. For a label
+/// something else is placed right after, where [`columns`] could be short.
+pub(crate) fn laid_out(text: &str) -> usize {
+    Span::raw(text)
+        .styled_graphemes(Style::default())
+        .map(|grapheme| usize::from(grapheme.symbol.cell_width()))
+        .sum()
+}
+
+/// [`elide`], measured and cut in the cells [`laid_out`] counts.
 pub(crate) fn elide_laid_out(text: &str, width: usize) -> String {
-    let whole = Span::raw(text);
-    if whole.width() <= width {
+    if laid_out(text) <= width {
         return text.to_owned();
     }
     let Some(room) = width.checked_sub(theme::width(Symbol::Ellipsis) as usize) else {
         return String::new();
     };
     let mut used = 0;
-    let mut kept: String = whole
+    let mut kept: String = Span::raw(text)
         .styled_graphemes(Style::default())
         .map(|grapheme| grapheme.symbol)
         .take_while(|symbol| {
-            used += Span::raw(*symbol).width();
+            used += usize::from(symbol.cell_width());
             used <= room
         })
         .collect();
@@ -220,6 +228,20 @@ pub(crate) fn fold(text: &str, width: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_label_is_cut_in_the_cells_it_is_laid_out_in() {
+        for (label, laid) in [("سلام سلام", 9), ("ﾊﾟﾈﾙﾎﾞｰﾄﾞ", 12), ("⚙️ go", 5)]
+        {
+            assert_eq!(laid_out(label), laid, "{label}");
+            assert_eq!(elide_laid_out(label, laid), label);
+            for width in 1..laid {
+                let cut = elide_laid_out(label, width);
+                assert!(laid_out(&cut) <= width, "{cut:?} in {width}");
+                assert!(cut.ends_with(&theme::glyph(Symbol::Ellipsis)), "{cut:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_wide_character_is_measured_in_the_cells_it_takes() {

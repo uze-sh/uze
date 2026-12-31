@@ -152,7 +152,7 @@ pub(super) fn render_bar(
 
 /// The columns `label` takes.
 fn width_of(label: &str) -> u16 {
-    Span::raw(label).width() as u16
+    text::laid_out(label) as u16
 }
 
 /// The first of `labels`, longest first, that fits in `room` columns.
@@ -510,7 +510,7 @@ fn shows(cell: &Cell, ground: &Cell) -> bool {
 fn part_items(frame: &mut ratatui::Frame<'_>, y: u16, from: u16, to: u16) {
     let glyph = theme::glyph(Symbol::HintSeparator);
     let mark = glyph.trim();
-    let width = Span::raw(mark).width() as u16;
+    let width = width_of(mark);
     if to < from.saturating_add(width + 2) {
         return;
     }

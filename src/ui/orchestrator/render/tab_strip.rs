@@ -752,7 +752,7 @@ pub(super) struct GroupButton {
 /// The columns one member of a group claims: its label, and the air each
 /// side of it that is as much of the control as the label is.
 pub(super) fn group_member_width(label: &str) -> u16 {
-    Span::raw(label).width() as u16 + 2 * chip::PAD
+    text::laid_out(label) as u16 + 2 * chip::PAD
 }
 
 pub(super) fn group_width(buttons: &[GroupButton]) -> u16 {

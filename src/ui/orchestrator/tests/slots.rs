@@ -1504,14 +1504,37 @@ fn an_item_that_draws_no_cell_gives_its_door_back() {
 #[test]
 fn a_door_named_in_wide_symbols_stays_off_the_bars_own_button() {
     let mut panel = surface("panel", uze_contract::Slot::Drawer);
-    panel.title = Some("⚙️❤️✉️☂️ tools here".to_owned());
-    let mut model = hosting(vec![compiled("notes", vec![panel])]);
-    model.focus = true;
-    for width in 10..=60 {
-        let bar = bar_at(&mut model, width);
-        assert!(bar.row.contains(" uze"), "{width}: {:?}", bar.row);
+    let ellipsis = crate::ui::theme::glyph(crate::ui::theme::Symbol::Ellipsis);
+    // What each is laid out in, over the sixteen columns a name may take or
+    // under them.
+    for (title, columns) in [
+        ("⚙️❤️✉️☂️ tools here", 19),
+        ("سلام سلام", 9),
+        ("ﾊﾟﾈﾙﾎﾞｰﾄﾞ", 9 + 3),
+    ] {
+        panel.title = Some(title.to_owned());
+        let mut model = hosting(vec![compiled("notes", vec![panel.clone()])]);
+        model.focus = true;
+        for width in 10..=60 {
+            let bar = bar_at(&mut model, width);
+            assert!(bar.row.contains(" uze"), "{width}: {:?}", bar.row);
+            let Some((door, _)) = bar
+                .answers
+                .iter()
+                .find(|(_, hit)| matches!(hit, WorkspaceHit::ToggleDrawer(_)))
+            else {
+                continue;
+            };
+            let cut = door.width < columns + 2;
+            assert_eq!(
+                bar.row.contains(&ellipsis),
+                cut,
+                "a name not drawn whole says so, {width}: {door:?} {:?}",
+                bar.row
+            );
+        }
+        assert_eq!(bar_at(&mut model, 60).reached().len(), 1);
     }
-    assert_eq!(bar_at(&mut model, 60).reached().len(), 1);
 }
 
 /// What does not fit goes in one order: an item gives way to its door,
