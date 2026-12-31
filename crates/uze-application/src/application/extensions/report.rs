@@ -338,14 +338,23 @@ fn utc_day(seconds: u64) -> String {
 }
 
 impl Extensions<'_> {
-    /// The project `cwd` is inside, by the root its extensions are enabled
-    /// under, or `None` outside every project.
+    /// The project `cwd` is inside, by the place its extensions are enabled
+    /// in, or `None` outside every project.
     pub fn project_here(&self, cwd: &Path) -> Option<PathBuf> {
+        self.project_here_over(cwd, |path| self.checkout(path))
+    }
+
+    /// [`Self::project_here`], with the checkout resolved by `checkout`.
+    pub(crate) fn project_here_over(
+        &self,
+        cwd: &Path,
+        checkout: impl FnOnce(&Path) -> Result<ExtensionCheckout, NotACheckout>,
+    ) -> Option<PathBuf> {
         let canonical = uze_platform::path::canonical(cwd).ok()?;
         uze_core::project_root::resolve_project_root(&canonical)
             .ok()
             .flatten()
-            .map(|root| crate::project_root_of(&root))
+            .map(|_| super::place::place_of(&canonical, checkout(&canonical).is_ok()))
     }
 
     /// Every declared extension the installed plugins carry, reported for
@@ -905,7 +914,9 @@ mod tests {
         let world = World::new("report-project-here");
         let extensions = world.app.extensions();
         let here = extensions
-            .project_here(&world.checkout.join(".planning"))
+            .project_here_over(&world.checkout.join(".planning"), |path| {
+                extension_checkout(path, &world.around)
+            })
             .expect("inside the project");
         assert!(
             uze_platform::path::same_path(&here, &world.checkout),

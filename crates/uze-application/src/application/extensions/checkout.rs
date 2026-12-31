@@ -29,6 +29,16 @@ pub struct ExtensionCheckout {
 pub struct NotACheckout(String);
 
 impl NotACheckout {
+    /// `root` is a checkout, of the project `owner`, which the extension
+    /// asking is not enabled in.
+    pub(super) fn of_another_project(root: &Path, owner: &Path) -> Self {
+        Self(format!(
+            "{} is the checkout of {}, where this extension is not enabled",
+            root.display(),
+            owner.display()
+        ))
+    }
+
     pub fn reason(&self) -> &str {
         &self.0
     }

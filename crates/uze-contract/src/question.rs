@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::Identity;
 
 /// Answer declaration `declaration` of the extension `identity`, with
-/// `input`, about `checkout`.
+/// `input`, for the agent standing in `directory`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Question {
     pub identity: Identity,
@@ -26,9 +26,10 @@ pub struct Question {
     pub asking: Asking,
     /// The declared input, as the engine resolved it.
     pub input: serde_json::Value,
-    /// The checkout the surface asking is about. A script reads only
-    /// beneath it; a fixture needs none.
-    pub checkout: Option<PathBuf>,
+    /// The directory the agent the surface asks for stands in. The host
+    /// judges the extension in the place it belongs to and reads only the
+    /// checkout it lies in, when there is one; a fixture needs none.
+    pub directory: Option<PathBuf>,
 }
 
 /// What a [`Question`] asks of its declaration.

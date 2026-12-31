@@ -20,6 +20,7 @@ mod costs;
 mod fetch;
 mod installed;
 mod mcp;
+mod place;
 mod preferences;
 mod program;
 mod reach;

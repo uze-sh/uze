@@ -637,7 +637,7 @@ impl DeclaredExtension {
             declaration: source.clone(),
             asking,
             input,
-            checkout: Some(checkout),
+            directory: Some(checkout),
         };
         let stopped = source.clone();
         Job {

@@ -176,7 +176,7 @@ fn a_confirmed_action_asks_with_its_arguments_attributed_and_runs_only_once_acce
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].asking, Asking::Action);
     assert_eq!(asked[0].declaration, "go");
-    assert_eq!(asked[0].checkout, Some(PathBuf::from("/work/a")));
+    assert_eq!(asked[0].directory, Some(PathBuf::from("/work/a")));
     assert_eq!(asked[0].input["item"]["name"], "auth");
 
     press(&mut engine, 0);

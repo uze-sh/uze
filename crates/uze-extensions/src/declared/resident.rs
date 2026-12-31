@@ -346,7 +346,7 @@ fn resident_job(
         declaration: source.clone(),
         asking: Asking::Resident(call),
         input,
-        checkout: Some(checkout),
+        directory: Some(checkout),
     };
     let stopped = source.clone();
     Job {

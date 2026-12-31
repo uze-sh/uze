@@ -469,7 +469,7 @@ impl DeclaredExtension {
                     declaration: queued.action,
                     asking: Asking::Action,
                     input: queued.input,
-                    checkout: Some(queued.checkout),
+                    directory: Some(queued.checkout),
                 };
                 let (surface, label, then) = (queued.surface, queued.label, queued.then);
                 let (stopped_surface, stopped_label) = (surface.clone(), label.clone());
