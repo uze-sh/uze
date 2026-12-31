@@ -18,9 +18,11 @@ use uze_extensions::view::{
 use uze_extensions::{Answer, ExtensionHit, Question};
 
 /// An engine that draws, on every surface, the text its source last
-/// answered, and on its overlay a button that copies a note.
+/// answered, or why it is told nothing, and on its overlay a button that
+/// copies a note.
 struct Probe {
     text: String,
+    withheld: Option<String>,
 }
 
 const COPY: usize = 2;
@@ -49,6 +51,9 @@ impl Extension for Probe {
         let mut root = Node::new(0, NodeKind::Stack { gap: 0 });
         if !self.text.is_empty() {
             root.children.push(text(1, &self.text));
+        }
+        if let Some(why) = &self.withheld {
+            root = Node::new(0, NodeKind::Withheld { text: why.clone() });
         }
         if surface == "picker" {
             root.children.push(Node::new(
@@ -116,6 +121,7 @@ impl Hosted for Probe {
     fn set_data(&mut self, _source: &str, data: uze_application::SourceData) {
         if let Ok(data) = data {
             self.text = data["text"].as_str().unwrap_or_default().to_owned();
+            self.withheld = data["withheld"].as_str().map(str::to_owned);
         }
     }
 
@@ -130,6 +136,7 @@ impl Hosted for Probe {
 fn probe(_compiled: CompiledExtension, _locale: &str) -> Box<dyn Hosted> {
     Box::new(Probe {
         text: String::new(),
+        withheld: None,
     })
 }
 
@@ -244,13 +251,26 @@ fn hosting_notes() -> WorkspaceModel {
 
 /// What `id`'s source answers now: `said`, or nothing when it is empty.
 fn answers(model: &mut WorkspaceModel, id: &str, said: &str) {
+    told(model, id, serde_json::json!({ "text": said }));
+}
+
+/// `id`'s source is told nothing, as while its new grants wait for consent.
+fn withheld(model: &mut WorkspaceModel, id: &str) {
+    told(
+        model,
+        id,
+        serde_json::json!({ "withheld": "needs consent" }),
+    );
+}
+
+fn told(model: &mut WorkspaceModel, id: &str, data: serde_json::Value) {
     model
         .remembered
         .declared
         .engines
         .get_mut(&super::Owner::Declared(identity(id)))
         .expect("hosted")
-        .set_data("notes", Ok(serde_json::json!({ "text": said })));
+        .set_data("notes", Ok(data));
     model.dirty = true;
 }
 
@@ -1031,6 +1051,202 @@ fn items_on_the_bar_are_parted_by_a_dot() {
     drafted(&mut model, "src/naming.rs");
     let bar = bar_row(&mut model);
     assert!(bar.contains("1 draft · 6h12 today"), "{bar:?}");
+}
+
+/// The columns of the last frame's bar that answer `wanted`.
+fn bar_hit(driven: &Driven<'_>, wanted: WorkspaceHit) -> Option<ratatui::layout::Rect> {
+    let bar = super::compute_layout(
+        driven.area,
+        driven.attach.model.sidebar_width,
+        driven.attach.model.reserved(),
+    )
+    .bar
+    .expect("the bar stands");
+    driven
+        .attach
+        .model
+        .hits
+        .iter()
+        .find(|(rect, hit)| *hit == wanted && rect.y == bar.y + 1)
+        .map(|(rect, _)| *rect)
+}
+
+/// An item that is not drawn is nobody's door: what it opens gets its own
+/// back, on the side the doors stand, and the surface it opens says why.
+#[test]
+fn a_withheld_item_gives_its_door_back_and_the_door_says_why() {
+    for align in [uze_contract::BarAlign::Left, uze_contract::BarAlign::Right] {
+        let mut model = hosting_a_bar(align);
+        withheld(&mut model, "notes");
+        let bar = bar_row(&mut model);
+        assert!(bar.contains("1 issue"), "{bar}");
+        assert!(bar.contains("board"), "{bar}");
+        assert!(bar.contains("timesheet"), "its drawer has a door: {bar}");
+        assert!(bar.contains(" uze"), "{bar}");
+
+        let drawer = slot_of(&model, "panel");
+        let home = uze_application::UzeHome::at(uze_testkit::temp::scratch("bar-withheld"));
+        let mut driven = driven(model, &home);
+        driven.area = ROOMY;
+        driven.frame();
+        let door = bar_hit(&driven, WorkspaceHit::ToggleDrawer(drawer)).expect("a door");
+        driven.press(door.x + 1, door.y);
+        assert_eq!(driven.attach.model.open_drawer(), Some(drawer));
+        let rows = frame_rows_at(&mut driven.attach.model, ROOMY);
+        assert!(
+            rows.iter().any(|row| row.contains("needs consent")),
+            "{rows:#?}"
+        );
+    }
+}
+
+#[test]
+fn an_item_with_nothing_to_draw_gives_its_door_back_until_it_draws() {
+    let mut model = hosting_a_bar(uze_contract::BarAlign::Right);
+    answers(&mut model, "notes", "");
+    let bar = bar_row(&mut model);
+    assert!(bar.contains("timesheet"), "{bar}");
+    answers(&mut model, "notes", "6h12 today");
+    let bar = bar_row(&mut model);
+    assert!(
+        bar.contains("6h12 today") && !bar.contains("timesheet"),
+        "{bar}"
+    );
+}
+
+/// `count` extensions, each with a view, a drawer and an item that opens
+/// the drawer.
+fn hosting_many(count: usize) -> WorkspaceModel {
+    hosting(
+        (0..count)
+            .map(|at| {
+                let mut item = surface("today", uze_contract::Slot::Bar);
+                item.bar = Some(uze_contract::BarDecl {
+                    align: match at % 2 {
+                        0 => uze_contract::BarAlign::Left,
+                        _ => uze_contract::BarAlign::Right,
+                    },
+                    opens: Some("panel".to_owned()),
+                });
+                let mut panel = surface("panel", uze_contract::Slot::Drawer);
+                panel.title = Some(format!("Drawer number {at}"));
+                compiled(
+                    &format!("notes-{at}"),
+                    vec![surface("board", uze_contract::Slot::View), panel, item],
+                )
+            })
+            .collect(),
+    )
+}
+
+/// Whatever extensions put in the bar and however narrow the terminal,
+/// UZE's own parts are drawn whole and answer, and nothing of a plugin's
+/// is drawn over them, over the sidebar or over one another.
+#[test]
+fn the_bars_own_parts_stand_at_every_width_whatever_extensions_do() {
+    let door = format!(
+        " {} uze",
+        crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
+    );
+    let warning = crate::ui::theme::glyph(crate::ui::theme::Symbol::MarkAttention);
+    let home = uze_application::UzeHome::at(uze_testkit::temp::scratch("bar-widths"));
+    for count in [1, 2, 6, 12] {
+        for held in [0, 1, count] {
+            for (focus, release) in [(false, false), (true, false), (true, true)] {
+                let mut model = hosting_many(count);
+                model.focus = focus;
+                model.release = release.then(|| crate::self_update::Notice {
+                    waiting: Some("9.0.1".to_owned()),
+                    arrived: None,
+                });
+                for at in 0..count {
+                    let id = format!("notes-{at}");
+                    match at < held {
+                        true => withheld(&mut model, &id),
+                        false => answers(&mut model, &id, "6h12 today, and more to say"),
+                    }
+                }
+                let mut driven = driven(model, &home);
+                for width in (24..=200).step_by(4) {
+                    driven.area = ratatui::layout::Rect::new(0, 0, width, 24);
+                    driven.frame();
+                    let model = &mut driven.attach.model;
+                    let bar =
+                        super::compute_layout(driven.area, model.sidebar_width, model.reserved())
+                            .bar
+                            .expect("the bar stands");
+                    if bar.width < 16 {
+                        continue;
+                    }
+                    let buffer = frame_buffer_at(model, driven.area);
+                    let row: String = (bar.x..bar.right())
+                        .map(|x| buffer[(x, bar.y + 1)].symbol())
+                        .collect();
+                    let at = format!("{count} hosted, {held} held, {width} wide: {row:?}");
+                    assert!(row.trim_end().ends_with(&door), "{at}");
+                    assert_eq!(row.contains(&warning), held > 0, "{at}");
+                    let mut taken: Vec<_> = driven
+                        .attach
+                        .model
+                        .hits
+                        .iter()
+                        .filter(|(rect, hit)| {
+                            rect.y == bar.y + 1
+                                && matches!(
+                                    hit,
+                                    WorkspaceHit::OpenManage
+                                        | WorkspaceHit::ReviewAttention
+                                        | WorkspaceHit::RestartIntoRelease
+                                        | WorkspaceHit::OpenDeclared(_)
+                                        | WorkspaceHit::ToggleDrawer(_)
+                                )
+                        })
+                        .map(|(rect, _)| *rect)
+                        .collect();
+                    taken.sort_by_key(|rect| rect.x);
+                    assert!(taken[0].x >= bar.x, "{at}: {taken:?}");
+                    assert!(taken.last().unwrap().right() <= bar.right(), "{at}");
+                    for pair in taken.windows(2) {
+                        assert!(pair[0].right() <= pair[1].x, "{at}: {taken:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What does not fit goes in one order: an item gives way to its door,
+/// then the last door is cut, then dropped.
+#[test]
+fn a_narrowing_bar_drops_the_items_before_it_cuts_the_doors() {
+    let mut model = hosting_a_bar(uze_contract::BarAlign::Left);
+    model.focus = true;
+    answers(&mut model, "notes", "6h12 of today's work");
+    let mut row_at = |width: u16| {
+        let area = ratatui::layout::Rect::new(0, 0, width, 24);
+        frame_rows_at(&mut model, area)[23].clone()
+    };
+    let roomy = row_at(80);
+    assert!(
+        roomy.contains("6h12 of today's work") && !roomy.contains("timesheet"),
+        "{roomy}"
+    );
+    let narrow = row_at(30);
+    assert!(
+        narrow.contains("board") && narrow.contains("timesheet") && !narrow.contains("6h12"),
+        "{narrow}"
+    );
+    let ellipsis = crate::ui::theme::glyph(crate::ui::theme::Symbol::Ellipsis);
+    let cut = row_at(24);
+    assert!(
+        cut.contains("board") && cut.contains(&format!("times{ellipsis}")),
+        "{cut}"
+    );
+    let dropped = row_at(18);
+    assert!(
+        dropped.contains("board") && !dropped.contains("ti"),
+        "{dropped}"
+    );
 }
 
 /// A drawer's head is its title and nothing else: what the plugin draws

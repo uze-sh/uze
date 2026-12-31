@@ -470,7 +470,9 @@ fn slot_doc(slot: Slot) -> &'static str {
         Slot::Overlay => "A card over the frame, opened by an `open` action and closed by Esc.",
         Slot::Bar => {
             "One item of the bar under the agent's pane, `align=\"left\"` (the default) or \
-             `\"right\"`, a line drawn from its view; a click opens the surface `opens=` names."
+             `\"right\"`, a line drawn from its view; a click opens the surface `opens=` names. \
+             An item that is not drawn (no consent yet, nothing to say, no room) leaves that \
+             surface a door by its title."
         }
     }
 }

@@ -4,9 +4,9 @@
 
 use super::*;
 use crate::ui::orchestrator::declared::{HostedSlot, folded, is_withheld};
-use tab_strip::{GroupButton, button_group, group_width};
+use tab_strip::{GroupButton, button_group, group_member_width, group_width};
 use uze_extensions::contract::SurfaceSlot;
-use uze_extensions::view::View;
+use uze_extensions::view::{PROSE_INSET, View};
 
 /// The most an item of the bar takes, so one extension's line cannot push
 /// every other off it.
@@ -20,12 +20,15 @@ const ITEM_GAP: u16 = 3;
 /// The most a plugin's door's name takes of the bar: a title is the
 /// plugin's to make long.
 const DOOR_LABEL: usize = 16;
+/// The fewest columns of a door's name worth drawing cut: under it the
+/// door is left out.
+const DOOR_LABEL_LEAST: usize = 4;
 
 /// Draws the bar into `area`: on its left the doors to the views and
 /// drawers plugins declare, then the items that stand on the left; on its
-/// right the items that stand on the right. What does not fit is left out
-/// from the end inward. Answers whether anything in it moves with the
-/// clock.
+/// right the items that stand on the right. UZE's own parts take their
+/// room first and an extension's share what is left ([`arrange`]). Answers
+/// whether anything in it moves with the clock.
 pub(super) fn render_bar(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
@@ -57,84 +60,67 @@ pub(super) fn render_bar(
     hits.push((door_rect, WorkspaceHit::OpenManage));
     right_x = door_rect.x.saturating_sub(GAP);
 
+    // One warning for every extension that needs the operator, beside the
+    // door that leads to where they answer it. It keeps its room ahead of
+    // the restart, and says its count alone where its noun has none.
+    let attention = model.needing_attention().len();
+    let warning = (attention > 0)
+        .then(|| {
+            let mark = theme::glyph(Symbol::MarkAttention);
+            let noun = if attention == 1 { "issue" } else { "issues" };
+            longest_fitting(
+                [
+                    format!("{mark} {attention} {noun}"),
+                    format!("{mark} {attention}"),
+                ],
+                right_x.saturating_sub(row.x),
+            )
+        })
+        .flatten();
+    let kept = warning.as_deref().map_or(0, |label| width_of(label) + GAP);
+
     // The restart into an installed release takes the right end before
     // anything a plugin puts there: it is UZE's, and the one thing in the
     // bar that is news. Text on the bar's own ground, in the hue of what
-    // went well: no fill behind it, and under the pointer a stronger
-    // version of its own green, at the same weight.
-    if let Some(version) = model.release_waiting() {
-        let label = format!("{} v{version} · restart", theme::glyph(Symbol::ArrowUp));
-        let width = (Span::raw(label.as_str()).width() as u16).min(row.width);
-        let rect = Rect::new(right_x.saturating_sub(width), row.y, width, 1);
-        let ink = match chip_state(model, WorkspaceHit::RestartIntoRelease) {
-            ChipState::Resting => theme::color(Token::StateSuccess),
-            ChipState::Hovered => theme::lifted(Token::StateSuccess),
-            ChipState::Pressed => theme::lifted_ink(theme::lifted(Token::StateSuccess)),
-        };
-        frame.render_widget(
-            Paragraph::new(Span::styled(label, Style::default().fg(ink))),
-            rect,
+    // went well: no fill behind it.
+    let restart = model.release_waiting().and_then(|version| {
+        let mark = theme::glyph(Symbol::ArrowUp);
+        longest_fitting(
+            [
+                format!("{mark} v{version} · restart"),
+                format!("{mark} restart"),
+            ],
+            right_x.saturating_sub(row.x).saturating_sub(kept),
+        )
+    });
+    if let Some(label) = restart {
+        let rect = render_notice(
+            frame,
+            (right_x, row.y),
+            model,
+            label,
+            (Token::StateSuccess, WorkspaceHit::RestartIntoRelease),
+            hits,
         );
-        hits.push((rect, WorkspaceHit::RestartIntoRelease));
         right_x = rect.x.saturating_sub(GAP);
     }
-
-    // One warning for every extension that needs the operator, beside the
-    // door that leads to where they answer it, in the hue of what asks for
-    // attention and lifted under the pointer.
-    let attention = model.needing_attention().len();
     let mut warning_x: Option<u16> = None;
-    if attention > 0 {
-        let noun = if attention == 1 { "issue" } else { "issues" };
-        let label = format!("{} {attention} {noun}", theme::glyph(Symbol::MarkAttention));
-        let width = (Span::raw(label.as_str()).width() as u16).min(row.width);
-        let rect = Rect::new(right_x.saturating_sub(width), row.y, width, 1);
-        let ink = match chip_state(model, WorkspaceHit::ReviewAttention) {
-            ChipState::Resting => theme::color(Token::StateWarning),
-            ChipState::Hovered => theme::lifted(Token::StateWarning),
-            ChipState::Pressed => theme::lifted_ink(theme::lifted(Token::StateWarning)),
-        };
-        frame.render_widget(
-            Paragraph::new(Span::styled(label, Style::default().fg(ink))),
-            rect,
+    if let Some(label) = warning {
+        let rect = render_notice(
+            frame,
+            (right_x, row.y),
+            model,
+            label,
+            (Token::StateWarning, WorkspaceHit::ReviewAttention),
+            hits,
         );
-        hits.push((rect, WorkspaceHit::ReviewAttention));
         warning_x = Some(rect.x);
         right_x = rect.x.saturating_sub(ITEM_GAP);
     }
 
-    // A plugin's doors, lowercase whatever its manifest titles them: every
-    // button UZE draws is, and a plugin's is drawn by UZE. A surface an
-    // item opens has that item for its door, so it gets no second one.
-    let opened = model.opened_by_items();
-    let doors: Vec<GroupButton> = model
-        .bar_doors()
-        .into_iter()
-        .filter(|slot| !opened.contains(&slot.id))
-        .map(|slot| {
-            let (hit, lit) = match slot.is_drawer() {
-                true => (
-                    WorkspaceHit::ToggleDrawer(slot.id),
-                    model.open_drawer() == Some(slot.id),
-                ),
-                false => (
-                    WorkspaceHit::OpenDeclared(slot.id),
-                    model.open_slot == Some(slot.id),
-                ),
-            };
-            GroupButton {
-                hit,
-                label: door_label(&slot.surface.title),
-                hue: theme::color(Token::TextSecondary),
-                strong: false,
-                lit,
-                switch: true,
-            }
-        })
-        .collect();
+    let (doors, items) = arrange(model, left_x, right_x);
     if !doors.is_empty() {
-        let width = group_width(&doors).min(row.width);
-        let rect = Rect::new(left_x, row.y, width, 1);
+        let rect = Rect::new(left_x, row.y, group_width(&doors), 1);
         let (spans, group_hits) =
             button_group(model, &doors, Token::SurfaceRaised, (rect.x, rect.y));
         hits.extend(group_hits);
@@ -142,45 +128,18 @@ pub(super) fn render_bar(
         left_x = rect.right().saturating_add(GAP);
     }
 
-    let items: Vec<(&HostedSlot, View)> = model
-        .bar_items()
-        .into_iter()
-        .filter_map(|slot| {
-            let view = model.bar_item_view(slot)?;
-            // What it says is why it is told nothing, the same sentence for
-            // every extension: the warning below counts it instead.
-            if is_withheld(&view) {
-                return None;
-            }
-            // One line: a text is cut where the item ends, never wrapped.
-            Some((slot, folded(view)))
-        })
-        .collect();
-    // What it asks for, and the inset the host draws a tree inside.
-    let width_of = |view: &View| match &view.content {
-        uze_extensions::view::Content::Tree { root, .. } => {
-            crate::ui::extension_view::tree::tree_width(root)
-                .saturating_add(uze_extensions::view::PROSE_INSET * 2)
-                .clamp(1, ITEM_MAX)
-        }
-        _ => 0,
-    };
     // The right end goes down first, from the edge inward, so an item on
     // the left can never take the room of one on the right.
     let mut right_inner = warning_x;
     let mut left_end: Option<u16> = None;
-    for (slot, view) in items
-        .iter()
-        .filter(|(slot, _)| matches!(slot.surface.slot, SurfaceSlot::Bar { right: true }))
-        .rev()
-    {
-        let width = width_of(view);
-        let x = right_x.saturating_sub(width);
-        if x < left_x {
+    for item in items.iter().filter(|item| item.right).rev() {
+        let width = item.width;
+        if left_x.saturating_add(width) > right_x {
             break;
         }
+        let x = right_x - width;
         let rect = Rect::new(x, row.y, width, 1);
-        animates |= render_item(frame, rect, model, slot, view, hits);
+        animates |= render_item(frame, rect, model, item, hits);
         let drawn = drawn_columns(frame, rect);
         if let Some((first, last)) = drawn {
             if let Some(inner) = right_inner {
@@ -191,16 +150,13 @@ pub(super) fn render_bar(
         let drawn_from = drawn.map_or(x, |(first, _)| first);
         right_x = drawn_from.saturating_sub(ITEM_GAP);
     }
-    for (slot, view) in items
-        .iter()
-        .filter(|(slot, _)| matches!(slot.surface.slot, SurfaceSlot::Bar { right: false }))
-    {
-        let width = width_of(view);
+    for item in items.iter().filter(|item| !item.right) {
+        let width = item.width;
         if left_x.saturating_add(width) > right_x {
             break;
         }
         let rect = Rect::new(left_x, row.y, width, 1);
-        animates |= render_item(frame, rect, model, slot, view, hits);
+        animates |= render_item(frame, rect, model, item, hits);
         let drawn = drawn_columns(frame, rect);
         if let Some((first, last)) = drawn {
             if let Some(end) = left_end {
@@ -212,6 +168,164 @@ pub(super) fn render_bar(
         left_x = drawn_to.saturating_add(ITEM_GAP);
     }
     animates
+}
+
+/// The columns `label` takes.
+fn width_of(label: &str) -> u16 {
+    Span::raw(label).width() as u16
+}
+
+/// The first of `labels`, longest first, that fits in `room` columns.
+fn longest_fitting<const N: usize>(labels: [String; N], room: u16) -> Option<String> {
+    labels.into_iter().find(|label| width_of(label) <= room)
+}
+
+/// One of UZE's own notices, ending where `end` stands: text in the hue of
+/// what it says, a stronger version of it under the pointer at the same
+/// weight. Answers where it was drawn.
+fn render_notice(
+    frame: &mut ratatui::Frame<'_>,
+    end: (u16, u16),
+    model: &WorkspaceModel,
+    label: String,
+    (token, hit): (Token, WorkspaceHit),
+    hits: &mut Vec<(Rect, WorkspaceHit)>,
+) -> Rect {
+    let width = width_of(&label);
+    let rect = Rect::new(end.0.saturating_sub(width), end.1, width, 1);
+    let ink = match chip_state(model, hit) {
+        ChipState::Resting => theme::color(token),
+        ChipState::Hovered => theme::lifted(token),
+        ChipState::Pressed => theme::lifted_ink(theme::lifted(token)),
+    };
+    frame.render_widget(
+        Paragraph::new(Span::styled(label, Style::default().fg(ink))),
+        rect,
+    );
+    hits.push((rect, hit));
+    rect
+}
+
+/// An extension's item with something to draw: its line, what a click on it
+/// opens, and the columns it asks for, the host's inset included.
+struct BarItem<'a> {
+    slot: &'a HostedSlot,
+    view: View,
+    target: Option<WorkspaceHit>,
+    width: u16,
+    right: bool,
+}
+
+/// What extensions put between `left` and `right`: the doors, then the
+/// items. Doors come first, the last one cut and those after it left out
+/// where the room ends; then the items on the right from the edge inward,
+/// then those on the left. An item with no room left is not drawn, and what
+/// it opens gets a door like any other: an item is a door only while it is
+/// on the bar.
+fn arrange(model: &WorkspaceModel, left: u16, right: u16) -> (Vec<GroupButton>, Vec<BarItem<'_>>) {
+    let mut items = drawable_items(model);
+    loop {
+        let doors = fitting_doors(model, &items, right.saturating_sub(left));
+        let start = match doors.is_empty() {
+            true => left,
+            false => left + group_width(&doors) + GAP,
+        };
+        match first_without_room(&items, start, right) {
+            Some(at) => items.remove(at),
+            None => return (doors, items),
+        };
+    }
+}
+
+/// The items that draw something here. One that is told nothing draws
+/// none: why is the same sentence for every extension, and the bar's
+/// warning counts it instead.
+fn drawable_items(model: &WorkspaceModel) -> Vec<BarItem<'_>> {
+    model
+        .bar_items()
+        .into_iter()
+        .filter_map(|slot| {
+            let view = model
+                .bar_item_view(slot)
+                .filter(|view| !is_withheld(view))?;
+            let uze_extensions::view::Content::Tree { root, .. } = &view.content else {
+                return None;
+            };
+            let width = crate::ui::extension_view::tree::tree_width(root)
+                .saturating_add(PROSE_INSET * 2)
+                .clamp(1, ITEM_MAX);
+            Some(BarItem {
+                slot,
+                // One line: a text is cut where the item ends, never wrapped.
+                view: folded(view),
+                target: model.bar_target(slot),
+                width,
+                right: matches!(slot.surface.slot, SurfaceSlot::Bar { right: true }),
+            })
+        })
+        .collect()
+}
+
+/// The doors of what no item in `items` opens, as many as `room` columns
+/// hold, lowercase whatever a manifest titles them: every button UZE draws
+/// is, and a plugin's is drawn by UZE.
+fn fitting_doors(model: &WorkspaceModel, items: &[BarItem<'_>], room: u16) -> Vec<GroupButton> {
+    let mut doors: Vec<GroupButton> = Vec::new();
+    for slot in model.bar_doors() {
+        let (hit, lit) = match slot.is_drawer() {
+            true => (
+                WorkspaceHit::ToggleDrawer(slot.id),
+                model.open_drawer() == Some(slot.id),
+            ),
+            false => (
+                WorkspaceHit::OpenDeclared(slot.id),
+                model.open_slot == Some(slot.id),
+            ),
+        };
+        if items.iter().any(|item| item.target == Some(hit)) {
+            continue;
+        }
+        let whole = door_label(&slot.surface.title);
+        let left = usize::from(room.saturating_sub(group_width(&doors) + group_member_width("")));
+        let cut = text::columns(&whole) > left;
+        if cut && left < DOOR_LABEL_LEAST {
+            break;
+        }
+        doors.push(GroupButton {
+            hit,
+            label: text::elide(&whole, left),
+            hue: theme::color(Token::TextSecondary),
+            strong: false,
+            lit,
+            switch: true,
+        });
+        if cut {
+            break;
+        }
+    }
+    doors
+}
+
+/// The first of `items`, in the order they are laid down, that does not fit
+/// between `left` and `right`. Each is counted as [`render_bar`] places it:
+/// it needs the room it asks for, and the next one starts from what it
+/// draws, inside its inset.
+fn first_without_room(items: &[BarItem<'_>], mut left: u16, mut right: u16) -> Option<usize> {
+    let numbered = || items.iter().enumerate();
+    for (at, item) in numbered().filter(|(_, item)| item.right).rev() {
+        if left.saturating_add(item.width) > right {
+            return Some(at);
+        }
+        let drawn = item.width.saturating_sub(PROSE_INSET * 2);
+        right = right.saturating_sub(drawn + ITEM_GAP);
+    }
+    for (at, item) in numbered().filter(|(_, item)| !item.right) {
+        if left.saturating_add(item.width) > right {
+            return Some(at);
+        }
+        left = left.saturating_add(item.width.saturating_sub(PROSE_INSET) + ITEM_GAP);
+    }
+    None
 }
 
 /// The faint dot between two items, in the middle of the air `from..to`
@@ -253,16 +367,15 @@ fn render_item(
     frame: &mut ratatui::Frame<'_>,
     rect: Rect,
     model: &WorkspaceModel,
-    slot: &HostedSlot,
-    view: &View,
+    item: &BarItem<'_>,
     hits: &mut Vec<(Rect, WorkspaceHit)>,
 ) -> bool {
     let drawn_from = hits.len();
-    let animates = render_docked_slot(frame, rect, model, slot.id, view, hits);
-    if matches!(slot.surface.slot, SurfaceSlot::Bar { right: true }) {
+    let animates = render_docked_slot(frame, rect, model, item.slot.id, &item.view, hits);
+    if item.right {
         flush_right(frame, rect, &mut hits[drawn_from..]);
     }
-    if let Some(target) = model.bar_target(slot) {
+    if let Some(target) = item.target {
         // The target is what the item drew, not the room it asked for: the
         // next item stands in that room's margin, and must answer there.
         let drawn = drawn_columns(frame, rect).map_or(rect, |(first, last)| {

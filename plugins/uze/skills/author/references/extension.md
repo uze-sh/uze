@@ -66,7 +66,11 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
 
   The bar is where everything a plugin adds stands, apart from UZE's own
   tab strip: the doors to its views and drawers on the left, then its
-  items, in the order extensions were found. What is clicked is drawn
+  items, in the order extensions were found. UZE's own controls keep their
+  room at any width and extensions share the rest: an item with no room, or
+  with nothing it may say yet (no consent), is not drawn and the surface it
+  `opens` gets a door by its `title` instead, so give that surface a short
+  one. What is clicked is drawn
   lowercase, as UZE's own controls are (`Button`, `Tab`, `Toggle`, a form's
   submit, a door), whatever the manifest or view writes, and a test's
   `click` finds it in either case. Everything else keeps your case.

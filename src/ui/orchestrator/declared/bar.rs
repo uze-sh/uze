@@ -5,7 +5,8 @@
 //! may stand. Its left holds the doors to plugins' views and drawers, then
 //! the items that stand on the left; its right, the items that stand on
 //! the right. Items keep the order their extensions were installed in, so
-//! none can claim the bar's start.
+//! none can claim the bar's start. An item is the door of what it opens only
+//! while it is drawn; a withheld one, or one with no room, gives it back.
 
 use super::*;
 
@@ -110,18 +111,6 @@ impl WorkspaceModel {
     /// The release installed and waiting on a restart, which the bar offers.
     pub(in crate::ui::orchestrator) fn release_waiting(&self) -> Option<&str> {
         self.release.as_ref()?.waiting.as_deref()
-    }
-
-    /// The surfaces an item of the bar in front opens: their item is their
-    /// door, so the bar draws them none of their own.
-    pub(in crate::ui::orchestrator) fn opened_by_items(&self) -> Vec<SlotId> {
-        self.bar_items()
-            .into_iter()
-            .filter_map(|item| match self.bar_target(item)? {
-                WorkspaceHit::OpenDeclared(slot) | WorkspaceHit::ToggleDrawer(slot) => Some(slot),
-                _ => None,
-            })
-            .collect()
     }
 
     /// What a click on `item` does: the view or the drawer of its own

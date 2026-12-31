@@ -3834,6 +3834,17 @@ made, and the floating menu never resizes it at all.
 > `src/ui/orchestrator/tests/focus.rs::the_bar_stands_in_both_layouts`
 > `src/ui/orchestrator/tests/modal.rs::the_sidebar_header_names_the_column_and_the_bar_offers_the_modal`
 
+### UZE's own parts of the bar stand whatever an extension does
+
+Its door, its warning and its restart take their room before any
+extension's doors and items, at every width. An item is the door of what it
+opens only while it is drawn: withheld, empty or with no room, the surface
+gets a door of its own.
+
+> `src/ui/orchestrator/tests/slots.rs::the_bars_own_parts_stand_at_every_width_whatever_extensions_do`
+> `src/ui/orchestrator/tests/slots.rs::a_withheld_item_gives_its_door_back_and_the_door_says_why`
+> `src/ui/orchestrator/tests/declared.rs::an_update_waiting_for_consent_leaves_the_bar_and_its_door_standing`
+
 ---
 
 ## This page

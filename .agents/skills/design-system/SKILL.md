@@ -473,7 +473,13 @@ on "cancel" must not save first.
   an extension that is told nothing (it needs consent or enabling) draws no item of its own, since its reason is the same sentence for every one: the bar counts them in one warning (`<attention mark> N issues`, in the warning hue) beside the door, and its click opens the Extensions screen on the first; the management modal's header is its tabs alone, since its name stands in the bar's door; items are parted by one faint dot with a space on each side (`text.separator`
   in `text.faint`), never a rule or a bare gap; what a plugin
   adds fills it, and a bundled item with nothing to say (the review's
-  comments) still draws nothing in it, never an empty cell. A bundled
+  comments) still draws nothing in it, never an empty cell. An item is
+  the door of what it opens only while it is drawn: withheld, empty or
+  with no room, it gives the surface its door back. UZE's own parts (the
+  door, the warning, the restart) take their room before any extension's,
+  at any width, the warning ahead of the restart, each saying less
+  (`<attention mark> N`, `↑ restart`) before it is cut. Extensions share what is left:
+  an item gives way to its door, then the last door is cut, then dropped. A bundled
   drawer has no door; its item opens it. Items
   stand two columns apart, counted from what each draws, never from the
   room it asked for (its inset doubled the air).
