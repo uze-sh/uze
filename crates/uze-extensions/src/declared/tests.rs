@@ -2294,12 +2294,13 @@ fn enter_as_a_composed_tree_lands_is_held_back() {
         Ok(json!({
             "type": "List",
             "props": { "id": "phase", "action": "archive" },
-            "children": [{ "type": "Text", "args": [name], "item": { "name": name } }],
+            "children": [{ "type": "Text", "args": [name] }],
         }))
     };
     pass(&mut extension, start);
     extension.set_data(SOURCE, list("old"));
     pass(&mut extension, start + RELAYOUT_GUARD);
+    assert_eq!(texts(&tree(&extension)), ["old"], "the tree is drawn");
     extension.command(VIEW, Command::SelectNext, SPACE);
     extension.measured(VIEW, rows(0, 0));
     extension.set_data(SOURCE, list("new"));
