@@ -1,6 +1,6 @@
 ## 1. The transport seam
 
-- [ ] 1.1 Split `McpSession`'s JSON-RPC from its stdio wire behind a transport trait; the stdio tests pass unchanged
+- [x] 1.1 Split `McpSession`'s JSON-RPC from its stdio wire behind a transport trait; the stdio tests pass unchanged
 - [ ] 1.2 Read a remote entry in `uze-integrations/src/shared/mcp.rs` (https, port 443, no user information, no `headers`, `http` or `streamable-http`), with the refusals the spec names
 - [ ] 1.3 Accept `http` and `streamable-http` alike in the authoring check, and test both spellings
 

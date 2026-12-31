@@ -1,15 +1,19 @@
-//! A stdio MCP client, enough for an extension to call a tool of a server
-//! a plugin delivers (`extension-mcp` D4, D6).
+//! An MCP client, enough for an extension to call a tool of a server a
+//! plugin delivers (`extension-mcp` D4, D6).
 //!
-//! JSON-RPC 2.0, one message per line: `initialize`, the `initialized`
-//! notification, then `tools/call` as asked. What the server sends that is
-//! not the answer awaited is read past: a notification is ignored and a
-//! request is answered "method not found", since this client offers the
-//! server nothing. Every line is bounded, and so is what is kept of its
-//! standard error, which is quoted when it ends.
+//! The protocol is JSON-RPC 2.0: `initialize`, the `initialized`
+//! notification, then `tools/call` as asked. It is spoken over an
+//! [`McpTransport`], which carries one message and hands back the answer to
+//! one request, and knows nothing of what either says
+//! (`extension-mcp-remote` D1).
 //!
-//! The process runs in a group of its own and the whole group is ended
-//! when the session is dropped, as a program's is.
+//! The stdio transport writes one message per line. What the server sends
+//! that is not the answer awaited is read past: a notification is ignored
+//! and a request is answered "method not found", since this client offers
+//! the server nothing. Every line is bounded, and so is what is kept of its
+//! standard error, which is quoted when it ends. The process runs in a
+//! group of its own and the whole group is ended when the session is
+//! dropped, as a program's is.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -91,33 +95,62 @@ fn quoted(stderr: &str) -> String {
     format!(": {}", &tail[start..])
 }
 
-/// What arrives from the server, one line at a time.
-enum Line {
-    Message(String),
-    TooLong,
-    Closed,
+/// What carries this client's messages to a server and the server's
+/// back. It reads a message only far enough to tell the answer awaited
+/// ([`incoming`]); what a request asks and what an answer means is the
+/// session's.
+pub trait McpTransport: Send {
+    /// Sends a message that awaits no answer.
+    fn send(&mut self, message: &Value) -> Result<(), McpError>;
+
+    /// Sends `request` and hands back the message answering its `id`,
+    /// waited for until `deadline`. How long that was is the session's to
+    /// say, so a [`McpError::TimedOut`] from here carries no time.
+    fn exchange(&mut self, id: u64, request: &Value, deadline: Instant) -> Result<Value, McpError>;
 }
 
-/// The protocol over a writer and the lines read back, apart from any
-/// process, so it is tested on its own.
-struct Wire {
-    writer: Box<dyn Write + Send>,
-    lines: Receiver<Line>,
+/// What a message from the server is to a client awaiting the answer to
+/// one request.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Incoming {
+    Answer,
+    /// A request of the server's own, with the refusal to send back: this
+    /// client serves none.
+    Asked(Value),
+    /// A notification, or the answer to another request.
+    Passing,
+}
+
+/// `message` as a client awaiting the answer to request `id` reads it.
+pub fn incoming(message: &Value, id: u64) -> Incoming {
+    let Some(asked) = message.get("method") else {
+        return if message.get("id").and_then(Value::as_u64) == Some(id) {
+            Incoming::Answer
+        } else {
+            Incoming::Passing
+        };
+    };
+    match message.get("id") {
+        Some(their_id) => Incoming::Asked(json!({
+            "jsonrpc": "2.0",
+            "id": their_id,
+            "error": { "code": -32601, "message": format!("{asked} is not served here") },
+        })),
+        None => Incoming::Passing,
+    }
+}
+
+/// The protocol over a transport: the ids, the handshake, a tool's call and
+/// what its answer means.
+struct Protocol {
+    transport: Box<dyn McpTransport>,
     next_id: u64,
 }
 
-impl Wire {
-    fn send(&mut self, message: &Value) -> Result<(), McpError> {
-        let mut bytes = serde_json::to_vec(message).expect("a JSON value serializes");
-        bytes.push(b'\n');
-        self.writer
-            .write_all(&bytes)
-            .and_then(|()| self.writer.flush())
-            .map_err(|_| McpError::Closed(String::new()))
-    }
-
+impl Protocol {
     fn notify(&mut self, method: &str) -> Result<(), McpError> {
-        self.send(&json!({ "jsonrpc": "2.0", "method": method }))
+        self.transport
+            .send(&json!({ "jsonrpc": "2.0", "method": method }))
     }
 
     /// Sends `method` and waits until `deadline` for its answer.
@@ -129,55 +162,22 @@ impl Wire {
     ) -> Result<Value, McpError> {
         self.next_id += 1;
         let id = self.next_id;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let line = match self.lines.recv_timeout(left) {
-                Ok(Line::Message(line)) => line,
-                Ok(Line::TooLong) => {
-                    return Err(McpError::Protocol(format!(
-                        "a message over {} MiB",
-                        LINE_MAX >> 20
-                    )));
-                }
-                Ok(Line::Closed) | Err(RecvTimeoutError::Disconnected) => {
-                    return Err(McpError::Closed(String::new()));
-                }
-                Err(RecvTimeoutError::Timeout) => return Err(McpError::TimedOut(Duration::ZERO)),
-            };
-            if line.trim().is_empty() {
-                continue;
-            }
-            let message: Value = serde_json::from_str(&line).map_err(|error| {
-                McpError::Protocol(format!("a line that is not JSON ({error})"))
-            })?;
-            if let Some(asked) = message.get("method") {
-                // A request of the server's own, which this client serves
-                // none of; a notification needs no answer.
-                if let Some(their_id) = message.get("id") {
-                    self.send(&json!({
-                        "jsonrpc": "2.0",
-                        "id": their_id,
-                        "error": { "code": -32601, "message": format!("{asked} is not served here") },
-                    }))?;
-                }
-                continue;
-            }
-            if message.get("id").and_then(Value::as_u64) != Some(id) {
-                continue;
-            }
-            if let Some(error) = message.get("error") {
-                let said = error
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("the server refused the request");
-                return Err(McpError::Server(said.to_owned()));
-            }
-            return message
-                .get("result")
-                .cloned()
-                .ok_or_else(|| McpError::Protocol("an answer with no result".to_owned()));
+        let message = self.transport.exchange(
+            id,
+            &json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
+            deadline,
+        )?;
+        if let Some(error) = message.get("error") {
+            let said = error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("the server refused the request");
+            return Err(McpError::Server(said.to_owned()));
         }
+        message
+            .get("result")
+            .cloned()
+            .ok_or_else(|| McpError::Protocol("an answer with no result".to_owned()))
     }
 
     fn initialize(&mut self, deadline: Instant) -> Result<(), McpError> {
@@ -233,19 +233,14 @@ pub fn result_value(result: &Value) -> Result<Value, McpError> {
     Ok(value)
 }
 
-/// One server, started and initialized, ended when dropped.
+/// One server, initialized over its transport, ended when dropped.
 pub struct McpSession {
-    wire: Wire,
-    child: Child,
-    tree: Tree,
-    stderr: Arc<Mutex<VecDeque<u8>>>,
+    protocol: Protocol,
 }
 
 impl std::fmt::Debug for McpSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("McpSession")
-            .field("pid", &self.child.id())
-            .finish_non_exhaustive()
+        f.debug_struct("McpSession").finish_non_exhaustive()
     }
 }
 
@@ -253,6 +248,107 @@ impl McpSession {
     /// Starts the server `launch` describes and initializes it within
     /// `within`.
     pub fn start(launch: &McpLaunch, within: Duration) -> Result<Self, McpError> {
+        Self::over(Box::new(Process::spawn(launch)?), within)
+    }
+
+    /// Initializes the server `transport` reaches within `within`.
+    pub fn over(transport: Box<dyn McpTransport>, within: Duration) -> Result<Self, McpError> {
+        let mut protocol = Protocol {
+            transport,
+            next_id: 0,
+        };
+        protocol
+            .initialize(Instant::now() + within)
+            .map_err(|error| waited(error, within))?;
+        Ok(Self { protocol })
+    }
+
+    /// Calls `tool` with `arguments`, waiting at most `within`.
+    pub fn call(
+        &mut self,
+        tool: &str,
+        arguments: Value,
+        within: Duration,
+    ) -> Result<Value, McpError> {
+        let answered = self.protocol.call(tool, arguments, Instant::now() + within);
+        answered.map_err(|error| waited(error, within))
+    }
+}
+
+/// `error` with the time the session waited, which a transport is not told.
+fn waited(error: McpError, within: Duration) -> McpError {
+    match error {
+        McpError::TimedOut(_) => McpError::TimedOut(within),
+        other => other,
+    }
+}
+
+/// What arrives from the server, one line at a time.
+enum Line {
+    Message(String),
+    TooLong,
+    Closed,
+}
+
+/// The stdio wire over a writer and the lines read back, apart from any
+/// process, so it is tested on its own.
+struct Pipe {
+    writer: Box<dyn Write + Send>,
+    lines: Receiver<Line>,
+}
+
+impl McpTransport for Pipe {
+    fn send(&mut self, message: &Value) -> Result<(), McpError> {
+        let mut bytes = serde_json::to_vec(message).expect("a JSON value serializes");
+        bytes.push(b'\n');
+        self.writer
+            .write_all(&bytes)
+            .and_then(|()| self.writer.flush())
+            .map_err(|_| McpError::Closed(String::new()))
+    }
+
+    fn exchange(&mut self, id: u64, request: &Value, deadline: Instant) -> Result<Value, McpError> {
+        self.send(request)?;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let line = match self.lines.recv_timeout(left) {
+                Ok(Line::Message(line)) => line,
+                Ok(Line::TooLong) => {
+                    return Err(McpError::Protocol(format!(
+                        "a message over {} MiB",
+                        LINE_MAX >> 20
+                    )));
+                }
+                Ok(Line::Closed) | Err(RecvTimeoutError::Disconnected) => {
+                    return Err(McpError::Closed(String::new()));
+                }
+                Err(RecvTimeoutError::Timeout) => return Err(McpError::TimedOut(Duration::ZERO)),
+            };
+            if line.trim().is_empty() {
+                continue;
+            }
+            let message: Value = serde_json::from_str(&line).map_err(|error| {
+                McpError::Protocol(format!("a line that is not JSON ({error})"))
+            })?;
+            match incoming(&message, id) {
+                Incoming::Answer => return Ok(message),
+                Incoming::Asked(refusal) => self.send(&refusal)?,
+                Incoming::Passing => {}
+            }
+        }
+    }
+}
+
+/// A server process and the pipe to it.
+struct Process {
+    pipe: Pipe,
+    child: Child,
+    tree: Tree,
+    stderr: Arc<Mutex<VecDeque<u8>>>,
+}
+
+impl Process {
+    fn spawn(launch: &McpLaunch) -> Result<Self, McpError> {
         let mut command = Command::new(&launch.command);
         command
             .args(&launch.args)
@@ -269,39 +365,21 @@ impl McpSession {
         let stdout = child.stdout.take().expect("piped");
         let stderr = Arc::new(Mutex::new(VecDeque::new()));
         keep_tail(child.stderr.take().expect("piped"), Arc::clone(&stderr));
-        let mut session = Self {
-            wire: Wire {
+        Ok(Self {
+            pipe: Pipe {
                 writer: Box::new(stdin),
                 lines: read_lines(stdout),
-                next_id: 0,
             },
             child,
             tree,
             stderr,
-        };
-        session
-            .wire
-            .initialize(Instant::now() + within)
-            .map_err(|error| session.explained(error, within))?;
-        Ok(session)
+        })
     }
 
-    /// Calls `tool` with `arguments`, waiting at most `within`.
-    pub fn call(
-        &mut self,
-        tool: &str,
-        arguments: Value,
-        within: Duration,
-    ) -> Result<Value, McpError> {
-        let answered = self.wire.call(tool, arguments, Instant::now() + within);
-        answered.map_err(|error| self.explained(error, within))
-    }
-
-    /// `error` with what only the session knows: the time it waited, and
-    /// what the server last said on standard error when it ended.
-    fn explained(&self, error: McpError, within: Duration) -> McpError {
+    /// `error` with what the server last said on standard error when it
+    /// ended.
+    fn explained(&self, error: McpError) -> McpError {
         match error {
-            McpError::TimedOut(_) => McpError::TimedOut(within),
             McpError::Closed(_) => {
                 // Its last words may still be in the pipe as it dies.
                 thread::sleep(Duration::from_millis(50));
@@ -318,7 +396,19 @@ impl McpSession {
     }
 }
 
-impl Drop for McpSession {
+impl McpTransport for Process {
+    fn send(&mut self, message: &Value) -> Result<(), McpError> {
+        let sent = self.pipe.send(message);
+        sent.map_err(|error| self.explained(error))
+    }
+
+    fn exchange(&mut self, id: u64, request: &Value, deadline: Instant) -> Result<Value, McpError> {
+        let answered = self.pipe.exchange(id, request, deadline);
+        answered.map_err(|error| self.explained(error))
+    }
+}
+
+impl Drop for Process {
     fn drop(&mut self) {
         // Ends the group twice, the second time while the child is dead
         // but unreaped, so no pid in it can have been reused (the
@@ -378,9 +468,9 @@ fn keep_tail(mut stderr: impl Read + Send + 'static, kept: Arc<Mutex<VecDeque<u8
 mod tests {
     use super::*;
 
-    /// A wire whose server is `serve`, answering each request it reads
-    /// with the lines it returns.
-    fn wire(serve: impl Fn(&Value) -> Vec<String> + Send + 'static) -> Wire {
+    /// The protocol over a pipe whose server is `serve`, answering each
+    /// request it reads with the lines it returns.
+    fn wire(serve: impl Fn(&Value) -> Vec<String> + Send + 'static) -> Protocol {
         let (from_client, to_server) = std::io::pipe().unwrap();
         let (sender, lines) = mpsc::channel();
         thread::spawn(move || {
@@ -395,9 +485,11 @@ mod tests {
             }
             let _ = sender.send(Line::Closed);
         });
-        Wire {
-            writer: Box::new(to_server),
-            lines,
+        Protocol {
+            transport: Box::new(Pipe {
+                writer: Box::new(to_server),
+                lines,
+            }),
             next_id: 0,
         }
     }
@@ -647,5 +739,87 @@ mod tests {
             .unwrap();
         drop(session);
         assert_eq!(uze_platform::process::alive(pid), Some(false));
+    }
+
+    /// A transport with no process and no pipe: it keeps what it was sent
+    /// and answers a request with what `answers` says, or with silence.
+    struct InMemory {
+        sent: Arc<Mutex<Vec<Value>>>,
+        answers: fn(&Value) -> Option<Value>,
+    }
+
+    impl McpTransport for InMemory {
+        fn send(&mut self, message: &Value) -> Result<(), McpError> {
+            self.sent.lock().unwrap().push(message.clone());
+            Ok(())
+        }
+
+        fn exchange(
+            &mut self,
+            id: u64,
+            request: &Value,
+            _deadline: Instant,
+        ) -> Result<Value, McpError> {
+            self.send(request)?;
+            let result = (self.answers)(request).ok_or(McpError::TimedOut(Duration::ZERO))?;
+            Ok(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+        }
+    }
+
+    #[test]
+    fn a_session_speaks_the_protocol_over_any_transport() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let transport = InMemory {
+            sent: Arc::clone(&sent),
+            answers: |asked| match asked["params"]["name"].as_str() {
+                Some("silent") => None,
+                Some(_) => Some(json!({ "structuredContent": { "open": 3 } })),
+                None => Some(json!({ "capabilities": {} })),
+            },
+        };
+        let within = Duration::from_secs(7);
+        let mut session = McpSession::over(Box::new(transport), within).unwrap();
+        assert_eq!(
+            session.call("list", json!({ "state": "opened" }), within),
+            Ok(json!({ "open": 3 }))
+        );
+        assert_eq!(
+            session.call("silent", json!({}), within),
+            Err(McpError::TimedOut(within))
+        );
+        let sent = sent.lock().unwrap();
+        let said: Vec<_> = sent
+            .iter()
+            .map(|message| (message["method"].as_str().unwrap(), message["id"].as_u64()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("initialize", Some(1)),
+                ("notifications/initialized", None),
+                ("tools/call", Some(2)),
+                ("tools/call", Some(3)),
+            ]
+        );
+        assert_eq!(sent[0]["params"]["protocolVersion"], PROTOCOL_VERSION);
+        assert_eq!(
+            sent[2]["params"],
+            json!({ "name": "list", "arguments": { "state": "opened" } })
+        );
+    }
+
+    #[test]
+    fn a_message_is_the_answer_awaited_a_request_to_refuse_or_read_past() {
+        let answer = json!({ "jsonrpc": "2.0", "id": 4, "result": {} });
+        assert_eq!(incoming(&answer, 4), Incoming::Answer);
+        assert_eq!(incoming(&answer, 5), Incoming::Passing);
+        let notified = json!({ "jsonrpc": "2.0", "method": "notifications/progress" });
+        assert_eq!(incoming(&notified, 4), Incoming::Passing);
+        let asked = json!({ "jsonrpc": "2.0", "id": 4, "method": "roots/list" });
+        let Incoming::Asked(refusal) = incoming(&asked, 4) else {
+            panic!("a request carrying the awaited id is still the server's own");
+        };
+        assert_eq!(refusal["id"], 4);
+        assert_eq!(refusal["error"]["code"], -32601);
     }
 }
