@@ -354,6 +354,47 @@ fn a_folder_that_becomes_a_checkout_or_stops_being_one_is_seen() {
     );
 }
 
+/// Where the agent's directory is gone nothing of an extension is drawn,
+/// enabled everywhere or not, and it is back once the directory is.
+#[test]
+fn nothing_of_an_extension_is_drawn_where_the_directory_is_gone() {
+    use uze_application::NotACheckout;
+    let world = World::new("anywhere-gone");
+    let mut model = world.standing_in(&world.folder);
+    host_something(&world.home, &mut model);
+    let mut now = Instant::now();
+    let mut look = |model: &mut WorkspaceModel| {
+        now += RELOOK;
+        let due = model.directories_to_place(now);
+        look_at(&world.home, model, due, now);
+    };
+    // The record read, and the agent's own tab in front, as the loop has
+    // them.
+    let identity = owner().declared().unwrap().clone();
+    let hosted = &mut model.remembered.declared.extensions;
+    hosted.get_mut(&identity).unwrap().record = Some(Some(uze_application::ExtensionConsent {
+        enabled_everywhere: true,
+        ..Default::default()
+    }));
+    model.agent_tab_in_front = model.selected_tab();
+    look(&mut model);
+    assert_eq!(model.reserved().bands.len(), 1);
+    assert!(!model.bar_doors().is_empty());
+    std::fs::remove_dir_all(&world.folder).unwrap();
+    look(&mut model);
+    assert_eq!(model.place_of_directory(&world.folder), None);
+    assert_eq!(model.found_place(&world.folder), None);
+    assert!(model.reserved().bands.is_empty());
+    assert!(model.bar_doors().is_empty());
+    assert_eq!(
+        model.no_checkout_for(&owner(), &world.folder),
+        Some(NotACheckout::Gone(world.folder.clone()))
+    );
+    std::fs::create_dir_all(&world.folder).unwrap();
+    look(&mut model);
+    assert_eq!(model.reserved().bands.len(), 1);
+}
+
 /// What a view is about is still looked at after its agent moved, open or
 /// put away.
 #[test]

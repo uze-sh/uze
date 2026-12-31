@@ -33,7 +33,7 @@ use uze_core::capability::extension::Loaded;
 use uze_script::{Grants, Resident, ResidentScript, ScriptCache, ScriptError};
 use uze_workspace::extensions::store::{self, StoreOf};
 
-use super::place::{place_of, resolved};
+use super::place::resolved;
 use super::runs::{self, ExtensionCost, ExtensionRun, RunBook};
 use super::{CheckoutReach, ExtensionCheckout, ExtensionState, NotACheckout};
 use crate::application::services::Extensions;
@@ -443,8 +443,15 @@ impl ExtensionRunner {
         let Some(directory) = &question.directory else {
             return Answer::withheld("no agent's directory is in front to answer for");
         };
+        let Some(here) = extensions.place_here_over(directory, &checkout) else {
+            // Nobody's to answer, save an action's, which someone chose.
+            let gone = NotACheckout::Gone(directory.clone());
+            return match question.asking {
+                Asking::Action => failed(gone.in_short().to_owned()),
+                _ => Answer::not_here(gone.reason()),
+            };
+        };
         let directory = resolved(directory);
-        let here = place_of(&directory, &checkout);
         let place = here.root.clone();
         match extensions.judged(&load, &place) {
             Ok(ExtensionState::Enabled) => {}
@@ -731,6 +738,15 @@ impl ExtensionRunner {
     ) -> Answer {
         let key = (question.identity.clone(), question.declaration.clone());
         let directory = question.directory.as_deref().map(resolved);
+        if call != ResidentCall::Stop
+            && let Some(gone) = directory.as_ref().filter(|directory| !directory.is_dir())
+        {
+            let ended = lock(&self.residents).remove(&key);
+            if let Some(running) = ended {
+                running.session.stop();
+            }
+            return Answer::not_here(NotACheckout::Gone(gone.clone()).reason());
+        }
         let running = lock(&self.residents)
             .get(&key)
             .filter(|running| Some(&running.stands.directory) == directory.as_ref())
@@ -2333,6 +2349,14 @@ mod tests {
             Answer::Failed { reason, .. }
                 if reason == "this folder is not a Git checkout"
         ));
+        let gone = Question {
+            directory: Some(world.scratch.join("home/gone")),
+            ..action
+        };
+        assert!(matches!(
+            world.ask(&ExtensionRunner::new(), &gone),
+            Answer::Failed { reason, .. } if reason == "this folder is not there"
+        ));
     }
 
     /// Everywhere, asked from a folder that is no project, is that folder
@@ -2529,6 +2553,64 @@ mod tests {
             "needs enabling here"
         );
         assert_eq!(runner.residents(), 0);
+    }
+
+    /// Enabled at the root alone, a nested project needs enabling; enabled
+    /// in the nested project alone, the checkout around it is not handed
+    /// over. In the primary checkout and in a slot alike.
+    #[test]
+    fn a_nested_project_is_judged_alike_in_the_primary_checkout_and_a_slot() {
+        for nested_alone in [false, true] {
+            let world = World::new("runner-nested-slot");
+            let nested = world.nested();
+            uze_testkit::git::commit_everything_in(&world.checkout);
+            let slot = world.checkout.join(".worktrees/a1");
+            let made = ["worktree", "add", "-q", slot.to_str().unwrap()];
+            uze_testkit::git::isolated_git_in(&world.checkout, &made);
+            world.enabled_in(if nested_alone {
+                &nested
+            } else {
+                &world.checkout
+            });
+            let runner = ExtensionRunner::new();
+            for directory in [nested.clone(), slot.join("packages/web")] {
+                let answer = world.ask(&runner, &world.state_from(&directory));
+                if nested_alone {
+                    let Answer::NotHere { reason } = answer else {
+                        panic!("{}: {answer:?}", directory.display());
+                    };
+                    assert!(reason.contains("not enabled"), "{reason}");
+                } else {
+                    assert_eq!(withheld(answer), "needs enabling here");
+                }
+            }
+        }
+    }
+
+    /// A directory that is gone is no place: what is asked there does not
+    /// apply, which is nobody's to answer, and a running session ends.
+    #[test]
+    fn a_directory_that_is_gone_is_no_place_to_run_in() {
+        let world = World::new("runner-gone");
+        with_resident(
+            &world,
+            "fn start(context) { true }
+             fn render(size) { #{ type: \"text\", args: [\"on\"] } }",
+        );
+        let folder = world.folder("notes");
+        world.enabled_in(&folder);
+        let runner = ExtensionRunner::new();
+        let from = |call: ResidentCall| Question {
+            directory: Some(folder.clone()),
+            ..resident(&world, call, serde_json::json!({}))
+        };
+        data(world.ask(&runner, &from(ResidentCall::Start)));
+        fs::remove_dir_all(&folder).unwrap();
+        let gone = Answer::not_here(format!("{} is not there", folder.display()));
+        assert_eq!(world.ask(&runner, &world.state_from(&folder)), gone);
+        assert_eq!(world.ask(&runner, &from(ResidentCall::Render)), gone);
+        assert_eq!(runner.residents(), 0);
+        assert_eq!(world.ask(&runner, &from(ResidentCall::Start)), gone);
     }
 
     /// Only a start finds that a session does not apply where it stands: a

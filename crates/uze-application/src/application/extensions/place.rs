@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use uze_core::anchor::{AnchorKind, resolve_anchor};
+use uze_core::anchor::{AnchorKind, anchor_root_or_self, resolve_anchor};
 
 use super::{ExtensionCheckout, NotACheckout};
 use crate::application::services::Extensions;
@@ -106,7 +106,7 @@ pub(super) fn resolved(directory: &Path) -> PathBuf {
 }
 
 /// Where an extension stands for `directory`, already [`resolved`].
-pub(super) fn place_of(
+fn place_of(
     directory: &Path,
     checkout: &dyn Fn(&Path) -> Result<ExtensionCheckout, NotACheckout>,
 ) -> ExtensionPlace {
@@ -127,32 +127,92 @@ pub(super) fn place_of(
 /// A directory no extension may read is no project unless an `agents.yaml`
 /// declares one: with a repository or a marketplace in the home directory,
 /// every folder under it would otherwise be the one place `~`, sharing one
-/// enabling and one store. So the project is taken only where it would be
-/// accepted itself, then the repository a slot was made from, then the
-/// checkout.
+/// enabling and one store. Nor is a repository of the project around it
+/// for standing inside its directory. So an undeclared project is taken
+/// only where it is accepted and of the same repository, then the
+/// repository a slot was made from, then the checkout.
 fn root_of(
     directory: &Path,
     own: Option<&ExtensionCheckout>,
     checkout: &dyn Fn(&Path) -> Result<ExtensionCheckout, NotACheckout>,
 ) -> PathBuf {
-    let project = crate::project_root_of(directory);
-    if is_declared(directory) {
-        return project;
+    let slot = Slot::of(directory);
+    let project = Project::of(directory, slot.as_ref());
+    if project.declared {
+        return project.root;
     }
     let Some(own) = own else {
         return directory.to_path_buf();
     };
-    if checkout(&project).is_ok() {
-        return project;
+    let of_the_same_repository = |at: &Path| {
+        checkout(at)
+            .ok()
+            .filter(|at| at.common_dir == own.common_dir)
+    };
+    if of_the_same_repository(&project.held_by).is_some() {
+        return project.root;
     }
-    checkout(&crate::slot_key(directory))
-        .map_or_else(|_| own.root.clone(), |made_from| made_from.root)
+    slot.and_then(|slot| of_the_same_repository(&slot.primary))
+        .map_or_else(|| own.root.clone(), |made_from| made_from.root)
 }
 
-/// Whether an `agents.yaml` anchors the project `directory` belongs to.
-fn is_declared(directory: &Path) -> bool {
-    resolve_anchor(&crate::slot_key(directory))
-        .is_ok_and(|anchor| matches!(anchor.kind, AnchorKind::Consumer | AnchorKind::Hybrid))
+/// A checkout UZE placed an agent in, and the one it was made from.
+struct Slot {
+    root: PathBuf,
+    primary: PathBuf,
+}
+
+impl Slot {
+    /// The slot `directory` is in. Its path says so and its repository
+    /// confirms it: another repository at such a path is no slot.
+    fn of(directory: &Path) -> Option<Self> {
+        let root = crate::isolated_checkout_root(directory)?;
+        let primary = crate::slot_key(directory);
+        let repository = |at: &Path| {
+            let common = uze_git::repository::common_dir(at).ok()?;
+            uze_platform::path::canonical(&common).ok()
+        };
+        (repository(&root)? == repository(&primary)?).then_some(Self { root, primary })
+    }
+}
+
+/// The project a directory's files say it belongs to, before asking
+/// whether an extension may take it for a place.
+struct Project {
+    root: PathBuf,
+    /// An `agents.yaml` declares it.
+    declared: bool,
+    /// Where its files are in the operator's own tree: the root itself, or
+    /// for one nested in a slot the checkout the slot was made from, which
+    /// may not have it yet.
+    held_by: PathBuf,
+}
+
+impl Project {
+    /// A project is the same one in every checkout of its repository, so
+    /// one found in a slot is named by where it is in the slot's primary.
+    fn of(directory: &Path, slot: Option<&Slot>) -> Self {
+        let declares = |kind| matches!(kind, AnchorKind::Consumer | AnchorKind::Hybrid);
+        if let Some(slot) = slot
+            && let Ok(anchor) = resolve_anchor(directory)
+            && anchor.kind != AnchorKind::NoWorkspace
+            && let Ok(within) = anchor.root.strip_prefix(&slot.root)
+            && !within.as_os_str().is_empty()
+        {
+            return Self {
+                root: slot.primary.join(within),
+                declared: declares(anchor.kind),
+                held_by: slot.primary.clone(),
+            };
+        }
+        let from = slot.map_or(directory, |slot| slot.primary.as_path());
+        let root = anchor_root_or_self(from);
+        Self {
+            declared: resolve_anchor(from).is_ok_and(|anchor| declares(anchor.kind)),
+            held_by: root.clone(),
+            root,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -223,6 +283,72 @@ mod tests {
         let place = world.stands(&api);
         assert_eq!(place.root, home);
         assert_eq!(place.checkout_for(|_| false).unwrap().root, api);
+    }
+
+    /// A repository cloned inside another one's directory is not a checkout
+    /// of it: it is its own place, and no enabling in the other lends it,
+    /// where nothing but a `marketplace.json` or a slot's path joins them.
+    #[test]
+    fn a_repository_inside_another_is_its_own_place() {
+        let world = World::new("place-vendored");
+        let project = &world.checkout;
+        fs::write(project.join("marketplace.json"), "{}").unwrap();
+        uze_testkit::git::commit_everything_in(project);
+        for inside in ["vendor/lib", ".worktrees/other"] {
+            let clone = project.join(inside);
+            fs::create_dir_all(clone.join("src")).unwrap();
+            init(&clone);
+            for within in [clone.clone(), clone.join("src")] {
+                let place = world.stands(&within);
+                assert_eq!(place.root, clone, "{}", within.display());
+                assert_eq!(place.lender(), None);
+                assert_eq!(place.checkout_for(|_| false).unwrap().root, clone);
+            }
+        }
+        // A worktree of the project is still the project's.
+        let slot = project.join(".worktrees/a1");
+        let made = ["worktree", "add", "-q", slot.to_str().unwrap()];
+        uze_testkit::git::isolated_git_in(project, &made);
+        assert_eq!(world.stands(&slot).root, *project);
+        // One declaring itself is its own place whatever its path says.
+        let other = project.join(".worktrees/other");
+        fs::write(project.join("agents.yaml"), "plugins: {}\n").unwrap();
+        fs::write(other.join("agents.yaml"), "plugins: {}\n").unwrap();
+        assert_eq!(world.stands(&other).root, other);
+    }
+
+    /// A project nested in a repository is one place, whichever checkout of
+    /// the repository its files are read from, and the checkout around it
+    /// is the repository's.
+    #[test]
+    fn a_nested_project_is_the_same_place_in_every_checkout() {
+        let world = World::new("place-nested-slot");
+        let nested = world.nested();
+        uze_testkit::git::commit_everything_in(&world.checkout);
+        let slot = world.checkout.join(".worktrees/a1");
+        let made = ["worktree", "add", "-q", slot.to_str().unwrap()];
+        uze_testkit::git::isolated_git_in(&world.checkout, &made);
+        let within = slot.join("packages/web");
+        fs::create_dir_all(within.join("src")).unwrap();
+        for (directory, checkout) in [
+            (nested.clone(), &world.checkout),
+            (within.clone(), &slot),
+            (within.join("src"), &slot),
+        ] {
+            let place = world.stands(&directory);
+            assert_eq!(place.root, nested, "{}", directory.display());
+            assert_eq!(place.lender(), Some(world.checkout.as_path()));
+            assert_eq!(place.checkout_for(|_| true).unwrap().root, *checkout);
+            assert!(place.checkout_for(|_| false).is_err());
+        }
+        assert_eq!(world.stands(&slot).root, world.checkout);
+        assert_eq!(world.stands(&slot.join("packages")).root, world.checkout);
+
+        // One only the slot's branch has is the place it will be.
+        let new = slot.join("packages/new");
+        fs::create_dir_all(&new).unwrap();
+        fs::write(new.join("agents.yaml"), "plugins: {}\n").unwrap();
+        assert_eq!(world.stands(&new).root, world.checkout.join("packages/new"));
     }
 
     /// Whatever place is found, its root is one a checkout is accepted at,

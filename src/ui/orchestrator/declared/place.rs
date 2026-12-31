@@ -21,17 +21,28 @@ pub(in crate::ui::orchestrator) struct Places {
     out: BTreeSet<PathBuf>,
 }
 
-/// One look at a directory: its place, `None` where no look has found one
-/// yet, and when the last answered.
+/// One look at a directory: what the looks so far found, and when the last
+/// answered.
 #[derive(Debug)]
 struct Looked {
-    place: Option<ExtensionPlace>,
+    found: Found,
     at: Instant,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Found {
+    /// No look has answered yet.
+    Nothing,
+    At(ExtensionPlace),
+    /// The directory is not there, and is no place.
+    Gone,
+}
+
 impl Places {
-    fn of(&self, directory: &Path) -> Option<&ExtensionPlace> {
-        self.known.get(directory)?.place.as_ref()
+    fn of(&self, directory: &Path) -> &Found {
+        self.known
+            .get(directory)
+            .map_or(&Found::Nothing, |looked| &looked.found)
     }
 }
 
@@ -100,22 +111,18 @@ impl WorkspaceModel {
         let ExtensionPlaceRead { directory, found } = read;
         let places = &mut self.remembered.declared.agent_places;
         places.out.remove(&directory);
-        let before = places.known.remove(&directory).and_then(|was| was.place);
-        let place = match found {
-            PlaceFound::At(place) => Some(place),
-            // A directory that is gone keeps the place its agent was in.
-            PlaceFound::Gone => Some(ExtensionPlace::without_checkout(
-                self.projects
-                    .get(&directory)
-                    .cloned()
-                    .unwrap_or_else(|| directory.clone()),
-                NotACheckout::Gone(directory.clone()),
-            )),
+        let before = places
+            .known
+            .remove(&directory)
+            .map_or(Found::Nothing, |was| was.found);
+        let found = match found {
+            PlaceFound::At(place) => Found::At(place),
+            PlaceFound::Gone => Found::Gone,
             PlaceFound::Unread => before.clone(),
         };
-        let moved = before != place;
+        let moved = before != found;
         self.dirty |= moved;
-        if moved && before.is_some() {
+        if moved && before != Found::Nothing {
             for engine in self.remembered.declared.engines.values_mut() {
                 if engine
                     .directories()
@@ -130,7 +137,7 @@ impl WorkspaceModel {
             .declared
             .agent_places
             .known
-            .insert(directory, Looked { place, at: now });
+            .insert(directory, Looked { found, at: now });
     }
 
     /// The place `directory` belongs to, for what is drawn: the project the
@@ -140,9 +147,10 @@ impl WorkspaceModel {
         &self,
         directory: &Path,
     ) -> Option<PathBuf> {
-        self.found_place(directory)
-            .or_else(|| self.projects.get(directory).map(PathBuf::as_path))
-            .map(Path::to_path_buf)
+        match self.remembered.declared.agent_places.of(directory) {
+            Found::Nothing => self.projects.get(directory).cloned(),
+            _ => self.found_place(directory).map(Path::to_path_buf),
+        }
     }
 
     /// The place `directory` is known to belong to, for what an extension
@@ -150,8 +158,9 @@ impl WorkspaceModel {
     /// project's own root, which is its place either way.
     pub(in crate::ui::orchestrator) fn found_place(&self, directory: &Path) -> Option<&Path> {
         match self.remembered.declared.agent_places.of(directory) {
-            Some(place) => Some(&place.root),
-            None => self
+            Found::At(place) => Some(&place.root),
+            Found::Gone => None,
+            Found::Nothing => self
                 .projects
                 .get(directory)
                 .map(PathBuf::as_path)
@@ -203,10 +212,11 @@ impl WorkspaceModel {
         owner.declared()?;
         let directory = named_checkout(directory);
         match self.remembered.declared.agent_places.of(&directory) {
-            Some(place) => place
+            Found::At(place) => place
                 .checkout_for(|project| self.enabled_in(owner, project))
                 .err(),
-            None => Some(NotACheckout::NotLookedAtYet(directory)),
+            Found::Gone => Some(NotACheckout::Gone(directory)),
+            Found::Nothing => Some(NotACheckout::NotLookedAtYet(directory)),
         }
     }
 }
