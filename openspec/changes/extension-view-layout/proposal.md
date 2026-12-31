@@ -22,16 +22,16 @@ walk, so they are settled together.
 - `Table` takes `action` and `id`. A table naming either has rows to
   choose, by the mechanism a `List` already has: click, arrows, Enter,
   `confirm=` and `ui.<id>`. A table naming neither stays as it is.
-- Icon names: `comment` gets a glyph in the Unicode and ASCII sets; every
-  name of the list is proved to draw in every set; a name nobody declares
-  is refused with the names it is close to, also where a lookup table
-  gives it; and the generated reference, with the icon list, ships beside
-  the author Skill's own page.
+- Icon names: an extension's `comment` gets a glyph in the Unicode and
+  ASCII sets; every name of the list is proved to draw in every set; a name
+  nobody declares is refused with the names it is close to, also where a
+  lookup table gives it; and the generated reference, with the icon list,
+  ships beside the author Skill's own page.
 
 No existing view changes how it is drawn, but for `Icon "comment"`, which
-drew nothing in two glyph sets, and UZE's own review count, which uses
-that icon and gains a mark there. Nothing persisted, no protocol version and no
-manifest grammar changes.
+drew nothing in two glyph sets. UZE's own review count stays as it is: it
+takes a symbol of its own, still blank in those sets. Nothing persisted, no
+protocol version and no manifest grammar changes.
 
 Not in this change: controls in a drawer's title or a way to hide it
 (decided against), a second scrolling region inside a view, headings that
@@ -43,12 +43,14 @@ workspace bar.
 
 ### New Capabilities
 
-- `extension-icons`: created by the change of the same name, not archived
-  yet; this adds how an unknown name is refused, that every listed icon
-  draws, and that the list ships with the author Skill.
+None.
 
 ### Modified Capabilities
 
+- `extension-icons`: how an unknown name is refused, that every listed icon
+  draws, and that the list ships with the author Skill. The capability is
+  created by the change `extension-icons`, not archived yet: archive this
+  one after it.
 - `extension-views`: a view's sticky head, `gap` between list items, an
   item's ground, and a table's rows to choose.
 
@@ -58,13 +60,16 @@ workspace bar.
   and `action`, their docs), `docs.rs` (a second place the reference is
   written to).
 - `crates/uze-core/src/capability/extension`: where `sticky` may stand,
-  the names an icon is close to, the lookup tables an icon reads.
+  the names an icon is close to, and the lookup tables an icon reads,
+  judged only when `plugin check` or the language server compiles.
 - `crates/uze-extensions`: `view.rs` (`Node`, `NodeKind::List`,
   `NodeKind::Table`), `declared/{bind,compose,trace,fixture_check}.rs`.
 - `src/ui/extension_view/tree.rs`: two windows on one layout, the gap and
-  a choosable table. `src/ui/extension_test.rs` needs no new step.
-- `crates/uze-theme`: `icon.comment` in `dark.json` and `ascii.json`, and
-  its exception in `load.rs`.
+  a choosable table. `src/ui/extension_test.rs` needs no new step, and
+  notes a head a test's size does not keep.
+- `crates/uze-theme`: `icon.comment` in `dark.json` and `ascii.json`, a
+  `review.comments` symbol for UZE's own count, which takes over the blank
+  exception in `load.rs`, and the generated `theme.schema.json`.
 - `docs/extensions/`, the author Skill's references, the web page on
   extensions and the design-system skill.
 - No new dependency, and no component or relationship changes, so no

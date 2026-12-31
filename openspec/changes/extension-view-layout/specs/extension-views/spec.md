@@ -40,8 +40,9 @@ SHALL be brought into sight under the head, never behind it.
 ### Requirement: A head never takes the surface
 The head SHALL be kept only while it takes no more than half of the rows a
 surface has for its content and leaves at least three. Otherwise the whole
-view SHALL scroll as one block, so every row stays reachable at any height,
-and passing from one to the other SHALL keep the last row shown where it is.
+view SHALL scroll as one block, so every row stays reachable at any height.
+A surface resized past that limit SHALL keep the last row shown where it
+is; a head that outgrows it SHALL leave the view at its top.
 
 #### Scenario: A short bottom drawer
 - **WHEN** a drawer has 4 rows for a view with a head of 2 rows and a list of 20
@@ -51,6 +52,14 @@ and passing from one to the other SHALL keep the last row shown where it is.
 - **WHEN** the same drawer is dragged to 6 rows while its last row is shown
 - **THEN** the head is kept, 4 rows of the list are shown under it and the last row is still the last shown
 
+#### Scenario: A head that outgrows its half while scrolled
+- **WHEN** a drawer of 10 rows is scrolled under a head of 2 and pressing a tab of that head makes it 6 rows tall
+- **THEN** the view is shown from its top, with the pressed tab in sight, and scrolls as one block
+
+#### Scenario: An author's test at a size that keeps no head
+- **WHEN** `uze agent plugin check` draws a test whose head takes more than half of its rows
+- **THEN** it notes the head's rows, the test's size and the rule, and the check still passes
+
 #### Scenario: A drawer that fits what it holds
 - **WHEN** a drawer declares `size="fit"` and its view has a sticky head
 - **THEN** the card is as tall as it is without `sticky`, and the head is kept once the frame cuts the card short
@@ -58,9 +67,10 @@ and passing from one to the other SHALL keep the last row shown where it is.
 ### Requirement: The check says where a head may stand
 `sticky` SHALL be written as `#true` or `#false`, on a node at the top of a
 view, or directly inside the one `Stack` that is the whole view, ahead of
-every sibling that scrolls. Anywhere else, in a `template`, or with nothing
-after it to scroll, the check SHALL refuse it, naming the place and what to
-write. A composed answer SHALL be held to the same rule.
+every sibling that scrolls. Anywhere else, in a `template`, on a node other
+than a `List` or a `Table` that `each` repeats, or with nothing after it to
+scroll, the check SHALL refuse it, naming the place and what to write. A
+composed answer breaking the rule SHALL be refused whole.
 
 #### Scenario: A sticky node after what scrolls
 - **WHEN** a view writes a `List` and then `Row sticky=#true`
@@ -69,6 +79,10 @@ write. A composed answer SHALL be held to the same rule.
 #### Scenario: A sticky node deep in a list
 - **WHEN** a `Row` inside a `List` item carries `sticky=#true`
 - **THEN** the check fails at its line saying only what opens the view can stay in sight
+
+#### Scenario: A sticky node the data repeats
+- **WHEN** a view opens with `Badge "{name}" each="filters" sticky=#true`
+- **THEN** the check fails at that `Badge`, saying to wrap them in one `Row sticky=#true`
 
 ### Requirement: A list's items may stand apart
 A `List` SHALL take `gap`, the blank rows drawn between one item and the
@@ -104,15 +118,16 @@ colour, and the item's SHALL still be seen at both edges beside them.
 A `Table` naming an `action` or an `id` SHALL have its rows chosen as a
 `List` has: by a click anywhere on a row, or with the arrows, with Enter
 doing what a click does and the action handed that row's item. Its headings
-SHALL answer nothing. A `Table` naming neither SHALL take no hover, no click
-and no key.
+SHALL answer nothing. The arrows SHALL never leave the `List` or `Table`
+they act on; a click on a row moves them there. A `Table` naming neither
+SHALL take no hover, no click and no key.
 
 #### Scenario: A click on a cell
 - **WHEN** a `Table each="runs" action="open"` is drawn and the operator clicks the third row between two columns
 - **THEN** `open` runs once with the third item of `runs`, and that row is chosen
 
 #### Scenario: An action that asks first
-- **WHEN** the action declares `confirm=` and the operator presses Enter on the chosen row
+- **WHEN** in a `view`, or in a drawer with no view of the extension open, the action declares `confirm=` and the operator presses Enter on the chosen row
 - **THEN** the question is asked with that row's fields, and nothing runs until it is answered
 
 #### Scenario: A button in a cell

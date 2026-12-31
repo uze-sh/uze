@@ -1,9 +1,3 @@
-## Purpose
-
-Lets an extension show an icon that reads in whatever glyph set the
-operator chose, by naming it, and keeps glyphs a terminal may not draw out
-of what an author writes.
-
 ## ADDED Requirements
 
 ### Requirement: Every icon the host lists draws something
@@ -16,12 +10,17 @@ draws nothing.
 - **WHEN** a view declares `Icon "comment"` and the operator uses the default or the ASCII glyph set
 - **THEN** a one-cell mark is drawn in the role the view gives
 
+#### Scenario: The review count the host draws itself
+- **WHEN** the workspace bar shows UZE's own count of review comments in the default or the ASCII glyph set
+- **THEN** it reads `1 draft` with no mark before it, as it did
+
 ### Requirement: An icon nobody declares is refused with what it is close to
 The check SHALL refuse a name that is neither the host's nor the manifest's
 wherever the view's own text gives it: as an `Icon`'s argument, or as an
 entry or default of a lookup table an `Icon` reads. It SHALL suggest the
-names it is close to, by spelling or by a word they share, or else say
-where the list is. An empty entry SHALL mean no icon.
+names it is close to, three at most, by spelling or by a word they share,
+or else say where the list is. An empty entry SHALL mean no icon. The
+language server SHALL say the same at the same place.
 
 #### Scenario: A name with a word of the host's
 - **WHEN** a view writes `Icon "git-merge"`
@@ -34,6 +33,10 @@ where the list is. An empty entry SHALL mean no icon.
 #### Scenario: A table that names an icon
 - **WHEN** `lookup "mark" { merged "git-merge"; open "" }` is read by `Icon "{mark:state}"`
 - **THEN** the check fails at the `merged` entry and accepts the `open` one
+
+#### Scenario: A table with one version per locale
+- **WHEN** an `Icon` reads `{mark:state}` and the view declares `mark` for `en` and for `pt`, the second with `default="zebra"`
+- **THEN** the check fails at that `default`
 
 ### Requirement: An icon the data names never breaks a surface
 A name that arrives as data, and one an installed extension's lookup table
