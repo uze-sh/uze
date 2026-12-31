@@ -444,12 +444,14 @@ HOOK_DENIAL_MARKERS = ("blocked by protect-env", "Denied by UZE hook")
 #: What agy shows when it asks before a call: every permission menu —
 #: a command's, an edit's, an MCP tool's ("Allow calling this tool?") —
 #: carries a navigation line under it, with "Yes" preselected; the headers
-#: above differ. The line is not the same everywhere: by 1.5.2 the
-#: file-creation menu ("Allow creation of this file?") reads
-#: "↑/↓ Navigate · f full diff esc to cancel", with no "tab Amend".
+#: above differ. The line is not the same everywhere: since 1.5.2 the
+#: file-creation menu ("Allow creation of this file?") offers "f full diff"
+#: where the others offer "tab amend". 1.6.7 lowercased every key hint
+#: ("Navigate · tab Amend" until then), and the slash palette's line opens
+#: with "navigate" too, so the action after it is part of the match.
 PERMISSION_PROMPTS = (
-    "Navigate · tab Amend",
-    "Navigate · f full diff",
+    "navigate · tab amend",
+    "navigate · f full diff",
     "Do you want to proceed",
 )
 
