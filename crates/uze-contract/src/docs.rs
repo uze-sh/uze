@@ -809,6 +809,22 @@ pub fn reference() -> String {
         &["grant", "reaches"],
         grants.map(|grant| vec![code(&grant.name()), grant_doc(&grant).to_owned()]),
     );
+    line(
+        "An MCP server an extension calls is started on its first call, unconfined, with the \
+         environment the workspace was opened with, whole, and no terminal to ask on. That \
+         environment is fixed when the workspace opens. The server is kept between calls and \
+         ended after five idle minutes, when a call times out, when the plugin it comes from \
+         changes or is removed, when the extension is disabled or loses the grant, and when \
+         the workspace closes. The next allowed call starts another, which reads its files \
+         anew and sees the same environment: a variable changed since reaches it once the \
+         workspace is closed and opened from a shell that has it.",
+    );
+    line("");
+    line(
+        "To use a CLI that is signed in (`gh`, `glab`), call it from a tool of the plugin's \
+         MCP server: a confined program has no network and is handed no token.",
+    );
+    line("");
     let events = EVENTS
         .iter()
         .map(|(name, doc)| vec![code(name), (*doc).to_owned()])
