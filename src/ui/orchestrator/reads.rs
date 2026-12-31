@@ -265,6 +265,35 @@ pub(super) fn spawn_commands_awaiting(
     });
 }
 
+/// The place a directory an agent stands in belongs to, `None` for one
+/// that is gone.
+pub(super) struct ExtensionPlaceRead {
+    pub(super) directory: PathBuf,
+    pub(super) place: Option<uze_application::ExtensionPlace>,
+}
+
+/// Finds the place each of `directories` belongs to, by the rule the
+/// runner judges an extension with. Off the frame: it asks Git.
+pub(super) fn spawn_extension_places(
+    home: &UzeHome,
+    directories: Vec<PathBuf>,
+    sender: mpsc::Sender<ExtensionPlaceRead>,
+) {
+    if directories.is_empty() {
+        return;
+    }
+    let home = home.clone();
+    thread::spawn(move || {
+        let app = tui_application(home).ok();
+        for directory in directories {
+            let place = app
+                .as_ref()
+                .and_then(|app| app.extensions().place_here(&directory));
+            let _ = sender.send(ExtensionPlaceRead { directory, place });
+        }
+    });
+}
+
 /// What a project offers to enable where it opens.
 pub(super) struct ExtensionOffersRead {
     pub(super) project: PathBuf,
@@ -291,9 +320,10 @@ pub(super) fn spawn_extension_offers(
         };
         let mut asked = BTreeSet::new();
         for directory in directories {
-            let Some(project) = app.extensions().project_here(&directory) else {
+            let Some(here) = app.extensions().place_here(&directory) else {
                 continue;
             };
+            let project = here.root;
             if !asked.insert(project.clone()) {
                 continue;
             }

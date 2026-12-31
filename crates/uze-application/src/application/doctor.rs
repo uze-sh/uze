@@ -369,10 +369,13 @@ impl Health<'_> {
             steps_not_spelled_here: workspace.steps_not_spelled_here(project_root),
             steps_only_in_sh: workspace.steps_only_in_sh(project_root),
             commands_awaiting_approval: workspace.commands_awaiting_approval(&report.root),
-            extensions: self
-                .0
-                .extensions()
-                .reports(Some(&crate::project_root_of(&report.root))),
+            extensions: {
+                let extensions = self.0.extensions();
+                let place = extensions.place_here(project_root);
+                let place =
+                    place.map_or_else(|| crate::project_root_of(&report.root), |at| at.root);
+                extensions.reports(Some(&place))
+            },
             report,
         })
     }

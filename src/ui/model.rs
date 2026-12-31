@@ -671,9 +671,11 @@ pub(crate) struct TuiModel {
     pub(crate) revealing: Option<uze_application::ExtensionIdentity>,
     pub(crate) declared_extensions: Vec<DeclaredExtensionSummary>,
     /// Where each of them stands in [`Self::extension_project`]: consent,
-    /// enabling, a held update, the checkout it may not read.
+    /// enabling, a held update, what of it needs a checkout.
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
-    /// The project those were judged for, `None` outside every project.
+    /// The place those were judged for: the project of the agent the screen
+    /// was opened over, or its folder where it is in none. `None` over no
+    /// agent.
     pub(crate) extension_project: Option<PathBuf>,
     /// Each built-in's preferences, by id, as the last refresh read them.
     pub(crate) builtin_preferences: BTreeMap<String, Vec<uze_application::PreferenceRow>>,
@@ -683,6 +685,8 @@ pub(crate) struct TuiModel {
     pub(crate) disabled_extensions: BTreeSet<String>,
 
     pub(crate) context_root: PathBuf,
+    /// Where the agent this was opened over stands, when there is one.
+    pub(crate) agent_at: Option<PathBuf>,
 
     /// Whether the pointer is on the plugin drawer's source address.
     /// A link in a terminal has no cursor to change shape, so the colour
@@ -911,6 +915,7 @@ impl TuiModel {
             builtin_preferences: BTreeMap::new(),
             disabled_extensions: super::extension_switch::disabled(),
             context_root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            agent_at: None,
             source_link_hovered: false,
             version_hovered: false,
             health_hovered: false,
@@ -1188,9 +1193,9 @@ impl TuiModel {
             .find(|standing| standing.identity() == *identity)
     }
 
-    /// The standing of an entry that runs code in a project known here:
-    /// what decides that its Enable and Disable are this project's.
-    fn standing_in_a_project(
+    /// The standing of an entry that runs code: what decides that its
+    /// Enable and Disable are this place's.
+    fn standing_of_code(
         &self,
         extension: ExtensionEntry<'_>,
     ) -> Option<&uze_application::ExtensionReport> {
@@ -1297,26 +1302,32 @@ impl TuiModel {
         crate::ui::worker::Intent::None
     }
 
-    /// Whether `extension` runs code and nothing says which project it is
-    /// about: the screen was opened with no agent's project in front.
-    pub(crate) fn extension_waits_for_a_project(&self, extension: ExtensionEntry<'_>) -> bool {
+    /// What the screens are read for.
+    pub(crate) fn context(&self) -> crate::ui::worker::Context {
+        crate::ui::worker::Context {
+            root: self.context_root.clone(),
+            agent_at: self.agent_at.clone(),
+        }
+    }
+
+    /// Whether `extension` runs code and nothing says where it would be
+    /// enabled: the screen was opened over no agent.
+    pub(crate) fn extension_waits_for_an_agent(&self, extension: ExtensionEntry<'_>) -> bool {
         use uze_application::ExtensionCondition as Condition;
         self.extension_project.is_none()
             && self.extension_enabled(&extension.id())
-            && self
-                .standing_in_a_project(extension)
-                .is_some_and(|standing| {
-                    matches!(
-                        standing.condition,
-                        Condition::NeedsConsent | Condition::NeedsEnabling | Condition::Held
-                    )
-                })
+            && self.standing_of_code(extension).is_some_and(|standing| {
+                matches!(
+                    standing.condition,
+                    Condition::NeedsConsent | Condition::NeedsEnabling | Condition::Held
+                )
+            })
     }
 
     /// Switching the selected extension to `enabled`, or nothing when it
     /// already is — an offer that is not available answers no key. One
     /// that runs code is switched for the machine, as this screen's every
-    /// switch is: in every project, or in this one alone when it reaches
+    /// switch is: everywhere, or in this place alone when it reaches
     /// agents. Enabling it asks for its grants first when nobody accepted
     /// them.
     pub(crate) fn switch_selected_extension(&mut self, enabled: bool) -> crate::ui::worker::Intent {
@@ -1339,7 +1350,7 @@ impl TuiModel {
         }
         let switched_on = self.extension_enabled(&extension.id());
         let (Some(standing), Some(project)) = (
-            self.standing_in_a_project(extension).cloned(),
+            self.standing_of_code(extension).cloned(),
             self.extension_project.clone(),
         ) else {
             return Intent::SwitchExtension {
@@ -1457,7 +1468,7 @@ impl TuiModel {
             .extension_offers(extension)
             .into_iter()
             .any(|offer| offer.is_available() && offer.action == uze_keys::Action::ResolvePrograms);
-        let Some(standing) = self.standing_in_a_project(extension).filter(|_| offered) else {
+        let Some(standing) = self.standing_of_code(extension).filter(|_| offered) else {
             return Intent::None;
         };
         Intent::ResolvePrograms {

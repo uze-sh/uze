@@ -226,10 +226,10 @@ fn wait_for_toast(driven: &mut Driven<'_>, said: &str) {
     }
 }
 
-/// Every project is the field beside the answers, moved with the arrows:
+/// Everywhere is the field beside the answers, moved with the arrows:
 /// the extension then runs in a project it was never named in.
 #[test]
-fn enabling_in_every_project_reaches_a_project_never_named() {
+fn enabling_everywhere_reaches_a_project_never_named() {
     let world = World::new("offer-everywhere");
     let other = world.root.join("other");
     std::fs::create_dir_all(&other).unwrap();
@@ -241,10 +241,10 @@ fn enabling_in_every_project_reaches_a_project_never_named() {
     driven.attach.model.review_extensions();
     driven.press_key(key(crossterm::event::KeyCode::Right));
     let screen = frame_rows_at(&mut driven.attach.model, Rect::new(0, 0, 120, 40)).join("\n");
-    assert!(screen.contains("every project"), "{screen}");
+    assert!(screen.contains("everywhere"), "{screen}");
     assert!(screen.contains("Enable 1 everywhere"), "{screen}");
     driven.press_key(key(crossterm::event::KeyCode::Enter));
-    wait_for_toast(&mut driven, "every project");
+    wait_for_toast(&mut driven, "everywhere");
     assert_eq!(
         band_state(&world, &other),
         uze_application::ExtensionState::Enabled

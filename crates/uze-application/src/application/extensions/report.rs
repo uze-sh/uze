@@ -70,22 +70,27 @@ pub struct ExtensionReport {
     /// the rest of its reach (`exec:sh reads /etc/gsd`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub new_grants: Vec<String>,
-    /// The projects it is enabled in, by canonical root.
+    /// The places it is enabled in, by canonical root: a project's, or a
+    /// folder's that belongs to none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub enabled_in: Vec<PathBuf>,
-    /// Whether it is enabled in every project, `enabled_in` or not.
+    /// Whether it is enabled everywhere, `enabled_in` or not.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub enabled_everywhere: bool,
     /// Whether it wants a grant that reaches agents, which keeps it to the
-    /// projects named: it is never enabled in every project.
+    /// places named: it is never enabled everywhere.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reaches_agents: bool,
     /// When an update that wanted no new grant was last applied, in
     /// seconds since the epoch.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<u64>,
-    /// Why the project asked about is no checkout it may read, when it
-    /// would run there: enabling it changes nothing until this is fixed.
+    /// What of it needs a checkout, as its manifest spells each: read from
+    /// the manifest, since only a run knows what a script reads.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs_checkout: Vec<String>,
+    /// Why the place asked about is no checkout it may read, when some of
+    /// it needs one: that part does not apply there, and the rest runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checkout_refused: Option<String>,
     /// The operator put away the workspace's offer to enable it in the
@@ -252,6 +257,43 @@ fn as_number(value: f64) -> serde_json::Value {
     }
 }
 
+/// What of `manifest` works in a checkout alone: a program, which reads and
+/// starts in it, the grants that are about its files, and each path an
+/// `applies-when` looks for there.
+fn needs_checkout(manifest: &uze_contract::Manifest) -> Vec<String> {
+    use uze_contract::Grant;
+    let grants = manifest.wants.iter().filter(|grant| {
+        matches!(
+            grant,
+            Grant::ReadCheckout | Grant::OpenPath | Grant::Exec(_)
+        )
+    });
+    let packaged = manifest.packaged_programs();
+    let markers = manifest
+        .surfaces
+        .iter()
+        .map(|surface| surface.applies_when.as_ref())
+        .chain(
+            manifest
+                .sources
+                .iter()
+                .map(|source| source.applies_when.as_ref()),
+        )
+        .flatten();
+    let mut parts: Vec<String> = Vec::new();
+    for part in grants
+        .map(|grant| grant.name().into_owned())
+        .chain(packaged.into_iter().map(|file| format!("run ./{file}")))
+        .chain(markers.map(|path| format!("applies-when {path}")))
+        .map(|part| Clean::label(&part).into_string())
+    {
+        if !parts.contains(&part) {
+            parts.push(part);
+        }
+    }
+    parts
+}
+
 /// The rows `manifest`'s bands take over each agent's pane, together;
 /// `None` when it declares none.
 fn band_rows(manifest: &uze_contract::Manifest) -> Option<u8> {
@@ -302,8 +344,8 @@ pub fn grant_meaning(grant: &str) -> &'static str {
         Some(uze_contract::Grant::ReadCheckout) => "reads the checkout's files",
         Some(uze_contract::Grant::Clipboard) => "copies what you choose",
         Some(uze_contract::Grant::OpenPath) => "opens a checkout's file in its program",
-        Some(uze_contract::Grant::Store) => "keeps state for this project",
-        Some(uze_contract::Grant::StoreGlobal) => "keeps state shared by every project",
+        Some(uze_contract::Grant::Store) => "keeps state for this place",
+        Some(uze_contract::Grant::StoreGlobal) => "keeps state shared everywhere",
         Some(uze_contract::Grant::Exec(_)) => "runs this program on your machine",
         Some(uze_contract::Grant::Net(_)) => "HTTPS to this host, and no other",
         Some(uze_contract::Grant::Resident) => "stays running while open, reads your keys",
@@ -338,25 +380,6 @@ fn utc_day(seconds: u64) -> String {
 }
 
 impl Extensions<'_> {
-    /// The project `cwd` is inside, by the place its extensions are enabled
-    /// in, or `None` outside every project.
-    pub fn project_here(&self, cwd: &Path) -> Option<PathBuf> {
-        self.project_here_over(cwd, |path| self.checkout(path))
-    }
-
-    /// [`Self::project_here`], with the checkout resolved by `checkout`.
-    pub(crate) fn project_here_over(
-        &self,
-        cwd: &Path,
-        checkout: impl FnOnce(&Path) -> Result<ExtensionCheckout, NotACheckout>,
-    ) -> Option<PathBuf> {
-        let canonical = uze_platform::path::canonical(cwd).ok()?;
-        uze_core::project_root::resolve_project_root(&canonical)
-            .ok()
-            .flatten()
-            .map(|_| super::place::place_of(&canonical, checkout(&canonical).is_ok()))
-    }
-
     /// Every declared extension the installed plugins carry, reported for
     /// the project rooted at `project`, or for the machine with `None`.
     /// Applies an update that wants no new grant as it finds one, as
@@ -372,11 +395,7 @@ impl Extensions<'_> {
         project: Option<&Path>,
         checkout: impl FnOnce(&Path) -> Result<ExtensionCheckout, NotACheckout>,
     ) -> Vec<ExtensionReport> {
-        let refused = project.and_then(|project| {
-            checkout(project)
-                .err()
-                .map(|refusal| refusal.reason().to_owned())
-        });
+        let checkout = project.map(checkout);
         self.installed()
             .into_iter()
             .map(|installed| {
@@ -394,6 +413,7 @@ impl Extensions<'_> {
                     enabled_everywhere: false,
                     reaches_agents: false,
                     updated_at: None,
+                    needs_checkout: Vec::new(),
                     checkout_refused: None,
                     offer_declined: project.is_some_and(|project| {
                         consent::offer_declined(&self.0.home, &key, project)
@@ -485,11 +505,20 @@ impl Extensions<'_> {
                     report.enabled_in = recorded.enabled_in.into_iter().collect();
                     report.updated_at = recorded.updated_at;
                 }
-                if matches!(
-                    report.condition,
-                    ExtensionCondition::Enabled | ExtensionCondition::NeedsEnabling
-                ) {
-                    report.checkout_refused = refused.clone();
+                report.needs_checkout = needs_checkout(manifest);
+                if let (Some(place), Some(checkout), false) =
+                    (project, &checkout, report.needs_checkout.is_empty())
+                {
+                    report.checkout_refused = match checkout.clone() {
+                        // Only once it runs here is what lies around a
+                        // nested project the question.
+                        Ok(checkout) if report.condition == ExtensionCondition::Enabled => {
+                            super::runner::read_from(self, &load, place, checkout).err()
+                        }
+                        Ok(_) => None,
+                        Err(refused) => Some(refused),
+                    }
+                    .map(|refused| refused.reason().to_owned());
                 }
                 report
             })
@@ -524,7 +553,6 @@ impl Extensions<'_> {
                 declared.contains(&(report.plugin.clone(), report.marketplace.clone()))
                     && report.condition.awaits_the_operator()
                     && !report.offer_declined
-                    && report.checkout_refused.is_none()
             })
             .collect()
     }
@@ -680,6 +708,35 @@ mod tests {
             report.checkout_refused.as_deref(),
             Some("your home directory is not a checkout")
         );
+    }
+
+    /// The sentence is said only of an extension with a part that needs a
+    /// checkout, and that part is named.
+    #[test]
+    fn what_needs_a_checkout_is_read_from_the_manifest() {
+        let world = World::new("report-needs");
+        world.enabled();
+        let folder = world.scratch.join("folder");
+        fs::create_dir_all(&folder).unwrap();
+        let here = report_of(&world, Some(&folder));
+        assert_eq!(here.needs_checkout, ["read:checkout"]);
+        assert!(here.checkout_refused.is_some());
+        assert_eq!(
+            report_of(&world, None).checkout_refused,
+            None,
+            "the machine is no place"
+        );
+
+        let manifest = world.band.join("extension.kdl");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            &manifest,
+            text.replace("wants \"read:checkout\"", "wants \"store\""),
+        )
+        .unwrap();
+        let fetches = report_of(&world, Some(&folder));
+        assert!(fetches.needs_checkout.is_empty(), "{fetches:?}");
+        assert_eq!(fetches.checkout_refused, None);
     }
 
     #[test]
@@ -910,22 +967,25 @@ mod tests {
     }
 
     #[test]
-    fn the_project_here_is_the_checkout_a_path_sits_in() {
-        let world = World::new("report-project-here");
+    fn the_place_here_is_the_project_a_path_sits_in_or_the_path_itself() {
+        let world = World::new("report-place-here");
         let extensions = world.app.extensions();
-        let here = extensions
-            .project_here_over(&world.checkout.join(".planning"), |path| {
-                extension_checkout(path, &world.around)
-            })
-            .expect("inside the project");
+        let here = |path: &Path| {
+            extensions.place_here_over(path, |path| extension_checkout(path, &world.around))
+        };
+        let inside = here(&world.checkout.join(".planning")).unwrap();
+        assert_eq!(inside.root, world.checkout);
+        assert_eq!(inside.no_checkout, None);
+        let folder = world.scratch.join("folder");
+        fs::create_dir_all(&folder).unwrap();
+        let outside = here(&folder).unwrap();
+        assert_eq!(outside.root, folder);
         assert!(
-            uze_platform::path::same_path(&here, &world.checkout),
-            "{}",
-            here.display()
+            outside
+                .no_checkout
+                .is_some_and(|why| why.contains("not inside a Git checkout"))
         );
-        let nowhere = uze_testkit::temp::scratch("report-project-nowhere");
-        assert_eq!(extensions.project_here(&nowhere.join("absent")), None);
-        let _ = fs::remove_dir_all(nowhere);
+        assert_eq!(here(&folder.join("absent")), None);
     }
 
     /// Asked as the workspace asks, an extension still awaiting consent is

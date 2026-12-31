@@ -1628,6 +1628,8 @@ struct Channels {
     commands_awaiting: Answers<AwaitingRead>,
     /// Recording an approval, and the setup it lets run.
     approvals: Answers<ApprovalResolution>,
+    /// The places the agents stand in, as extensions are enabled in them.
+    extension_places: Answers<ExtensionPlaceRead>,
     /// What a project offers to enable, read where it opens.
     extension_offers: Answers<ExtensionOffersRead>,
     /// Answering one of those offers.
@@ -1991,8 +1993,8 @@ struct WorkspaceModel {
     /// The projects each space's agents work in, read again whenever the
     /// session moves rather than while a frame is drawn.
     space_projects: BTreeMap<SpaceId, Vec<PathBuf>>,
-    /// The project each space's most recently started agent works in.
-    latest_projects: BTreeMap<SpaceId, PathBuf>,
+    /// The directory each space's most recently started agent stands in.
+    latest_directories: BTreeMap<SpaceId, PathBuf>,
     /// Projects no agent works in any more, since the last sweep took them:
     /// the one an agent left is still the one to reconcile.
     left_projects: BTreeSet<PathBuf>,

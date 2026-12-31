@@ -46,11 +46,11 @@ pub use uze_core::{
 pub use application::{
     Asker, AutoUpdateOutcome, CheckedExtension, Consented, DeclaredExtensionSummary,
     ExtensionCheckout, ExtensionCondition, ExtensionConsent, ExtensionCost, ExtensionLoad,
-    ExtensionOverlay, ExtensionReport, ExtensionRun, ExtensionRunner, ExtensionStanding,
-    ExtensionState, FIXTURE_LIMIT, InstalledExtension, MEMORY_TARGET, MeasuredCost, MeasuredCosts,
-    NotACheckout, P95_TARGET, PreferenceRow, ProgramPin, RunOutcome, SourceData, Switched,
-    WATCH_DEPTH, WATCH_ENTRIES, bytes_text, confinement, consent_key, enabled_per_project,
-    extension_stamp, grant_meaning, paths_digest, secrets_kept_in,
+    ExtensionOverlay, ExtensionPlace, ExtensionReport, ExtensionRun, ExtensionRunner,
+    ExtensionStanding, ExtensionState, FIXTURE_LIMIT, InstalledExtension, MEMORY_TARGET,
+    MeasuredCost, MeasuredCosts, NotACheckout, P95_TARGET, PreferenceRow, ProgramPin, RunOutcome,
+    SourceData, Switched, WATCH_DEPTH, WATCH_ENTRIES, bytes_text, confinement, consent_key,
+    enabled_per_project, extension_stamp, grant_meaning, paths_digest, secrets_kept_in,
 };
 pub use uze_contract::{CompiledExtension, Identity as ExtensionIdentity};
 pub use uze_core::capability::extension::Diagnostic as ExtensionDiagnostic;

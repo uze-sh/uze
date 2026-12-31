@@ -3,6 +3,8 @@
 
 use rhai::{EvalAltResult, ParseError, ParseErrorType, Position};
 
+use crate::primitives::wants_checkout;
+
 /// A bound the engine holds a script to (`extension-platform` D19, D28).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Limit {
@@ -81,6 +83,13 @@ pub enum ScriptError {
         message: String,
         at: Option<Location>,
     },
+    /// It reached for the checkout where there is none it may read, and did
+    /// not catch the refusal, whose sentence is `reason`.
+    #[error("the script failed{}: {reason}", located(.at))]
+    NeedsCheckout {
+        reason: String,
+        at: Option<Location>,
+    },
     #[error("the script calls `{name}`, which this engine does not have{}", located(.at))]
     MissingFunction { name: String, at: Option<Location> },
     #[error("the answer is not an envelope: {0}")]
@@ -133,6 +142,12 @@ impl ScriptError {
                 name: function_name(signature).to_owned(),
                 at,
             },
+            EvalAltResult::ErrorRuntime(thrown, _) if wants_checkout(thrown) => {
+                Self::NeedsCheckout {
+                    reason: thrown.to_string(),
+                    at,
+                }
+            }
             other => Self::Runtime {
                 message: runtime_message(other),
                 at,

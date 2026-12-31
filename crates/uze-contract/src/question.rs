@@ -156,13 +156,23 @@ pub enum Answer {
     /// `reason` is the sentence the operator reads.
     Failed { reason: String, trace: Vec<String> },
     /// Nothing ran, and `reason` says why: it needs consent, or enabling
-    /// in this project, or the checkout is not one it may read.
+    /// here, or no agent is in front.
     Withheld { reason: String },
+    /// It does not apply where the agent stands: it needs a checkout, and
+    /// `reason` says why there is none it may read. Nothing is wrong and
+    /// the operator has nothing to answer; an action never says it.
+    NotHere { reason: String },
 }
 
 impl Answer {
     pub fn withheld(reason: impl Into<String>) -> Self {
         Self::Withheld {
+            reason: reason.into(),
+        }
+    }
+
+    pub fn not_here(reason: impl Into<String>) -> Self {
+        Self::NotHere {
             reason: reason.into(),
         }
     }

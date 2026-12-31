@@ -72,8 +72,14 @@ on "cancel" must not save first.
 - Nor may a button offered as available answer a click with nothing. When
   what it would do cannot happen here, it is offered as unavailable and the
   place it is drawn says why and what to do instead. For example, an
-  extension's Enable with no project in front says "Needs a project" and
-  never quietly flips a switch that is already on.
+  extension's Enable with no agent in front says "Needs an agent" and
+  never quietly flips a switch that is already on. An agent in any folder
+  is enough: a project is never asked for.
+- What cannot answer where the agent stands, and is no fault anyone can
+  fix there, is absent: it draws nothing and counts in no warning. The
+  screen that describes it says what it needs. For example, a bar item fed
+  by a file outside a checkout. What the operator pressed is never absent:
+  it fails, with the reason first in the toast, whose detail is one line.
 
 **Moving between agents:**
 - A surface belongs to the agent it was opened on: its own tab and the

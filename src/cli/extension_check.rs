@@ -131,6 +131,19 @@ pub(crate) fn rehearse_scripts(
                     extension.warnings.push(failed(reason));
                     false
                 }
+                // Nor is the check running where there is no checkout.
+                Answer::NotHere { reason } if program => {
+                    extension
+                        .warnings
+                        .push(failed(format!("needs a checkout: {reason}")));
+                    false
+                }
+                Answer::NotHere { reason } => {
+                    extension
+                        .errors
+                        .push(failed(format!("needs a checkout: {reason}")));
+                    false
+                }
                 Answer::Withheld { reason } => {
                     extension.errors.push(failed(reason));
                     false

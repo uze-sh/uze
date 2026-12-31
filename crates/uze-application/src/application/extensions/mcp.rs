@@ -102,7 +102,7 @@ impl McpSessions {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         live.used = Some(Instant::now());
         if live.session.is_none() {
-            let launch = launch_of(call, server).map_err(ReachError)?;
+            let launch = launch_of(call, server).map_err(ReachError::new)?;
             live.session =
                 Some(McpSession::start(&launch, within).map_err(|error| said(server, &error))?);
         }
@@ -154,7 +154,7 @@ impl McpSessions {
 
 /// `error` as the script reads it, naming the server.
 fn said(server: &str, error: &McpError) -> ReachError {
-    ReachError(format!("mcp `{server}`: {error}"))
+    ReachError::new(format!("mcp `{server}`: {error}"))
 }
 
 /// The launch of `server`: the plugin an `mcp` node names, or the
@@ -366,7 +366,10 @@ done
         let absent = sessions
             .call(&call, "jira", "search", &serde_json::json!({}))
             .unwrap_err();
-        assert!(absent.0.contains("no MCP server `jira`"), "{absent:?}");
+        assert!(
+            absent.to_string().contains("no MCP server `jira`"),
+            "{absent:?}"
+        );
     }
 
     /// The launcher's copy of a plugin with an MCP server stays; the
@@ -574,7 +577,7 @@ done
         let refused = sessions
             .call(&call, "rtc", "refuse", &serde_json::json!({}))
             .unwrap_err();
-        assert!(refused.0.contains("refused"), "{refused:?}");
+        assert!(refused.to_string().contains("refused"), "{refused:?}");
         assert_eq!(pid(&sessions), first, "the same server answers after it");
         let _ = std::fs::remove_dir_all(&root);
     }

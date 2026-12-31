@@ -2,7 +2,7 @@
 //!
 //! A band's rows are the manifest's, not its answer's: the layout takes
 //! them before the pane's terminal is sized (`compute_layout`), whenever
-//! the agent in front works in a project the extension is enabled in, so
+//! the agent in front stands in a place the extension is enabled in, so
 //! nothing a band answers, nor answering nothing, ever resizes the agent.
 //! The pane's mouse and selection are measured from the rect that is left,
 //! which is what offsets them by the band.
@@ -35,9 +35,9 @@ impl WorkspaceModel {
 
     /// The bands over the pane in front, in slot order: while the agent
     /// whose context is in front has its own tab selected, every band of
-    /// an extension switched on and enabled in the project it works in.
+    /// an extension switched on and enabled in the place it stands in.
     pub(in crate::ui::orchestrator) fn bands_in_front(&self) -> Vec<&HostedSlot> {
-        let Some(project) = self.agent_band_project() else {
+        let Some(place) = self.agent_band_place() else {
             return Vec::new();
         };
         self.remembered
@@ -47,25 +47,25 @@ impl WorkspaceModel {
             .filter(|slot| {
                 matches!(slot.surface.slot, SurfaceSlot::Band { .. })
                     && self.offers_slot(slot)
-                    && self.enabled_in(&slot.owner, &project)
+                    && self.enabled_in(&slot.owner, &place)
             })
             .collect()
     }
 
-    /// The project of the agent in front, while its own tab is the one
+    /// The place of the agent in front, while its own tab is the one
     /// selected: a shell beside it is no agent's pane.
-    fn agent_band_project(&self) -> Option<PathBuf> {
+    fn agent_band_place(&self) -> Option<PathBuf> {
         let agent = self.agent_tab_in_front?;
         if self.selected_tab() != Some(agent) {
             return None;
         }
-        self.projects.get(self.agent_directory_in_front()?).cloned()
+        self.place_of_directory(self.agent_directory_in_front()?)
     }
 
-    /// Whether the operator's record has `owner` enabled in `project`, as
+    /// Whether the operator's record has `owner` enabled in `place`, as
     /// the last discovery read it. One that runs nothing is on wherever
     /// its switch is.
-    pub(in crate::ui::orchestrator) fn enabled_in(&self, owner: &Owner, project: &Path) -> bool {
+    pub(in crate::ui::orchestrator) fn enabled_in(&self, owner: &Owner, place: &Path) -> bool {
         let Some(extension) = owner
             .declared()
             .and_then(|identity| self.remembered.declared.extensions.get(identity))
@@ -75,14 +75,14 @@ impl WorkspaceModel {
         if !extension.per_project {
             return true;
         }
-        // Compared as written: the record keeps each project by its
+        // Compared as written: the record keeps each place by its
         // canonical root, which is what the session placed the agent in,
         // and nothing drawn may ask the filesystem.
         extension
             .record
             .as_ref()
             .and_then(Option::as_ref)
-            .is_some_and(|consent| consent.enabled_in_as_written(project))
+            .is_some_and(|consent| consent.enabled_in_as_written(place))
     }
 
     /// What the band in `slot` draws in `space`: its engine's answer, or

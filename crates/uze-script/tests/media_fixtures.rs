@@ -29,7 +29,7 @@ impl Kept {
 
 impl Reach for Kept {
     fn read_checkout(&self, _: &CheckoutPath) -> Result<String, ReachError> {
-        Err(ReachError("no checkout".to_owned()))
+        Err(ReachError::new("no checkout"))
     }
 
     fn list_checkout(&self, _: &CheckoutPath) -> Result<Vec<Entry>, ReachError> {

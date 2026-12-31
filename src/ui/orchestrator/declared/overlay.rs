@@ -120,7 +120,7 @@ impl WorkspaceModel {
                 line,
             } => {
                 self.close_overlay();
-                open_code_at(self, &project, &target, line);
+                self.open_path_for(id, &project, &target, line);
             }
             Outcome::Copy(text) => self.copy_answered_by(text, id),
             Outcome::Toast(text) => {

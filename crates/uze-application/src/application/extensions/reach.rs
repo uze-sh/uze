@@ -17,7 +17,6 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use uze_script::{
     CheckoutPath, Entry, EntryKind, FetchReply, FetchRequest, ProgramReply, Reach, ReachError,
@@ -47,8 +46,6 @@ pub struct CheckoutReach {
     /// Canonical, as [`super::ExtensionCheckout`] resolved it, or why the
     /// place the agent stands in is no checkout.
     root: Result<PathBuf, super::NotACheckout>,
-    /// Set once something was refused for want of a checkout.
-    missed_checkout: Arc<AtomicBool>,
     store: Option<serde_json::Value>,
     programs: Option<RunsPrograms>,
     fetcher: Option<super::fetch::Fetcher>,
@@ -81,7 +78,6 @@ impl CheckoutReach {
     fn over(root: Result<PathBuf, super::NotACheckout>) -> Self {
         Self {
             root,
-            missed_checkout: Arc::default(),
             store: None,
             programs: None,
             fetcher: None,
@@ -118,27 +114,17 @@ impl CheckoutReach {
         self.root.as_deref().ok()
     }
 
-    /// Why there is no checkout, once something was refused for it.
-    pub(super) fn missed_checkout(&self) -> Option<&super::NotACheckout> {
-        let refused = self.root.as_ref().err()?;
-        self.missed_checkout
-            .load(Ordering::Relaxed)
-            .then_some(refused)
-    }
-
-    /// The checkout's root, or why there is none, noted as missed.
-    fn required_root(&self) -> Result<&Path, &super::NotACheckout> {
+    /// The checkout's root, or the refusal of it.
+    fn required_root(&self) -> Result<&Path, ReachError> {
         self.root
             .as_deref()
-            .inspect_err(|_| self.missed_checkout.store(true, Ordering::Relaxed))
+            .map_err(|refused| ReachError::NeedsCheckout(refused.reason().to_owned()))
     }
 
     /// Where `path` lands once its links are followed, refused when there
     /// is no checkout or that is not beneath its root.
     fn resolve(&self, path: &CheckoutPath) -> Result<PathBuf, ReachError> {
-        let root = self
-            .required_root()
-            .map_err(|refused| ReachError(refused.reason().to_owned()))?;
+        let root = self.required_root()?;
         let asked = path.as_str();
         let joined = if asked.is_empty() {
             root.to_path_buf()
@@ -146,9 +132,9 @@ impl CheckoutReach {
             root.join(asked)
         };
         let landed = uze_platform::path::canonical(&joined)
-            .map_err(|error| ReachError(format!("`{asked}`: {}", plain(&error))))?;
+            .map_err(|error| ReachError::new(format!("`{asked}`: {}", plain(&error))))?;
         if !uze_platform::path::is_within(&landed, root) {
-            return Err(ReachError(format!(
+            return Err(ReachError::new(format!(
                 "`{asked}` leads outside the checkout, and is not read"
             )));
         }
@@ -160,26 +146,21 @@ impl Reach for CheckoutReach {
     fn store(&self) -> Result<serde_json::Value, ReachError> {
         self.store
             .clone()
-            .ok_or_else(|| ReachError("this extension keeps no store".to_owned()))
+            .ok_or_else(|| ReachError::new("this extension keeps no store"))
     }
 
     fn run_program(&self, name: &str, args: &[String]) -> Result<ProgramReply, ReachError> {
-        self.required_root().map_err(|refused| {
-            ReachError(format!(
-                "`{name}`: {}",
-                super::program::needs_checkout(refused)
-            ))
-        })?;
+        self.required_root()?;
         match &self.programs {
             Some(programs) => programs(name, args),
-            None => Err(ReachError(format!("`{name}` is not run here"))),
+            None => Err(ReachError::new(format!("`{name}` is not run here"))),
         }
     }
 
     fn fetch(&self, request: &FetchRequest) -> Result<FetchReply, ReachError> {
         match &self.fetcher {
             Some(fetcher) => fetcher.fetch(request),
-            None => Err(ReachError(
+            None => Err(ReachError::new(
                 "fetch: a check reaches no host; its recorded answers stand in".to_owned(),
             )),
         }
@@ -193,7 +174,7 @@ impl Reach for CheckoutReach {
     ) -> Result<serde_json::Value, ReachError> {
         match &self.mcp {
             Some(mcp) => mcp(server, tool, arguments),
-            None => Err(ReachError(
+            None => Err(ReachError::new(
                 "mcp: a check starts no server; its recorded answers stand in".to_owned(),
             )),
         }
@@ -203,27 +184,27 @@ impl Reach for CheckoutReach {
         let asked = path.as_str();
         let landed = self.resolve(path)?;
         if !landed.is_file() {
-            return Err(ReachError(format!("`{asked}` is not a file")));
+            return Err(ReachError::new(format!("`{asked}` is not a file")));
         }
         let mut bytes = Vec::new();
         std::fs::File::open(&landed)
             .and_then(|file| file.take(CHECKOUT_READ_LIMIT + 1).read_to_end(&mut bytes))
-            .map_err(|error| ReachError(format!("`{asked}`: {}", plain(&error))))?;
+            .map_err(|error| ReachError::new(format!("`{asked}`: {}", plain(&error))))?;
         if bytes.len() as u64 > CHECKOUT_READ_LIMIT {
-            return Err(ReachError(format!("`{asked}` is larger than 1 MiB")));
+            return Err(ReachError::new(format!("`{asked}` is larger than 1 MiB")));
         }
-        String::from_utf8(bytes).map_err(|_| ReachError(format!("`{asked}` is not text")))
+        String::from_utf8(bytes).map_err(|_| ReachError::new(format!("`{asked}` is not text")))
     }
 
     fn list_checkout(&self, path: &CheckoutPath) -> Result<Vec<Entry>, ReachError> {
         let asked = path.as_str();
         let landed = self.resolve(path)?;
         let entries = std::fs::read_dir(&landed)
-            .map_err(|error| ReachError(format!("`{asked}`: {}", plain(&error))))?;
+            .map_err(|error| ReachError::new(format!("`{asked}`: {}", plain(&error))))?;
         let mut listed = Vec::new();
         for entry in entries.filter_map(Result::ok) {
             if listed.len() == CHECKOUT_LIST_LIMIT {
-                return Err(ReachError(format!(
+                return Err(ReachError::new(format!(
                     "`{asked}` holds more than {CHECKOUT_LIST_LIMIT} entries"
                 )));
             }
@@ -315,15 +296,10 @@ mod tests {
             }));
         assert_eq!(reach.root(), None);
         assert_eq!(reach.store().unwrap(), serde_json::json!({ "last": 3 }));
-        assert!(reach.missed_checkout().is_none(), "nothing asked for one");
-
-        assert_eq!(reach.read_checkout(&path("a")).unwrap_err().0, why);
-        assert_eq!(reach.list_checkout(&path("")).unwrap_err().0, why);
-        assert_eq!(
-            reach.run_program("sh", &[]).unwrap_err().0,
-            format!("`sh`: needs a checkout: {why}")
-        );
-        assert_eq!(reach.missed_checkout().unwrap().reason(), why);
+        let refusal = ReachError::NeedsCheckout(why);
+        assert_eq!(reach.read_checkout(&path("a")).unwrap_err(), refusal);
+        assert_eq!(reach.list_checkout(&path("")).unwrap_err(), refusal);
+        assert_eq!(reach.run_program("sh", &[]).unwrap_err(), refusal);
         fs::remove_dir_all(scratch).unwrap();
     }
 
@@ -339,8 +315,14 @@ mod tests {
         std::os::unix::fs::symlink(".planning/STATE.md", reach.root().unwrap().join("state"))
             .unwrap();
         let refused = reach.read_checkout(&path("notes")).unwrap_err();
-        assert!(refused.0.contains("outside the checkout"), "{refused}");
-        assert!(!refused.0.contains("outside\""), "nothing of the target");
+        assert!(
+            refused.to_string().contains("outside the checkout"),
+            "{refused}"
+        );
+        assert!(
+            !refused.to_string().contains("outside\""),
+            "nothing of the target"
+        );
         assert!(reach.list_checkout(&path("up")).is_err());
         assert_eq!(reach.read_checkout(&path("state")).unwrap(), "one\ntwo\n");
         let listed = reach.list_checkout(&path("")).unwrap();
@@ -365,14 +347,14 @@ mod tests {
             reach
                 .read_checkout(&path("large"))
                 .unwrap_err()
-                .0
+                .to_string()
                 .contains("larger than 1 MiB")
         );
         assert!(
             reach
                 .read_checkout(&path("binary"))
                 .unwrap_err()
-                .0
+                .to_string()
                 .contains("not text")
         );
         fs::remove_dir_all(scratch).unwrap();
@@ -400,7 +382,7 @@ mod tests {
     fn a_missing_file_is_said_not_found() {
         let (scratch, reach) = checkout("reach-not-found");
         let refused = reach.read_checkout(&path("missing.md")).unwrap_err();
-        assert_eq!(refused.0, "`missing.md`: not found");
+        assert_eq!(refused.to_string(), "`missing.md`: not found");
         fs::remove_dir_all(scratch).unwrap();
     }
 

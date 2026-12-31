@@ -552,7 +552,7 @@ fn extension_grants_body(
     } else if here.reaches_agents {
         format!("Runs a script in {project} only, since it reaches its agents. {may}")
     } else {
-        format!("Runs a script in every project. {may}")
+        format!("Runs a script everywhere. {may}")
     };
     let mut body = vec![lead];
     body.extend(band_rows.map(band_rows_said));

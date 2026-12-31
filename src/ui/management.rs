@@ -6,7 +6,7 @@
 //! ([`ManagementMemory`]), what one opening is ([`TuiModel`]), and how it
 //! is drawn into the rectangle the workspace hands it ([`render_modal`]).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -22,7 +22,7 @@ use super::hit::Hit;
 use super::keys::KeyboardSupport;
 use super::model::{self, Focus, Overlay, Remembered, Route, Status, TuiModel};
 use super::worker::{
-    Intent, WorkerResult, dispatch, drain_worker_results, spawn_refresh, spawn_startup,
+    Context, Intent, WorkerResult, dispatch, drain_worker_results, spawn_refresh, spawn_startup,
 };
 use super::{overlay, view};
 use crate::ui::theme::{self, Symbol, Token};
@@ -66,7 +66,7 @@ pub(crate) struct ManagementMemory {
     /// The project the last resolution was about. A remembered answer is
     /// only an answer about the project it was asked for, so opening the
     /// modal over a different one asks again however recent it was.
-    resolved_for: Option<PathBuf>,
+    resolved_for: Option<Context>,
     /// The plugins' revision ([`crate::ui::extension_switch::plugins_revision`])
     /// the last resolution read.
     resolved_revision: Option<u64>,
@@ -118,10 +118,14 @@ impl ManagementMemory {
         // actually about is decided at its first opening, which asks
         // again when the two differ (see [`Self::open`]).
         let root = context_root();
-        spawn_startup(home.clone(), memory.sender.clone(), root.clone());
+        let context = Context {
+            agent_at: Some(root.clone()),
+            root,
+        };
+        spawn_startup(home.clone(), memory.sender.clone(), context.clone());
         Self {
             in_flight: true,
-            resolved_for: Some(root),
+            resolved_for: Some(context),
             ..memory
         }
     }
@@ -154,13 +158,14 @@ impl ManagementMemory {
     pub(crate) fn open(
         &mut self,
         home: &UzeHome,
-        root: &Path,
+        context: Context,
         layout: &ManagementLayout,
         first_steps: &FirstStepsLayout,
         keyboard: KeyboardSupport,
     ) -> TuiModel {
         let mut model = TuiModel {
-            context_root: root.to_path_buf(),
+            context_root: context.root.clone(),
+            agent_at: context.agent_at.clone(),
             first_steps_collapsed: first_steps.collapsed,
             first_steps_closed: first_steps.closed,
             steps_taken: first_steps.taken.clone(),
@@ -171,11 +176,16 @@ impl ManagementMemory {
             keyboard,
             ..TuiModel::recall(self.remembered.take(), layout)
         };
-        // A resolution is an answer about one project, so a different one
+        // Over no agent there is nowhere to enable an extension in, whatever
+        // the last opening stood over.
+        if context.agent_at.is_none() {
+            model.extension_project = None;
+        }
+        // A resolution is an answer about one place, so a different one
         // asks again however recently the last answered — and asks even
         // with one in flight, because that one is about the project this
         // is not.
-        let elsewhere = self.resolved_for.as_deref() != Some(root);
+        let elsewhere = self.resolved_for.as_ref() != Some(&context);
         // The workspace changed what is installed or allowed (an offer
         // answered, a plugin added): what the last opening read is no
         // longer the machine, however recent.
@@ -194,12 +204,8 @@ impl ManagementMemory {
         ) {
             // Behind the frame: every list is already on screen, so
             // nothing about this reads as the plugins having gone away.
-            spawn_refresh(
-                home.clone(),
-                self.sender.clone(),
-                model.context_root.clone(),
-            );
-            self.resolved_for = Some(model.context_root.clone());
+            spawn_refresh(home.clone(), self.sender.clone(), model.context());
+            self.resolved_for = Some(context);
             self.resolved_revision = Some(crate::ui::extension_switch::plugins_revision());
             self.resolved_records = Some(records);
             self.in_flight = true;
@@ -253,11 +259,7 @@ impl ManagementMemory {
             return;
         }
         model.maintenance_in_flight = true;
-        spawn_refresh(
-            home.clone(),
-            self.sender.clone(),
-            model.context_root.clone(),
-        );
+        spawn_refresh(home.clone(), self.sender.clone(), model.context());
     }
 
     /// One turn of the modal's own clock, taken by the workspace loop

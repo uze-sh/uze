@@ -392,6 +392,13 @@ impl Extensions<'_> {
         consent::consent(&self.0.home, &consent_key(identity))
     }
 
+    /// Whether `identity` is consented to and enabled in `place`, whatever
+    /// its files say now: what a session already running is held to.
+    pub(super) fn is_enabled_in(&self, identity: &Identity, place: &Path) -> bool {
+        self.consent_record(identity)
+            .is_some_and(|recorded| recorded.enabled_in(place))
+    }
+
     /// Records that the operator accepted what `identity` wants, for the
     /// files whose digest they were shown (`shown`, an
     /// [`ExtensionReport`](super::ExtensionReport)'s `digest`). Refused

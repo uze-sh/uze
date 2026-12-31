@@ -117,6 +117,9 @@ pub struct DeclaredExtension {
     /// consent or enabling, or its checkout is not one it may read. By
     /// source id, and said on the surface in place of the data.
     withheld: BTreeMap<String, String>,
+    /// The sources that do not apply where they were asked, by source and
+    /// directory.
+    not_here: applies::Absent,
     /// A digest of each source's data, taken once when it arrives rather
     /// than on every frame that asks whether it changed.
     digests: BTreeMap<String, u64>,
@@ -245,6 +248,8 @@ struct MemoKey {
     /// The shelf's, so a picture read since is drawn.
     media: u64,
     digest: Option<u64>,
+    /// Why its source does not apply where the surface stands.
+    not_here: Option<String>,
     space: Size,
     ui: BTreeMap<String, String>,
 }
@@ -278,6 +283,7 @@ impl DeclaredExtension {
             generation: 0,
             data: BTreeMap::new(),
             withheld: BTreeMap::new(),
+            not_here: applies::Absent::default(),
             digests: BTreeMap::new(),
             answered_for: BTreeMap::new(),
             in_front: None,
@@ -337,6 +343,7 @@ impl DeclaredExtension {
         self.memo.get_mut().clear();
         self.media.clear();
         self.asked.clear();
+        self.not_here.clear();
         self.chosen.clear();
         let surfaces: Vec<String> = self.ui.keys().cloned().collect();
         for surface in surfaces {
@@ -357,6 +364,7 @@ impl DeclaredExtension {
     /// new answer instead of saying the old one.
     pub fn reconsider(&mut self) {
         self.asked.clear();
+        self.not_here.clear();
         self.close_residents();
         for source in std::mem::take(&mut self.withheld).into_keys() {
             self.digests.remove(&source);
@@ -889,10 +897,12 @@ impl DeclaredExtension {
     pub fn trace(&self, surface: &str) -> Option<Trace> {
         let space = self.last_space(surface);
         let (decl, _) = self.declaration(surface)?;
+        let said = |reason: &str| Clean::label(reason).into_string();
         let data = match (self.withheld.get(&decl.source), self.data.get(&decl.source)) {
-            (Some(reason), _) => DataState::Withheld(Clean::label(reason).into_string()),
+            _ if let Some(reason) = self.not_here_on(surface) => DataState::NotHere(said(&reason)),
+            (Some(reason), _) => DataState::Withheld(said(reason)),
             (None, None) => DataState::Waiting,
-            (None, Some(Err(reason))) => DataState::Failed(Clean::label(reason).into_string()),
+            (None, Some(Err(reason))) => DataState::Failed(said(reason)),
             (None, Some(Ok(_))) => DataState::Bound,
         };
         let recorded = self
@@ -974,6 +984,7 @@ impl DeclaredExtension {
             generation: self.generation,
             media: self.media.generation,
             digest: self.digests.get(&decl.source).copied(),
+            not_here: self.not_here_on(surface),
             space,
             ui: held.cloned().unwrap_or_default(),
         };
@@ -995,6 +1006,11 @@ impl DeclaredExtension {
         space: Size,
         before: Option<&BTreeMap<String, media::Playing>>,
     ) -> Built {
+        // Only an open view asks for it: no other slot is drawn where it
+        // does not apply.
+        if let Some(reason) = self.not_here_on(&decl.id) {
+            return Built::notice(view, &reason, Role::Muted);
+        }
         if let Some(reason) = self.withheld.get(&decl.source) {
             return Built::withheld(view, reason);
         }
@@ -1554,7 +1570,10 @@ impl Extension for DeclaredExtension {
                 .asked
                 .get(&source)
                 .is_some_and(|asked| asked.checkout == checkout && asked.input == input);
-            if current {
+            if current
+                || (!self.stale.contains(&source)
+                    && self.not_here.stands(&source, &checkout, &input, self.now))
+            {
                 continue;
             }
             let (asking, by_answer) = match self.stale.take(&source) {
@@ -1610,7 +1629,11 @@ impl Extension for DeclaredExtension {
         let by_answer = asked.by_answer;
         let about = asked.checkout.clone();
         let source = answered.source;
+        let input = asked.input.clone();
         self.answered.insert(source.clone(), answered.number);
+        if !matches!(answered.answer, Answer::NotHere { .. }) {
+            self.not_here.remove(&source, &about);
+        }
         match answered.answer {
             Answer::Answered { envelope, .. } => {
                 self.set_data(source.clone(), Ok(envelope.data.clone()));
@@ -1637,6 +1660,10 @@ impl Extension for DeclaredExtension {
             }
             Answer::Withheld { reason } => {
                 self.withhold(source, reason);
+                Outcome::Stay
+            }
+            Answer::NotHere { reason } => {
+                self.absent_here(source, about, input, reason);
                 Outcome::Stay
             }
         }

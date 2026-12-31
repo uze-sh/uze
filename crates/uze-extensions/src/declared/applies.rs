@@ -1,5 +1,8 @@
-//! `applies-when`: a surface or a source that is for some checkouts only,
-//! the ones holding the path it names (`applies-when=".planning"`).
+//! Where a surface or a source applies: `applies-when`, for the checkouts
+//! holding the path it names (`applies-when=".planning"`), and what the
+//! host answered [`uze_contract::Answer::NotHere`], for want of a checkout.
+//! What does not apply draws nothing and is nobody's to answer; only a view
+//! already open says why, where its data would be.
 //!
 //! Whether a checkout holds the path is one bit the engine asks the host
 //! for ([`crate::Host::checkout_has`]), off the drawing thread, and keeps
@@ -20,6 +23,57 @@ use crate::contract::{Job, Opaque};
 /// How long a checkout's answer about a path stands before it is asked
 /// again.
 pub const RECHECK: Duration = Duration::from_secs(10);
+
+/// What a directory holds once it became a repository: the same bit, asked
+/// for a source that found none there.
+const REPOSITORY: &str = ".git";
+
+/// The sources that needed a checkout where there was none.
+#[derive(Default)]
+pub(super) struct Absent(BTreeMap<(String, PathBuf), Missed>);
+
+struct Missed {
+    reason: String,
+    /// What it was asked with, and when, on the host's clock.
+    input: serde_json::Value,
+    at: Option<Instant>,
+}
+
+impl Absent {
+    pub(super) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub(super) fn remove(&mut self, source: &str, directory: &Path) {
+        self.0.remove(&(source.to_owned(), directory.to_path_buf()));
+    }
+
+    fn reason(&self, source: &str, directory: &Path) -> Option<&str> {
+        self.0
+            .get(&(source.to_owned(), directory.to_path_buf()))
+            .map(|missed| missed.reason.as_str())
+    }
+
+    /// Whether what `source` answered in `directory` still stands for the
+    /// same question, so coming back there asks nothing again at once.
+    pub(super) fn stands(
+        &self,
+        source: &str,
+        directory: &Path,
+        input: &serde_json::Value,
+        now: Option<Instant>,
+    ) -> bool {
+        self.0
+            .get(&(source.to_owned(), directory.to_path_buf()))
+            .is_some_and(|missed| {
+                missed.input == *input
+                    && missed
+                        .at
+                        .zip(now)
+                        .is_none_or(|(at, now)| now.saturating_duration_since(at) < RECHECK)
+            })
+    }
+}
 
 /// What the engine knows of each (checkout, path).
 #[derive(Default)]
@@ -57,12 +111,16 @@ impl Markers {
 }
 
 impl DeclaredExtension {
-    /// Whether `surface` applies on the checkout it is about now: always,
-    /// when it names no path.
+    /// Whether `surface` applies where it stands now: when it holds the
+    /// path it names, if it names one, and its source is not known to be
+    /// for elsewhere.
     pub(super) fn surface_applies(&self, surface: &str) -> bool {
         let Some(decl) = self.compiled.manifest.surface(surface) else {
             return false;
         };
+        if self.not_here_on(surface).is_some() {
+            return false;
+        }
         let Some(marker) = &decl.applies_when else {
             return true;
         };
@@ -73,9 +131,51 @@ impl DeclaredExtension {
             .is_some_and(|checkout| self.markers.present(&checkout, marker) == Some(true))
     }
 
-    /// Whether `source` may be asked about `checkout`. One that may not is
-    /// said, on its surfaces, not to be for this checkout once that is
-    /// known; one that may again waits for its answer.
+    /// Why `surface`'s source does not apply where the surface stands, once
+    /// that is known.
+    pub(super) fn not_here_on(&self, surface: &str) -> Option<String> {
+        let source = &self.compiled.manifest.surface(surface)?.source;
+        let directory = self.checkout_of_surface(surface)?;
+        let marker = self.compiled.manifest.source(source)?.applies_when.as_ref();
+        if let Some(marker) = marker.filter(|_| !self.every_path_there)
+            && self.markers.present(&directory, marker) == Some(false)
+        {
+            return Some(reason(marker));
+        }
+        self.not_here.reason(source, &directory).map(str::to_owned)
+    }
+
+    /// Why `source` does not apply on a surface showing it now.
+    pub fn not_here(&self, source: &str) -> Option<String> {
+        self.compiled
+            .manifest
+            .surfaces
+            .iter()
+            .filter(|decl| decl.source == source)
+            .find_map(|decl| self.not_here_on(&decl.id))
+    }
+
+    /// `source` needed a checkout in `directory`, where `reason` says there
+    /// is none. What it answered elsewhere is kept for when that is in
+    /// front again.
+    pub(super) fn absent_here(
+        &mut self,
+        source: String,
+        directory: PathBuf,
+        input: serde_json::Value,
+        reason: String,
+    ) {
+        if self.withheld.remove(&source).is_some() {
+            self.digests.remove(&source);
+        }
+        let at = self.now;
+        self.not_here
+            .0
+            .insert((source, directory), Missed { reason, input, at });
+    }
+
+    /// Whether `source` may be asked about `checkout`: not before it is
+    /// known to hold the path the source names.
     pub(super) fn source_applies(&mut self, source: &str, checkout: &Path) -> bool {
         let Some(marker) = self
             .compiled
@@ -89,25 +189,10 @@ impl DeclaredExtension {
             return true;
         }
         let present = self.markers.present(checkout, &marker);
-        let said = reason(&marker);
-        match present {
-            Some(true) => {
-                if self.withheld.get(source) == Some(&said) {
-                    self.withheld.remove(source);
-                    self.digests.remove(source);
-                    self.asked.remove(source);
-                }
-                true
-            }
-            Some(false) => {
-                if self.withheld.get(source) != Some(&said) {
-                    self.withhold(source.to_owned(), said);
-                    self.asked.remove(source);
-                }
-                false
-            }
-            None => false,
+        if present == Some(false) {
+            self.asked.remove(source);
         }
+        present == Some(true)
     }
 
     fn checkout_of_surface(&self, surface: &str) -> Option<PathBuf> {
@@ -136,7 +221,12 @@ impl DeclaredExtension {
                     .clone()?;
                 Some((checkout, marker))
             });
-        surfaces.chain(sources).collect()
+        let missed = self
+            .shown_sources()
+            .into_iter()
+            .filter(|(source, directory, _)| self.not_here.reason(source, directory).is_some())
+            .map(|(_, directory, _)| (directory, REPOSITORY.to_owned()));
+        surfaces.chain(sources).chain(missed).collect()
     }
 
     /// A question to the host for each wanted (checkout, path) not known,
@@ -180,10 +270,30 @@ impl DeclaredExtension {
             .collect()
     }
 
+    /// `directory` is a repository now: what found none there is asked
+    /// again.
+    fn ask_again_in(&mut self, directory: &Path) {
+        let missed: Vec<String> = self
+            .not_here
+            .0
+            .keys()
+            .filter(|(_, at)| at == directory)
+            .map(|(source, _)| source.clone())
+            .collect();
+        for source in missed {
+            self.not_here.remove(&source, directory);
+            self.asked.remove(&source);
+            self.close_resident(&source);
+        }
+    }
+
     pub(super) fn absorb_marker(&mut self, found: MarkerAnswer) {
         let key = (found.checkout, found.marker);
         self.markers.out.remove(&key);
         let changed = self.markers.present(&key.0, &key.1) != Some(found.present);
+        if changed && found.present && key.1 == REPOSITORY {
+            self.ask_again_in(&key.0);
+        }
         self.markers.known.insert(
             key,
             Known {

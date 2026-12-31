@@ -13,7 +13,7 @@ impl WorkspaceModel {
             return;
         };
         let mut space_projects = BTreeMap::new();
-        let mut latest_projects = BTreeMap::new();
+        let mut latest_directories = BTreeMap::new();
         // Only the directories agents stand in now are kept: one an agent
         // left is resolved again if one comes back, and the map does not
         // grow with the life of the client.
@@ -31,19 +31,19 @@ impl WorkspaceModel {
                     .remove(&directory)
                     .or_else(|| self.projects.get(&directory).cloned())
                     .unwrap_or_else(|| project_of_directory(&directory));
-                self.projects.insert(directory, project.clone());
+                self.projects.insert(directory.clone(), project.clone());
                 // Tab ids are minted in the order tabs are opened, so the
                 // highest is the agent started last, wherever it was dragged.
                 if latest.as_ref().is_none_or(|(id, _)| tab.id > *id) {
-                    latest = Some((tab.id, project.clone()));
+                    latest = Some((tab.id, directory));
                 }
                 if !projects.contains(&project) {
                     projects.push(project);
                 }
             }
             space_projects.insert(space.id, projects);
-            if let Some((_, project)) = latest {
-                latest_projects.insert(space.id, project);
+            if let Some((_, directory)) = latest {
+                latest_directories.insert(space.id, directory);
             }
         }
         // A project no agent works in any more is swept once more, for the
@@ -57,7 +57,7 @@ impl WorkspaceModel {
                 .cloned(),
         );
         self.space_projects = space_projects;
-        self.latest_projects = latest_projects;
+        self.latest_directories = latest_directories;
         self.agent_tab_in_front = context_agent(self, identities);
         self.agent_in_front = self
             .agent_tab_in_front
@@ -165,12 +165,14 @@ impl WorkspaceModel {
     /// in front, else the project the space's latest agent works in, else
     /// nowhere in particular — the home directory.
     pub(super) fn directory_to_offer(&self) -> Option<PathBuf> {
-        let in_front = self
-            .agent_directory_in_front()
-            .and_then(|directory| self.projects.get(directory).cloned());
-        in_front.or_else(|| {
+        self.projects.get(self.agent_directory_to_offer()?).cloned()
+    }
+
+    /// Where the agent [`Self::directory_to_offer`] answers for stands.
+    pub(super) fn agent_directory_to_offer(&self) -> Option<&Path> {
+        self.agent_directory_in_front().or_else(|| {
             let space = self.session.as_ref()?.selected_space().id;
-            self.latest_projects.get(&space).cloned()
+            self.latest_directories.get(&space).map(PathBuf::as_path)
         })
     }
 

@@ -361,7 +361,7 @@ impl WorkspaceModel {
                 project,
                 target,
                 line,
-            } => open_code_at(self, &project, &target, line),
+            } => self.open_path_for(self.open_drawer(), &project, &target, line),
             Outcome::Copy(text) => self.copy_answered_by(text, self.open_drawer()),
             Outcome::Toast(text) => {
                 if let Some(owner) = self.open_drawer_slot().map(|slot| slot.owner.clone()) {

@@ -36,6 +36,7 @@ mod events;
 mod inspector;
 mod notify;
 mod overlay;
+pub(super) mod place;
 mod raw;
 mod status;
 pub(super) use agent::*;
@@ -215,6 +216,7 @@ impl Hosted for DeclaredExtension {
                 DataState::Waiting => nodes.push("waiting for data".to_owned()),
                 DataState::Failed(reason) => nodes.push(format!("no data: {reason}")),
                 DataState::Withheld(reason) => nodes.push(format!("not asked: {reason}")),
+                DataState::NotHere(reason) => nodes.push(format!("absent here: {reason}")),
             }
             outline(&trace.items, 0, &mut nodes);
             for (name, body) in &trace.templates {
@@ -493,6 +495,7 @@ pub(super) struct Standing {
 /// remembered per checkout.
 pub(super) struct HostedExtensions {
     pub(super) extensions: BTreeMap<ExtensionIdentity, HostedExtension>,
+    pub(super) agent_places: place::Places,
     /// One engine per extension, shared by its slots, so its view, its
     /// section and its drawer keep one state. None for a declared extension
     /// that has never compiled: its slot is a stand-in for its error.
@@ -554,6 +557,7 @@ pub(super) struct HostedExtensions {
 impl Default for HostedExtensions {
     fn default() -> Self {
         let mut hosted = Self {
+            agent_places: place::Places::default(),
             extensions: BTreeMap::new(),
             engines: BTreeMap::new(),
             builtin_preferences: BTreeMap::new(),
@@ -1238,7 +1242,7 @@ impl WorkspaceModel {
                 project,
                 target,
                 line,
-            } => open_code_at(self, &project, &target, line),
+            } => self.open_path_for(self.open_slot, &project, &target, line),
             Outcome::Copy(text) => self.copy_answered_by(text, self.open_slot),
             Outcome::Toast(text) => {
                 if let Some(owner) = self.slot_in_pane().map(|slot| slot.owner.clone()) {
@@ -1285,7 +1289,7 @@ impl WorkspaceModel {
                 project,
                 target,
                 line,
-            } => open_code_at(self, &project, &target, line),
+            } => self.open_path_for(Some(id), &project, &target, line),
             Outcome::Copy(text) => self.copy_answered_by(text, Some(id)),
             Outcome::Toast(text) => {
                 if let Some(owner) = self

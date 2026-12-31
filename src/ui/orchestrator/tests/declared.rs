@@ -476,6 +476,27 @@ fn a_view_that_asks_for_a_copy_or_a_path_gets_the_clipboard_or_the_code_surface(
     model.tell_surface(Command::Activate, space);
     assert_eq!(model.clipboard.as_deref(), Some("tab 0"));
 
+    // A plugin's opens a file of a checkout it may read, and nothing where
+    // there is none or where that is not known yet.
+    model.tell_surface(Command::Back, space);
+    assert_eq!(model.open_slot, Some(slot), "not known yet: nothing opens");
+    let place = |no_checkout: Option<&str>| super::ExtensionPlaceRead {
+        directory: PathBuf::from("/project"),
+        place: Some(uze_application::ExtensionPlace {
+            root: PathBuf::from("/project"),
+            no_checkout: no_checkout.map(str::to_owned),
+        }),
+    };
+    let now = std::time::Instant::now();
+    model.absorb_extension_place(place(Some("/project is not inside a Git checkout")), now);
+    model.tell_surface(Command::Back, space);
+    assert_eq!(model.open_slot, Some(slot), "no checkout: nothing opens");
+    assert!(
+        format!("{:?}", model.toast_stack()).contains("not inside a Git checkout"),
+        "and it says why"
+    );
+
+    model.absorb_extension_place(place(None), now);
     model.tell_surface(Command::Back, space);
     assert_ne!(model.open_slot, Some(slot), "the view gave way");
     let code = code_view(&model).expect("the code surface opened");

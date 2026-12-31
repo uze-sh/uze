@@ -52,7 +52,8 @@ pub(super) struct Session {
     rendered_at: Option<Instant>,
     /// The frames drawn when the last render was asked.
     rendered_frame: Option<u64>,
-    /// A call failed or was withheld: nothing more is asked of it.
+    /// A call failed, was withheld or does not apply here: nothing more is
+    /// asked of it.
     stopped: bool,
 }
 
@@ -111,6 +112,13 @@ impl DeclaredExtension {
                 .is_some_and(|session| session.checkout == checkout);
             if !current {
                 self.close_resident(&source);
+                if !self.source_applies(&source, &checkout)
+                    || self
+                        .not_here
+                        .stands(&source, &checkout, &Value::Null, Some(now))
+                {
+                    continue;
+                }
                 self.open_resident(source, checkout, surface);
             }
         }
@@ -174,7 +182,7 @@ impl DeclaredExtension {
     }
 
     /// Closes `source`'s session: its `Stop` goes out with the next jobs.
-    fn close_resident(&mut self, source: &str) {
+    pub(super) fn close_resident(&mut self, source: &str) {
         if let Some(session) = self.residents.remove(source) {
             self.closing
                 .push((source.to_owned(), session.checkout, session.number));
@@ -293,6 +301,10 @@ impl DeclaredExtension {
             return Outcome::Stay;
         };
         session.busy = false;
+        let directory = session.checkout.clone();
+        if call == ResidentCall::Start && matches!(answer, Answer::Answered { .. }) {
+            self.not_here.remove(&source, &directory);
+        }
         match answer {
             Answer::Answered { envelope, .. } => {
                 if let Some(ms) = envelope.timer {
@@ -317,6 +329,12 @@ impl DeclaredExtension {
                 session.stopped = true;
                 session.queue.clear();
                 self.withhold(source, reason);
+                Outcome::Stay
+            }
+            Answer::NotHere { reason } => {
+                session.stopped = true;
+                session.queue.clear();
+                self.absent_here(source, directory, Value::Null, reason);
                 Outcome::Stay
             }
         }

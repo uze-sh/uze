@@ -53,13 +53,23 @@ impl Attach<'_> {
         // home; the work is in a repository), and the Overview read its
         // prompt history, its context status and its project's plugins
         // against the wrong one of them.
-        let root = self
-            .model
-            .directory_to_offer()
-            .unwrap_or_else(home_directory);
+        let context = crate::ui::worker::Context {
+            root: self
+                .model
+                .directory_to_offer()
+                .unwrap_or_else(home_directory),
+            // Its place once found, so two agents of one project are one
+            // opening; until then its own directory, never a guess.
+            agent_at: self.model.agent_directory_to_offer().map(|directory| {
+                self.model
+                    .found_place(directory)
+                    .unwrap_or(directory)
+                    .to_path_buf()
+            }),
+        };
         self.model.manage = Some(self.manage_memory.open(
             self.home,
-            &root,
+            context,
             &self.model.management_layout,
             &first_steps,
             self.keyboard,

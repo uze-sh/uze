@@ -158,7 +158,7 @@ impl DeclaredExtension {
             Does::OpenPath(template) => {
                 let written = self.resolve_scoped(surface, template, scope);
                 let Some(project) = self.checkout_of(surface) else {
-                    return Err(refused(&label, "no checkout is in front to open it in"));
+                    return Err(refused(&label, "no agent is in front to open it for"));
                 };
                 let Some(relative) = inside_checkout(&written) else {
                     return Err(refused(
@@ -371,7 +371,7 @@ impl DeclaredExtension {
                 then,
             } => {
                 let Some(checkout) = checkout else {
-                    return refused(&label, "no checkout is in front to run it in");
+                    return refused(&label, "no agent is in front to run it for");
                 };
                 let said = format!("{label}…");
                 self.queued.push(Queued {
@@ -525,7 +525,7 @@ impl DeclaredExtension {
                 title: Clean::label(&format!("{label} failed")).into_string(),
                 detail: Clean::label(&reason).into_string(),
             },
-            Answer::Withheld { reason } => Outcome::Failed {
+            Answer::Withheld { reason } | Answer::NotHere { reason } => Outcome::Failed {
                 title: Clean::label(&format!("{label} did not run")).into_string(),
                 detail: Clean::label(&reason).into_string(),
             },

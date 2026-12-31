@@ -141,9 +141,11 @@ fn a_source_that_does_not_apply_is_never_asked_and_says_why() {
     ask(&mut engine, &host);
     assert!(questions(&host).is_empty(), "{:?}", questions(&host));
     assert_eq!(
-        engine.withheld(SOURCE),
+        engine.not_here(SOURCE).as_deref(),
         Some("Not for this checkout: it has no .planning/STATE.md")
     );
+    assert_eq!(engine.withheld(SOURCE), None, "nobody has to answer for it");
+    assert!(engine.section(SECTION, false).is_none());
     assert_eq!(
         host.listed.borrow().as_slice(),
         &[PathBuf::from("/work/b/.planning")],
@@ -154,7 +156,7 @@ fn a_source_that_does_not_apply_is_never_asked_and_says_why() {
     ask(&mut engine, &host);
     ask(&mut engine, &host);
     assert_eq!(questions(&host), vec![SOURCE.to_owned()]);
-    assert_eq!(engine.withheld(SOURCE), None);
+    assert_eq!(engine.not_here(SOURCE), None);
     ask(&mut engine, &host);
     assert_eq!(
         questions(&host),
@@ -234,4 +236,117 @@ fn an_open_view_applies_by_the_checkout_it_was_opened_on() {
     ask(&mut engine, &host);
     assert!(engine.applies(VIEW), "opened on a checkout holding it");
     assert!(!engine.applies(SECTION), "the one in front does not");
+}
+
+const NO_CHECKOUT: &str = "/work/notes is not inside a Git checkout";
+
+fn outside() -> Marked {
+    let mut host = Marked::with(&[]);
+    host.answering.answer = uze_contract::Answer::not_here(NO_CHECKOUT);
+    host
+}
+
+/// A source asked where there is no checkout is absent there: its section
+/// is not drawn, nothing is withheld, and no frame asks it again.
+#[test]
+fn a_source_that_needs_a_checkout_is_absent_where_there_is_none() {
+    let mut engine = marked(None, None);
+    let notes = checkout("/work/notes");
+    engine.focus(Some(&notes));
+    let host = outside();
+    ask(&mut engine, &host);
+    assert_eq!(engine.not_here(SOURCE).as_deref(), Some(NO_CHECKOUT));
+    assert_eq!(engine.withheld(SOURCE), None);
+    assert!(engine.section(SECTION, false).is_none());
+    assert!(!engine.applies(SECTION));
+    for _ in 0..3 {
+        ask(&mut engine, &host);
+    }
+    assert_eq!(questions(&host).len(), 1);
+}
+
+/// What it answered in a checkout stands beside it: each directory in
+/// front shows its own, and coming back asks nothing twice in a row.
+#[test]
+fn being_absent_in_one_directory_says_nothing_of_another() {
+    let mut engine = marked(None, None);
+    let (work, notes) = (checkout("/work/a"), checkout("/work/notes"));
+    let (inside, outside) = (Marked::with(&[]), outside());
+    engine.focus(Some(&notes));
+    ask(&mut engine, &outside);
+    engine.focus(Some(&work));
+    ask(&mut engine, &inside);
+    assert!(engine.section(SECTION, false).is_some());
+
+    engine.focus(Some(&notes));
+    assert!(engine.section(SECTION, false).is_none(), "at once");
+    ask(&mut engine, &outside);
+    assert_eq!(questions(&outside).len(), 1, "remembered there");
+}
+
+/// An open view says why in its data's place, quietly: it stands because
+/// the operator opened it.
+#[test]
+fn an_open_view_says_why_its_source_does_not_apply() {
+    let mut engine = marked(None, None);
+    engine.open(VIEW, &checkout("/work/notes"));
+    ask(&mut engine, &outside());
+    let view = engine.view(VIEW, super::tests::SPACE).unwrap();
+    let crate::view::Content::Tree { root, .. } = view.content else {
+        panic!("a tree");
+    };
+    assert_eq!(
+        root.kind,
+        crate::view::NodeKind::Notice {
+            text: NO_CHECKOUT.to_owned(),
+            role: crate::view::Role::Muted,
+        }
+    );
+    assert_eq!(
+        engine.trace(VIEW).unwrap().data,
+        DataState::NotHere(NO_CHECKOUT.to_owned())
+    );
+}
+
+/// The folder becoming a repository is noticed, and asked about once.
+#[test]
+fn a_folder_that_becomes_a_repository_is_asked_again() {
+    let mut engine = marked(None, None);
+    let start = Instant::now();
+    let pass = |engine: &mut DeclaredExtension, now| {
+        engine.pass(&Pass {
+            now,
+            visible: &[SECTION.to_owned()],
+            happened: &[],
+        });
+    };
+    pass(&mut engine, start);
+    engine.focus(Some(&checkout("/work/notes")));
+    let host = outside();
+    ask(&mut engine, &host);
+    ask(&mut engine, &host);
+    host.paths
+        .borrow_mut()
+        .insert(PathBuf::from("/work/notes/.git"));
+    pass(&mut engine, start + APPLIES_RECHECK);
+    ask(&mut engine, &host);
+    ask(&mut engine, &host);
+    assert_eq!(questions(&host).len(), 2);
+    pass(&mut engine, start + APPLIES_RECHECK * 3);
+    ask(&mut engine, &host);
+    ask(&mut engine, &host);
+    assert_eq!(questions(&host).len(), 2, "once, however long it stands");
+}
+
+/// What the operator allows it changing asks again, wherever it stands.
+#[test]
+fn reconsidering_asks_again_where_it_was_absent() {
+    let mut engine = marked(None, None);
+    engine.focus(Some(&checkout("/work/notes")));
+    let host = outside();
+    ask(&mut engine, &host);
+    engine.reconsider();
+    assert_eq!(engine.not_here(SOURCE), None);
+    ask(&mut engine, &host);
+    assert_eq!(questions(&host).len(), 2);
 }
