@@ -1223,9 +1223,74 @@ impl Attach<'_> {
             _ if self.model.extension_offer.is_some() => {
                 self.extension_offer_wheel(mouse.kind == MouseEventKind::ScrollDown);
             }
+            _ if self.model.commit_detail.is_some() => {
+                if let Some(popup) = self.model.commit_detail.as_mut() {
+                    let limit = render::commit_detail_layout(
+                        Rect::new(0, 0, size.width, size.height),
+                        popup,
+                    )
+                    .scroll_limit();
+                    popup.scroll = if mouse.kind == MouseEventKind::ScrollUp {
+                        popup.scroll.saturating_sub(1)
+                    } else {
+                        popup.scroll.saturating_add(1).min(limit)
+                    };
+                    self.model.dirty = true;
+                }
+            }
+            // The wheel over the overrides list scrolls it, and leaves
+            // what is marked alone.
+            _ if self.model.directory_step.is_some()
+                && matches!(
+                    hit_at(&self.model, mouse.column, mouse.row),
+                    Some(WorkspaceHit::OverrideRow(_) | WorkspaceHit::OverridesScroll)
+                ) =>
+            {
+                if let Some(over) = self
+                    .model
+                    .directory_step
+                    .as_mut()
+                    .and_then(|step| step.overrides.as_mut())
+                {
+                    let top = over.top.get();
+                    over.marked = None;
+                    over.top.set(if mouse.kind == MouseEventKind::ScrollUp {
+                        top.saturating_sub(1)
+                    } else {
+                        top + 1
+                    });
+                    self.model.dirty = true;
+                }
+            }
+            // The wheel over the directory step walks the directories it
+            // offers — the same move the arrow keys make, and what keeps a
+            // listing taller than the popup reachable by pointer.
+            _ if self.model.directory_step.is_some()
+                && matches!(
+                    hit_at(&self.model, mouse.column, mouse.row),
+                    Some(WorkspaceHit::PickDirectory(_))
+                ) =>
+            {
+                if let Some(picker) = self
+                    .model
+                    .directory_step
+                    .as_mut()
+                    .map(|step| &mut step.picker)
+                {
+                    picker.scroll(if mouse.kind == MouseEventKind::ScrollUp {
+                        -1
+                    } else {
+                        1
+                    });
+                    self.model.dirty = true;
+                }
+            }
+            // Whatever else stands over the workspace has nothing to scroll,
+            // and nothing behind it answers for it.
+            _ if self.model.something_is_over_the_workspace() => {}
             // An overlay is modal: over its card the wheel is its, with
             // somewhere to scroll or not, and beside it nobody's.
-            _ if self.model.overlay_slot().is_some() && !self.model.anything_over_the_overlay() => {
+            _ if self.model.overlay_slot().is_some() => {
                 let card = render::overlay_card(Rect::new(0, 0, size.width, size.height));
                 if card.contains(Position::new(mouse.column, mouse.row)) {
                     self.model
@@ -1350,68 +1415,6 @@ impl Attach<'_> {
                         self.scroll_surface_content(direction);
                     }
                     None => {}
-                }
-            }
-            _ if self.model.commit_detail.is_some() => {
-                if let Some(popup) = self.model.commit_detail.as_mut() {
-                    let limit = render::commit_detail_layout(
-                        Rect::new(0, 0, size.width, size.height),
-                        popup,
-                    )
-                    .scroll_limit();
-                    popup.scroll = if mouse.kind == MouseEventKind::ScrollUp {
-                        popup.scroll.saturating_sub(1)
-                    } else {
-                        popup.scroll.saturating_add(1).min(limit)
-                    };
-                    self.model.dirty = true;
-                }
-            }
-            // The wheel over the overrides list scrolls it, and leaves
-            // what is marked alone.
-            _ if self.model.directory_step.is_some()
-                && matches!(
-                    hit_at(&self.model, mouse.column, mouse.row),
-                    Some(WorkspaceHit::OverrideRow(_) | WorkspaceHit::OverridesScroll)
-                ) =>
-            {
-                if let Some(over) = self
-                    .model
-                    .directory_step
-                    .as_mut()
-                    .and_then(|step| step.overrides.as_mut())
-                {
-                    let top = over.top.get();
-                    over.marked = None;
-                    over.top.set(if mouse.kind == MouseEventKind::ScrollUp {
-                        top.saturating_sub(1)
-                    } else {
-                        top + 1
-                    });
-                    self.model.dirty = true;
-                }
-            }
-            // The wheel over the directory step walks the directories it
-            // offers — the same move the arrow keys make, and what keeps a
-            // listing taller than the popup reachable by pointer.
-            _ if self.model.directory_step.is_some()
-                && matches!(
-                    hit_at(&self.model, mouse.column, mouse.row),
-                    Some(WorkspaceHit::PickDirectory(_))
-                ) =>
-            {
-                if let Some(picker) = self
-                    .model
-                    .directory_step
-                    .as_mut()
-                    .map(|step| &mut step.picker)
-                {
-                    picker.scroll(if mouse.kind == MouseEventKind::ScrollUp {
-                        -1
-                    } else {
-                        1
-                    });
-                    self.model.dirty = true;
                 }
             }
             _ if self.model.chrome_answers()

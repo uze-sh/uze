@@ -905,3 +905,99 @@ List id="second" each="mail" action="archive" { Text "second {id}"; }
     assert_eq!(drawer.recorded().last(), Some(&said("archive", "m7")));
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// Everything the host puts over the workspace keeps the wheel, whether it
+/// has somewhere to scroll or not.
+#[test]
+fn the_wheel_under_a_question_moves_nothing_behind_it() {
+    let root = uze_testkit::temp::scratch("gestures-wheel-question");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut driven = mail_over_letters(&root, &home, 30);
+    let slot = driven.attach.model.open_overlay;
+    let model = &mut driven.attach.model;
+    let tab = model
+        .session
+        .as_ref()
+        .unwrap()
+        .selected_space()
+        .selected_tab;
+    let space = &mut model.session.as_mut().unwrap().workspace.spaces[0];
+    let first = space.tabs.iter().position(|candidate| candidate.id == tab);
+    space.tabs.swap(0, first.expect("the agent in front"));
+    launch_agent_a1(model);
+    let anchor = Rect::new(4, 4, 10, 1);
+    let (_, _, awaiting) = super::approval::project_awaiting_approval("gestures-approval");
+    let raise = |driven: &mut Driven<'_>, what: &str| match what {
+        "agent write" => {
+            driven.attach.model.ask_of_agent(
+                super::Owner::Builtin("probe"),
+                super::agent_writes::prompt("Review PLAN.md"),
+            );
+            assert!(driven.attach.model.agent_write.is_some());
+        }
+        "interrupt" => {
+            driven.attach.model.interrupt = Some(super::InterruptDialog {
+                target: super::MenuTarget::Tab(tab),
+                label: "agent 1".into(),
+                choice: super::HarnessChoice {
+                    integration: "other".into(),
+                    display_name: "Other".into(),
+                    continuity_gap: None,
+                },
+                restart: false,
+                overrides: Vec::new(),
+                on_confirm: false,
+            });
+        }
+        "context menu" => {
+            driven.attach.model.context_menu = Some(super::ContextMenu::new(
+                super::MenuTarget::Tab(tab),
+                vec![uze_keys::Action::RenameSelection],
+                anchor,
+            ));
+        }
+        "status catalog" => driven.attach.model.status_catalog = Some(anchor),
+        _ => {
+            driven.attach.model.approval = Some(super::ApprovalDialog {
+                project: "repo".to_owned(),
+                awaiting: awaiting.clone(),
+                on_approve: false,
+            });
+        }
+    };
+    let raised = [
+        "agent write",
+        "interrupt",
+        "context menu",
+        "status catalog",
+        "approval",
+    ];
+    for over_an_overlay in [true, false] {
+        for what in raised {
+            driven.attach.model.open_overlay = slot.filter(|_| over_an_overlay);
+            driven.frame();
+            let before = over_and_behind(&mut driven);
+            raise(&mut driven, what);
+            driven.frame();
+            let area = driven.area;
+            for at in [(area.width / 2, area.height / 2), (area.width - 4, 6)] {
+                for _ in 0..4 {
+                    driven.mouse(at.0, at.1, MouseEventKind::ScrollDown);
+                    driven.frame();
+                }
+            }
+            let model = &mut driven.attach.model;
+            model.agent_write = None;
+            model.interrupt = None;
+            model.context_menu = None;
+            model.status_catalog = None;
+            model.approval = None;
+            assert_eq!(
+                over_and_behind(&mut driven),
+                before,
+                "{what}, over an overlay: {over_an_overlay}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
