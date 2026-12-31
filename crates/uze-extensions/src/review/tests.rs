@@ -2962,6 +2962,7 @@ fn discarding_an_added_file_says_it_deletes_it() {
         path: PathBuf::from("/w").join("tests.rs"),
         on_confirm: false,
     });
+    assert!(view.asks(), "the host is told it stands");
     let body = super::view(&view, SPACE).confirm.expect("asked").body;
     assert!(body.starts_with("Deletes the file"), "{body}");
 }

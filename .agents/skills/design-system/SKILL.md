@@ -436,6 +436,9 @@ on "cancel" must not save first.
 - Whichever holds the keys is visible: a drawer's hairline is the accent
   while it does, and at rest while the pane does. One the terminal has no
   room to draw holds none, not even a floating one's Esc.
+- A question takes every gesture until it is answered, one a view asks
+  included: nothing under its scrim answers a click, the wheel or the
+  pointer passing over it.
 
 **Shortcuts:**
 - Keep them few: group actions behind a context menu (`alt+.`) rather than

@@ -48,6 +48,9 @@ impl Attach<'_> {
         if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
             self.model.menu_following_until = None;
         }
+        if self.under_the_views_question(mouse) {
+            return Flow::Continue;
+        }
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => self.press(mouse, viewport),
             MouseEventKind::Drag(MouseButton::Left) => self.drag(mouse, viewport),
@@ -123,6 +126,32 @@ impl Attach<'_> {
         self.model.give_raw_input(id, input);
         self.model.dirty = true;
         true
+    }
+
+    /// Whether `mouse` lands under the scrim of the question the view in
+    /// the pane asks, where nothing answers it: only the question's own
+    /// answers do, and whatever the host draws over it.
+    fn under_the_views_question(&mut self, mouse: MouseEvent) -> bool {
+        let model = &mut self.model;
+        if !model.view_asks()
+            || model.open_overlay.is_some()
+            || model.something_is_over_the_workspace()
+            || matches!(mouse.kind, MouseEventKind::Drag(_) | MouseEventKind::Up(_))
+        {
+            return false;
+        }
+        let answers = matches!(
+            model.hit_at(mouse.column, mouse.row),
+            Some(WorkspaceHit::DismissToast(_) | WorkspaceHit::ToastAction(_))
+                | Some(WorkspaceHit::Extension(ExtensionHit {
+                    hit: ViewHit::Answer(_),
+                    ..
+                }))
+        );
+        if !answers && model.hovered.take().is_some() {
+            model.dirty = true;
+        }
+        !answers
     }
 
     /// A left button going down.

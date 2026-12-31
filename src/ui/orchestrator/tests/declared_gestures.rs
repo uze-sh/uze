@@ -915,6 +915,127 @@ fn a_drawer_the_terminal_has_no_room_for_holds_no_key() {
     }
 }
 
+/// The drawer beside the extension's own view, whose `Clear` asks first.
+/// `place` is what the drawer declares beside its slot.
+fn beside_a_view_that_asks<'a>(
+    place: &str,
+    root: &std::path::Path,
+    home: &'a uze_application::UzeHome,
+) -> Drawer<'a> {
+    let declared = MANIFEST
+        .replace(
+            "source \"mail\" {",
+            "surface \"note\" slot=\"view\" view=\"note.uze\" source=\"mail\" title=\"Note\"\n\nsource \"mail\" {",
+        )
+        .replace("slot=\"drawer\"", &format!("slot=\"drawer\"{place}"))
+        + "action \"clear\" label=\"Clear\" on=\"note\" confirm=\"Clear it all?\" { clipboard \"cleared\"; }\n";
+    let note = "<view>\nButton \"Clear\" action=\"clear\"\n</view>\n";
+    let views = [("inbox.uze", MAIL), ("note.uze", note)];
+    let mut model = hosting_declared(root, home, &declared, &views, &mail(30));
+    let beside = slot_of(&model, "note");
+    super::open_surface(&mut model, beside);
+    let mut drawer = Drawer::open(model, home, 30);
+    drawer.driven.frame();
+    drawer
+}
+
+/// Where `text` is drawn on the whole screen, first from the top.
+fn on_screen(driven: &mut Driven<'_>, text: &str) -> Option<(u16, u16)> {
+    let area = driven.area;
+    let rows = frame_rows_at(&mut driven.attach.model, area);
+    rows.iter().enumerate().find_map(|(y, row)| {
+        let x = row[..row.find(text)?].chars().count();
+        Some((x as u16, y as u16))
+    })
+}
+
+/// A question the view in the pane asks is drawn over a scrim, and nothing
+/// under it answers the pointer or keeps the keys: only its own answers do.
+#[test]
+fn nothing_under_a_question_the_view_asks_answers() {
+    let root = uze_testkit::temp::scratch("gestures-view-asks");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = beside_a_view_that_asks("", &root, &home);
+    let row = drawer.at("Subject 0");
+    let sidebar = on_screen(&mut drawer.driven, "Agent two").expect("the other agent");
+    let clear = on_screen(&mut drawer.driven, "clear").expect("the view's button");
+    for drawn_between in [true, false] {
+        let _ = drawer.driven.sent();
+        drawer.driven.press(clear.0, clear.1);
+        if drawn_between {
+            drawer.driven.frame();
+            assert!(on_screen(&mut drawer.driven, "Clear it all?").is_some());
+        }
+        drawer.driven.press(row.0, row.1);
+        assert!(!drawer.driven.attach.model.drawer_focused());
+        drawer.driven.press(sidebar.0, sidebar.1);
+        drawer.driven.mouse(
+            sidebar.0,
+            sidebar.1,
+            MouseEventKind::Down(crossterm::event::MouseButton::Right),
+        );
+        assert!(drawer.driven.attach.model.context_menu.is_none());
+        drawer.driven.mouse(row.0, row.1, MouseEventKind::Moved);
+        assert_eq!(drawer.driven.attach.model.hovered, None);
+        drawer
+            .driven
+            .mouse(row.0, row.1, MouseEventKind::ScrollDown);
+        drawer.driven.frame();
+        assert!(
+            drawer
+                .recorded()
+                .iter()
+                .all(|(action, _)| action == "clear"),
+            "nothing fired behind it"
+        );
+        assert!(
+            drawer.rows().iter().any(|row| row.contains("Subject 0")),
+            "nor scrolled"
+        );
+        assert!(
+            !drawer.driven.sent().iter().any(|request| matches!(
+                request,
+                crate::ui::orchestrator::ClientRequest::SelectTab { .. }
+            )),
+            "nor another agent chosen"
+        );
+        assert!(on_screen(&mut drawer.driven, "Clear it all?").is_some());
+
+        let cancel = drawer.driven.hit(|hit| {
+            matches!(
+                hit,
+                WorkspaceHit::Extension(ExtensionHit {
+                    hit: ViewHit::Answer(false),
+                    ..
+                })
+            )
+        });
+        drawer.driven.press(cancel.x, cancel.y);
+        drawer.driven.frame();
+        assert!(on_screen(&mut drawer.driven, "Clear it all?").is_none());
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A question's keys are its own, a floating drawer's Esc included.
+#[test]
+fn a_question_the_view_asks_has_the_esc_of_a_drawer_floating_beside_it() {
+    let root = uze_testkit::temp::scratch("gestures-asks-floating");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = beside_a_view_that_asks(" float=#true", &root, &home);
+    let clear = on_screen(&mut drawer.driven, "clear").expect("the view's button");
+    drawer.driven.press(clear.0, clear.1);
+    drawer.key("esc");
+    assert!(on_screen(&mut drawer.driven, "Clear it all?").is_none());
+    assert!(
+        on_screen(&mut drawer.driven, "Subject 1").is_some(),
+        "the drawer stays"
+    );
+    drawer.key("esc");
+    assert!(on_screen(&mut drawer.driven, "Subject 1").is_none());
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// A press on a toast is a click outside the drawer, over it or not.
 #[test]
 fn a_press_on_a_toast_takes_back_the_keys_a_drawer_was_lent() {

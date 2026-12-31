@@ -1133,6 +1133,17 @@ impl WorkspaceModel {
         self.remembered.declared.slot(self.open_slot?)
     }
 
+    /// Whether the view in the pane asks a question that takes every
+    /// gesture until it is answered.
+    pub(super) fn view_asks(&self) -> bool {
+        self.slot_in_pane().is_some_and(|slot| {
+            self.remembered
+                .declared
+                .engine(&slot.owner)
+                .is_some_and(|engine| engine.asks(&slot.surface.id))
+        })
+    }
+
     /// Whether `hit` is one the open surface drew — in the pane, or in the
     /// bar's leading slot — rather than one of the sections an extension
     /// keeps in the sidebar, which answer as the sidebar does.

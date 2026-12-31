@@ -1540,6 +1540,10 @@ impl Extension for DeclaredExtension {
         self.editing(surface, self.last_space(surface)).is_some()
     }
 
+    fn asks(&self, surface: &str) -> bool {
+        self.asking(surface).is_some()
+    }
+
     fn paste(&mut self, surface: &str, text: &str, space: Size) {
         let space = self.space_for(surface, space);
         self.paste_into(surface, text, space);

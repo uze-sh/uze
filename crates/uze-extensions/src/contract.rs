@@ -368,6 +368,12 @@ pub trait Extension: Send {
         false
     }
 
+    /// Whether `surface` asks a question (its view's `confirm`): until it
+    /// is answered, nothing else on screen answers a gesture.
+    fn asks(&self, _surface: &str) -> bool {
+        false
+    }
+
     /// Text pasted while `surface` is typing.
     fn paste(&mut self, _surface: &str, _text: &str, _space: Size) {}
 

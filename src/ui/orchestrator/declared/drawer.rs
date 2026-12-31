@@ -96,11 +96,12 @@ impl WorkspaceModel {
     }
 
     /// Where the operator stands now, while a drawer is open, the last
-    /// frame had room to draw it and nothing is over it.
+    /// frame had room to draw it and nothing is over it, a question of the
+    /// view beside it included.
     pub(in crate::ui::orchestrator) fn drawer_stand(&self) -> Option<DrawerStand> {
-        let drawer = self
-            .open_drawer()
-            .filter(|_| self.dock_drawn.get().is_some() && self.chrome_answers())?;
+        let drawer = self.open_drawer().filter(|_| {
+            self.dock_drawn.get().is_some() && self.chrome_answers() && !self.view_asks()
+        })?;
         Some(DrawerStand {
             drawer,
             space: self.space_in_front(),
