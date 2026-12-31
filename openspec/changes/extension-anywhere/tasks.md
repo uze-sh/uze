@@ -30,7 +30,7 @@
 - [x] 5.1 Update `docs/extensions/reference.md` (generated) and the author Skill's reference: `context.directory`, the empty checkout, what needs a checkout
 - [x] 5.2 Amend `extension-consent` in `extension-manifest-and-scripts` to match this change's delta, and note D6 of `extension-platform` as kept
 - [x] 5.3 Record the decisions taken while implementing in `decisions.md`
-- [ ] 5.4 Add a journey: an agent launched in a folder with no repository shows a fetch-fed bar item of an extension enabled everywhere
+- [x] 5.4 Add a journey: an agent launched in a folder with no repository shows the store-fed bar item of an extension enabled everywhere, and not the one read off a checkout (a fetch needs a real host, so 8.9 proves it in the runner's tests)
 
 ## 6. Checks
 
