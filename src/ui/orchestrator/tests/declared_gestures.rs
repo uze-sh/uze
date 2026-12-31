@@ -87,6 +87,18 @@ fn hosting_in(
     view: &str,
     data: &serde_json::Value,
 ) -> WorkspaceModel {
+    let declared = MANIFEST.replace("slot=\"drawer\"", &format!("slot=\"{slot}\""));
+    hosting_declared(root, home, &declared, &[("inbox.uze", view)], data)
+}
+
+/// The extension `declared` says, drawing `views` over `data`.
+fn hosting_declared(
+    root: &std::path::Path,
+    home: &uze_application::UzeHome,
+    declared: &str,
+    views: &[(&str, &str)],
+    data: &serde_json::Value,
+) -> WorkspaceModel {
     let written = root.join("written");
     let extension = written.join("extensions/inbox");
     std::fs::create_dir_all(extension.join("fixtures")).unwrap();
@@ -95,9 +107,10 @@ fn hosting_in(
         r#"{ "name": "post", "version": "1.0.0", "description": "Mail." }"#,
     )
     .unwrap();
-    let declared = MANIFEST.replace("slot=\"drawer\"", &format!("slot=\"{slot}\""));
     std::fs::write(extension.join("extension.kdl"), declared).unwrap();
-    std::fs::write(extension.join("inbox.uze"), view).unwrap();
+    for (name, view) in views {
+        std::fs::write(extension.join(name), view).unwrap();
+    }
     std::fs::write(extension.join("fixtures/mail.json"), data.to_string()).unwrap();
     let market = root.join("market");
     let manifest = serde_json::json!({
@@ -132,6 +145,18 @@ fn hosting_in(
         .expect("the discovery answers");
     assert!(model.absorb_extension_answer(answer));
     model
+}
+
+/// The slot `surface` stands in.
+fn slot_of(model: &WorkspaceModel, surface: &str) -> u32 {
+    model
+        .remembered
+        .declared
+        .slots
+        .iter()
+        .find(|slot| slot.surface.id == surface)
+        .expect("the surface is offered")
+        .id
 }
 
 /// The drawer open 80 columns wide on a terminal `rows` tall.
@@ -409,14 +434,7 @@ fn an_overlay_answers_the_page_keys_and_enter() {
     let root = uze_testkit::temp::scratch("gestures-overlay");
     let home = uze_application::UzeHome::at(root.join("uze"));
     let mut model = hosting_in("overlay", &root, &home, MAIL, &mail(30));
-    let slot = model
-        .remembered
-        .declared
-        .slots
-        .iter()
-        .find(|slot| slot.is_overlay())
-        .expect("the overlay is offered")
-        .id;
+    let slot = slot_of(&model, "inbox");
     model.open_overlay(slot);
     let mut driven = driven(model, &home).on_a_roomy_terminal();
     driven.frame();
@@ -439,5 +457,288 @@ fn an_overlay_answers_the_page_keys_and_enter() {
     assert!(shows(&mut driven, "sender-29@example.test"));
     key(&mut driven, "enter");
     assert_eq!(driven.attach.model.clipboard.as_deref(), Some("m0"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// What the client wrote to the agent's pane since it was last asked.
+fn typed(driven: &mut Driven<'_>) -> String {
+    let bytes = driven
+        .sent()
+        .into_iter()
+        .filter_map(|request| match request {
+            crate::ui::orchestrator::ClientRequest::Input { bytes, .. } => Some(bytes),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    String::from_utf8(bytes).unwrap()
+}
+
+/// A click in a docked drawer lends it the keys; typing to the agent takes
+/// them back, so the Enter that sends the prompt is the agent's too.
+#[test]
+fn typing_to_the_agent_takes_back_the_keys_a_drawer_was_lent() {
+    let root = uze_testkit::temp::scratch("gestures-lent");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut model = hosting(&root, &home, MAIL, &mail(3));
+    let pane = model.focused_pane();
+    let agent = super::render::blank_pane(pane, 80, 24);
+    model.panes.insert(pane, agent);
+    let mut drawer = Drawer::open(model, &home, 20);
+    let (x, y) = drawer.at("Subject 1");
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    let read = ("read".to_owned(), "m1".to_owned());
+    assert_eq!(drawer.recorded(), std::slice::from_ref(&read));
+    let _ = drawer.driven.sent();
+
+    drawer.key("enter");
+    assert_eq!(typed(&mut drawer.driven), "", "nothing was typed yet");
+    assert_eq!(drawer.recorded(), [read.clone(), read.clone()]);
+
+    for key in ["h", "i", "space", "u", "enter"] {
+        drawer.key(key);
+    }
+    assert_eq!(typed(&mut drawer.driven), "hi u\r", "the prompt was sent");
+    assert_eq!(drawer.recorded().len(), 2, "and the row did not fire");
+    assert!(
+        drawer.rows().iter().any(|row| row.contains("Subject 1")),
+        "the drawer stays open beside it"
+    );
+
+    // A click lends them again, and a paste is typing too.
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    let fired = drawer.recorded().len();
+    let _ = drawer.driven.sent();
+    drawer.driven.paste("pasted");
+    drawer.key("enter");
+    assert_eq!(typed(&mut drawer.driven), "pasted\r");
+    assert_eq!(drawer.recorded().len(), fired);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// The same beside a view typed into rather than the agent.
+#[test]
+fn typing_in_the_view_beside_a_drawer_takes_back_the_keys_it_was_lent() {
+    let root = uze_testkit::temp::scratch("gestures-lent-view");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let declared = MANIFEST.replace(
+        "source \"mail\" {",
+        "surface \"note\" slot=\"view\" view=\"note.uze\" source=\"mail\" title=\"Note\"\n\nsource \"mail\" {",
+    );
+    let note = "<view>\nField \"Say\" id=\"said\"\n</view>\n";
+    let views = [("inbox.uze", MAIL), ("note.uze", note)];
+    let mut model = hosting_declared(&root, &home, &declared, &views, &mail(3));
+    let beside = slot_of(&model, "note");
+    super::open_surface(&mut model, beside);
+    let mut drawer = Drawer::open(model, &home, 20);
+    let field = drawer.driven.hit(|hit| {
+        matches!(
+            hit,
+            WorkspaceHit::Extension(ExtensionHit {
+                hit: ViewHit::Node {
+                    act: NodeAct::Edit,
+                    ..
+                },
+                ..
+            })
+        )
+    });
+    drawer.driven.press(field.x, field.y);
+    drawer.driven.frame();
+    let mut fired = 0;
+    for (typed, shown) in [("a", "ya"), ("paste", "yayz")] {
+        drawer.key("y");
+        let (x, y) = drawer.at("Subject 1");
+        drawer.driven.press(x, y);
+        drawer.driven.frame();
+        fired += 1;
+        assert_eq!(drawer.recorded().len(), fired);
+        match typed {
+            "paste" => drawer.driven.paste("z"),
+            letter => drawer.key(letter),
+        }
+        drawer.key("enter");
+        assert_eq!(drawer.recorded().len(), fired, "Enter is the field's");
+        let area = drawer.driven.area;
+        let rows = frame_rows_at(&mut drawer.driven.attach.model, area);
+        assert!(rows.iter().any(|row| row.contains(shown)), "{rows:#?}");
+        drawer.driven.press(field.x, field.y);
+        drawer.driven.frame();
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// The arrows walk the thirty rows with the chosen one drawn whole at every
+/// step, down to the last and back to the first.
+fn walks_in_sight(driven: &mut Driven<'_>) {
+    const LAST: usize = 29;
+    let mut walk = |name: &str, row: usize| {
+        driven.press_key(key_event(uze_keys::Chord::parse(name).unwrap()));
+        let area = driven.area;
+        let drawn = frame_rows_at(&mut driven.attach.model, area);
+        for wanted in [format!("Subject {row} "), format!("sender-{row}@")] {
+            assert!(
+                drawn.iter().any(|line| line.contains(&wanted)),
+                "{wanted:?} is out of sight after {name}: {drawn:#?}"
+            );
+        }
+        drawn
+    };
+    // With no row chosen, and with the first one, up is the first.
+    let first = walk("up", 0);
+    assert!(
+        !first
+            .iter()
+            .any(|line| line.contains(&format!("Subject {LAST} "))),
+        "the list is longer than its room"
+    );
+    for row in 1..=LAST {
+        walk("down", row);
+    }
+    let end = walk("down", LAST);
+    let above = walk("up", LAST - 1);
+    assert_eq!(above, end, "a row in sight already moves nothing");
+    for row in (0..LAST - 1).rev() {
+        walk("up", row);
+    }
+}
+
+#[test]
+fn the_arrows_keep_the_chosen_row_of_a_drawer_in_sight() {
+    let root = uze_testkit::temp::scratch("gestures-sight-drawer");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let model = hosting(&root, &home, MAIL, &mail(30));
+    let mut drawer = Drawer::open(model, &home, 20);
+    let (x, y) = drawer.at("Inbox");
+    drawer.driven.press(x, y);
+    walks_in_sight(&mut drawer.driven);
+
+    // The wheel leaves the choice behind, and only the next arrow goes
+    // back to it.
+    drawer.wheel(MouseEventKind::ScrollDown, 40);
+    let away = drawer.rows();
+    assert!(!away.iter().any(|row| row.contains("Subject 1 ")));
+    assert_eq!(drawer.rows(), away, "a frame alone brings nothing back");
+    drawer.key("down");
+    let back = drawer.rows();
+    assert!(
+        back.iter().any(|row| row.contains("Subject 1 ")),
+        "{back:#?}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn the_arrows_keep_the_chosen_row_of_a_view_in_sight() {
+    let root = uze_testkit::temp::scratch("gestures-sight-view");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut model = hosting_in("view", &root, &home, MAIL, &mail(30));
+    let slot = slot_of(&model, "inbox");
+    super::open_surface(&mut model, slot);
+    let mut driven = driven(model, &home).on_a_roomy_terminal();
+    driven.frame();
+    walks_in_sight(&mut driven);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn the_arrows_keep_the_chosen_row_of_an_overlay_in_sight() {
+    let root = uze_testkit::temp::scratch("gestures-sight-overlay");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut model = hosting_in("overlay", &root, &home, MAIL, &mail(30));
+    let slot = slot_of(&model, "inbox");
+    model.open_overlay(slot);
+    let mut driven = driven(model, &home).on_a_roomy_terminal();
+    driven.frame();
+    walks_in_sight(&mut driven);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// The letters in the pane, taller than it, and the mail over them.
+fn mail_over_letters<'a>(
+    root: &std::path::Path,
+    home: &'a uze_application::UzeHome,
+    count: usize,
+) -> Driven<'a> {
+    let declared = MANIFEST
+        .replace("slot=\"drawer\"", "slot=\"overlay\"")
+        .replace(
+            "source \"mail\" {",
+            "surface \"letters\" slot=\"view\" view=\"letters.uze\" source=\"mail\" title=\"Letters\"\n\nsource \"mail\" {",
+        );
+    let mut data = mail(count);
+    data["letters"] = letters()["letters"].take();
+    let views = [("inbox.uze", MAIL), ("letters.uze", LETTERS)];
+    let mut model = hosting_declared(root, home, &declared, &views, &data);
+    let (behind, over) = (slot_of(&model, "letters"), slot_of(&model, "inbox"));
+    super::open_surface(&mut model, behind);
+    model.open_overlay(over);
+    let mut driven = driven(model, home).on_a_roomy_terminal();
+    driven.frame();
+    driven
+}
+
+/// Every row of the frame, apart: what the overlay's card covers, and what
+/// shows around it.
+fn over_and_behind(driven: &mut Driven<'_>) -> (Vec<String>, Vec<String>) {
+    let area = driven.area;
+    let card = super::render::overlay_card(area);
+    let buffer = frame_buffer_at(&mut driven.attach.model, area);
+    let rows = |inside: bool| {
+        (area.top()..area.bottom())
+            .map(|y| {
+                (area.left()..area.right())
+                    .filter(|x| card.contains((*x, y).into()) == inside)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect()
+            })
+            .collect()
+    };
+    (rows(true), rows(false))
+}
+
+#[test]
+fn the_wheel_over_an_overlay_scrolls_it_and_nothing_behind_it() {
+    let root = uze_testkit::temp::scratch("gestures-wheel-overlay");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut driven = mail_over_letters(&root, &home, 30);
+    let card = super::render::overlay_card(driven.area);
+    let (x, y) = (card.x + card.width / 2, card.y + card.height / 2);
+    let (_, behind) = over_and_behind(&mut driven);
+    assert!(behind.iter().any(|row| row.contains("w0-0")), "{behind:#?}");
+
+    for _ in 0..80 {
+        driven.mouse(x, y, MouseEventKind::ScrollDown);
+        driven.frame();
+    }
+    let (over, still) = over_and_behind(&mut driven);
+    assert_eq!(still, behind, "what is behind did not move");
+    assert!(
+        over.iter().any(|row| row.contains("sender-29@")),
+        "{over:#?}"
+    );
+
+    // Beside the card the wheel is neither's.
+    driven.mouse(card.x - 2, y, MouseEventKind::ScrollUp);
+    driven.frame();
+    assert_eq!(over_and_behind(&mut driven), (over, behind));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn an_overlay_with_nowhere_to_scroll_swallows_the_wheel() {
+    let root = uze_testkit::temp::scratch("gestures-wheel-short");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut driven = mail_over_letters(&root, &home, 2);
+    let card = super::render::overlay_card(driven.area);
+    let (x, y) = (card.x + card.width / 2, card.y + card.height / 2);
+    let before = over_and_behind(&mut driven);
+    for _ in 0..5 {
+        driven.mouse(x, y, MouseEventKind::ScrollDown);
+        driven.frame();
+    }
+    assert_eq!(over_and_behind(&mut driven), before);
     let _ = std::fs::remove_dir_all(root);
 }

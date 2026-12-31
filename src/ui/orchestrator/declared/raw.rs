@@ -38,7 +38,7 @@ impl WorkspaceModel {
 
     /// What stands over an overlay and takes its keys first: every
     /// question, popup and modal the host draws above it.
-    fn anything_over_the_overlay(&self) -> bool {
+    pub(in crate::ui::orchestrator) fn anything_over_the_overlay(&self) -> bool {
         self.action_index.is_some()
             || self.release_notes.is_some()
             || self.approval.is_some()

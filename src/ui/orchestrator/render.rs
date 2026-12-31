@@ -25,7 +25,6 @@ mod space_overview;
 mod tab_strip;
 
 use bar::*;
-#[cfg(test)]
 pub(super) use declared::overlay_card;
 use declared::*;
 use menu::render_agent_menu;

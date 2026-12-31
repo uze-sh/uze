@@ -809,6 +809,15 @@ impl Driven<'_> {
 
     /// One key, and where it leaves the loop.
     pub(super) fn press_key_answering(&mut self, key: crossterm::event::KeyEvent) -> Flow {
+        self.event(crossterm::event::Event::Key(key))
+    }
+
+    /// Text the terminal pasted.
+    pub(super) fn paste(&mut self, text: &str) {
+        let _ = self.event(crossterm::event::Event::Paste(text.to_owned()));
+    }
+
+    fn event(&mut self, event: crossterm::event::Event) -> Flow {
         let area = self.area;
         let layout = compute_layout(
             area,
@@ -821,8 +830,7 @@ impl Driven<'_> {
             rows: layout.pane.height,
             layout,
         };
-        self.attach
-            .handle(crossterm::event::Event::Key(key), &viewport)
+        self.attach.handle(event, &viewport)
     }
 
     /// One turn of everything that is not an event — what absorbs a

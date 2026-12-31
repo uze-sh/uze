@@ -1227,6 +1227,19 @@ impl Attach<'_> {
             _ if self.model.extension_offer.is_some() => {
                 self.extension_offer_wheel(mouse.kind == MouseEventKind::ScrollDown);
             }
+            // An overlay is modal: over its card the wheel is its, with
+            // somewhere to scroll or not, and beside it nobody's.
+            _ if self.model.overlay_slot().is_some() && !self.model.anything_over_the_overlay() => {
+                let card = render::overlay_card(Rect::new(0, 0, size.width, size.height));
+                if card.contains(Position::new(mouse.column, mouse.row)) {
+                    self.model
+                        .scroll_overlay(if mouse.kind == MouseEventKind::ScrollUp {
+                            ScrollDirection::Up
+                        } else {
+                            ScrollDirection::Down
+                        });
+                }
+            }
             // Recent has the column while it is open, so the wheel over it
             // scrolls its list, and the selection stays where the keys
             // left it.

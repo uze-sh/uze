@@ -278,6 +278,7 @@ impl Attach<'_> {
             field.picked = 0;
         } else if self.model.open_typing() {
             let space = self.surface_space();
+            self.model.leave_drawer_keys();
             self.model.tell_surface(Command::Type(character), space);
             return;
         }
@@ -685,7 +686,7 @@ impl Attach<'_> {
     /// A key the open drawer answers before anything else: Esc, which
     /// closes a floating drawer wherever the keys are, and a docked one
     /// that holds them; and the navigation keys while a click in it lent it
-    /// them. `None` hands the key on as if no drawer were open: Esc beside
+    /// them, which is until something is typed elsewhere. `None` hands the key on as if no drawer were open: Esc beside
     /// a docked drawer the pane holds the keys of is the agent's, which
     /// interrupts its turn with it.
     fn drawer_key(&mut self, chord: Chord) -> Option<Flow> {

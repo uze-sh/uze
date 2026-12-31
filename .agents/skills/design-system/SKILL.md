@@ -257,6 +257,10 @@ on "cancel" must not save first.
 - A page key moves by the rows shown less one, and no scroll goes past the
   last row, so the first notch back always moves.
 - Enter on the chosen row of a list does what a click on that row does.
+- An arrow scrolls just far enough to show the row it chose, in a view, a
+  drawer and an overlay alike.
+- A modal keeps the wheel: over it, it scrolls it or does nothing; what is
+  behind never moves.
 
 **Scrollbars:**
 - Every list that can overflow has the standard `Scrollbar`, which can be
@@ -417,6 +421,10 @@ on "cancel" must not save first.
   keys are, and a docked one closes on Esc while it holds them. Only
   beside a docked drawer the pane holds the keys of is Esc the agent's,
   which interrupts its turn with it.
+- A click in a docked drawer lends it the navigation keys and Enter, until
+  the operator types: the first key it does not answer reaches the pane (or
+  the view beside it), as a paste does, and takes them back, so the Enter
+  that sends a prompt is never the drawer's.
 
 **Shortcuts:**
 - Keep them few: group actions behind a context menu (`alt+.`) rather than

@@ -7,6 +7,7 @@ impl Attach<'_> {
     /// it for the PTY and record what it does to the prompt buffer.
     pub(super) fn pane_key(&mut self, key: KeyEvent, chord: Chord) {
         if let Some(bytes) = encode_key(key) {
+            self.model.leave_drawer_keys();
             let pane = self.model.focused_pane();
             // `encode_key` emits a bare CR for Enter and 0x03
             // for Ctrl+C, so these are exact byte comparisons
@@ -75,9 +76,11 @@ impl Attach<'_> {
             }
             _ if self.model.open_typing() => {
                 let space = self.surface_space();
+                self.model.leave_drawer_keys();
                 self.model.paste_into_open(&text, space);
             }
             _ if self.model.no_modal_open() => {
+                self.model.leave_drawer_keys();
                 let pane = self.model.focused_pane();
                 self.model
                     .remembered
