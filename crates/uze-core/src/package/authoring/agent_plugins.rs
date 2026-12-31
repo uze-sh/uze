@@ -282,7 +282,8 @@ fn server_faults(server: &serde_json::Value) -> Vec<String> {
     let mut faults = Vec::new();
     let remote = match text("type") {
         Some("stdio") => false,
-        Some("streamable-http" | "sse") => true,
+        // Harnesses write the Streamable HTTP transport either way.
+        Some("streamable-http" | "http" | "sse") => true,
         Some(other) => {
             return vec![format!(
                 "has `type: {other}`; the standard knows `stdio`, `streamable-http` and `sse`"
@@ -445,8 +446,8 @@ mod tests {
                 "requires HTTPS",
             ),
             (
-                serde_json::json!({ "type": "http", "url": "https://x" }),
-                "`type: http`",
+                serde_json::json!({ "type": "websocket", "url": "https://x" }),
+                "`type: websocket`",
             ),
         ] {
             let faults = server_faults(&server);
@@ -459,6 +460,25 @@ mod tests {
             server_faults(&serde_json::json!({ "type": "streamable-http", "url": "http://localhost:8080/mcp" }))
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_streamable_http_server_is_one_entry_under_either_spelling() {
+        for spelling in ["http", "streamable-http"] {
+            let server = serde_json::json!({
+                "type": spelling,
+                "url": "https://gitlab.com/api/v4/mcp",
+                "headers": { "X-Team": "platform" },
+            });
+            assert_eq!(server_faults(&server), Vec::<String>::new(), "{spelling}");
+            let plain = serde_json::json!({ "type": spelling, "url": "http://example.com/mcp" });
+            assert!(
+                server_faults(&plain)
+                    .iter()
+                    .any(|fault| fault.contains("requires HTTPS")),
+                "{spelling}"
+            );
+        }
     }
 
     #[test]

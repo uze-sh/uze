@@ -20,6 +20,7 @@
 //! - [`clean`]: the one way a string an extension supplied becomes drawable.
 //! - [`question`]: what an extension asks the host, and the answer.
 //! - [`testing`]: what an extension's test file declares.
+//! - [`url`]: the one reading of a URL a request is sent to.
 //! - `docs` (feature `schema`): the schema and reference written to
 //!   `docs/extensions/`.
 
@@ -36,6 +37,7 @@ pub mod icons;
 pub mod manifest;
 pub mod question;
 pub mod testing;
+pub mod url;
 
 pub use binding::{Binding, Condition, Path, Scope, TextPart};
 pub use catalog::{NodeName, PropKind, RoleName};
@@ -51,6 +53,7 @@ pub use manifest::{
 };
 pub use question::{Answer, Asking, Envelope, Notification, Question, ResidentCall, Sound};
 pub use testing::{Given, GivenData, Step, StepKind, TestDecl, TestFile, ThemeName, World};
+pub use url::{URL_MAX, UrlFault, https_host};
 
 /// The extension protocol this build speaks. A manifest declaring another
 /// is refused with both numbers, never guessed at.

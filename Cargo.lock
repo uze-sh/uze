@@ -3667,6 +3667,7 @@ dependencies = [
  "sha2 0.11.3",
  "toml_edit",
  "tracing",
+ "uze-contract",
  "uze-core",
  "uze-git",
  "uze-platform",

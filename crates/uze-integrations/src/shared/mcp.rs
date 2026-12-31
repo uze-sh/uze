@@ -109,31 +109,63 @@ pub(crate) fn stdio_command(
     Some((PathBuf::from(command), args))
 }
 
-/// How the stdio server `server` of `package` is started, exactly as a
-/// harness is handed it: its command and arguments with the package root
-/// resolved, or why it is not one a harness would be handed
-/// (`extension-mcp` D3).
-pub fn stdio_server_launch(
+/// How an extension reaches a server a plugin declares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExtensionServer {
+    /// Started as a harness is handed it.
+    Stdio { command: PathBuf, args: Vec<String> },
+    /// Called at `url`, whose host is `host`.
+    Remote { url: String, host: String },
+}
+
+/// How an extension reaches the server `server` of `package`: the stdio
+/// launch a harness is handed, or the URL of a remote one, or why it is
+/// neither (`extension-mcp-remote` D1, D12).
+pub fn extension_server(
     package: &StoredPackage,
     server: &str,
-) -> std::result::Result<(PathBuf, Vec<String>), String> {
+) -> std::result::Result<ExtensionServer, String> {
+    let declared = declared_server(package, server)?;
+    let transport = declared.get("type").and_then(serde_json::Value::as_str);
+    match transport {
+        Some("stdio") => stdio_launch(package, server, &declared),
+        None if declared.get("url").is_none() => stdio_launch(package, server, &declared),
+        None | Some("http" | "streamable-http") => remote_target(server, &declared),
+        Some("sse") => Err(format!(
+            "`{server}` is an `sse` server; an extension calls a remote server over `http` or `streamable-http` only"
+        )),
+        Some(other) => Err(format!(
+            "`{server}` is a `{other}` server; an extension reaches a `stdio`, `http` or `streamable-http` server"
+        )),
+    }
+}
+
+/// The entry `package`'s `mcp.json` gives `server`, as written.
+fn declared_server(
+    package: &StoredPackage,
+    server: &str,
+) -> std::result::Result<serde_json::Value, String> {
     let plugin = package.id.as_str();
     let bytes = fs::read(package.root.join("mcp.json"))
         .map_err(|_| format!("{plugin} delivers no MCP server"))?;
     let servers = uze_core::authored::json::<serde_json::Value>(&bytes)
         .map_err(|error| format!("{plugin}'s mcp.json is not read: {error}"))?;
-    let declared = servers
+    servers
         .get("mcpServers")
         .and_then(|servers| servers.get(server))
-        .ok_or_else(|| format!("{plugin} delivers no MCP server `{server}`"))?;
+        .cloned()
+        .ok_or_else(|| format!("{plugin} delivers no MCP server `{server}`"))
+}
+
+/// How the stdio server `declared` is started, exactly as a harness is
+/// handed it: its command and arguments with the package root resolved, or
+/// why it is not one a harness would be handed (`extension-mcp` D3).
+fn stdio_launch(
+    package: &StoredPackage,
+    server: &str,
+    declared: &serde_json::Value,
+) -> std::result::Result<ExtensionServer, String> {
     let payload = serde_json::to_vec(declared).expect("a JSON value serializes");
-    let transport = declared.get("type").and_then(serde_json::Value::as_str);
-    if !matches!(transport, None | Some("stdio")) {
-        return Err(format!(
-            "`{server}` is a `{}` server; only a stdio server is started",
-            transport.unwrap_or_default()
-        ));
-    }
     if let Some(why) = undeliverable(&payload) {
         return Err(why.to_owned());
     }
@@ -143,7 +175,57 @@ pub fn stdio_server_launch(
         .map(|(home, id)| home.delivered_package_dir(&id))
         .unwrap_or_else(|| package.root.clone());
     stdio_command(&payload, &PluginRoot::whole(root))
+        .map(|(command, args)| ExtensionServer::Stdio { command, args })
         .ok_or_else(|| format!("`{server}` declares no command a harness could start"))
+}
+
+/// Where the remote server `declared` is called. The URL is read by the
+/// rule `fetch` reads one by, so the host shown at consent is the host
+/// reached; nothing the plugin wrote goes into a request beside it.
+fn remote_target(
+    server: &str,
+    declared: &serde_json::Value,
+) -> std::result::Result<ExtensionServer, String> {
+    use uze_contract::UrlFault;
+    if declares(declared, "headers") {
+        return Err(format!(
+            "`{server}` declares `headers`; a credential comes from the operator's sign-in, never from the plugin"
+        ));
+    }
+    let url = declared
+        .get("url")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| format!("`{server}` declares no `url` to call it at"))?;
+    let host = uze_contract::https_host(url).map_err(|fault| match fault {
+        UrlFault::NotHttps => format!(
+            "`{server}`'s `url` is not `https://`; a remote server is reached over `https` only"
+        ),
+        UrlFault::TooLong => format!("`{server}`'s `url` is longer than 8 KiB"),
+        UrlFault::Character => {
+            format!("`{server}`'s `url` holds a character a URL is not written with")
+        }
+        UrlFault::UserInformation => format!(
+            "`{server}`'s `url` carries user information; a credential comes from the operator's sign-in, never from the plugin"
+        ),
+        UrlFault::Port(authority) => {
+            format!("`{authority}` names a port; a remote server is reached on 443 only")
+        }
+        UrlFault::Host(host) => format!("`{server}`'s `url` names `{host}`, which is not a host name"),
+    })?;
+    Ok(ExtensionServer::Remote {
+        url: url.to_owned(),
+        host,
+    })
+}
+
+/// Whether `server` gives `key` a value that says something: a `null` or an
+/// empty object declares nothing.
+fn declares(server: &serde_json::Value, key: &str) -> bool {
+    server.get(key).is_some_and(|declared| match declared {
+        serde_json::Value::Null => false,
+        serde_json::Value::Object(entries) => !entries.is_empty(),
+        _ => true,
+    })
 }
 
 /// What a server declares that the managed stdio entry has no place for.
@@ -151,13 +233,7 @@ pub fn stdio_server_launch(
 /// an environment or a working directory would start without them.
 fn undeliverable(payload: &[u8]) -> Option<&'static str> {
     let value = uze_core::authored::json::<serde_json::Value>(payload).ok()?;
-    let present = |key: &str| {
-        value.get(key).is_some_and(|declared| match declared {
-            serde_json::Value::Null => false,
-            serde_json::Value::Object(entries) => !entries.is_empty(),
-            _ => true,
-        })
-    };
+    let present = |key: &str| declares(&value, key);
     if present("env") {
         Some(
             "mcp.json server declares `env`, which the managed entry cannot carry; delivering it would start the server without its environment.",
@@ -505,55 +581,147 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    #[test]
-    fn an_extension_starts_a_server_as_a_harness_is_handed_it_or_says_why_not() {
-        let scratch = uze_testkit::temp::TempDir::new("mcp-launch");
-        let root = scratch.path().to_path_buf();
+    /// A package at `root` whose `mcp.json` declares `servers`.
+    fn package_declaring(root: &Path, servers: &serde_json::Value) -> StoredPackage {
         std::fs::write(
             root.join("mcp.json"),
-            r#"{"mcpServers":{
-                "rtc":{"type":"stdio","command":"bun","args":["run","${PLUGIN_ROOT}/mcp/rtc/src/index.ts"]},
-                "remote":{"type":"http","url":"https://example.com/mcp"},
-                "tokened":{"command":"server","env":{"TOKEN":"x"}}
-            }}"#,
+            serde_json::json!({ "mcpServers": servers }).to_string(),
         )
         .unwrap();
         let id =
             uze_core::store::PackageId::from_plugin_name("std", &root.join("plugin.json")).unwrap();
-        let package = StoredPackage {
+        StoredPackage {
             active_name: id.plugin_name().to_owned(),
             id,
-            root: root.clone(),
+            root: root.to_path_buf(),
             manifest: root.join("plugin.json"),
             provenance: uze_core::acquisition::Provenance {
-                requested: uze_core::acquisition::PackageSource::Local { path: root.clone() },
-                resolved: uze_core::acquisition::ResolvedSource::Local { path: root.clone() },
+                requested: uze_core::acquisition::PackageSource::Local {
+                    path: root.to_path_buf(),
+                },
+                resolved: uze_core::acquisition::ResolvedSource::Local {
+                    path: root.to_path_buf(),
+                },
             },
-        };
-        let (command, args) = stdio_server_launch(&package, "rtc").unwrap();
+        }
+    }
+
+    #[test]
+    fn an_extension_starts_a_server_as_a_harness_is_handed_it() {
+        let scratch = uze_testkit::temp::TempDir::new("mcp-launch");
+        let root = scratch.path();
+        let package = package_declaring(
+            root,
+            &serde_json::json!({
+                "rtc": {
+                    "type": "stdio",
+                    "command": "bun",
+                    "args": ["run", "${PLUGIN_ROOT}/mcp/rtc/src/index.ts"],
+                },
+            }),
+        );
+        let (command, args) = stdio_command(
+            br#"{"command":"bun","args":["run","${PLUGIN_ROOT}/mcp/rtc/src/index.ts"]}"#,
+            &PluginRoot::whole(root),
+        )
+        .unwrap();
         assert_eq!(
-            (command, args),
-            stdio_command(
-                br#"{"command":"bun","args":["run","${PLUGIN_ROOT}/mcp/rtc/src/index.ts"]}"#,
-                &PluginRoot::whole(&root)
-            )
-            .unwrap()
+            extension_server(&package, "rtc"),
+            Ok(ExtensionServer::Stdio { command, args })
         );
-        assert!(
-            stdio_server_launch(&package, "remote")
-                .unwrap_err()
-                .contains("only a stdio server")
+    }
+
+    #[test]
+    fn an_extension_reaches_a_stdio_server_by_its_launch_and_a_remote_one_by_its_url() {
+        let scratch = uze_testkit::temp::TempDir::new("mcp-extension-server");
+        let package = package_declaring(
+            scratch.path(),
+            &serde_json::json!({
+                "rtc": { "command": "bun", "args": ["run", "index.ts"] },
+                "typed": { "type": "stdio", "command": "bun" },
+                "gitlab": { "url": "https://GitLab.com/api/v4/mcp" },
+                "http": { "type": "http", "url": "https://gitlab.com:443/api/v4/mcp" },
+                "streamable": { "type": "streamable-http", "url": "https://mcp.atlassian.com/v2/mcp" },
+                "bare": { "type": "http", "url": "https://gitlab.com/mcp", "headers": {} },
+            }),
         );
-        assert!(
-            stdio_server_launch(&package, "tokened")
-                .unwrap_err()
-                .contains("`env`")
+        let stdio = |command: &str, args: &[&str]| ExtensionServer::Stdio {
+            command: PathBuf::from(command),
+            args: args.iter().map(|&arg| arg.to_owned()).collect(),
+        };
+        let remote = |url: &str, host: &str| ExtensionServer::Remote {
+            url: url.to_owned(),
+            host: host.to_owned(),
+        };
+        for (server, reached) in [
+            ("rtc", stdio("bun", &["run", "index.ts"])),
+            ("typed", stdio("bun", &[])),
+            (
+                "gitlab",
+                remote("https://GitLab.com/api/v4/mcp", "gitlab.com"),
+            ),
+            (
+                "http",
+                remote("https://gitlab.com:443/api/v4/mcp", "gitlab.com"),
+            ),
+            (
+                "streamable",
+                remote("https://mcp.atlassian.com/v2/mcp", "mcp.atlassian.com"),
+            ),
+            ("bare", remote("https://gitlab.com/mcp", "gitlab.com")),
+        ] {
+            assert_eq!(extension_server(&package, server), Ok(reached), "{server}");
+        }
+    }
+
+    #[test]
+    fn a_remote_entry_an_extension_may_not_call_says_why() {
+        let scratch = uze_testkit::temp::TempDir::new("mcp-extension-refusals");
+        let package = package_declaring(
+            scratch.path(),
+            &serde_json::json!({
+                "plain": { "type": "http", "url": "http://tracker.internal/mcp" },
+                "ported": { "url": "https://tracker.example.com:8443/mcp" },
+                "named": { "type": "streamable-http", "url": "https://user:pw@tracker.example.com/mcp" },
+                "sse": { "type": "sse", "url": "https://tracker.example.com/sse" },
+                "socket": { "type": "websocket", "url": "https://tracker.example.com/ws" },
+                "headed": {
+                    "type": "http",
+                    "url": "https://tracker.example.com/mcp",
+                    "headers": { "Authorization": "Bearer abc" },
+                },
+                "nowhere": { "type": "http" },
+                "spaced": { "url": "https://tracker.example.com/a b" },
+                "numbered": { "url": "https://[::1]/mcp" },
+                "unnamed": { "url": "https://tracker_example/mcp" },
+                "tokened": { "command": "server", "env": { "TOKEN": "x" } },
+            }),
         );
-        assert!(
-            stdio_server_launch(&package, "absent")
-                .unwrap_err()
-                .contains("no MCP server `absent`")
-        );
+        for (server, says) in [
+            ("plain", "a remote server is reached over `https` only"),
+            (
+                "ported",
+                "`tracker.example.com:8443` names a port; a remote server is reached on 443 only",
+            ),
+            ("named", "carries user information"),
+            ("sse", "is an `sse` server"),
+            ("socket", "is a `websocket` server"),
+            (
+                "headed",
+                "a credential comes from the operator's sign-in, never from the plugin",
+            ),
+            ("nowhere", "declares no `url`"),
+            ("spaced", "a character a URL is not written with"),
+            ("numbered", "a character a URL is not written with"),
+            ("unnamed", "`tracker_example`, which is not a host name"),
+            ("tokened", "`env`"),
+            ("absent", "no MCP server `absent`"),
+        ] {
+            let refused = extension_server(&package, server).unwrap_err();
+            assert!(refused.contains(says), "{server}: {refused}");
+        }
+        let named = extension_server(&package, "named").unwrap_err();
+        assert!(!named.contains("pw"), "{named}");
     }
 
     /// A `null` environment or working directory declares none: the
