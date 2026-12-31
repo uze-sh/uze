@@ -146,10 +146,6 @@ impl Attach<'_> {
         // A key a hint names is the host's wherever it is drawn: what it
         // performs is an action, which the surface beneath never sees.
         let over = self.model.hit_at(mouse.column, mouse.row);
-        // A press anywhere but the drawer gives its keys back to the pane.
-        if !self.on_drawer(over) {
-            self.model.dock_focused = false;
-        }
         // A click anywhere outside the overview's form leaves what is
         // being typed there; the form's own targets leave it themselves,
         // knowing which row they land on, and so does a hint: it is a key
@@ -1806,7 +1802,6 @@ impl Attach<'_> {
                 self.model.dirty = true;
             }
             WorkspaceHit::DockBody => {
-                self.model.dock_focused = true;
                 self.model.dirty = true;
             }
             WorkspaceHit::CloseDrawer => self.model.close_drawer(),
@@ -1956,14 +1951,12 @@ impl Attach<'_> {
                 slot,
                 hit: ViewHit::DragContentScrollbar,
             }) if self.model.open_drawer() == Some(slot) => {
-                self.model.dock_focused = true;
                 self.model.dragging_dock_content = true;
                 self.model.scroll_drawer_to(mouse.row);
             }
             WorkspaceHit::Extension(ExtensionHit { slot, hit })
                 if self.model.open_drawer() == Some(slot) =>
             {
-                self.model.dock_focused = true;
                 let space = self.model.dock_space.get();
                 self.model.hit_surface(slot, hit, space);
             }

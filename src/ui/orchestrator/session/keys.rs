@@ -278,7 +278,6 @@ impl Attach<'_> {
             field.picked = 0;
         } else if self.model.open_typing() {
             let space = self.surface_space();
-            self.model.leave_drawer_keys();
             self.model.tell_surface(Command::Type(character), space);
             return;
         }
@@ -669,6 +668,14 @@ fn is_the_pause(chord: Chord) -> bool {
     )
 }
 
+/// What `chord` means to an open drawer.
+fn drawer_meaning(chord: Chord) -> Option<Action> {
+    match uze_keys::active().resolve(chord, &[Scope::Global, Scope::Workspace, Scope::Declared]) {
+        Resolution::Act(action) => Some(action),
+        _ => None,
+    }
+}
+
 impl Attach<'_> {
     /// A key a focused resident surface reads raw, before anything else
     /// hears it: every key but Esc, which lets go of the surface, and F1
@@ -683,28 +690,49 @@ impl Attach<'_> {
         Some(Flow::Continue)
     }
 
+    /// Whose the navigation keys are, settled before each event is routed:
+    /// the docked drawer's while the operator's last gesture was in it and
+    /// they stand where they made it. A key it does not answer, a paste, a
+    /// press outside it and anything else coming to the front give them
+    /// back, by whatever path, so nothing that moves the focus has to.
+    pub(super) fn settle_drawer_keys(&mut self, event: &Event) {
+        let held = match event {
+            Event::Mouse(mouse) if mouse.kind == MouseEventKind::Down(MouseButton::Left) => {
+                match self.model.hit_at(mouse.column, mouse.row) {
+                    // Sizing the drawer is not using it.
+                    Some(WorkspaceHit::ResizeDock) => self.model.drawer_focused(),
+                    over => self.on_drawer(over),
+                }
+            }
+            Event::Key(key) if crate::ui::keys::is_keystroke(key) => {
+                self.model.drawer_focused()
+                    && crate::ui::keys::chord_of(*key).is_none_or(|chord| {
+                        drawer_meaning(chord).is_some_and(|action| self.model.drawer_takes(action))
+                    })
+            }
+            Event::Paste(_) => false,
+            _ => self.model.drawer_focused(),
+        };
+        self.model.dock_lent = self.model.drawer_stand().filter(|_| held);
+    }
+
     /// A key the open drawer answers before anything else: Esc, which
-    /// closes a floating drawer wherever the keys are, and a docked one
-    /// that holds them; and the navigation keys while a click in it lent it
-    /// them, which is until something is typed elsewhere. `None` hands the key on as if no drawer were open: Esc beside
-    /// a docked drawer the pane holds the keys of is the agent's, which
-    /// interrupts its turn with it.
+    /// closes a floating drawer wherever the keys are, and a docked one that
+    /// holds them; and the navigation keys while it holds them. `None` hands
+    /// the key on as if no drawer were open: Esc beside a docked drawer the
+    /// pane holds the keys of is the agent's, which interrupts its turn with
+    /// it.
     fn drawer_key(&mut self, chord: Chord) -> Option<Flow> {
         if !self.model.chrome_answers() || self.model.open_drawer().is_none() {
             return None;
         }
-        let meaning = match uze_keys::active()
-            .resolve(chord, &[Scope::Global, Scope::Workspace, Scope::Declared])
-        {
-            Resolution::Act(action) => action,
-            _ => return None,
-        };
+        let meaning = drawer_meaning(chord)?;
         if meaning == Action::Dismiss && (self.model.drawer_floats() || self.model.drawer_focused())
         {
             self.model.close_drawer();
             return Some(Flow::Continue);
         }
-        if !self.model.drawer_focused() || !drawer_answers(meaning) {
+        if !self.model.drawer_takes(meaning) {
             return None;
         }
         self.dock_action(meaning);

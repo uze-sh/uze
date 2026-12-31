@@ -727,6 +727,118 @@ fn an_overlay_with_nowhere_to_scroll_swallows_the_wheel() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// The drawer over three rows, its second pressed and the keys lent, beside
+/// the first of two agents, whose pane is drawn.
+fn lent<'a>(root: &std::path::Path, home: &'a uze_application::UzeHome) -> Drawer<'a> {
+    let mut model = hosting(root, home, MAIL, &mail(3));
+    let pane = model.focused_pane();
+    let agent = super::render::blank_pane(pane, 80, 24);
+    model.panes.insert(pane, agent);
+    let mut drawer = Drawer::open(model, home, 30);
+    press_the_second_row(&mut drawer);
+    assert_eq!(drawer.recorded().len(), 1);
+    assert!(drawer.driven.attach.model.drawer_focused(), "lent");
+    drawer
+}
+
+fn press_the_second_row(drawer: &mut Drawer<'_>) {
+    let (x, y) = drawer.at("Subject 1");
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    let _ = drawer.driven.sent();
+}
+
+/// Another agent stepped to, before the server says it is in front and
+/// after: neither way does Enter act on the row left behind.
+#[test]
+fn stepping_to_another_agent_takes_back_the_keys_a_drawer_was_lent() {
+    let root = uze_testkit::temp::scratch("gestures-lent-step");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = lent(&root, &home);
+    drawer.key("alt+down");
+    assert!(
+        drawer.driven.sent().iter().any(|request| matches!(
+            request,
+            crate::ui::orchestrator::ClientRequest::SelectTab { .. }
+        )),
+        "the agent was asked for"
+    );
+    drawer.key("enter");
+    assert_eq!(typed(&mut drawer.driven), "\r", "the pane's");
+    assert_eq!(drawer.recorded().len(), 1, "the row did not fire");
+
+    press_the_second_row(&mut drawer);
+    let fired = drawer.recorded().len();
+    let second = drawer
+        .driven
+        .attach
+        .model
+        .tabs()
+        .find(|tab| tab.label == "Agent two")
+        .expect("the second agent")
+        .id;
+    select_tab(&mut drawer.driven.attach.model, second);
+    drawer.key("enter");
+    assert_eq!(typed(&mut drawer.driven), "\r", "whoever brought it there");
+    assert_eq!(drawer.recorded().len(), fired);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_surface_opened_by_its_key_takes_back_the_keys_a_drawer_was_lent() {
+    let root = uze_testkit::temp::scratch("gestures-lent-surface");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = lent(&root, &home);
+    drawer.key("alt+o");
+    assert!(drawer.driven.attach.model.space_overview.is_some());
+    for key in ["enter", "down", "tab", "pagedown"] {
+        drawer.key(key);
+    }
+    assert_eq!(drawer.recorded().len(), 1, "the overview's keys");
+    drawer.key("esc");
+    assert!(
+        drawer.driven.attach.model.open_drawer().is_some(),
+        "and its Esc: the drawer stays"
+    );
+
+    let door = uze_keys::active()
+        .chord_for(uze_keys::Action::ToggleFiles, &[uze_keys::Scope::Surfaces])
+        .expect("the files have a key");
+    drawer.driven.attach.model.space_overview = None;
+    drawer.driven.frame();
+    press_the_second_row(&mut drawer);
+    let fired = drawer.recorded().len();
+    drawer.driven.press_key(key_event(door));
+    drawer.driven.frame();
+    assert!(drawer.driven.attach.model.open_slot.is_some(), "the files");
+    drawer.key("enter");
+    assert_eq!(drawer.recorded().len(), fired);
+    assert_eq!(typed(&mut drawer.driven), "", "nor the pane behind them");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn enter_sends_a_prompt_left_unsent_whatever_was_pressed_in_the_drawer() {
+    for on in ["Subject 1", "Inbox", "sender-2@"] {
+        let root = uze_testkit::temp::scratch("gestures-lent-unsent");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut drawer = lent(&root, &home);
+        for key in ["h", "i"] {
+            drawer.key(key);
+        }
+        let (x, y) = drawer.at(on);
+        drawer.driven.press(x, y);
+        drawer.driven.frame();
+        let fired = drawer.recorded().len();
+        // The arrows are still the drawer's: only Enter would lose words.
+        drawer.key("down");
+        drawer.key("enter");
+        assert_eq!(typed(&mut drawer.driven), "hi\r", "pressed on {on}");
+        assert_eq!(drawer.recorded().len(), fired, "pressed on {on}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
 #[test]
 fn enter_on_a_row_scrolled_out_of_a_drawer_only_brings_it_back() {
     let root = uze_testkit::temp::scratch("gestures-hidden-row");

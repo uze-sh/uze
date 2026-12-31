@@ -254,13 +254,19 @@ on "cancel" must not save first.
 - The wheel scrolls the view, never the selection, and never toggles
   anything.
 - The keyboard keeps its own selection model.
-- A page key moves by the rows shown less one, and no scroll goes past the
-  last row, so the first notch back always moves.
-- Enter on the chosen row of a list does what a click on that row does.
-- An arrow scrolls just far enough to show the row it chose, in a view, a
-  drawer and an overlay alike.
 - A modal keeps the wheel: over it, it scrolls it or does nothing; what is
   behind never moves.
+
+**Keys on a list:**
+- A page key moves by the rows shown less one, and no scroll goes past the
+  last row, so the first notch back always moves.
+- Enter on the chosen row of a list does what a click on that row does, and
+  only while that row is on screen whole: out of sight, Enter brings it back
+  and the next one acts.
+- An arrow scrolls just far enough to show the row it chose, in a view, a
+  drawer and an overlay alike.
+- With more than one list, the arrows and Enter act on the one a row was
+  last chosen from, the first until then.
 
 **Scrollbars:**
 - Every list that can overflow has the standard `Scrollbar`, which can be
@@ -421,10 +427,11 @@ on "cancel" must not save first.
   keys are, and a docked one closes on Esc while it holds them. Only
   beside a docked drawer the pane holds the keys of is Esc the agent's,
   which interrupts its turn with it.
-- A click in a docked drawer lends it the navigation keys and Enter, until
-  the operator types: the first key it does not answer reaches the pane (or
-  the view beside it), as a paste does, and takes them back, so the Enter
-  that sends a prompt is never the drawer's.
+- A docked drawer has the navigation keys and Enter only while the
+  operator's last gesture was in it and they stand where they made it: a key
+  it does not answer, a paste, a click elsewhere, another agent, view or
+  question in front gives them back. Enter is still the pane's while it
+  holds a prompt not sent.
 
 **Shortcuts:**
 - Keep them few: group actions behind a context menu (`alt+.`) rather than
