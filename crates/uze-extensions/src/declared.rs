@@ -64,8 +64,8 @@ use crate::contract::{
     Checkout, CheckoutEvent, Extension, Job, Opaque, Outcome, Pass, SurfaceInfo, SurfaceSlot,
 };
 use crate::view::{
-    Command, Content, Layout, NodeAct, Role, ScrollDirection, ScrollTarget, Section, Size, Span,
-    View, ViewHit,
+    Command, Content, ContentRows, Layout, NodeAct, Role, ScrollDirection, ScrollTarget, Section,
+    Size, Span, View, ViewHit,
 };
 use action::{ActionAnswer, Pending, Queued};
 pub use action::{COPY_UNASKED_MAX, RECORDED_MAX};
@@ -179,6 +179,9 @@ pub struct DeclaredExtension {
     ui: BTreeMap<String, BTreeMap<String, String>>,
     /// The first row shown, by surface.
     scroll: BTreeMap<String, usize>,
+    /// The rows each surface's content was last drawn in. Behind a cell
+    /// because the host tells it while drawing, through `&self`.
+    rows: RefCell<BTreeMap<String, ContentRows>>,
     locale: String,
     /// The operator's preferences, each admitted against its declaration:
     /// what `{pref.<name>}` reads.
@@ -306,6 +309,7 @@ impl DeclaredExtension {
             chosen: BTreeMap::new(),
             ui: BTreeMap::new(),
             scroll: BTreeMap::new(),
+            rows: RefCell::default(),
             locale: locale.into(),
             preferences: serde_json::Value::Object(serde_json::Map::new()),
             recorded: Vec::new(),
@@ -944,12 +948,34 @@ impl DeclaredExtension {
         }
     }
 
-    /// The furthest `surface` scrolls: the tree takes no more rows than it
-    /// has nodes, which bounds a scroll the host would clamp anyway.
-    fn scroll_bound(&self, surface: &str) -> usize {
-        let space = self.last_space(surface);
-        self.with_built(surface, space, |built| built.count)
-            .unwrap_or(0)
+    /// The rows the last frame drew `surface` in; none, so nowhere to
+    /// scroll, before it was drawn.
+    fn rows_drawn(&self, surface: &str) -> ContentRows {
+        self.rows.borrow().get(surface).copied().unwrap_or_default()
+    }
+
+    /// Moves what `surface` shows by `rows`, from where the last frame
+    /// showed it: content that got shorter since was drawn at its end,
+    /// whatever row is still held.
+    fn scroll_by(&mut self, surface: &str, rows: isize) {
+        let furthest = self.rows_drawn(surface).furthest();
+        let scroll = self.scroll.entry(surface.to_owned()).or_default();
+        *scroll = (*scroll)
+            .min(furthest)
+            .saturating_add_signed(rows)
+            .min(furthest);
+    }
+
+    /// Moves what `surface` shows by a page.
+    fn scroll_page(&mut self, surface: &str, direction: ScrollDirection) {
+        let page = isize::try_from(self.rows_drawn(surface).page()).unwrap_or(isize::MAX);
+        self.scroll_by(
+            surface,
+            match direction {
+                ScrollDirection::Up => -page,
+                ScrollDirection::Down => page,
+            },
+        );
     }
 
     fn last_space(&self, surface: &str) -> Size {
@@ -1088,7 +1114,7 @@ impl DeclaredExtension {
                 },
                 NodeAct::Row(row),
             ) if row < rows => {
-                self.set_ui(surface, key, row.to_string());
+                self.choose_row(surface, key, row);
                 match action {
                     Some(action) => {
                         let item = items.get(row).cloned().unwrap_or(serde_json::Value::Null);
@@ -1156,6 +1182,13 @@ impl DeclaredExtension {
             (Some(row), true) => (row + 1).min(rows - 1),
             (Some(row), false) => row.saturating_sub(1),
         };
+        self.choose_row(surface, key, row);
+    }
+
+    /// Selects `row` of the list keeping its selection under `key`, and
+    /// takes the focus from any input: Enter acts on what was chosen last.
+    fn choose_row(&mut self, surface: &str, key: String, row: usize) {
+        self.leave_inputs(surface);
         self.set_ui(surface, key, row.to_string());
     }
 }
@@ -1268,6 +1301,8 @@ impl Extension for DeclaredExtension {
             Command::PreviousView => self.cycle_tab(surface, space, false),
             Command::SelectNext => self.move_selection(surface, space, true),
             Command::SelectPrevious => self.move_selection(surface, space, false),
+            Command::ScrollPageDown => self.scroll_page(surface, ScrollDirection::Down),
+            Command::ScrollPageUp => self.scroll_page(surface, ScrollDirection::Up),
             _ => {}
         }
         Outcome::Stay
@@ -1316,17 +1351,22 @@ impl Extension for DeclaredExtension {
         if target != ScrollTarget::Content {
             return;
         }
-        let bound = self.scroll_bound(surface);
-        let scroll = self.scroll.entry(surface.to_owned()).or_default();
-        *scroll = match direction {
-            ScrollDirection::Down => (*scroll + 1).min(bound),
-            ScrollDirection::Up => scroll.saturating_sub(1),
-        };
+        self.scroll_by(
+            surface,
+            match direction {
+                ScrollDirection::Up => -1,
+                ScrollDirection::Down => 1,
+            },
+        );
     }
 
     fn scroll_to(&mut self, surface: &str, first: usize, _space: Size) {
-        let bound = self.scroll_bound(surface);
-        self.scroll.insert(surface.to_owned(), first.min(bound));
+        let furthest = self.rows_drawn(surface).furthest();
+        self.scroll.insert(surface.to_owned(), first.min(furthest));
+    }
+
+    fn measured(&self, surface: &str, rows: ContentRows) {
+        self.rows.borrow_mut().insert(surface.to_owned(), rows);
     }
 
     /// Its source is asked again: what the operator allowed may have

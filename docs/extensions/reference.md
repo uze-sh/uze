@@ -328,7 +328,7 @@ One segment of a `Progress`: as wide as its `weight`, filled to its `ratio`, in 
 
 ### `List`
 
-Rows repeated over `each`; with an `id`, the host holds which one is selected; `filter="ui.<id>"` keeps the rows whose fields hold what a `Field` has typed; `action` runs on a click on a row, handed that row's item.
+Rows repeated over `each`; with an `id`, the host holds which one is selected; `filter="ui.<id>"` keeps the rows whose fields hold what a `Field` has typed; `action` runs on a click on a row, or Enter on the selected one, handed that row's item.
 
 - Holds: `Box`, `Icon`, `Stack`, `Row`, `Text`, `Badge`, `Marks`, `Pips`, `Progress`, `List`, `Table`, `Tabs`, `Toggle`, `Button`, `Activity`, `Elapsed`, `Log`, `Rule`, `Details`, `Markdown`, `Code`, `Gauge`, `Chart`, `Stat`, `Digits`, `Kbd`, `Grid`, `Cells`, `Image`, `Sprite`, `Select`, `Field`, `Form`.
 

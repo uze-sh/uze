@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use crate::Host;
 use crate::view::{
-    Command, Layout, ScrollDirection, ScrollTarget, Section, Size, Span, View, ViewHit,
+    Command, ContentRows, Layout, ScrollDirection, ScrollTarget, Section, Size, Span, View, ViewHit,
 };
 
 /// Where a surface is drawn.
@@ -307,6 +307,10 @@ pub trait Extension: Send {
         direction: ScrollDirection,
         space: Size,
     );
+
+    /// The rows the frame just drew `surface`'s content in, told as it is
+    /// drawn: what a scroll counted in rows stops at and a page is.
+    fn measured(&self, _surface: &str, _rows: ContentRows) {}
 
     /// `surface` is opening full-frame on `checkout`, before any place is
     /// handed back to it.

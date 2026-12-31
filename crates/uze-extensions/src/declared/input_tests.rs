@@ -462,3 +462,67 @@ fn enter_on_a_focused_form_sends_it() {
     let sent = engine.command(VIEW, Command::Activate, SPACE);
     assert!(matches!(sent, Outcome::Notice(_)), "{sent:?}");
 }
+
+/// What was chosen last has the keyboard: a row chosen after an input was
+/// focused is what Enter acts on, by the arrows or by a click, and the
+/// input is no longer drawn focused.
+#[test]
+fn enter_acts_on_the_row_chosen_after_an_input_was_focused() {
+    let view = compiled_view(
+        vec![
+            n(NodeName::Field)
+                .arg("Filter")
+                .literal("id", json!("query"))
+                .item(),
+            n(NodeName::List)
+                .literal("id", json!("rows"))
+                .literal("action", json!("open"))
+                .each("rows")
+                .child(n(NodeName::Text).arg("{name}"))
+                .item(),
+        ],
+        Vec::new(),
+        Vec::new(),
+    );
+    let mut engine = DeclaredExtension::new(extension(view), "en");
+    engine.set_data(
+        super::tests::SOURCE,
+        Ok(json!({ "rows": [{ "name": "auth" }, { "name": "billing" }] })),
+    );
+    let opened = |engine: &DeclaredExtension| -> Vec<Value> {
+        engine
+            .recorded()
+            .iter()
+            .map(|recorded| recorded.item["name"].clone())
+            .collect()
+    };
+    engine.command(VIEW, Command::FocusNext, SPACE);
+    engine.command(VIEW, Command::SelectNext, SPACE);
+    assert!(matches!(
+        node_of(&engine, is_field, 0).kind,
+        NodeKind::Field { focused: false, .. }
+    ));
+    engine.command(VIEW, Command::SelectNext, SPACE);
+    engine.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(opened(&engine), [json!("billing")]);
+    assert!(
+        !engine.typing(VIEW),
+        "the filter was not taken to type into"
+    );
+
+    engine.command(VIEW, Command::FocusNext, SPACE);
+    let list = node_of(&engine, |kind| matches!(kind, NodeKind::List { .. }), 0);
+    engine.hit(VIEW, act(list.id, NodeAct::Row(0)), SPACE);
+    engine.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(
+        opened(&engine),
+        [json!("billing"), json!("auth"), json!("auth")],
+        "the click, then Enter on the row it chose"
+    );
+
+    // Focused again, the field is what Enter acts on.
+    engine.command(VIEW, Command::FocusNext, SPACE);
+    engine.command(VIEW, Command::Activate, SPACE);
+    assert!(engine.typing(VIEW));
+    assert_eq!(opened(&engine).len(), 3);
+}

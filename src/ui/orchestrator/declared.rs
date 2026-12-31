@@ -1480,6 +1480,20 @@ impl WorkspaceModel {
         self.dirty = true;
     }
 
+    /// Tells `id`'s engine the rows its content was just drawn in, which
+    /// its next scroll is bounded and paged by.
+    pub(super) fn tell_rows(&self, id: SlotId, bar: Option<crate::ui::widget::Scrollbar>) {
+        let declared = &self.remembered.declared;
+        if let Some(slot) = declared.slot(id)
+            && let Some(engine) = declared.engine(&slot.owner)
+        {
+            engine.measured(
+                &slot.surface.id,
+                crate::ui::extension_view::measured_rows(bar),
+            );
+        }
+    }
+
     /// What the open view draws this frame: the engine's answer, or, when
     /// it has none to give yet, a message saying why. Its notice is the
     /// host's last word from the engine, when it said one.

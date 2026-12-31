@@ -1300,6 +1300,31 @@ pub enum ScrollDirection {
     Down,
 }
 
+/// The rows a frame drew a surface's content in: how many it showed at
+/// once, of how many there are. Both nought for content that fits, which
+/// has nowhere to scroll.
+///
+/// The host's to say: how many rows a tree takes is settled by the width
+/// its text wrapped at, which only the drawing knows.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ContentRows {
+    pub visible: usize,
+    pub total: usize,
+}
+
+impl ContentRows {
+    /// The first row shown when the last one is on screen.
+    pub fn furthest(self) -> usize {
+        self.total.saturating_sub(self.visible)
+    }
+
+    /// What a page moves by: the rows shown less one, so the row read last
+    /// is still there to read on from.
+    pub fn page(self) -> usize {
+        self.visible.saturating_sub(1).max(1)
+    }
+}
+
 /// How many cells a tab takes on screen.
 ///
 /// A contract rather than a detail of either side: the host draws a tab

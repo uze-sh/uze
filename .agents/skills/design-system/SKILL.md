@@ -146,6 +146,9 @@ on "cancel" must not save first.
   hanging from a `tree.vertical` guide under its fold mark. A match is set
   apart in its own hue, bold, on its ground — a ground alone is a tint the
   eye misses — in the list and in the file.
+- A list's row is hovered whole, every line of it, also while the pointer
+  is on a button or anything else it holds: the row is still the one
+  pointed at, and what it holds lights besides.
 - Hover keeps the word's weight. A word that is bold at rest stays bold; a
   word that is not never turns bold under the pointer or while pressed.
   Manage's version and health are the reference.
@@ -251,6 +254,9 @@ on "cancel" must not save first.
 - The wheel scrolls the view, never the selection, and never toggles
   anything.
 - The keyboard keeps its own selection model.
+- A page key moves by the rows shown less one, and no scroll goes past the
+  last row, so the first notch back always moves.
+- Enter on the chosen row of a list does what a click on that row does.
 
 **Scrollbars:**
 - Every list that can overflow has the standard `Scrollbar`, which can be

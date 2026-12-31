@@ -1084,7 +1084,7 @@ fn a_forgotten_surface_starts_over() {
 }
 
 #[test]
-fn a_scrollbar_held_at_a_row_scrolls_there_and_no_further_than_the_tree() {
+fn a_scrollbar_held_at_a_row_scrolls_there_and_no_further_than_the_last_page() {
     let lines = (0..6)
         .map(|line| n(NodeName::Text).arg(&format!("line {line}")).item())
         .collect();
@@ -1098,9 +1098,44 @@ fn a_scrollbar_held_at_a_row_scrolls_there_and_no_further_than_the_tree() {
     };
     assert_eq!(scroll(&extension), 0);
     extension.scroll_to(VIEW, 3, SPACE);
+    assert_eq!(scroll(&extension), 0, "nowhere to go before it is drawn");
+    // Drawn narrow, its six lines wrapped to forty rows.
+    extension.measured(VIEW, rows(10, 40));
+    extension.scroll_to(VIEW, 3, SPACE);
     assert_eq!(scroll(&extension), 3);
     extension.scroll_to(VIEW, 99, SPACE);
-    assert_eq!(scroll(&extension), 6);
+    assert_eq!(scroll(&extension), 30);
+}
+
+fn rows(visible: usize, total: usize) -> crate::view::ContentRows {
+    crate::view::ContentRows { visible, total }
+}
+
+/// A page is what was shown less a row, a scroll stops at the last page,
+/// and content redrawn shorter is scrolled from where it was drawn.
+#[test]
+fn the_page_keys_scroll_by_the_rows_drawn_and_stop_at_both_ends() {
+    let mut extension = hosted(vec![n(NodeName::Text).arg("line").item()], json!({}));
+    let mut after = |rows, command| {
+        extension.measured(VIEW, rows);
+        extension.command(VIEW, command, SPACE);
+        match extension.view(VIEW, SPACE).expect("a view").content {
+            Content::Tree { scroll, .. } => scroll,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(after(rows(10, 25), Command::ScrollPageDown), 9);
+    assert_eq!(after(rows(10, 25), Command::ScrollPageDown), 15);
+    assert_eq!(after(rows(10, 25), Command::ScrollPageDown), 15);
+    assert_eq!(after(rows(10, 25), Command::ScrollPageUp), 6);
+    assert_eq!(after(rows(10, 25), Command::ScrollPageDown), 15);
+    assert_eq!(
+        after(rows(10, 13), Command::ScrollPageUp),
+        0,
+        "from the third row, where thirteen rows end"
+    );
+    assert_eq!(after(rows(0, 0), Command::ScrollPageDown), 0, "all fits");
+    assert_eq!(after(rows(1, 9), Command::ScrollPageDown), 1, "never still");
 }
 
 fn tabbed() -> Vec<Item> {
@@ -1701,6 +1736,7 @@ fn the_wheel_scrolls_the_content_and_leaves_the_rest() {
         ScrollDirection::Down,
     );
     assert_eq!(scroll(&extension), 0, "a tree has no navigator to scroll");
+    extension.measured(VIEW, rows(3, 6));
     wheel(&mut extension, ScrollTarget::Content, ScrollDirection::Down);
     wheel(&mut extension, ScrollTarget::Content, ScrollDirection::Down);
     assert_eq!(scroll(&extension), 2, "a row a notch");

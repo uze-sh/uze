@@ -19,9 +19,10 @@ use ratatui::{
     widgets::{Clear, Padding, Paragraph},
 };
 use uze_extensions::view::{
-    COMMENT_MARK, Caret, Choosing, Command, Content, ContentLine, Layout as ViewLayout, LineTone,
-    MarkerSide, Medium, Mode, Navigator, NavigatorRow, PROSE_INSET, PanDirection, Role, RowIcon,
-    RowMark, ScrollTarget, Section, Size, Span, TAB_WIDTH, TEXT_PADDING, TrailStep, View, ViewHit,
+    COMMENT_MARK, Caret, Choosing, Command, Content, ContentLine, ContentRows,
+    Layout as ViewLayout, LineTone, MarkerSide, Medium, Mode, Navigator, NavigatorRow, PROSE_INSET,
+    PanDirection, Role, RowIcon, RowMark, ScrollTarget, Section, Size, Span, TAB_WIDTH,
+    TEXT_PADDING, TrailStep, View, ViewHit,
 };
 
 use crate::ui::selection::{Glyph, TextRow, TextSelection};
@@ -169,6 +170,15 @@ pub(crate) fn render(
         rendered.hints.clear();
     }
     rendered
+}
+
+/// What an extension is told of the rows its content was drawn in, read
+/// from the scrollbar drawn beside it: none when everything fits.
+pub(crate) fn measured_rows(bar: Option<Scrollbar>) -> ContentRows {
+    bar.map_or_else(ContentRows::default, |bar| ContentRows {
+        visible: bar.visible,
+        total: bar.total,
+    })
 }
 
 /// What a docked view drew that its host needs after the frame.
