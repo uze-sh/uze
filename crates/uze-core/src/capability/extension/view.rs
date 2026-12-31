@@ -364,6 +364,17 @@ impl Compiler<'_, '_> {
         let Some(binding) = self.bind(prop_kind, entry, &format!("`{prop}`")) else {
             return false;
         };
+        if prop == "sticky" && !matches!(binding, Binding::Literal(_)) {
+            self.report.on(
+                entry,
+                "where a view scrolls never depends on data, so `sticky` is a literal",
+                Some(
+                    "write `sticky=#true`, with `when` or `show` for a node drawn only at times"
+                        .to_owned(),
+                ),
+            );
+            return false;
+        }
         if prop == "filter" {
             let named = match &binding {
                 Binding::Literal(serde_json::Value::String(text)) => text
@@ -907,6 +918,21 @@ impl Compiler<'_, '_> {
         self.refuse_unknown_tables();
         self.refuse_unknown_shows();
         self.refuse_unknown_filters();
+        // A node refused above is not in the view, and one missing sibling
+        // would read as a head with nothing to stay over.
+        if self.report.diagnostics().is_empty() {
+            self.refuse_misplaced_sticky();
+        }
+    }
+
+    fn refuse_misplaced_sticky(&mut self) {
+        for misplaced in self.view.misplaced_sticky() {
+            self.report.at(
+                misplaced.span.offset,
+                misplaced.fault.said(),
+                Some(misplaced.fault.suggestion().to_owned()),
+            );
+        }
     }
 
     fn refuse_unknown_templates(&mut self) {

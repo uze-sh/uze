@@ -394,7 +394,7 @@ impl<'a> Builder<'a> {
         make: Make<'a, T>,
         out: &mut Vec<T>,
     ) {
-        let Some(each) = node.each.as_ref().filter(|_| !repeats_rows(node.name)) else {
+        let Some(each) = node.each.as_ref().filter(|_| !node.name.repeats_rows()) else {
             self.instance(node, scopes, trace, make, out);
             return;
         };
@@ -732,11 +732,6 @@ fn holds_text(value: &Value, typed: &str, depth: usize) -> bool {
             .any(|value| holds_text(value, typed, depth - 1)),
         _ => false,
     }
-}
-
-/// Whether `each` on this node repeats its rows rather than the node.
-fn repeats_rows(name: NodeName) -> bool {
-    matches!(name, NodeName::List | NodeName::Table)
 }
 
 fn make_node<'a>(

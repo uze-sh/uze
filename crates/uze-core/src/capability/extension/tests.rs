@@ -406,6 +406,35 @@ fn identity_is_never_interpolated() {
 }
 
 #[test]
+fn a_sticky_node_is_refused_where_it_could_not_stay() {
+    view("Tabs id=\"t\" sticky=#true show=\"ui.t=a\" { Tab \"a\"; }\nList each=\"rows\" { Text \"{name}\"; }")
+        .expect("a head over what scrolls");
+
+    let after =
+        the_one("List each=\"rows\" { Text \"{name}\"; }\nRow sticky=#true { Text \"x\"; }");
+    assert_eq!((after.line, after.column), (2, 1), "{after}");
+    assert!(after.message.contains("before everything that scrolls"));
+
+    let deep = the_one("List each=\"rows\" {\n    Row sticky=#true { Text \"{name}\"; }\n}");
+    assert_eq!((deep.line, deep.column), (2, 5), "{deep}");
+    assert!(deep.message.contains("only what opens the view"));
+
+    let repeated = the_one("Badge \"{name}\" each=\"rows\" sticky=#true\nText \"x\"");
+    assert!(
+        repeated
+            .suggestion
+            .unwrap()
+            .contains("one `Row sticky=#true`")
+    );
+
+    let data = the_one("Text \"a\" sticky=\"{pinned}\"\nText \"b\"");
+    assert!(data.message.contains("never depends on data"), "{data}");
+
+    let broken = the_one("Text \"a\" sticky=#true\nText \"b\" colour=\"red\"");
+    assert!(broken.message.contains("`colour`"), "{broken}");
+}
+
+#[test]
 fn words_counts_and_flags_are_checked() {
     assert!(
         the_one(r#"Row align="middle" { }"#)

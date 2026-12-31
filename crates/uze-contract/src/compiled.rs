@@ -66,6 +66,124 @@ impl CompiledView {
         let mut sizes = BTreeMap::new();
         expansion_of(&self.items, &self.templates, &mut sizes)
     }
+
+    /// Every `sticky=#true` that could not keep its node in sight, in the
+    /// order they are written.
+    pub fn misplaced_sticky(&self) -> Vec<MisplacedSticky> {
+        let mut misplaced = Vec::new();
+        let mut path = Vec::new();
+        opening_level(&self.items, &mut path, &mut misplaced);
+        for items in self.templates.values() {
+            nowhere_near_the_top(items, &mut path, &mut misplaced);
+        }
+        misplaced
+    }
+}
+
+/// A node whose `sticky` could not keep it in sight.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MisplacedSticky {
+    /// Its place as child indexes, from the view's top-level items or, for
+    /// one in a template, from the template's.
+    pub path: Vec<usize>,
+    pub span: Span,
+    pub fault: StickyFault,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StickyFault {
+    /// Neither at the top of the view nor directly in the one `Stack` that
+    /// is all of it.
+    NotOpening,
+    /// Something before it scrolls.
+    AfterWhatScrolls,
+    /// `each` repeats it, so its height would be the data's.
+    Repeated,
+    /// Nothing after it scrolls.
+    NothingScrolls,
+}
+
+impl StickyFault {
+    pub fn said(self) -> &'static str {
+        match self {
+            Self::NotOpening => "only what opens the view can stay in sight",
+            Self::AfterWhatScrolls => "a sticky node goes before everything that scrolls",
+            Self::Repeated => "a node `each` repeats cannot stay in sight",
+            Self::NothingScrolls => {
+                "nothing after this node scrolls, so it has nothing to stay over"
+            }
+        }
+    }
+
+    pub fn suggestion(self) -> &'static str {
+        match self {
+            Self::NotOpening => {
+                "move it to the top of the view, or directly inside the one `Stack` that holds it all"
+            }
+            Self::AfterWhatScrolls => "move it up, or write `sticky=#true` on every node before it",
+            Self::Repeated => "wrap them in one `Row sticky=#true`",
+            Self::NothingScrolls => "remove `sticky`, or put what scrolls after it",
+        }
+    }
+}
+
+fn opening_level(items: &[Item], path: &mut Vec<usize>, misplaced: &mut Vec<MisplacedSticky>) {
+    let head = items.iter().take_while(|item| is_sticky(item)).count();
+    for (index, item) in items.iter().enumerate() {
+        let Item::Node(node) = item else { continue };
+        path.push(index);
+        let fault = match node {
+            _ if !is_sticky(item) => None,
+            node if node.each.is_some() && !node.name.repeats_rows() => Some(StickyFault::Repeated),
+            _ if index > head => Some(StickyFault::AfterWhatScrolls),
+            _ if head == items.len() => Some(StickyFault::NothingScrolls),
+            _ => None,
+        };
+        misplaced.extend(fault.map(|fault| MisplacedSticky {
+            path: path.clone(),
+            span: node.span,
+            fault,
+        }));
+        let is_the_view = path.len() == 1
+            && items.len() == 1
+            && node.name == NodeName::Stack
+            && node.each.is_none();
+        match is_the_view {
+            true => opening_level(&node.children, path, misplaced),
+            false => nowhere_near_the_top(&node.children, path, misplaced),
+        }
+        path.pop();
+    }
+}
+
+fn nowhere_near_the_top(
+    items: &[Item],
+    path: &mut Vec<usize>,
+    misplaced: &mut Vec<MisplacedSticky>,
+) {
+    for (index, item) in items.iter().enumerate() {
+        let Item::Node(node) = item else { continue };
+        path.push(index);
+        if is_sticky(item) {
+            misplaced.push(MisplacedSticky {
+                path: path.clone(),
+                span: node.span,
+                fault: StickyFault::NotOpening,
+            });
+        }
+        nowhere_near_the_top(&node.children, path, misplaced);
+        path.pop();
+    }
+}
+
+fn is_sticky(item: &Item) -> bool {
+    matches!(
+        item,
+        Item::Node(node) if matches!(
+            node.props.get("sticky"),
+            Some(Binding::Literal(serde_json::Value::Bool(true)))
+        )
+    )
 }
 
 fn expansion_of<'a>(
@@ -203,6 +321,110 @@ mod tests {
             children: Vec::new(),
             span: Span::default(),
         })
+    }
+
+    fn node(name: NodeName, sticky: bool, each: bool, children: Vec<Item>) -> Item {
+        let Item::Node(mut node) = text() else {
+            unreachable!("text is a node")
+        };
+        node.name = name;
+        node.children = children;
+        node.each = each.then(|| Path::parse("rows").expect("a field"));
+        if sticky {
+            node.props.insert(
+                "sticky".into(),
+                Binding::Literal(serde_json::Value::Bool(true)),
+            );
+        }
+        Item::Node(node)
+    }
+
+    fn faults(items: Vec<Item>) -> Vec<(Vec<usize>, StickyFault)> {
+        let view = CompiledView {
+            items,
+            ..CompiledView::default()
+        };
+        view.misplaced_sticky()
+            .into_iter()
+            .map(|misplaced| (misplaced.path, misplaced.fault))
+            .collect()
+    }
+
+    #[test]
+    fn sticky_stands_only_ahead_of_what_scrolls() {
+        use NodeName::{Badge, List, Row, Stack, Table, Tabs};
+        let tabs = || node(Tabs, true, false, Vec::new());
+        let list = || node(List, false, true, Vec::new());
+        let one_stack = |children| vec![node(Stack, false, false, children)];
+
+        assert_eq!(faults(vec![tabs(), list()]), []);
+        assert_eq!(faults(one_stack(vec![tabs(), tabs(), list()])), []);
+        assert_eq!(faults(vec![tabs(), uses("rows", 1).remove(0)]), []);
+        for rows in [List, Table] {
+            assert_eq!(faults(vec![node(rows, true, true, Vec::new()), list()]), []);
+        }
+
+        assert_eq!(
+            faults(vec![list(), tabs()]),
+            [(vec![1], StickyFault::AfterWhatScrolls)]
+        );
+        assert_eq!(
+            faults(one_stack(vec![
+                tabs(),
+                uses("head", 1).remove(0),
+                tabs(),
+                list()
+            ])),
+            [(vec![0, 2], StickyFault::AfterWhatScrolls)]
+        );
+        assert_eq!(
+            faults(vec![node(Badge, true, true, Vec::new()), list()]),
+            [(vec![0], StickyFault::Repeated)]
+        );
+        assert_eq!(
+            faults(one_stack(vec![tabs(), tabs()])),
+            [
+                (vec![0, 0], StickyFault::NothingScrolls),
+                (vec![0, 1], StickyFault::NothingScrolls)
+            ]
+        );
+        assert_eq!(
+            faults(vec![node(Stack, true, false, vec![list()])]),
+            [(vec![0], StickyFault::NothingScrolls)]
+        );
+        assert_eq!(
+            faults(vec![
+                tabs(),
+                node(List, false, true, vec![node(Row, true, false, Vec::new())])
+            ]),
+            [(vec![1, 0], StickyFault::NotOpening)]
+        );
+        assert_eq!(
+            faults(vec![node(Stack, false, true, vec![tabs(), list()])]),
+            [(vec![0, 0], StickyFault::NotOpening)],
+            "a repeated `Stack` is not the whole view"
+        );
+        assert_eq!(
+            faults(one_stack(vec![node(
+                Stack,
+                false,
+                false,
+                vec![tabs(), list()]
+            )])),
+            [(vec![0, 0, 0], StickyFault::NotOpening)]
+        );
+
+        let mut in_template = CompiledView {
+            items: uses("head", 1),
+            ..CompiledView::default()
+        };
+        in_template
+            .templates
+            .insert("head".into(), vec![tabs(), list()]);
+        assert_eq!(
+            in_template.misplaced_sticky()[0].fault,
+            StickyFault::NotOpening
+        );
     }
 
     fn uses(template: &str, times: usize) -> Vec<Item> {

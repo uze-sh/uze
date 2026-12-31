@@ -4,10 +4,10 @@ passes: it is proved by the mutation beside it, which must turn it red. -->
 
 ## 1. The contract
 
-- [ ] 1.1 RED `catalog.rs::tests::a_list_takes_a_gap_and_a_table_rows_to_choose`. Add `sticky` to `COMMON_PROPS` and `COMPOSED_PROPS`, `gap` to `List`, `id` and `action` to `Table`, and their one-line docs
-- [ ] 1.2 RED `compiled.rs::tests::sticky_stands_only_ahead_of_what_scrolls` (after a `List`, inside an item, in a `template`, under a repeated `Stack`, alone, after a `use`, a repeated `Badge`, a `List` and a `Table` with `each`). The place rule of D4 as one function over a `CompiledView`, answering path, span and reason
-- [ ] 1.3 RED `capability/extension/tests.rs::a_sticky_node_is_refused_where_it_could_not_stay`. Say it in the check with line, column and what to write, and refuse a `sticky` that is not a literal
-- [ ] 1.4 RED `declared/compose.rs::tests::a_composed_answer_keeps_its_head_or_is_refused_whole`. Say it for a composed answer by the node's path
+- [x] 1.1 RED `catalog.rs::tests::a_list_takes_a_gap_and_a_table_rows_to_choose`. Add `sticky` to `COMMON_PROPS` and `COMPOSED_PROPS`, `gap` to `List`, `id` and `action` to `Table`, and their one-line docs
+- [x] 1.2 RED `compiled.rs::tests::sticky_stands_only_ahead_of_what_scrolls` (after a `List`, inside an item, in a `template`, under a repeated `Stack`, alone, after a `use`, a repeated `Badge`, a `List` and a `Table` with `each`). The place rule of D4 as one function over a `CompiledView`, answering path, span and reason
+- [x] 1.3 RED `capability/extension/tests.rs::a_sticky_node_is_refused_where_it_could_not_stay`. Say it in the check with line, column and what to write, and refuse a `sticky` that is not a literal
+- [x] 1.4 RED `declared/compose.rs::tests::a_composed_answer_keeps_its_head_or_is_refused_whole`. Say it for a composed answer by the node's path
 
 ## 2. A list's gap and an item's ground
 

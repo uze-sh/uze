@@ -201,6 +201,7 @@ A view names these nodes, PascalCase. A property's value is a literal, a `{field
 | `show-any` | name | Draw while any of several `ui.<id>=<value>` pairs, comma-separated, holds. | no |
 | `grow` | flag | Take a share of what is left of the row. | yes |
 | `min-width` | count | Never draw narrower than this many columns. | yes |
+| `sticky` | flag | Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view. | yes |
 
 ### `Icon`
 
@@ -223,7 +224,7 @@ A flex container: its children in a `direction`, `gap` apart, onto a next line w
 |---|---|---|
 | `direction` | `column` · `row` | How a box's children run: `column` (one under another) or `row`. |
 | `wrap` | flag | In a `row` box, move the children that do not fit onto a next line. |
-| `gap` | count | Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both. |
+| `gap` | count | Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both. |
 | `width` | cells or `N%` | How wide: a number of cells, or `N%` of what holds it. |
 | `height` | count | How many rows it takes: a chart's bars, a picture's, a sprite's or a box's height. |
 | `padding` | count | Cells kept free inside the edge, on every side. |
@@ -243,7 +244,7 @@ Its children one under another, `gap` rows apart.
 
 | property | value | what |
 |---|---|---|
-| `gap` | count | Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both. |
+| `gap` | count | Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both. |
 
 ### `Row`
 
@@ -253,7 +254,7 @@ Its children side by side, `gap` columns apart; `grow` children share what is le
 
 | property | value | what |
 |---|---|---|
-| `gap` | count | Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both. |
+| `gap` | count | Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both. |
 | `align` | `start` · `center` · `end` | Where a row with nothing that grows sits: `start`, `center` or `end`. |
 
 ### `Text`
@@ -334,7 +335,7 @@ One segment of a `Progress`: as wide as its `weight`, filled to its `ratio`, in 
 
 ### `List`
 
-Rows repeated over `each`; with an `id`, the host holds which one is selected; `filter="ui.<id>"` keeps the rows whose fields hold what a `Field` has typed; `action` runs on a click on a row, or Enter on the selected one, handed that row's item.
+Rows repeated over `each`; with an `id`, the host holds which one is selected; `filter="ui.<id>"` keeps the rows whose fields hold what a `Field` has typed; `action` runs on a click on a row, or Enter on the selected one, handed that row's item; `gap` parts the rows, and belongs to none of them.
 
 - Holds: `Box`, `Icon`, `Stack`, `Row`, `Text`, `Badge`, `Marks`, `Pips`, `Progress`, `List`, `Table`, `Tabs`, `Toggle`, `Button`, `Activity`, `Elapsed`, `Log`, `Rule`, `Details`, `Markdown`, `Code`, `Gauge`, `Chart`, `Stat`, `Digits`, `Kbd`, `Grid`, `Cells`, `Image`, `Sprite`, `Select`, `Field`, `Form`.
 
@@ -344,17 +345,20 @@ Rows repeated over `each`; with an `id`, the host holds which one is selected; `
 | `empty` | text | What to draw when there are no rows. |
 | `filter` | name | `ui.<id>` of a `Field`: keep only the rows whose fields hold its text. |
 | `action` | name | The action a press records, by name. |
+| `gap` | count | Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both. |
 
 ### `Table`
 
-Named columns, one argument per heading; each child `Row` is a line whose children are its cells.
+Named columns, one argument per heading; each child `Row` is a line whose children are its cells. With an `action` or an `id` its lines are chosen and pressed as a `List`'s rows are; without either it answers nothing.
 
 - Arguments: text, optional; text, optional; text, optional; text, optional; text, optional; text, optional; text, optional; text, optional.
 - Holds: `Row`.
 
 | property | value | what |
 |---|---|---|
+| `id` | name | The name the host keeps this node's state under, as `ui.<id>`. |
 | `empty` | text | What to draw when there are no rows. |
+| `action` | name | The action a press records, by name. |
 
 ### `Tabs`
 
@@ -547,7 +551,7 @@ Its children as tiles, in as many columns as fit their `min-width`, row by row.
 
 | property | value | what |
 |---|---|---|
-| `gap` | count | Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both. |
+| `gap` | count | Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both. |
 
 ### `Cells`
 
