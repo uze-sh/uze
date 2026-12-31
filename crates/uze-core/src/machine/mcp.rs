@@ -233,11 +233,49 @@ pub fn result_value(result: &Value) -> Result<Value, McpError> {
     Ok(value)
 }
 
+/// Ends a session's server from any thread, whatever the session is doing:
+/// a call waiting on it fails as one whose server ended. Made before the
+/// server is, so one asked to end while it starts is ended as it does.
+#[derive(Clone, Default)]
+pub struct McpEnd(Arc<Mutex<Ending>>);
+
+#[derive(Default)]
+struct Ending {
+    asked: bool,
+    /// The server's processes, for as long as the server is unreaped.
+    tree: Option<Tree>,
+}
+
+impl McpEnd {
+    pub fn end(&self) {
+        let mut ending = self.lock();
+        ending.asked = true;
+        if let Some(tree) = &ending.tree {
+            tree.end();
+        }
+    }
+
+    /// Takes the processes just started, ending them if that was asked.
+    fn started(&self, tree: Tree) {
+        let mut ending = self.lock();
+        if ending.asked {
+            tree.end();
+        }
+        ending.tree = Some(tree);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Ending> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 /// One server, started and initialized, ended when dropped.
 pub struct McpSession {
     wire: Wire,
     child: Child,
-    tree: Tree,
+    end: McpEnd,
     stderr: Arc<Mutex<VecDeque<u8>>>,
 }
 
@@ -251,8 +289,8 @@ impl std::fmt::Debug for McpSession {
 
 impl McpSession {
     /// Starts the server `launch` describes and initializes it within
-    /// `within`.
-    pub fn start(launch: &McpLaunch, within: Duration) -> Result<Self, McpError> {
+    /// `within`; `end` ends it from then on.
+    pub fn start(launch: &McpLaunch, within: Duration, end: McpEnd) -> Result<Self, McpError> {
         let mut command = Command::new(&launch.command);
         command
             .args(&launch.args)
@@ -265,6 +303,7 @@ impl McpSession {
         let (mut child, tree) = spawn_tree(&mut command, Seat::NoTerminal).map_err(|error| {
             McpError::NotStarted(format!("{}: {error}", launch.command.display()))
         })?;
+        end.started(tree);
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
         let stderr = Arc::new(Mutex::new(VecDeque::new()));
@@ -276,7 +315,7 @@ impl McpSession {
                 next_id: 0,
             },
             child,
-            tree,
+            end,
             stderr,
         };
         session
@@ -323,9 +362,12 @@ impl Drop for McpSession {
         // Ends the group twice, the second time while the child is dead
         // but unreaped, so no pid in it can have been reused (the
         // `ending-processes` rule).
-        self.tree.end();
-        uze_platform::process::wait_without_reaping(self.child.id());
-        self.tree.end();
+        let mut ending = self.end.lock();
+        if let Some(tree) = ending.tree.take() {
+            tree.end();
+            uze_platform::process::wait_without_reaping(self.child.id());
+            tree.end();
+        }
         let _ = self.child.wait();
     }
 }
@@ -517,7 +559,8 @@ mod tests {
             environment: Vec::new(),
             cwd: std::env::temp_dir(),
         };
-        let error = McpSession::start(&launch, Duration::from_secs(5)).unwrap_err();
+        let error =
+            McpSession::start(&launch, Duration::from_secs(5), McpEnd::default()).unwrap_err();
         assert_eq!(
             error,
             McpError::Closed("login failed: no NETWORK_USER\n".to_owned())
@@ -634,8 +677,12 @@ mod tests {
     fn a_session_calls_its_server_and_ends_it_when_dropped() {
         let scratch = uze_testkit::temp::TempDir::new("mcp-session");
         let pid_file = scratch.join("pid");
-        let mut session =
-            McpSession::start(&answering_server(&pid_file), Duration::from_secs(5)).unwrap();
+        let mut session = McpSession::start(
+            &answering_server(&pid_file),
+            Duration::from_secs(5),
+            McpEnd::default(),
+        )
+        .unwrap();
         assert_eq!(
             session.call("t", json!({}), Duration::from_secs(5)),
             Ok(json!(42))
@@ -647,5 +694,38 @@ mod tests {
             .unwrap();
         drop(session);
         assert_eq!(uze_platform::process::alive(pid), Some(false));
+    }
+
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    #[test]
+    fn a_call_in_flight_fails_when_its_server_is_ended_from_another_thread() {
+        let scratch = uze_testkit::temp::TempDir::new("mcp-ended");
+        let pid_file = scratch.join("pid");
+        let end = McpEnd::default();
+        let within = Duration::from_secs(10);
+        let mut session =
+            McpSession::start(&answering_server(&pid_file), within, end.clone()).unwrap();
+        session.call("t", json!({}), within).unwrap();
+
+        let calling = thread::spawn(move || session.call("t", json!({}), within));
+        end.end();
+
+        assert!(matches!(calling.join().unwrap(), Err(McpError::Closed(_))));
+    }
+
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_asked_to_end_before_it_started_never_answers() {
+        let scratch = uze_testkit::temp::TempDir::new("mcp-ended-first");
+        let end = McpEnd::default();
+        end.end();
+        let started = McpSession::start(
+            &answering_server(&scratch.join("pid")),
+            Duration::from_secs(10),
+            end,
+        );
+        assert!(matches!(started, Err(McpError::Closed(_))), "{started:?}");
     }
 }

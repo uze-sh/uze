@@ -8,21 +8,26 @@
 //! delivered copy of the plugin the server comes from.
 //! It starts on the first call and stays for the next, its calls one at a
 //! time; it is ended once idle for [`IDLE`], when a call times out or the
-//! server stops answering, and when the runner holding it goes. A server
+//! server stops answering, when what it was started from or for is gone
+//! ([`McpSessions::review`]), and when the workspace closes. A server
 //! UZE did not end itself sees its standard input close when UZE exits,
 //! which ends a stdio server.
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use uze_contract::{Identity, MCP_TIMEOUT, Manifest};
+use uze_contract::{Grant, Identity, MCP_TIMEOUT, Manifest};
 use uze_core::UzeHome;
-use uze_core::machine::mcp::{McpError, McpLaunch, McpSession};
-use uze_core::store::{PackageId, UzeStore};
+use uze_core::machine::mcp::{McpEnd, McpError, McpLaunch, McpSession};
+use uze_core::store::{PackageId, StoredPackage, UzeStore};
 use uze_script::ReachError;
+use uze_workspace::extensions::consent;
+
+use super::consent::consent_key;
+use super::place::JudgedIn;
 
 /// How long a session waits for its next call before it is ended.
 pub const IDLE: Duration = Duration::from_secs(300);
@@ -38,18 +43,76 @@ struct Live {
     used: Option<Instant>,
 }
 
+/// What a session's server was started from: a package, by the digest of
+/// its bytes in the Store.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct ServedFrom {
+    package: PackageId,
+    content: String,
+}
+
+/// What the server of a session runs for and from, and what ends it.
+#[derive(Clone)]
+struct Running {
+    end: McpEnd,
+    judged_in: JudgedIn,
+    from: ServedFrom,
+}
+
+/// Where one extension's sessions with one server live, one at a time.
+#[derive(Default)]
+struct Slot {
+    /// Held for as long as a call takes.
+    live: Mutex<Live>,
+    /// Told apart from `live` so a session can be judged, and ended, while
+    /// a call of it is waiting.
+    running: Mutex<Option<Running>>,
+}
+
+impl Slot {
+    fn end_session(&self, live: &mut Live) {
+        live.session = None;
+        *lock(&self.running) = None;
+    }
+
+    /// Ends its session unless a call holds it.
+    fn end_if_free(&self) {
+        if let Ok(mut live) = self.live.try_lock() {
+            self.end_session(&mut live);
+        }
+    }
+}
+
 type Key = (Identity, String);
+
+#[derive(Default)]
+struct Slots {
+    by_key: HashMap<Key, Arc<Slot>>,
+    /// Set once, as the workspace closes: nothing starts after it.
+    closed: bool,
+}
+
+/// What becomes of a session, as [`McpSessions::review`] is told.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Verdict {
+    Keep,
+    /// Its server is not what a call would start now. A call waiting on it
+    /// is left to finish; the next starts another.
+    Outdated,
+    /// Nothing may call it any more: ended, a call waiting on it included.
+    Unwarranted,
+}
 
 /// Every session the runner holds.
 pub(super) struct McpSessions {
-    live: Mutex<HashMap<Key, Arc<Mutex<Live>>>>,
+    slots: Mutex<Slots>,
     sweeping: std::sync::Once,
 }
 
 impl Default for McpSessions {
     fn default() -> Self {
         Self {
-            live: Mutex::default(),
+            slots: Mutex::default(),
             sweeping: std::sync::Once::new(),
         }
     }
@@ -57,8 +120,10 @@ impl Default for McpSessions {
 
 impl std::fmt::Debug for McpSessions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let live = self.live.lock().map(|live| live.len()).unwrap_or_default();
-        f.debug_struct("McpSessions").field("live", &live).finish()
+        let slots = lock(&self.slots).by_key.len();
+        f.debug_struct("McpSessions")
+            .field("slots", &slots)
+            .finish()
     }
 }
 
@@ -67,6 +132,8 @@ pub(super) struct Call<'a> {
     pub home: &'a UzeHome,
     pub identity: &'a Identity,
     pub manifest: &'a Manifest,
+    /// Where the extension was judged for the answer that calls.
+    pub judged_in: &'a JudgedIn,
     /// The root of the checkout the call is made from, when there is one:
     /// where a server this call starts runs.
     pub checkout: Option<&'a Path>,
@@ -74,7 +141,9 @@ pub(super) struct Call<'a> {
 
 impl McpSessions {
     /// Calls `tool` of `server` for the extension `call` names, starting
-    /// the server when no session of it is live.
+    /// the server when no session of it is live. What was accepted and what
+    /// is installed are read on every call: an answer still running, or a
+    /// resident one, outlives both.
     pub(super) fn call(
         self: &Arc<Self>,
         call: &Call<'_>,
@@ -90,31 +159,70 @@ impl McpSessions {
             .find(|decl| decl.server == server)
             .and_then(|decl| decl.timeout)
             .unwrap_or(MCP_TIMEOUT);
-        let live = Arc::clone(
-            self.live
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        let slot = Arc::clone(
+            lock(&self.slots)
+                .by_key
                 .entry((call.identity.clone(), server.to_owned()))
                 .or_default(),
         );
-        let mut live = live
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut live = lock(&slot.live);
         live.used = Some(Instant::now());
+        let served = served_by(call.home, call.identity, call.manifest, server);
+        let stands = lock(&slot.running).as_ref().is_some_and(|running| {
+            served.as_ref().is_ok_and(|(_, from)| *from == running.from)
+                && accepted(call, &running.judged_in, server, None)
+        });
+        if !stands {
+            slot.end_session(&mut live);
+        }
+        if !accepted(call, call.judged_in, server, Some(tool)) {
+            return Err(ReachError::new(format!(
+                "mcp `{server}`: `{tool}` is no longer allowed here"
+            )));
+        }
+        let (package, from) = served.map_err(ReachError::new)?;
         if live.session.is_none() {
-            let launch = launch_of(call, server).map_err(ReachError::new)?;
-            live.session =
-                Some(McpSession::start(&launch, within).map_err(|error| said(server, &error))?);
+            let launch = launch_of(call, &package, server).map_err(ReachError::new)?;
+            let end = McpEnd::default();
+            let running = Running {
+                end: end.clone(),
+                judged_in: call.judged_in.clone(),
+                from,
+            };
+            if !self.admit(&slot, running) {
+                return Err(ReachError::new(format!(
+                    "mcp `{server}`: the workspace is closing"
+                )));
+            }
+            match McpSession::start(&launch, within, end) {
+                Ok(session) => live.session = Some(session),
+                Err(error) => {
+                    slot.end_session(&mut live);
+                    return Err(said(server, &error));
+                }
+            }
         }
         let session = live.session.as_mut().expect("started above");
         let answered = session.call(tool, arguments.clone(), within);
         live.used = Some(Instant::now());
         answered.map_err(|error| {
             if !error.leaves_session() {
-                live.session = None;
+                slot.end_session(&mut live);
             }
             said(server, &error)
         })
+    }
+
+    /// Records what `slot` is about to run, unless the workspace is
+    /// closing. Under the lock [`Self::close`] takes, so a server is either
+    /// refused or there for it to end.
+    fn admit(&self, slot: &Slot, running: Running) -> bool {
+        let slots = lock(&self.slots);
+        if slots.closed {
+            return false;
+        }
+        *lock(&slot.running) = Some(running);
+        true
     }
 
     /// Starts, once, the thread that ends sessions idle past [`IDLE`]. It
@@ -137,19 +245,71 @@ impl McpSessions {
     /// Ends every session not called for `idle`; one in a call is busy and
     /// left alone.
     fn end_idle(&self, idle: Duration) {
-        let live = self
-            .live
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for session in live.values() {
-            if let Ok(mut session) = session.try_lock()
-                && session.used.is_some_and(|used| used.elapsed() >= idle)
+        for (_, slot) in self.held() {
+            if let Ok(mut live) = slot.live.try_lock()
+                && live.used.is_some_and(|used| used.elapsed() >= idle)
             {
-                session.session = None;
-                session.used = None;
+                slot.end_session(&mut live);
+                live.used = None;
             }
         }
     }
+
+    /// Whether any server runs or is starting.
+    pub(super) fn any_running(&self) -> bool {
+        self.held()
+            .iter()
+            .any(|(_, slot)| lock(&slot.running).is_some())
+    }
+
+    /// Asks `judge` of each session (whose it is, its server, where its
+    /// extension was judged and what it was started from) and ends the ones
+    /// it does not keep. Waits on processes to end, so never while drawing.
+    pub(super) fn review(
+        &self,
+        judge: impl Fn(&Identity, &str, &JudgedIn, &ServedFrom) -> Verdict,
+    ) {
+        for ((identity, server), slot) in self.held() {
+            let Some(running) = lock(&slot.running).clone() else {
+                continue;
+            };
+            match judge(&identity, &server, &running.judged_in, &running.from) {
+                Verdict::Keep => continue,
+                Verdict::Outdated => {}
+                Verdict::Unwarranted => running.end.end(),
+            }
+            slot.end_if_free();
+        }
+    }
+
+    /// Ends every session, a call waiting on one included, and refuses to
+    /// start another.
+    pub(super) fn close(&self) {
+        {
+            let mut slots = lock(&self.slots);
+            slots.closed = true;
+            for slot in slots.by_key.values() {
+                if let Some(running) = lock(&slot.running).as_ref() {
+                    running.end.end();
+                }
+            }
+        }
+        for (_, slot) in self.held() {
+            slot.end_if_free();
+        }
+    }
+
+    fn held(&self) -> Vec<(Key, Arc<Slot>)> {
+        lock(&self.slots)
+            .by_key
+            .iter()
+            .map(|(key, slot)| (key.clone(), Arc::clone(slot)))
+            .collect()
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// `error` as the script reads it, naming the server.
@@ -157,35 +317,66 @@ fn said(server: &str, error: &McpError) -> ReachError {
     ReachError::new(format!("mcp `{server}`: {error}"))
 }
 
-/// The launch of `server`: the plugin an `mcp` node names, or the
-/// extension's own, read as a harness is handed it.
-fn launch_of(call: &Call<'_>, server: &str) -> Result<McpLaunch, String> {
-    let named = call
-        .manifest
+/// Whether the operator's record allows the caller `tool` of `server`, or
+/// any tool of it, in `judged_in` now.
+fn accepted(call: &Call<'_>, judged_in: &JudgedIn, server: &str, tool: Option<&str>) -> bool {
+    consent::consent(call.home, &consent_key(call.identity)).is_some_and(|recorded| {
+        judged_in.holds(|project| recorded.enabled_in(project))
+            && recorded
+                .accepted_grants
+                .iter()
+                .filter_map(|name| Grant::parse(name))
+                .any(|grant| {
+                    grant.mcp_tool().is_some_and(|(of, named)| {
+                        of == server && tool.is_none_or(|tool| tool == named)
+                    })
+                })
+    })
+}
+
+/// The installed package that delivers `server` to `identity`, the plugin
+/// an `mcp` node names or the extension's own, and what a server started
+/// from it now is started from.
+pub(super) fn served_by(
+    home: &UzeHome,
+    identity: &Identity,
+    manifest: &Manifest,
+    server: &str,
+) -> Result<(StoredPackage, ServedFrom), String> {
+    let named = manifest
         .mcp
         .iter()
         .find(|decl| decl.server == server)
-        .and_then(|decl| decl.plugin.clone());
-    let (plugin, marketplace) = match &named {
+        .and_then(|decl| decl.plugin.as_deref());
+    let (plugin, marketplace) = match named {
         Some(named) => named
             .split_once('@')
             .ok_or_else(|| format!("`{named}` is not a plugin as `<plugin>@<marketplace>`"))?,
-        None => (
-            call.identity.plugin.as_str(),
-            call.identity.marketplace.as_str(),
-        ),
+        None => (identity.plugin.as_str(), identity.marketplace.as_str()),
     };
-    let store = UzeStore::new(call.home.clone());
-    let id = PackageId::from_marketplace_plugin(marketplace, plugin, &call.home.plugins_dir())
+    let id = PackageId::from_marketplace_plugin(marketplace, plugin, &home.plugins_dir())
         .map_err(|error| error.to_string())?;
-    let package = store
+    let package = UzeStore::new(home.clone())
         .package(&id)
         .map_err(|_| format!("{plugin}@{marketplace} is not installed"))?;
+    let content = uze_core::digest::tree_sha256(&package.root)
+        .map_err(|error| format!("{plugin}@{marketplace} cannot be read: {error}"))?;
+    Ok((
+        package,
+        ServedFrom {
+            package: id,
+            content,
+        },
+    ))
+}
+
+/// The launch of `server` from `package`, read as a harness is handed it.
+fn launch_of(call: &Call<'_>, package: &StoredPackage, server: &str) -> Result<McpLaunch, String> {
     // `${PLUGIN_ROOT}` names the delivered copy, which a plugin no harness
     // was handed yet has not got.
-    let delivered = uze_core::delivered_root::materialize(call.home, &package)
+    let delivered = uze_core::delivered_root::materialize(call.home, package)
         .map_err(|error| error.to_string())?;
-    let (command, args) = uze_integrations::stdio_server_launch(&package, server)?;
+    let (command, args) = uze_integrations::stdio_server_launch(package, server)?;
     Ok(McpLaunch {
         command,
         args,
@@ -277,7 +468,7 @@ impl crate::application::Collectable for DeliveredPackages {
 
 // The server it installs is a POSIX `sh` stand-in, which only a Unix runs.
 #[cfg(all(test, unix))]
-pub(super) use tests::tracker_installed;
+pub(super) use tests::{ended, tracker_installed, tracker_rewritten};
 
 #[cfg(test)]
 mod tests {
@@ -286,13 +477,16 @@ mod tests {
     /// A stdio MCP server in POSIX `sh`: it answers `initialize`, a call of
     /// the tool `refuse` with a tool error, and every other `tools/call`
     /// with its own process id as JSON text, the tool `where` with the
-    /// directory it runs in.
+    /// directory it runs in. The tool `hang` leaves its process id in the
+    /// file `hung` there and answers once somebody writes the pipe `gate`.
     #[cfg(unix)]
     const SERVER: &str = r#"while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
     *'"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{}}}\n' "$id" ;;
     *'"refuse"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"isError":true,"content":[{"type":"text","text":"refused"}]}}\n' "$id" ;;
+    *'"hang"'*) mkfifo gate; echo "$$" > hung.new && mv hung.new hung; cat gate > /dev/null
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"{\\"pid\\":%s}"}]}}\n' "$id" "$$" ;;
     *'"where"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"{\\"cwd\\":\\"%s\\"}"}]}}\n' "$id" "$(pwd -P)" ;;
     *'"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"{\\"pid\\":%s}"}]}}\n' "$id" "$$" ;;
   esac
@@ -305,48 +499,20 @@ done
     fn a_plugins_server_is_started_once_kept_between_calls_and_ended_when_idle() {
         let root = uze_testkit::temp::scratch("mcp-session");
         let home = UzeHome::at(root.join("home"));
-        let source = root.join("tracker");
-        std::fs::create_dir_all(&source).unwrap();
-        std::fs::write(source.join("plugin.json"), r#"{"name":"tracker"}"#).unwrap();
-        std::fs::write(source.join("server.sh"), SERVER).unwrap();
-        std::fs::write(
-            source.join("mcp.json"),
-            r#"{"mcpServers":{"rtc":{"command":"/bin/sh","args":["${PLUGIN_ROOT}/server.sh"]}}}"#,
-        )
-        .unwrap();
-        UzeStore::new(home.clone())
-            .ingest(
-                &uze_core::acquisition::acquire(&uze_core::PackageSource::local(source.clone()))
-                    .unwrap(),
-                "local",
-                None,
-            )
-            .unwrap();
-
-        let identity = Identity {
-            marketplace: "local".into(),
-            plugin: "tracker".into(),
-            id: "timesheet".into(),
-        };
-        let manifest = Manifest {
-            protocol: 1,
-            id: "timesheet".into(),
-            name: "Timesheet".into(),
-            description: String::new(),
-            surfaces: Vec::new(),
-            wants: Vec::new(),
-            sources: Vec::new(),
-            actions: Vec::new(),
-            exec: Vec::new(),
-            preferences: Vec::new(),
-            sprites: Vec::new(),
-            icons: Vec::new(),
-            mcp: Vec::new(),
-        };
+        tracker_installed(&root, &home);
+        let identity = timesheet_of("tracker");
+        let manifest = manifest_naming(Vec::new());
+        let judged_in = allowed(
+            &home,
+            &identity,
+            &root,
+            &["mcp:rtc/rtc_timesheet", "mcp:jira/search"],
+        );
         let call = Call {
             home: &home,
             identity: &identity,
             manifest: &manifest,
+            judged_in: &judged_in,
             checkout: Some(&root),
         };
         let sessions = Arc::new(McpSessions::default());
@@ -430,37 +596,18 @@ done
     #[test]
     fn an_idle_session_is_forgotten_and_a_used_one_kept() {
         let sessions = McpSessions::default();
-        let key = |server: &str| {
-            (
-                Identity {
-                    marketplace: "sandbox".into(),
-                    plugin: "timesheet".into(),
-                    id: "timesheet".into(),
-                },
-                server.to_owned(),
-            )
+        let used_ago = |server: &str, ago: Duration| {
+            let slot = Arc::new(Slot::default());
+            lock(&slot.live).used = Some(Instant::now() - ago);
+            let key = (timesheet_of("timesheet"), server.to_owned());
+            lock(&sessions.slots).by_key.insert(key, Arc::clone(&slot));
+            slot
         };
-        {
-            let mut live = sessions.live.lock().unwrap();
-            live.insert(
-                key("old"),
-                Arc::new(Mutex::new(Live {
-                    session: None,
-                    used: Some(Instant::now() - Duration::from_secs(600)),
-                })),
-            );
-            live.insert(
-                key("new"),
-                Arc::new(Mutex::new(Live {
-                    session: None,
-                    used: Some(Instant::now()),
-                })),
-            );
-        }
+        let old = used_ago("old", Duration::from_secs(600));
+        let new = used_ago("new", Duration::ZERO);
         sessions.end_idle(IDLE);
-        let live = sessions.live.lock().unwrap();
-        assert_eq!(live[&key("old")].lock().unwrap().used, None);
-        assert!(live[&key("new")].lock().unwrap().used.is_some());
+        assert_eq!(lock(&old.live).used, None);
+        assert!(lock(&new.live).used.is_some());
     }
 
     /// Installs the plugin `tracker`, which delivers the MCP server `rtc`,
@@ -484,6 +631,54 @@ done
                 None,
             )
             .unwrap();
+    }
+
+    /// Changes what [`tracker_installed`] installed from, so an update of
+    /// it brings a server that answers with its process id as `updated`.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    pub(crate) fn tracker_rewritten(root: &Path) {
+        let updated = SERVER.replace(r#"{\\"pid\\""#, r#"{\\"updated\\""#);
+        assert_ne!(updated, SERVER);
+        std::fs::write(root.join("tracker/server.sh"), updated).unwrap();
+    }
+
+    /// Whether the process `pid` of a stand-in is gone.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    pub(crate) fn ended(pid: u32) -> bool {
+        uze_platform::process::alive(pid) == Some(false)
+    }
+
+    fn timesheet_of(plugin: &str) -> Identity {
+        Identity {
+            marketplace: "local".into(),
+            plugin: plugin.into(),
+            id: "timesheet".into(),
+        }
+    }
+
+    /// Records that the operator accepted `grants` for `identity` and
+    /// enabled it in `place`.
+    // Used only by the tests the POSIX `sh` server above runs.
+    #[cfg(unix)]
+    fn allowed(home: &UzeHome, identity: &Identity, place: &Path, grants: &[&str]) -> JudgedIn {
+        let key = consent_key(identity);
+        let grants = grants.iter().map(|grant| (*grant).to_owned()).collect();
+        consent::accept(
+            home,
+            &key,
+            &consent::Wants::grants(grants),
+            "sha256:any",
+            1,
+            None,
+        )
+        .unwrap();
+        consent::enable(home, &key, place).unwrap();
+        JudgedIn {
+            place: place.to_path_buf(),
+            lender: None,
+        }
     }
 
     // Used only by the tests the POSIX `sh` server above runs.
@@ -518,17 +713,15 @@ done
         tracker_installed(&root, &home);
         let checkout = root.join("checkout");
         std::fs::create_dir_all(&checkout).unwrap();
-        let identity = Identity {
-            marketplace: "local".into(),
-            plugin: "tracker".into(),
-            id: "timesheet".into(),
-        };
+        let identity = timesheet_of("tracker");
         let manifest = manifest_naming(Vec::new());
+        let judged_in = allowed(&home, &identity, &checkout, &["mcp:rtc/where"]);
         let started_in = |checkout: Option<&Path>| {
             let call = Call {
                 home: &home,
                 identity: &identity,
                 manifest: &manifest,
+                judged_in: &judged_in,
                 checkout,
             };
             let answered = Arc::new(McpSessions::default())
@@ -552,11 +745,13 @@ done
         let root = uze_testkit::temp::scratch("mcp-named-plugin");
         let home = UzeHome::at(root.join("home"));
         tracker_installed(&root, &home);
-        let identity = Identity {
-            marketplace: "local".into(),
-            plugin: "timesheets".into(),
-            id: "timesheet".into(),
-        };
+        let identity = timesheet_of("timesheets");
+        let judged_in = allowed(
+            &home,
+            &identity,
+            &root,
+            &["mcp:rtc/rtc_timesheet", "mcp:rtc/refuse"],
+        );
         let manifest = manifest_naming(vec![uze_contract::McpDecl {
             server: "rtc".into(),
             plugin: Some("tracker@local".into()),
@@ -566,6 +761,7 @@ done
             home: &home,
             identity: &identity,
             manifest: &manifest,
+            judged_in: &judged_in,
             checkout: Some(&root),
         };
         let sessions = Arc::new(McpSessions::default());
@@ -583,6 +779,56 @@ done
             .unwrap_err();
         assert!(refused.to_string().contains("refused"), "{refused:?}");
         assert_eq!(pid(&sessions), first, "the same server answers after it");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An answer still running holds what it was judged with, so the record
+    /// is read on every call: a tool nobody allows any more is refused, a
+    /// session nothing may call is ended rather than reused, and one kept
+    /// for another project is left alone.
+    // The server is the POSIX `sh` stand-in above.
+    #[cfg(unix)]
+    #[test]
+    fn a_call_after_its_grant_or_its_place_went_is_refused() {
+        let root = uze_testkit::temp::scratch("mcp-withdrawn");
+        let home = UzeHome::at(root.join("home"));
+        tracker_installed(&root, &home);
+        let identity = timesheet_of("tracker");
+        let manifest = manifest_naming(Vec::new());
+        let (here, there) = (root.join("here"), root.join("there"));
+        let granted = ["mcp:rtc/rtc_timesheet", "mcp:rtc/other"];
+        let in_here = allowed(&home, &identity, &here, &granted);
+        let in_there = allowed(&home, &identity, &there, &granted);
+        let sessions = Arc::new(McpSessions::default());
+        let ask = |judged_in: &JudgedIn, tool: &str| {
+            let call = Call {
+                home: &home,
+                identity: &identity,
+                manifest: &manifest,
+                judged_in,
+                checkout: Some(&root),
+            };
+            sessions
+                .call(&call, "rtc", tool, &serde_json::json!({}))
+                .map(|answered| answered["pid"].as_u64().unwrap() as u32)
+                .map_err(|error| error.to_string())
+        };
+        let first = ask(&in_here, "rtc_timesheet").unwrap();
+
+        consent::disable(&home, &consent_key(&identity), &there).unwrap();
+        let refused = ask(&in_there, "rtc_timesheet").unwrap_err();
+        assert!(refused.contains("no longer allowed"), "{refused}");
+        assert_eq!(ask(&in_here, "rtc_timesheet"), Ok(first), "kept for here");
+
+        allowed(&home, &identity, &there, &["mcp:rtc/other"]);
+        let refused = ask(&in_here, "rtc_timesheet").unwrap_err();
+        assert!(refused.contains("no longer allowed"), "{refused}");
+        assert_eq!(ask(&in_here, "other"), Ok(first), "a tool still allowed");
+
+        consent::disable(&home, &consent_key(&identity), &here).unwrap();
+        let second = ask(&in_there, "other").unwrap();
+        assert_ne!(second, first, "started for a project it is off in");
+        assert!(ended(first));
         let _ = std::fs::remove_dir_all(&root);
     }
 }
