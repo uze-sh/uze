@@ -3844,6 +3844,15 @@ that does not fit.
 > `src/ui/orchestrator/tests/slots.rs::the_bars_own_parts_stand_wherever_the_row_holds_them_whatever_extensions_do`
 > `src/ui/orchestrator/tests/slots.rs::the_restart_says_less_before_it_is_left_out`
 
+### Neither the pointer nor the clock moves anything on the bar
+
+An item keeps the columns its tree is measured at, and whether it is drawn
+is read from it at rest. A line sliding under the pointer, a row lit to its
+edges and a time growing a digit change its own cells and no target.
+
+> `src/ui/orchestrator/tests/slots.rs::the_pointer_never_moves_what_stands_on_the_bar`
+> `src/ui/orchestrator/tests/slots.rs::a_time_growing_moves_nothing_on_the_bar`
+
 ### Every plugin surface on the bar keeps a way in while the row holds one
 
 An item is the door of what it opens only while it is drawn: withheld,

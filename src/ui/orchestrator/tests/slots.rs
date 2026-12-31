@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use uze_application::{CompiledExtension, ExtensionIdentity, InstalledExtension};
 use uze_extensions::contract::{Extension, Outcome, SurfaceInfo};
 use uze_extensions::view::{
-    BoxLayout, Command, Content, Ground, Layout, Node, NodeAct, NodeKind, Role, ScrollDirection,
-    ScrollTarget, Section, Size, Span, View, ViewHit,
+    Align, BoxLayout, Command, Content, Ground, Layout, Node, NodeAct, NodeKind, Role,
+    ScrollDirection, ScrollTarget, Section, Size, Span, View, ViewHit,
 };
 use uze_extensions::{Answer, ExtensionHit, Question};
 
@@ -23,12 +23,21 @@ use uze_extensions::{Answer, ExtensionHit, Question};
 struct Probe {
     text: String,
     withheld: Option<String>,
-    /// A node its item draws instead of a text: `ground`, `unstarted`,
-    /// `running` or `bare list`.
+    /// What its item draws instead of a text, by its name in [`shaped`].
     shape: Option<String>,
 }
 
+fn holding(kind: NodeKind, children: Vec<Node>) -> Node {
+    let mut node = Node::new(0, kind);
+    node.children = children;
+    node
+}
+
 fn shaped(shape: &str) -> Node {
+    let list = NodeKind::List {
+        selected: None,
+        empty: None,
+    };
     let elapsed = |since_ms| NodeKind::Elapsed {
         since_ms,
         until_ms: None,
@@ -48,10 +57,32 @@ fn shaped(shape: &str) -> Node {
             }),
             "unstarted" => elapsed(None),
             "running" => elapsed(Some(0)),
-            "bare list" => NodeKind::List {
-                selected: None,
-                empty: None,
-            },
+            "bare list" => list,
+            "row" => return holding(list, vec![text(1, "6h12")]),
+            "button" => {
+                return holding(
+                    NodeKind::Row {
+                        gap: 1,
+                        align: Align::Start,
+                    },
+                    vec![
+                        text(1, "at"),
+                        Node::new(
+                            COPY,
+                            NodeKind::Button {
+                                label: "copy".to_owned(),
+                                primary: false,
+                            },
+                        ),
+                    ],
+                );
+            }
+            "two lines" => {
+                return holding(
+                    NodeKind::Stack { gap: 0 },
+                    vec![text(1, "above"), text(3, "below")],
+                );
+            }
             other => panic!("no shape {other}"),
         },
     )
@@ -1188,9 +1219,34 @@ struct BarAt {
     room: u16,
     /// What answers in it that is the bar's own to place, from the left.
     answers: Vec<(ratatui::layout::Rect, WorkspaceHit)>,
+    /// Everything that answers in it, in the order it is asked.
+    targets: Vec<(ratatui::layout::Rect, WorkspaceHit)>,
+    /// What each of its columns shows, and which column is the first.
+    shown: Vec<String>,
+    from: u16,
+    /// Whether anything on the frame moves with the clock.
+    moves: bool,
 }
 
 impl BarAt {
+    /// What it shows outside `own`.
+    fn beside(&self, own: ratatui::layout::Rect) -> Vec<(u16, &str)> {
+        (self.from..)
+            .zip(&self.shown)
+            .filter(|(x, _)| !(own.x..own.right()).contains(x))
+            .map(|(x, symbol)| (x, symbol.as_str()))
+            .collect()
+    }
+
+    /// The door, item or notice standing over `x`.
+    fn over(&self, x: u16) -> ratatui::layout::Rect {
+        self.answers
+            .iter()
+            .map(|(rect, _)| *rect)
+            .find(|rect| (rect.x..rect.right()).contains(&x))
+            .expect("something stands there")
+    }
+
     /// The surfaces with a way in, an item or a door.
     fn reached(&self) -> BTreeSet<u32> {
         self.answers
@@ -1212,28 +1268,37 @@ fn bar_at(model: &mut WorkspaceModel, width: u16) -> BarAt {
     let bar = super::compute_layout(area, model.sidebar_width, model.reserved())
         .bar
         .expect("the bar stands");
-    let (buffer, hits) = frame_and_hits_at(model, area);
-    let mut answers: Vec<_> = hits
+    let (buffer, hits, moves) = frame_and_hits_at(model, area);
+    let targets: Vec<_> = hits
         .into_iter()
-        .filter(|(rect, hit)| {
-            rect.y == bar.y + 1
-                && matches!(
-                    hit,
-                    WorkspaceHit::OpenManage
-                        | WorkspaceHit::ReviewAttention
-                        | WorkspaceHit::RestartIntoRelease
-                        | WorkspaceHit::OpenDeclared(_)
-                        | WorkspaceHit::ToggleDrawer(_)
-                )
+        .filter(|(rect, _)| rect.y == bar.y + 1)
+        .collect();
+    let mut answers: Vec<_> = targets
+        .iter()
+        .filter(|(_, hit)| {
+            matches!(
+                hit,
+                WorkspaceHit::OpenManage
+                    | WorkspaceHit::ReviewAttention
+                    | WorkspaceHit::RestartIntoRelease
+                    | WorkspaceHit::OpenDeclared(_)
+                    | WorkspaceHit::ToggleDrawer(_)
+            )
         })
+        .copied()
         .collect();
     answers.sort_by_key(|(rect, _)| rect.x);
+    let shown: Vec<String> = (bar.x..bar.right())
+        .map(|x| buffer[(x, bar.y + 1)].symbol().to_owned())
+        .collect();
     let at = BarAt {
-        row: (bar.x..bar.right())
-            .map(|x| buffer[(x, bar.y + 1)].symbol())
-            .collect(),
+        row: shown.concat(),
         room: bar.width - 1,
         answers,
+        targets,
+        shown,
+        from: bar.x,
+        moves,
     };
     let said = format!("{width} wide: {:?} {:?}", at.row, at.answers);
     assert!(at.answers.iter().all(|(rect, _)| rect.x >= bar.x), "{said}");
@@ -1456,10 +1521,10 @@ fn an_item_with_no_room_leaves_the_others_theirs() {
     assert_eq!(bar.reached().len(), 8, "{}", bar.row);
 }
 
-/// Neighbours keep three columns between them, counted from what each
-/// draws, whatever room it asked for.
+/// Neighbours keep three columns between them, counted from the columns
+/// each keeps, never from the inset it is drawn inside.
 #[test]
-fn items_stand_three_columns_apart_whatever_room_they_ask_for() {
+fn items_stand_three_columns_apart() {
     let mut model = hosting_many(6);
     for at in 0..6 {
         draws(&mut model, &format!("notes-{at}"), "running");
@@ -1476,6 +1541,272 @@ fn items_stand_three_columns_apart_whatever_room_they_ask_for() {
         for pair in side.windows(2) {
             assert_eq!(pair[1].x - pair[0].right(), 3, "{}: {drawers:?}", bar.row);
         }
+    }
+}
+
+/// Rests the pointer on each target of the bar at every width of `widths`
+/// and asserts nothing but what is under it changes, however long it rests.
+fn assert_the_pointer_moves_nothing(model: &mut WorkspaceModel, widths: std::ops::Range<u16>) {
+    for width in widths {
+        model.hovered = None;
+        let rest = bar_at(model, width);
+        for (rect, hit) in &rest.targets {
+            model.hovered = Some(*hit);
+            model.hovered_since = 0;
+            for beats in [0, 1, 40, 73, 120] {
+                model.tick = beats;
+                let bar = bar_at(model, width);
+                let said = format!(
+                    "{hit:?} under the pointer for {beats} beats, {width} wide: {:?} was {:?}",
+                    bar.row, rest.row
+                );
+                assert_eq!(bar.targets, rest.targets, "{said}");
+                let own = rest.over(rect.x);
+                assert_eq!(bar.beside(own), rest.beside(own), "{said}");
+            }
+        }
+    }
+}
+
+const LONG: &str = "6h12 today, and a good deal more to say about it";
+
+#[test]
+fn the_pointer_never_moves_what_stands_on_the_bar() {
+    let mut lines = hosting_many(4);
+    lines.focus = true;
+    for at in 0..4 {
+        answers(&mut lines, &format!("notes-{at}"), LONG);
+    }
+    assert_the_pointer_moves_nothing(&mut lines, 86..108);
+
+    let mut rows = hosting_many(2);
+    rows.focus = true;
+    for at in 0..2 {
+        draws(&mut rows, &format!("notes-{at}"), "row");
+    }
+    assert_the_pointer_moves_nothing(&mut rows, 30..60);
+
+    let mut mixed = hosting_many(4);
+    mixed.focus = true;
+    for (at, shape) in ["row", "running", "button"].iter().enumerate() {
+        draws(&mut mixed, &format!("notes-{at}"), shape);
+    }
+    answers(&mut mixed, "notes-3", LONG);
+    crate::ui::extension_view::tree::stopped_at(9_000, || {
+        assert_the_pointer_moves_nothing(&mut mixed, 40..110);
+    });
+}
+
+/// A line resting under the pointer slides inside its own columns, so the
+/// sweep above has something to hold still.
+#[test]
+fn a_long_item_slides_inside_its_own_columns() {
+    let mut model = hosting_a_bar(uze_contract::BarAlign::Right);
+    answers(&mut model, "notes", LONG);
+    let rest = bar_at(&mut model, 140);
+    assert!(!rest.moves, "{}", rest.row);
+    let read = rest
+        .targets
+        .iter()
+        .map(|(_, hit)| *hit)
+        .find(|hit| matches!(hit, WorkspaceHit::Extension(_)))
+        .expect("a cut line answers the pointer");
+    model.hovered = Some(read);
+    model.hovered_since = 0;
+    model.tick = 73;
+    let slid = bar_at(&mut model, 140);
+    assert_ne!(slid.row, rest.row);
+    assert!(slid.moves, "the next frame is asked for: {}", slid.row);
+}
+
+/// A running time keeps its columns as it grows a digit.
+#[test]
+fn a_time_growing_moves_nothing_on_the_bar() {
+    use crate::ui::extension_view::tree::stopped_at;
+    const SECOND: u64 = 1_000;
+    let mut model = hosting_many(4);
+    model.focus = true;
+    for at in 0..4 {
+        draws(&mut model, &format!("notes-{at}"), "running");
+    }
+    for width in 20..=110 {
+        let first = stopped_at(9 * SECOND, || bar_at(&mut model, width));
+        for seconds in [10, 59, 60, 599, 600, 3_599, 3_600, 35_999, 36_000, 90_000] {
+            let bar = stopped_at(seconds * SECOND, || bar_at(&mut model, width));
+            let said = format!(
+                "{seconds}s, {width} wide: {:?} was {:?}",
+                bar.row, first.row
+            );
+            assert_eq!(bar.targets, first.targets, "{said}");
+        }
+    }
+    let bar = stopped_at(9 * SECOND, || bar_at(&mut model, 110));
+    assert!(bar.moves, "the next second is asked for: {}", bar.row);
+}
+
+/// What an item draws for itself answers where it is drawn, ahead of what
+/// the rest of it opens.
+#[test]
+fn a_button_in_an_item_answers_on_its_own_cells() {
+    for align in [uze_contract::BarAlign::Left, uze_contract::BarAlign::Right] {
+        let mut model = hosting_a_bar(align);
+        draws(&mut model, "notes", "button");
+        let bar = bar_at(&mut model, 120);
+        let (at, press) = bar
+            .targets
+            .iter()
+            .position(|(_, hit)| {
+                matches!(
+                    hit,
+                    WorkspaceHit::Extension(ExtensionHit {
+                        hit: ViewHit::Node {
+                            node: COPY,
+                            act: NodeAct::Press
+                        },
+                        ..
+                    })
+                )
+            })
+            .map(|at| (at, bar.targets[at].0))
+            .unwrap_or_else(|| panic!("{:?} in {}", bar.targets, bar.row));
+        let word = bar
+            .shown
+            .windows(4)
+            .position(|symbols| symbols.concat() == "copy")
+            .unwrap() as u16
+            + bar.from;
+        assert!(
+            press.x < word && press.right() > word + 4 && press.width == 4 + 2 * (word - press.x),
+            "around its word, at {word}: {press:?} in {}",
+            bar.row
+        );
+        let opens = bar
+            .targets
+            .iter()
+            .position(|(rect, hit)| {
+                matches!(hit, WorkspaceHit::ToggleDrawer(_)) && rect.x < press.x
+            })
+            .expect("the item opens its drawer");
+        assert!(at < opens, "the button is asked first");
+    }
+}
+
+/// An item ending in a wide letter keeps both its cells, and one taller
+/// than the bar shows its first line alone.
+#[test]
+fn an_item_is_drawn_whole_within_its_own_columns() {
+    let mut model = hosting_a_bar(uze_contract::BarAlign::Right);
+    let drawer = slot_of(&model, "panel");
+    let own = |bar: &BarAt| {
+        bar.answers
+            .iter()
+            .find(|(_, hit)| *hit == WorkspaceHit::ToggleDrawer(drawer))
+            .map(|(rect, _)| *rect)
+            .expect("the item stands")
+    };
+    answers(&mut model, "notes", "in 日");
+    let bar = bar_at(&mut model, 120);
+    let rect = own(&bar);
+    assert_eq!(rect.width, 5, "{}", bar.row);
+    assert_eq!(bar.shown[usize::from(rect.right() - 2 - bar.from)], "日");
+
+    draws(&mut model, "notes", "two lines");
+    let bar = bar_at(&mut model, 120);
+    let rect = own(&bar);
+    assert_eq!(rect.width, 5, "{}", bar.row);
+    assert_eq!(bar.shown[usize::from(rect.right() - bar.from)], " ");
+    assert!(
+        bar.row.contains("above") && !bar.row.contains("below"),
+        "{}",
+        bar.row
+    );
+    assert!(
+        !bar.targets.iter().any(|(_, hit)| matches!(
+            hit,
+            WorkspaceHit::Extension(ExtensionHit {
+                hit: ViewHit::DragContentScrollbar,
+                ..
+            })
+        )),
+        "the bar has no place for a scrollbar"
+    );
+}
+
+/// An item that opens nothing is nobody's way in: it takes room no surface
+/// needs, and none while one is left out.
+#[test]
+fn an_item_that_opens_nothing_costs_no_surface_its_way_in() {
+    let world = |plain: Option<&str>| {
+        let mut hosted = vec![compiled(
+            "views",
+            (0..4)
+                .map(|at| surface(&format!("board-{at}"), uze_contract::Slot::View))
+                .collect(),
+        )];
+        if plain.is_some() {
+            hosted.push(compiled(
+                "plain",
+                vec![surface("figure", uze_contract::Slot::Bar)],
+            ));
+        }
+        let mut model = hosting(hosted);
+        model.focus = true;
+        if let Some(said) = plain {
+            answers(&mut model, "plain", said);
+        }
+        model
+    };
+    let mut without = world(None);
+    for said in ["#", "#12 of a longer line"] {
+        let mut with = world(Some(said));
+        let mut stood = false;
+        for width in 10..=120 {
+            let bar = bar_at(&mut with, width);
+            let alone = bar_at(&mut without, width).reached().len();
+            assert_eq!(bar.reached().len(), alone, "{width} wide: {}", bar.row);
+            let stands = bar.row.contains('#');
+            assert!(
+                !stands || alone == 4,
+                "not while a surface is left out, {width} wide: {}",
+                bar.row
+            );
+            stood |= stands;
+        }
+        assert!(stood, "drawn where there is room");
+    }
+
+    // Kept ahead of a surface's own item, it still gives way to it.
+    let beside = |plain: bool| {
+        let mut opening = surface("today", uze_contract::Slot::Bar);
+        opening.bar = Some(uze_contract::BarDecl {
+            align: uze_contract::BarAlign::Left,
+            opens: Some("panel".to_owned()),
+        });
+        let mut hosted = vec![compiled(
+            "notes",
+            vec![surface("panel", uze_contract::Slot::Drawer), opening],
+        )];
+        if plain {
+            let mut figure = surface("figure", uze_contract::Slot::Bar);
+            figure.bar = Some(uze_contract::BarDecl {
+                align: uze_contract::BarAlign::Right,
+                opens: None,
+            });
+            hosted.push(compiled("plain", vec![figure]));
+        }
+        let mut model = hosting(hosted);
+        model.focus = true;
+        answers(&mut model, "notes", "6h12");
+        if plain {
+            answers(&mut model, "plain", "#12 of a longer line");
+        }
+        model
+    };
+    let (mut with, mut without) = (beside(true), beside(false));
+    for width in 10..=80 {
+        let bar = bar_at(&mut with, width);
+        let alone = bar_at(&mut without, width);
+        assert_eq!(bar.reached(), alone.reached(), "{width} wide: {}", bar.row);
     }
 }
 

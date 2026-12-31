@@ -484,8 +484,11 @@ on "cancel" must not save first.
   items into doors, then cuts the doors from the last one to four columns
   of name, and only then leaves surfaces out, one at a time from the end. A bundled
   drawer has no door; its item opens it. Items
-  stand three columns apart, counted from what each draws, never from the
-  room it asked for (its inset doubled the air).
+  stand three columns apart, counted from the columns each keeps, without
+  its inset (which doubled the air). An item keeps the columns its content
+  is measured at, never what it shows this moment: the pointer resting on
+  it and a time growing a digit move nothing on the bar, no item, door or
+  target.
 - The workspace has two layouts, and no form between them: the sidebar,
   and the focused layout, which keeps to the agent. The sidebar's header
   ends in `«`, which enters the focused layout; there the top strip begins

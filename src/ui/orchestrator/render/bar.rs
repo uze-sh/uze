@@ -186,10 +186,10 @@ fn render_notice(
     rect
 }
 
-/// An extension's item as it is drawn, off the bar: its cells, from the
-/// first it draws to the last, with what answers in them. What it takes of
-/// the bar is what it draws, never the room it asked for, whose inset and
-/// whose fields that can still grow would count as air.
+/// An extension's item as it is drawn, off the bar, with what answers in
+/// it. Its width is what its tree reserves, never what it shows now, so
+/// neither the pointer nor the clock moves anything: a line sliding, a row
+/// lit to its edges or a time growing a digit stays inside its own columns.
 struct BarItem {
     target: Option<WorkspaceHit>,
     right: bool,
@@ -443,7 +443,10 @@ fn drawn_items(frame: &mut ratatui::Frame<'_>, row: Rect, model: &WorkspaceModel
 }
 
 /// `slot`'s item drawn from `at` on a row of `ground` cells instead of the
-/// frame, cut to what it drew; `None` when that is nothing.
+/// frame; `None` when it shows nothing.
+///
+/// Whether it shows and what answers in it are read from the item at rest;
+/// under the pointer only its cells differ.
 fn draw_item(
     frame: &mut ratatui::Frame<'_>,
     at: (u16, u16),
@@ -458,50 +461,51 @@ fn draw_item(
     let width = crate::ui::extension_view::tree::tree_width(root)
         .saturating_add(PROSE_INSET * 2)
         .clamp(1, ITEM_MAX);
-    let rect = Rect::new(at.0, at.1, width, 1);
-    // A tree taller than the row draws its scrollbar right past it, where
-    // the bar has no place for one.
-    let mut row = Buffer::filled(
-        Rect {
-            width: width + widget::Scrollbar::width(),
-            ..rect
-        },
-        ground.clone(),
-    );
-    std::mem::swap(frame.buffer_mut(), &mut row);
-    let mut hits = Vec::new();
     // One line: a text is cut where the item ends, never wrapped.
-    let animates = render_docked_slot(frame, rect, model, slot.id, &folded(view), &mut hits);
-    std::mem::swap(frame.buffer_mut(), &mut row);
-
-    let cells = &row.content[..usize::from(width)];
-    let first = cells.iter().position(|cell| shows(cell, ground))?;
-    let last = cells.iter().rposition(|cell| shows(cell, ground))?;
-    // A wide glyph reaches past the cell it is written in.
-    let end = (last + usize::from(width_of(cells[last].symbol())).max(1)).min(cells.len());
-    let drawn = Rect::new(at.0 + first as u16, at.1, (end - first) as u16, 1);
+    let view = folded(view);
+    let rect = Rect::new(at.0, at.1, width, 1);
+    let mut draw = |pointed| {
+        let mut row = Buffer::filled(rect, ground.clone());
+        let mut hits = Vec::new();
+        std::mem::swap(frame.buffer_mut(), &mut row);
+        let animates =
+            render_docked_slot_as(frame, rect, model, (slot.id, &view), pointed, &mut hits);
+        std::mem::swap(frame.buffer_mut(), &mut row);
+        (row.content, hits, animates)
+    };
+    let (mut cells, hits, mut animates) = draw(None);
+    if !cells.iter().any(|cell| shows(cell, ground)) {
+        return None;
+    }
+    if let Some(pointed) = pointed_in(model, slot.id) {
+        let (lit, _, slides) = draw(Some(pointed));
+        cells = lit;
+        animates |= slides;
+    }
+    // The host's inset is drawn around a tree wide enough to have one.
+    let inset = match width > PROSE_INSET * 2 {
+        true => PROSE_INSET,
+        false => 0,
+    };
+    let own = Rect::new(at.0 + inset, at.1, width - inset * 2, 1);
     Some(BarItem {
         target: model.bar_target(slot),
         right: matches!(slot.surface.slot, SurfaceSlot::Bar { right: true }),
-        cells: cells[first..end].to_vec(),
+        cells: cells[usize::from(inset)..usize::from(width - inset)].to_vec(),
         hits: hits
             .into_iter()
-            .map(|(hit, answers)| (hit.intersection(drawn), answers))
+            .map(|(hit, answers)| (hit.intersection(own), answers))
             .filter(|(hit, _)| !hit.is_empty())
-            .map(|(hit, answers)| (Rect::new(hit.x - drawn.x, 0, hit.width, 1), answers))
+            .map(|(hit, answers)| (Rect::new(hit.x - own.x, 0, hit.width, 1), answers))
             .collect(),
         animates,
     })
 }
 
-/// Whether `cell` shows anything on a row of `ground`: a glyph, a ground of
-/// its own, or a mark a blank wears too.
+/// Whether `cell` shows anything on a row of `ground`: a glyph, or a ground
+/// of its own.
 fn shows(cell: &Cell, ground: &Cell) -> bool {
-    cell.symbol().trim() != ""
-        || cell.bg != ground.bg
-        || cell
-            .modifier
-            .intersects(Modifier::REVERSED | Modifier::UNDERLINED)
+    !cell.symbol().trim().is_empty() || cell.bg != ground.bg
 }
 
 /// The faint dot between two items, in the middle of the air `from..to`
