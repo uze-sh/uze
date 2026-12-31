@@ -54,6 +54,9 @@
 
 ## 7. Measured against the vendors
 
+- [ ] 7.0 Stand-in servers in the testkit, so every flow is proven with nobody signing in: an authorization server (metadata, registration, authorization, token with rotation, revocation) and MCP servers shaped like the market's, namely OAuth on the server's own host with registration (GitLab), OAuth on another host (Atlassian), a pasted bearer token, a declared client id, a JSON answer and an event-stream answer, a forgotten session, and the refusals (metadata naming another resource, a `401` in use, a refused refresh)
+- [ ] 7.0a A journey that drives the whole sign-in against the stand-ins: the confirmation, the browser's part played by the test, the redirect, a tool called, a renewal, sign-out
+
 - [ ] 7.1 Sign in to GitLab's server with OAuth and with a fine-grained token, and call one tool, on Linux, WSL2, macOS and Windows
 - [ ] 7.2 Sign in to Atlassian's server with OAuth and call one tool
 - [ ] 7.3 Measure the loopback redirect from a Windows browser into WSL2, and write down what the operator does when it fails
