@@ -14,5 +14,5 @@ pub(crate) mod hooks;
 pub(crate) mod rules;
 mod shared;
 
-pub use shared::mcp::stdio_server_launch;
+pub use shared::mcp::{ExtensionServer, extension_server};
 pub use shared::process::forget_vendor_answers;

@@ -186,39 +186,23 @@ pub fn granted_host(url: &str, grants: &Grants) -> Result<String, ReachError> {
 /// host read at consent differ from the one reached: credentials, a port
 /// other than 443, a character the transport reads specially.
 pub fn host_of(url: &str) -> Result<String, ReachError> {
-    let Some(rest) = url.strip_prefix("https://") else {
-        return Err(refused(format!("`{url}` is not an `https://` URL")));
-    };
-    if url.len() > 8192 {
-        return Err(refused("the URL is longer than 8 KiB".to_owned()));
-    }
-    if url.chars().any(|ch| {
-        ch.is_control() || ch.is_whitespace() || matches!(ch, '\\' | '{' | '}' | '[' | ']')
-    }) {
-        return Err(refused(format!(
-            "`{url}` holds a character a URL is not written with; escape it"
-        )));
-    }
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    if authority.contains('@') {
-        return Err(refused(
-            "a URL does not carry credentials; name a `secret`".to_owned(),
-        ));
-    }
-    let host = match authority.rsplit_once(':') {
-        Some((host, "443")) => host,
-        Some(_) => {
-            return Err(refused(format!(
-                "`{authority}` names a port; `fetch` reaches a host on 443 only"
-            )));
-        }
-        None => authority,
-    };
-    let host = host.to_ascii_lowercase();
-    if !uze_contract::is_host_name(&host) {
-        return Err(refused(format!("`{host}` is not a host name")));
-    }
-    Ok(host)
+    use uze_contract::UrlFault;
+    uze_contract::https_host(url).map_err(|fault| {
+        refused(match fault {
+            UrlFault::NotHttps => format!("`{url}` is not an `https://` URL"),
+            UrlFault::TooLong => "the URL is longer than 8 KiB".to_owned(),
+            UrlFault::Character => {
+                format!("`{url}` holds a character a URL is not written with; escape it")
+            }
+            UrlFault::UserInformation => {
+                "a URL does not carry credentials; name a `secret`".to_owned()
+            }
+            UrlFault::Port(authority) => {
+                format!("`{authority}` names a port; `fetch` reaches a host on 443 only")
+            }
+            UrlFault::Host(host) => format!("`{host}` is not a host name"),
+        })
+    })
 }
 
 /// `headers` as `(name, value)` pairs: a map of strings, each one line,

@@ -4,6 +4,8 @@
 //! A server is the one a harness is handed: the stdio launch the plugin's
 //! `mcp.json` declares, read by `uze-integrations` as delivery reads it,
 //! started with the operator's environment, unconfined, in the checkout.
+//! An entry that names a `url` is read as a remote server and not called
+//! yet (`extension-mcp-remote`).
 //! It starts on the first call and stays for the next, its calls one at a
 //! time; it is ended once idle for [`IDLE`], when a call times out or the
 //! server stops answering, and when the runner holding it goes. A server
@@ -177,11 +179,18 @@ fn launch_of(call: &Call<'_>, server: &str) -> Result<McpLaunch, String> {
     let package = store
         .package(&id)
         .map_err(|_| format!("{plugin}@{marketplace} is not installed"))?;
+    let (command, args) = match uze_integrations::extension_server(&package, server)? {
+        uze_integrations::ExtensionServer::Stdio { command, args } => (command, args),
+        uze_integrations::ExtensionServer::Remote { host, .. } => {
+            return Err(format!(
+                "`{server}` is a remote server on `{host}`; remote servers are not reachable yet"
+            ));
+        }
+    };
     // `${PLUGIN_ROOT}` names the delivered copy, which a plugin no harness
     // was handed yet has not got.
     uze_core::delivered_root::materialize(call.home, &package)
         .map_err(|error| error.to_string())?;
-    let (command, args) = uze_integrations::stdio_server_launch(&package, server)?;
     Ok(McpLaunch {
         command,
         args,
@@ -361,6 +370,75 @@ done
             .call(&call, "jira", "search", &serde_json::json!({}))
             .unwrap_err();
         assert!(absent.0.contains("no MCP server `jira`"), "{absent:?}");
+    }
+
+    #[test]
+    fn a_remote_server_is_read_and_not_reachable_yet() {
+        let root = uze_testkit::temp::scratch("mcp-remote-entry");
+        let home = UzeHome::at(root.join("home"));
+        let source = root.join("forge");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("plugin.json"), r#"{"name":"forge"}"#).unwrap();
+        std::fs::write(
+            source.join("mcp.json"),
+            r#"{"mcpServers":{
+                "gitlab":{"type":"http","url":"https://gitlab.com/api/v4/mcp"},
+                "plain":{"type":"http","url":"http://tracker.internal/mcp"}
+            }}"#,
+        )
+        .unwrap();
+        let package = UzeStore::new(home.clone())
+            .ingest(
+                &uze_core::acquisition::acquire(&uze_core::PackageSource::local(source)).unwrap(),
+                "local",
+                None,
+            )
+            .unwrap();
+        let identity = Identity {
+            marketplace: "local".into(),
+            plugin: "forge".into(),
+            id: "requests".into(),
+        };
+        let manifest = Manifest {
+            protocol: 1,
+            id: "requests".into(),
+            name: "Requests".into(),
+            description: String::new(),
+            surfaces: Vec::new(),
+            wants: Vec::new(),
+            sources: Vec::new(),
+            actions: Vec::new(),
+            exec: Vec::new(),
+            preferences: Vec::new(),
+            sprites: Vec::new(),
+            icons: Vec::new(),
+            mcp: Vec::new(),
+        };
+        let call = Call {
+            home: &home,
+            identity: &identity,
+            manifest: &manifest,
+            checkout: &root,
+        };
+        let sessions = Arc::new(McpSessions::default());
+        let refused = |server: &str| {
+            sessions
+                .call(&call, server, "list", &serde_json::json!({}))
+                .unwrap_err()
+                .0
+        };
+
+        let remote = refused("gitlab");
+        assert!(
+            remote.contains("`gitlab.com`") && remote.contains("not reachable yet"),
+            "{remote}"
+        );
+        assert!(refused("plain").contains("over `https` only"));
+        assert!(
+            !home.delivered_package_dir(&package.id).exists(),
+            "a remote server needs no copy of its plugin"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The launcher's copy of a plugin with an MCP server stays; the
