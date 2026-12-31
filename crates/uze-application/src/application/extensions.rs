@@ -28,6 +28,7 @@ mod report;
 mod runner;
 mod runs;
 mod summary;
+mod warrant;
 mod watch;
 
 pub use checked::{CheckedExtension, Overlay};
