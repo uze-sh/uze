@@ -519,6 +519,88 @@ fn a_row_under_the_pointer_takes_the_hover_ground() {
     assert_ne!(drawn.bg(3, 0), theme::color(Token::SurfaceHover));
 }
 
+/// Two rows of a list, each two rows tall with a button on its first.
+fn rows_with_buttons() -> Node {
+    let button = |id| {
+        node(
+            id,
+            NodeKind::Button {
+                label: "go".to_owned(),
+                primary: false,
+            },
+        )
+    };
+    let tall = |id: usize, said: &str| {
+        stack(
+            id,
+            0,
+            vec![
+                row(
+                    id + 1,
+                    1,
+                    Align::Start,
+                    vec![growing(words(id + 2, said, Role::Default)), button(id + 3)],
+                ),
+                words(id + 4, "under it", Role::Default),
+            ],
+        )
+    };
+    holding(
+        node(
+            99,
+            NodeKind::List {
+                selected: None,
+                empty: None,
+            },
+        ),
+        vec![tall(10, "alpha"), tall(20, "beta")],
+    )
+}
+
+/// The button in the second of [`rows_with_buttons`], under the pointer.
+const ON_THE_BUTTON: ViewHit = ViewHit::Node {
+    node: 23,
+    act: NodeAct::Press,
+};
+
+#[test]
+fn a_row_is_hovered_whole_while_the_pointer_is_on_what_it_holds() {
+    let held = TreeFrame {
+        hovered: Some(ON_THE_BUTTON),
+        ..at(0)
+    };
+    let drawn = draw(&rows_with_buttons(), 20, 4, 0, held);
+    let hover = theme::color(Token::SurfaceHover);
+    let button = drawn.column_of(2, "go").expect("the button is drawn") - 2;
+    for y in 0..4 {
+        for x in 0..20 {
+            let on_the_button = y == 2 && (button..button + 6).contains(&x);
+            let lit = drawn.bg(x, y) == hover;
+            assert_eq!(lit, y >= 2 && !on_the_button, "({x}, {y})");
+        }
+    }
+}
+
+/// In a section the row's text lights, and the button under the pointer
+/// keeps the hover it drew itself: lifted with the row, its dark ink went
+/// toward its own fill.
+#[test]
+fn a_sections_row_lights_around_the_button_under_the_pointer() {
+    let held = TreeFrame {
+        fold: true,
+        hovered: Some(ON_THE_BUTTON),
+        ..at(0)
+    };
+    let drawn = draw(&rows_with_buttons(), 20, 4, 0, held);
+    let bright = theme::color(Token::TextBright);
+    assert_eq!(drawn.fg(2, 0), theme::color(Token::TextSecondary));
+    assert_eq!(drawn.fg(2, 2), bright, "beside the button");
+    assert_eq!(drawn.fg(2, 3), bright, "and under it");
+    let label = drawn.column_of(2, "go").expect("the button is drawn");
+    assert_eq!(drawn.bg(label, 2), theme::color(Token::TextSecondary));
+    assert_eq!(drawn.fg(label, 2), theme::color(Token::SurfaceBackground));
+}
+
 #[test]
 fn an_empty_list_or_table_says_so_quietly() {
     in_both(|theme| {

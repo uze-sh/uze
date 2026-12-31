@@ -1049,6 +1049,11 @@ fn table_row_height(row: &Node, widths: &[u16]) -> usize {
 /// What a withheld surface offers: the way to where it is answered.
 const REVIEW: &str = "review";
 
+/// Whether the node `id` is `node` or stands anywhere in it.
+fn holds(node: &Node, id: usize) -> bool {
+    node.id == id || node.children.iter().any(|child| holds(child, id))
+}
+
 fn list_inner(width: u16) -> u16 {
     match width > TRAILING_PAD * 2 {
         true => width - TRAILING_PAD * 2,
@@ -1398,6 +1403,12 @@ impl Painter<'_, '_> {
 
     fn hovered(&self, hit: ViewHit) -> bool {
         self.held.hovered == Some(hit)
+    }
+
+    /// Whether the pointer is on something `node` holds that answers it,
+    /// such as a button in a list's row: the row is still the one pointed at.
+    fn pointed_inside(&self, node: &Node) -> bool {
+        matches!(self.held.hovered, Some(ViewHit::Node { node: id, .. }) if holds(node, id))
     }
 
     /// Ends a fold at row `y`, `left` nodes short.
@@ -2212,7 +2223,8 @@ impl Painter<'_, '_> {
                 node: node.id,
                 act: NodeAct::Row(index),
             };
-            let state = RowState::of(selected == Some(index), self.hovered(hit));
+            let pointed = self.hovered(hit) || self.pointed_inside(child);
+            let state = RowState::of(selected == Some(index), pointed);
             // A section's rows read as the sidebar's own: no ground, the
             // text held back at rest and lit in its own hues under the
             // pointer or once chosen. A ground there read as a block laid
@@ -2224,19 +2236,53 @@ impl Painter<'_, '_> {
             {
                 widget::fill(self.frame, rect, ground);
             }
+            let first_hit = self.hits.len();
             if !self.node(child, x.saturating_add(inset), inner, at) {
                 return false;
             }
             if in_section && let Some(rect) = self.visible(at, rows, x, width) {
                 match state {
                     RowState::Resting => widget::hold_back(self.frame, rect),
-                    _ => widget::lift(self.frame, rect),
+                    _ => self.lift_row(rect, first_hit),
                 }
             }
             self.hit(at, rows, x, width, hit);
             at += rows;
         }
         true
+    }
+
+    /// Lifts a section's row but for the control under the pointer in it,
+    /// among the hits from `first_hit`: that one drew its own hover, and a
+    /// filled button's dark ink lifted toward its fill could not be read.
+    fn lift_row(&mut self, row: Rect, first_hit: usize) {
+        let control = self.hits[first_hit..]
+            .iter()
+            .find(|(_, hit)| self.hovered(*hit))
+            .map(|(rect, _)| rect.intersection(row))
+            .filter(|within| !within.is_empty());
+        let Some(control) = control else {
+            widget::lift(self.frame, row);
+            return;
+        };
+        let (above, beside, below) = (
+            control.y - row.y,
+            control.height,
+            row.bottom() - control.bottom(),
+        );
+        for part in [
+            Rect::new(row.x, row.y, row.width, above),
+            Rect::new(row.x, control.y, control.x - row.x, beside),
+            Rect::new(
+                control.right(),
+                control.y,
+                row.right() - control.right(),
+                beside,
+            ),
+            Rect::new(row.x, control.bottom(), row.width, below),
+        ] {
+            widget::lift(self.frame, part);
+        }
     }
 
     /// Headings over a blank row, then the rows, every cell in the column
