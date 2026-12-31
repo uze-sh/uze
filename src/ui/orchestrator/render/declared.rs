@@ -100,7 +100,7 @@ pub(super) fn render_declared_drawer(
         area,
         super::facing(place.side),
         gap,
-        model.dragging_dock,
+        model.dragging_dock || model.drawer_focused(),
         note,
     );
     let close_rect = render_close_mark(frame, inner, model, WorkspaceHit::CloseDrawer);
@@ -129,6 +129,7 @@ pub(super) fn render_declared_drawer(
         crate::ui::extension_view::render_docked(frame, &view, content, hovered, &mut view_hits)
     });
     model.dock_bar.set(docked.bar);
+    model.tell_rows(slot.id, measured_rows(docked.bar, docked.chosen_hidden));
     let animates = docked.animates;
     let errors = model.remembered.declared.errors_of(&slot.owner);
     if !errors.is_empty() {
@@ -306,6 +307,10 @@ pub(super) fn render_overlay(
         )
     });
     model.overlay_area.set(drawn.content_area);
+    model.tell_rows(
+        slot.id,
+        measured_rows(drawn.content_bar, drawn.chosen_hidden),
+    );
     let tag = slot.id;
     let mut targets: Vec<(Rect, WorkspaceHit)> = vec![(close_rect, WorkspaceHit::CloseOverlay)];
     targets.extend(view_hits.into_iter().map(|(rect, hit)| {

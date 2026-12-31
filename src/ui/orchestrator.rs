@@ -2108,10 +2108,10 @@ struct WorkspaceModel {
     /// The docked drawer's scrollbar on the last frame, and the first row
     /// it showed: what a press or a drag on its track is measured against.
     dock_bar: std::cell::Cell<Option<(crate::ui::widget::Scrollbar, usize)>>,
-    /// Whether the docked drawer has the navigation keys: a click in it
-    /// lends them, a click anywhere else gives them back. Every other key
-    /// stays the pane's.
-    dock_focused: bool,
+    /// Where the operator stood when their last gesture was in the docked
+    /// drawer, which has the navigation keys while they stand there still.
+    /// Written by [`session::Attach::settle_drawer_keys`] alone.
+    dock_lent: Option<declared::DrawerStand>,
     /// Whether the last gesture still waiting for its extension's answer
     /// was made in the drawer rather than the pane's view: where the
     /// answer is said, when one extension has both open.

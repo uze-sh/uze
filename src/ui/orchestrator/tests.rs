@@ -28,6 +28,8 @@ mod declared;
 #[cfg(test)]
 mod declared_actions;
 mod declared_events;
+#[cfg(test)]
+mod declared_gestures;
 mod declared_media;
 #[cfg(test)]
 mod declared_motion;

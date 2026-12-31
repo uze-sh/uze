@@ -15,13 +15,14 @@
 mod digits;
 mod display;
 
+use std::ops::Range;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ratatui::widgets::{Block, BorderType, Borders};
 use uze_contract::catalog::Size as Length;
 use uze_extensions::view::{
     Align, Border, BorderStyle, BoxLayout, CellGlyph, CellRegion, Ground, Justify, Node, NodeAct,
-    NodeKind, Picture, Segment, Tab, sprite_frame, sprite_moves,
+    NodeKind, Picture, Segment, Sight, Tab, sprite_frame, sprite_moves,
 };
 
 use super::*;
@@ -148,7 +149,10 @@ pub(crate) struct TreeDrawn {
     /// Whether anything on it moves with the clock, which is what keeps
     /// the host's clock turning for the next frame.
     pub(crate) animates: bool,
-    pub(crate) bar: Option<Scrollbar>,
+    /// Its scrollbar and the first row it showed, when it scrolls.
+    pub(crate) bar: Option<(Scrollbar, usize)>,
+    /// Whether the chosen row looked for is not on screen.
+    pub(crate) chosen_hidden: bool,
     /// Whether the tree's last row is on screen.
     pub(crate) at_end: bool,
 }
@@ -160,6 +164,20 @@ pub(super) fn render_tree(
     area: Rect,
     scroll: usize,
     root: &Node,
+    held: TreeFrame,
+    hits: &mut Vec<(Rect, ViewHit)>,
+) -> TreeDrawn {
+    render_tree_seeking(frame, area, scroll, root, None, held, hits)
+}
+
+/// [`render_tree`], saying whether the chosen row of the list `sought`
+/// came out on screen.
+fn render_tree_seeking(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    scroll: usize,
+    root: &Node,
+    sought: Option<usize>,
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
@@ -181,6 +199,7 @@ pub(super) fn render_tree(
         held,
         hits,
         folded: None,
+        sought: sought.map(|list| Sought { list, row: None }),
         gauge_labels: None,
         form_labels: None,
         ink: None,
@@ -192,6 +211,12 @@ pub(super) fn render_tree(
         painter.more(at.min(scroll + rows), more);
     }
     let sliding = painter.sliding;
+    // A list below the window is not even reached, so its row is not found.
+    let chosen_hidden = painter.sought.is_some_and(|sought| {
+        sought
+            .row
+            .is_none_or(|row| nearest_showing(&row, scroll, room) != scroll)
+    });
     // A cut line's target only reads the pointer: behind every target that
     // answers a press, so a row whose text is cut is still what a click on
     // that text chooses.
@@ -207,8 +232,43 @@ pub(super) fn render_tree(
     TreeDrawn {
         animates: tree_animates(root) || sliding,
         bar: None,
+        chosen_hidden,
         at_end: !overflows,
     }
+}
+
+/// The rows the chosen row of the list `list` takes, counted from the first
+/// of `root` drawn in `area`. Read from a drawing with no column to draw
+/// in, so where a row stands is said in one place.
+fn chosen_row(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    root: &Node,
+    list: usize,
+    held: TreeFrame,
+) -> Option<Range<usize>> {
+    let mut painter = Painter {
+        frame,
+        area: Rect { width: 0, ..area },
+        scroll: 0,
+        rows: height(root, area.width),
+        held,
+        hits: &mut Vec::new(),
+        folded: None,
+        sought: Some(Sought { list, row: None }),
+        gauge_labels: None,
+        form_labels: None,
+        ink: None,
+        sliding: false,
+    };
+    painter.node(root, area.x, area.width, 0);
+    painter.sought?.row
+}
+
+/// The first row nearest `scroll` that shows all of `row` in `room` rows, or
+/// its top when it is taller than that.
+fn nearest_showing(row: &Range<usize>, scroll: usize, room: usize) -> usize {
+    scroll.max(row.end.saturating_sub(room)).min(row.start)
 }
 
 /// A tree as a view's content: its heading over it, the way a view's lines
@@ -217,12 +277,12 @@ pub(super) fn render_tree(
 pub(super) fn render_tree_content(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    tree: (&str, usize, &Node),
+    tree: (&str, usize, Option<Sight>, &Node),
     modes: &[Mode],
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
-    let (heading, scroll, root) = tree;
+    let (heading, scroll, sight, root) = tree;
     let mut body = area;
     if !heading.is_empty() || !modes.is_empty() {
         frame.render_widget(
@@ -260,8 +320,14 @@ pub(super) fn render_tree_content(
         body.height.saturating_sub(padding.saturating_mul(2)),
     );
     let total = height(root, content.width);
-    let scroll = scroll.min(total.saturating_sub(usize::from(content.height)));
-    let mut drawn = render_tree(frame, content, scroll, root, held, hits);
+    let room = usize::from(content.height);
+    let scroll = scroll.min(total.saturating_sub(room));
+    let scroll = sight
+        .filter(|sight| sight.bring)
+        .and_then(|sight| chosen_row(frame, content, root, sight.list, held))
+        .map_or(scroll, |row| nearest_showing(&row, scroll, room));
+    let list = sight.map(|sight| sight.list);
+    let mut drawn = render_tree_seeking(frame, content, scroll, root, list, held, hits);
     let bar = Scrollbar::measure(
         Rect::new(body.right(), body.y, Scrollbar::width(), body.height),
         usize::from(content.height),
@@ -1049,6 +1115,11 @@ fn table_row_height(row: &Node, widths: &[u16]) -> usize {
 /// What a withheld surface offers: the way to where it is answered.
 const REVIEW: &str = "review";
 
+/// Whether the node `id` is `node` or stands anywhere in it.
+fn holds(node: &Node, id: usize) -> bool {
+    node.id == id || node.children.iter().any(|child| holds(child, id))
+}
+
 fn list_inner(width: u16) -> u16 {
     match width > TRAILING_PAD * 2 {
         true => width - TRAILING_PAD * 2,
@@ -1272,6 +1343,8 @@ struct Painter<'p, 'f> {
     hits: &'p mut Vec<(Rect, ViewHit)>,
     /// Where a folded tree stopped and how many nodes it left out there.
     folded: Option<(usize, usize)>,
+    /// The chosen row being looked for, while that is what is drawn for.
+    sought: Option<Sought>,
     /// The label column the gauges of the stack being drawn share, so
     /// their bars start together.
     gauge_labels: Option<u16>,
@@ -1283,6 +1356,13 @@ struct Painter<'p, 'f> {
     ink: Option<Color>,
     /// Whether a cut line slid under the pointer: the clock turns for it.
     sliding: bool,
+}
+
+/// The list, by node id, whose chosen row is looked for, and the rows it
+/// was found to take.
+struct Sought {
+    list: usize,
+    row: Option<Range<usize>>,
 }
 
 impl Painter<'_, '_> {
@@ -1331,7 +1411,7 @@ impl Painter<'_, '_> {
     fn columns(&self, x: u16, width: u16) -> Option<(u16, u16)> {
         let start = x.max(self.area.x);
         let end = x.saturating_add(width).min(self.area.right());
-        (end > start).then_some((start, end - start))
+        (end > start).then(|| (start, end - start))
     }
 
     fn fits(&self, y: usize, rows: usize) -> bool {
@@ -1398,6 +1478,12 @@ impl Painter<'_, '_> {
 
     fn hovered(&self, hit: ViewHit) -> bool {
         self.held.hovered == Some(hit)
+    }
+
+    /// Whether the pointer is on something `node` holds that answers it,
+    /// such as a button in a list's row: the row is still the one pointed at.
+    fn pointed_inside(&self, node: &Node) -> bool {
+        matches!(self.held.hovered, Some(ViewHit::Node { node: id, .. }) if holds(node, id))
     }
 
     /// Ends a fold at row `y`, `left` nodes short.
@@ -2212,7 +2298,14 @@ impl Painter<'_, '_> {
                 node: node.id,
                 act: NodeAct::Row(index),
             };
-            let state = RowState::of(selected == Some(index), self.hovered(hit));
+            let pointed = self.hovered(hit) || self.pointed_inside(child);
+            if let Some(sought) = &mut self.sought
+                && sought.list == node.id
+                && selected == Some(index)
+            {
+                sought.row = Some(at..at + rows);
+            }
+            let state = RowState::of(selected == Some(index), pointed);
             // A section's rows read as the sidebar's own: no ground, the
             // text held back at rest and lit in its own hues under the
             // pointer or once chosen. A ground there read as a block laid
@@ -2224,19 +2317,53 @@ impl Painter<'_, '_> {
             {
                 widget::fill(self.frame, rect, ground);
             }
+            let first_hit = self.hits.len();
             if !self.node(child, x.saturating_add(inset), inner, at) {
                 return false;
             }
             if in_section && let Some(rect) = self.visible(at, rows, x, width) {
                 match state {
                     RowState::Resting => widget::hold_back(self.frame, rect),
-                    _ => widget::lift(self.frame, rect),
+                    _ => self.lift_row(rect, first_hit),
                 }
             }
             self.hit(at, rows, x, width, hit);
             at += rows;
         }
         true
+    }
+
+    /// Lifts a section's row but for the control under the pointer in it,
+    /// among the hits from `first_hit`: that one drew its own hover, and a
+    /// filled button's dark ink lifted toward its fill could not be read.
+    fn lift_row(&mut self, row: Rect, first_hit: usize) {
+        let control = self.hits[first_hit..]
+            .iter()
+            .find(|(_, hit)| self.hovered(*hit))
+            .map(|(rect, _)| rect.intersection(row))
+            .filter(|within| !within.is_empty());
+        let Some(control) = control else {
+            widget::lift(self.frame, row);
+            return;
+        };
+        let (above, beside, below) = (
+            control.y - row.y,
+            control.height,
+            row.bottom() - control.bottom(),
+        );
+        for part in [
+            Rect::new(row.x, row.y, row.width, above),
+            Rect::new(row.x, control.y, control.x - row.x, beside),
+            Rect::new(
+                control.right(),
+                control.y,
+                row.right() - control.right(),
+                beside,
+            ),
+            Rect::new(row.x, control.bottom(), row.width, below),
+        ] {
+            widget::lift(self.frame, part);
+        }
     }
 
     /// Headings over a blank row, then the rows, every cell in the column

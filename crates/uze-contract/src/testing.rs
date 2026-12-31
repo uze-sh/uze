@@ -107,6 +107,8 @@ pub enum StepKind {
     Press(String),
     /// A press of the button drawn with this label.
     PressButton(String),
+    /// So many notches of the wheel over the surface, a row each.
+    Scroll { down: bool, notches: u16 },
     /// The cells drawn match the snapshot of this name.
     Snapshot(String),
 }
@@ -149,6 +151,10 @@ pub const STEPS: &[(&str, &str)] = &[
     ),
     ("press", "Press a chord, as the keymap spells it."),
     ("press-button", "Press the button drawn with this label."),
+    (
+        "scroll",
+        "Turn the wheel over the surface, `\"down\"` or `\"up\"`: a row, or as many as it says.",
+    ),
     (
         "snapshot",
         "Compare the cells drawn with the snapshot of this name.",

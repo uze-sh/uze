@@ -13,7 +13,7 @@ fn launched_agent() -> super::WorkspaceModel {
     model
 }
 
-fn prompt(text: &str) -> AgentRequest {
+pub(super) fn prompt(text: &str) -> AgentRequest {
     AgentRequest {
         what: AgentAsk::Prompt {
             text: text.to_owned(),

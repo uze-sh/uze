@@ -2,7 +2,7 @@
 //! naming it or by its entry in the action index, under the host's
 //! attribution strip.
 //!
-//! It is modal while it stands: every key and click is its, a click
+//! It is modal while it stands: every key, click and notch is its, a click
 //! outside it or Esc puts it away, and whatever had the keys before it has
 //! them again, since nothing behind it moved while it was up.
 
@@ -93,6 +93,18 @@ impl WorkspaceModel {
             .map(|(surface, engine)| engine.command(&surface, command, space))
             .unwrap_or(Outcome::Stay);
         self.follow_overlay(outcome);
+    }
+
+    /// Scrolls the overlay's content a step.
+    pub(in crate::ui::orchestrator) fn scroll_overlay(&mut self, direction: ScrollDirection) {
+        let Some(id) = self.open_overlay else {
+            return;
+        };
+        let space = self.overlay_space();
+        if let Some((surface, engine)) = self.remembered.declared.slot_engine_mut(id) {
+            engine.scroll(&surface, ScrollTarget::Content, direction, space);
+        }
+        self.dirty = true;
     }
 
     /// What the overlay's engine answered, followed. Leaving for a view

@@ -594,6 +594,11 @@ impl CodeView {
         self.editing() || self.renaming.is_some() || self.typing_a_search()
     }
 
+    /// Whether a new name or a deletion waits on its dialog's answer.
+    pub(crate) fn asks(&self) -> bool {
+        self.renaming.is_some() || self.confirming_delete.is_some()
+    }
+
     /// Whether keys land in the search's field.
     fn typing_a_search(&self) -> bool {
         self.search.typing && self.navigator() == NavigatorMode::Search

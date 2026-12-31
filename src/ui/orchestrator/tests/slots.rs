@@ -67,6 +67,7 @@ impl Extension for Probe {
             content: Content::Tree {
                 heading: String::new(),
                 scroll: 0,
+                sight: None,
                 root,
             },
             footer: vec![Command::Close],
