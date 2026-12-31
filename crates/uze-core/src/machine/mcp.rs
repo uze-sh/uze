@@ -16,7 +16,7 @@ use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -242,6 +242,9 @@ pub struct McpEnd(Arc<Mutex<Ending>>);
 #[derive(Default)]
 struct Ending {
     asked: bool,
+    /// Where the session reads its lines from. Told too, since a process
+    /// that left the server's group may hold its standard output open.
+    lines: Option<Sender<Line>>,
     /// The server's processes, for as long as the server is unreaped.
     tree: Option<Tree>,
 }
@@ -253,15 +256,31 @@ impl McpEnd {
         if let Some(tree) = &ending.tree {
             tree.end();
         }
+        if let Some(lines) = &ending.lines {
+            let _ = lines.send(Line::Closed);
+        }
     }
 
-    /// Takes the processes just started, ending them if that was asked.
-    fn started(&self, tree: Tree) {
+    /// Whether [`Self::end`] was asked.
+    pub fn asked(&self) -> bool {
+        self.lock().asked
+    }
+
+    /// Whether both end the same server.
+    pub fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// Takes the processes just started and where their lines are read
+    /// from, ending both if that was asked.
+    fn started(&self, tree: Tree, lines: Sender<Line>) {
         let mut ending = self.lock();
         if ending.asked {
             tree.end();
+            let _ = lines.send(Line::Closed);
         }
         ending.tree = Some(tree);
+        ending.lines = Some(lines);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Ending> {
@@ -303,15 +322,17 @@ impl McpSession {
         let (mut child, tree) = spawn_tree(&mut command, Seat::NoTerminal).map_err(|error| {
             McpError::NotStarted(format!("{}: {error}", launch.command.display()))
         })?;
-        end.started(tree);
+        let (sender, lines) = mpsc::channel();
+        end.started(tree, sender.clone());
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
         let stderr = Arc::new(Mutex::new(VecDeque::new()));
         keep_tail(child.stderr.take().expect("piped"), Arc::clone(&stderr));
+        read_lines(stdout, sender.clone());
         let mut session = Self {
             wire: Wire {
-                writer: Box::new(stdin),
-                lines: read_lines(stdout),
+                writer: Box::new(Unblocked::over(stdin, sender.clone())),
+                lines,
                 next_id: 0,
             },
             child,
@@ -368,13 +389,52 @@ impl Drop for McpSession {
             uze_platform::process::wait_without_reaping(self.child.id());
             tree.end();
         }
+        ending.lines = None;
         let _ = self.child.wait();
     }
 }
 
-/// Reads `stdout` line by line on a thread of its own, each bounded.
-fn read_lines(stdout: impl Read + Send + 'static) -> Receiver<Line> {
-    let (sender, lines) = mpsc::channel();
+/// A server's standard input, written on a thread of its own: a server that
+/// stops reading holds that thread and never the call, whose wait for the
+/// answer is what its time bounds.
+struct Unblocked(Sender<Vec<u8>>);
+
+impl Unblocked {
+    /// Over `input`; `closed` is told when the server takes no more.
+    fn over(mut input: impl Write + Send + 'static, closed: Sender<Line>) -> Self {
+        let (sender, messages) = mpsc::channel::<Vec<u8>>();
+        thread::spawn(move || {
+            for message in messages {
+                if input
+                    .write_all(&message)
+                    .and_then(|()| input.flush())
+                    .is_err()
+                {
+                    let _ = closed.send(Line::Closed);
+                    return;
+                }
+            }
+        });
+        Self(sender)
+    }
+}
+
+impl Write for Unblocked {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .send(bytes.to_vec())
+            .map(|()| bytes.len())
+            .map_err(|_| std::io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Reads `stdout` line by line into `sender` on a thread of its own, each
+/// bounded.
+fn read_lines(stdout: impl Read + Send + 'static, sender: Sender<Line>) {
     thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
         loop {
@@ -395,7 +455,6 @@ fn read_lines(stdout: impl Read + Send + 'static) -> Receiver<Line> {
             }
         }
     });
-    lines
 }
 
 /// Keeps the last [`STDERR_KEPT`] bytes of `stderr`, read on a thread.
@@ -645,7 +704,8 @@ mod tests {
         let at_bound = format!("{}\n", "x".repeat(LINE_MAX - 1));
         let over = format!("{}\n", "y".repeat(LINE_MAX));
         let stream = format!("short\n{at_bound}{over}");
-        let lines = read_lines(std::io::Cursor::new(stream.into_bytes()));
+        let (sender, lines) = mpsc::channel();
+        read_lines(std::io::Cursor::new(stream.into_bytes()), sender);
         let next = || lines.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(next(), Line::Message(line) if line == "short\n"));
         assert!(matches!(next(), Line::Message(line) if line == at_bound));
@@ -727,5 +787,66 @@ mod tests {
             end,
         );
         assert!(matches!(started, Err(McpError::Closed(_))), "{started:?}");
+    }
+
+    /// A process of the server's that left its group keeps its output open
+    /// after it is ended; the call waiting on it is told all the same.
+    // `setsid` and the `sh` script are Linux's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ending_a_server_wakes_a_call_whose_output_a_stray_process_holds() {
+        let scratch = uze_testkit::temp::TempDir::new("mcp-stray");
+        let (stray, asked) = (scratch.join("stray"), scratch.join("asked"));
+        let script = format!(
+            "setsid sh -c 'echo $$ > \"$0.new\"; mv \"$0.new\" \"$0\"; exec sleep 60' '{}' & \
+             read l; echo '{}'; read l; read l; echo > '{}'; wait",
+            stray.display(),
+            json!({ "jsonrpc": "2.0", "id": 1, "result": {} }),
+            asked.display(),
+        );
+        let launch = McpLaunch {
+            command: PathBuf::from("/bin/sh"),
+            args: vec!["-c".into(), script],
+            environment: vec![("PATH".into(), std::env::var_os("PATH").unwrap())],
+            cwd: std::env::temp_dir(),
+        };
+        let within = Duration::from_secs(20);
+        let end = McpEnd::default();
+        let mut session = McpSession::start(&launch, within, end.clone()).unwrap();
+        let calling = thread::spawn(move || session.call("t", json!({}), within));
+        while !(stray.exists() && asked.exists()) && !calling.is_finished() {
+            thread::yield_now();
+        }
+
+        end.end();
+        let answered = calling.join().unwrap();
+        let pid = std::fs::read_to_string(&stray).unwrap();
+        uze_platform::process::terminate(pid.trim().parse().unwrap());
+
+        assert!(matches!(answered, Err(McpError::Closed(_))), "{answered:?}");
+    }
+
+    /// More than a pipe holds, sent to a server that reads none of it.
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_stops_reading_holds_a_call_no_longer_than_its_time() {
+        let script = format!(
+            "read l; echo '{}'; read l; exec sleep 20",
+            json!({ "jsonrpc": "2.0", "id": 1, "result": {} }),
+        );
+        let launch = McpLaunch {
+            command: PathBuf::from("/bin/sh"),
+            args: vec!["-c".into(), script],
+            environment: vec![("PATH".into(), std::env::var_os("PATH").unwrap())],
+            cwd: std::env::temp_dir(),
+        };
+        let mut session =
+            McpSession::start(&launch, Duration::from_secs(10), McpEnd::default()).unwrap();
+        let within = Duration::from_millis(200);
+
+        let answered = session.call("t", json!({ "all": "x".repeat(4 << 20) }), within);
+
+        assert_eq!(answered, Err(McpError::TimedOut(within)));
     }
 }
