@@ -1470,12 +1470,14 @@ impl Extension for DeclaredExtension {
         self.stop_editing(surface);
     }
 
-    /// A band applies wherever the path it names is: its rows were taken
-    /// from the agent's pane, and nothing its source answers gives them
-    /// back.
+    /// A band applies wherever the paths it and its source name are, which
+    /// is known without asking the source: its rows are taken from the
+    /// agent's pane, and nothing the source answers gives them back.
     fn applies(&self, surface: &str) -> bool {
         match self.compiled.manifest.surface(surface) {
-            Some(decl) if decl.slot == uze_contract::Slot::Band => self.path_there(surface),
+            Some(decl) if decl.slot == uze_contract::Slot::Band => {
+                self.path_there(surface) && self.path_of_its_source_there(surface)
+            }
             _ => self.surface_applies(surface),
         }
     }

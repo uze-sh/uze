@@ -404,12 +404,24 @@ fn a_band_takes_its_rows_before_the_pane_is_sized_and_no_answer_resizes_it() {
         assert!(absent.is_some(), "{asked}: it does not apply");
         assert_eq!(layout(&model).pane, sized, "{asked}");
     }
+
+    // A path its source names is known missing before any answer, and no
+    // row is taken for it.
+    let model = hosting_a_band_for(Some(".planning"));
+    assert_eq!(layout(&model).pane, whole);
 }
 
 /// `notes` as the real engine runs it: a two-row band over a script.
 fn hosting_a_band_of_a_script() -> WorkspaceModel {
+    hosting_a_band_for(None)
+}
+
+/// [`hosting_a_band_of_a_script`], its source for the checkouts holding
+/// `path` alone.
+fn hosting_a_band_for(path: Option<&str>) -> WorkspaceModel {
     let mut band = compiled("notes", vec![surface("strip", uze_contract::Slot::Band)]);
     band.manifest.sources[0].kind = uze_contract::SourceKind::Script("strip.uze".to_owned());
+    band.manifest.sources[0].applies_when = path.map(str::to_owned);
     band.views.insert(
         "strip.kdl".to_owned(),
         uze_contract::CompiledView {

@@ -382,6 +382,25 @@ fn a_band_whose_source_does_not_apply_keeps_its_rows_and_draws_nothing() {
     }
 }
 
+/// A band is for the checkouts its source is for: where the path the
+/// source names is missing, or not looked for yet, it takes no rows.
+#[test]
+fn a_band_applies_only_where_the_path_its_source_names_is() {
+    let mut engine = marked(None, Some(".planning"));
+    engine.compiled.manifest.surfaces[1].slot = uze_contract::Slot::Band;
+    let host = Marked::with(&["/work/a/.planning"]);
+    engine.focus(Some(&checkout("/work/a")));
+    assert!(!engine.applies(SECTION), "unknown is not applying");
+    // The view of the same source, open on another checkout, does not
+    // answer for the band.
+    engine.open(VIEW, &checkout("/work/b"));
+    ask(&mut engine, &host);
+    assert!(engine.applies(SECTION));
+    engine.focus(Some(&checkout("/work/c")));
+    ask(&mut engine, &host);
+    assert!(!engine.applies(SECTION));
+}
+
 /// What the operator allows it changing asks again, wherever it stands.
 #[test]
 fn reconsidering_asks_again_where_it_was_absent() {

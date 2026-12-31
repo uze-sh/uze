@@ -133,12 +133,25 @@ impl DeclaredExtension {
         let Some(decl) = self.compiled.manifest.surface(surface) else {
             return false;
         };
-        let Some(marker) = &decl.applies_when else {
+        self.holds_on(surface, decl.applies_when.as_deref())
+    }
+
+    /// Whether `surface` stands where the path its source names is, if it
+    /// names one.
+    pub(super) fn path_of_its_source_there(&self, surface: &str) -> bool {
+        self.holds_on(surface, self.marker_of_the_source(surface))
+    }
+
+    fn marker_of_the_source(&self, surface: &str) -> Option<&str> {
+        let manifest = &self.compiled.manifest;
+        let source = manifest.source(&manifest.surface(surface)?.source)?;
+        source.applies_when.as_deref()
+    }
+
+    fn holds_on(&self, surface: &str, marker: Option<&str>) -> bool {
+        let Some(marker) = marker.filter(|_| !self.every_path_there) else {
             return true;
         };
-        if self.every_path_there {
-            return true;
-        }
         self.directory_of(surface)
             .is_some_and(|directory| self.markers.holds(&directory, marker) == Some(true))
     }
@@ -213,6 +226,13 @@ impl DeclaredExtension {
             let marker = decl.applies_when.clone()?;
             Some((self.directory_of(&decl.id)?, Marker::Path(marker)))
         });
+        // A band's source names where the band is too, and may be shown by
+        // another surface on another directory.
+        let bands = self.compiled.manifest.surfaces.iter().filter_map(|decl| {
+            (decl.slot == uze_contract::Slot::Band).then_some(())?;
+            let marker = self.marker_of_the_source(&decl.id)?.to_owned();
+            Some((self.directory_of(&decl.id)?, Marker::Path(marker)))
+        });
         let sources = self
             .shown_sources()
             .into_iter()
@@ -230,7 +250,7 @@ impl DeclaredExtension {
             .into_iter()
             .filter(|(source, directory, _)| self.not_here.reason(source, directory).is_some())
             .map(|(_, directory, _)| (directory, Marker::Checkout));
-        surfaces.chain(sources).chain(missed).collect()
+        surfaces.chain(bands).chain(sources).chain(missed).collect()
     }
 
     /// A question to the host for each thing wanted and not known, or known
