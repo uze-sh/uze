@@ -656,7 +656,9 @@ manifest suggests one. The rest of the test vocabulary, snapshots and
 `uze agent plugin check --run` executes the scripts in the engine against
 a checkout, and the programs too where this machine confines them, their
 `exec:` names resolved on the spot; elsewhere their recorded answers
-stand in. Then `uze update <plugin> -m` puts the change in the
+stand in. A script that reads nothing of the checkout answers outside one
+too; one that reads it fails the check there, saying it needs a checkout.
+Then `uze update <plugin> -m` puts the change in the
 workspace (`SKILL.md`, *Install and iterate*).
 
 ## What a view can draw

@@ -701,9 +701,10 @@ fn a_scaffolded_extension_passes_its_own_check() {
     let _ = fs::remove_dir_all(root);
 }
 
-/// `--run` runs the scaffold's script in the engine against the checkout
-/// named, and a checkout an extension may not read fails the check naming
-/// the source that could not answer.
+/// `--run` runs the scaffold's script in the engine where it is asked to,
+/// as an agent standing there would have it run: one that reads nothing
+/// answers outside a checkout, and one that reads a file fails the check
+/// there, naming the source and saying it needs a checkout.
 #[test]
 fn the_check_runs_a_script_against_a_checkout_with_run() {
     let root = uze_testkit::temp::scratch("authoring-cli-extension-run");
@@ -752,9 +753,42 @@ fn the_check_runs_a_script_against_a_checkout_with_run() {
     assert!(output.contains("board.uze answered `live`"), "{output}");
     assert!(output.contains("3 tests passed"), "{output}");
 
+    // The folder named is the run's own home, which it shows as `~`.
+    let (passed, output) = run(&root);
+    assert!(passed, "it reads nothing: {output}");
+    assert!(
+        output.contains("board.uze answered `live` in ~\n"),
+        "{output}"
+    );
+
+    let extension = plugin.join("extensions/board");
+    let rewrite = |file: &str, from: &str, to: &str| {
+        let text = fs::read_to_string(extension.join(file)).unwrap();
+        assert!(text.contains(from), "{file} has no {from:?}");
+        fs::write(extension.join(file), text.replacen(from, to, 1)).unwrap();
+    };
+    rewrite(
+        "extension.kdl",
+        "\nprotocol 1\n",
+        "\nprotocol 1\nwants \"read:checkout\"\n",
+    );
+    rewrite(
+        "board.uze",
+        "fn answer(input, context) {",
+        "fn answer(input, context) {\n    read_checkout(\"README.md\");",
+    );
+    fs::write(checkout.join("README.md"), "one\n").unwrap();
+    let (passed, output) = run(&checkout);
+    assert!(passed, "{output}");
+    assert!(output.contains("board.uze answered `live`"), "{output}");
+
     let (passed, output) = run(&root);
     assert!(!passed, "{output}");
-    assert!(output.contains("source `live` did not answer"), "{output}");
+    let why = format!(
+        "source `live` did not answer: needs a checkout: {} is not inside a Git checkout",
+        root.display()
+    );
+    assert!(output.contains(&why), "{output}");
     let (passed, _) = check(&root, &plugin);
     assert!(passed, "without --run nothing runs, and nothing fails");
     let _ = fs::remove_dir_all(checkout);

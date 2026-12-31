@@ -58,8 +58,9 @@ pub(crate) type Rehearsals = BTreeMap<String, Vec<Rehearsal>>;
 /// checkout `checkout` sits in, and takes what each answered as that
 /// source's data in place of its fixture: what the views are bound to and
 /// what a test draws unless it gives the source data of its own. A script
-/// that fails, or a checkout it may not read, is an error of the
-/// extension, placed on its manifest.
+/// that fails, or that wants a checkout where there is none, is an error
+/// of the extension, placed on its manifest; one that reads nothing
+/// answers anywhere.
 pub(crate) fn rehearse_scripts(
     app: &uze_application::UzeApplication,
     extensions: &mut [CheckedExtension],
