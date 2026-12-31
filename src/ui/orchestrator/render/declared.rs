@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::ui::extension_view::{SECTION_AIR, SECTION_CHROME};
+use uze_extensions::view::{TEXT_PADDING, ViewHit};
 
 /// The pane, split for the inspector when it is open beside a declared
 /// view: the view keeps what the drawer leaves.
@@ -55,6 +56,15 @@ pub(super) fn render_declared_overlays(
 /// The rows of a raised card's chrome around what it holds: its two
 /// hairlines and its title.
 const CARD_CHROME_ROWS: u16 = 2 + crate::ui::extension_view::tree::TITLE_ROWS;
+
+/// The blank rows over what a drawer holds: a plugin's stands under its
+/// title, a bundled one's at the top of the card.
+fn air_over(slot: &HostedSlot) -> u16 {
+    match slot.owner.declared() {
+        Some(_) => crate::ui::extension_view::tree::AIR_UNDER_DRAWER_TITLE,
+        None => TEXT_PADDING,
+    }
+}
 
 /// The open drawer, where `compute_layout` placed it: a raised card with
 /// the mark that closes it, its title across its top where nothing it
@@ -116,17 +126,17 @@ pub(super) fn render_declared_drawer(
         (model.surface_view(slot, space), space)
     });
     model.dock_space.set(space);
-    let hovered = match model.hovered {
-        Some(WorkspaceHit::Extension(ExtensionHit { slot: hovered, hit }))
-            if hovered == slot.id =>
-        {
-            Some((hit, model.hovered_for()))
-        }
-        _ => None,
-    };
+    let hovered = pointed_in(model, slot.id);
     let mut view_hits = Vec::new();
     let docked = crate::ui::graphics::in_slot(slot.id, || {
-        crate::ui::extension_view::render_docked(frame, &view, content, hovered, &mut view_hits)
+        crate::ui::extension_view::render_docked(
+            frame,
+            &view,
+            content,
+            air_over(slot),
+            hovered,
+            &mut view_hits,
+        )
     });
     model.dock_bar.set(docked.bar);
     model.tell_rows(slot.id, measured_rows(docked.bar, docked.chosen_hidden));
@@ -179,7 +189,7 @@ fn fitted(
         height: area.height.saturating_sub(CARD_CHROME_ROWS),
     };
     let view = model.surface_view(slot, space);
-    let Some(rows) = crate::ui::extension_view::docked_rows(&view, width) else {
+    let Some(rows) = crate::ui::extension_view::docked_rows(&view, width, air_over(slot)) else {
         return (area, view, space);
     };
     let height = rows.saturating_add(CARD_CHROME_ROWS).min(area.height);
@@ -351,6 +361,16 @@ fn render_close_mark(
     rect
 }
 
+/// What of `slot`'s own the pointer is on, and for how many beats.
+pub(super) fn pointed_in(model: &WorkspaceModel, slot: SlotId) -> Option<(ViewHit, usize)> {
+    match model.hovered {
+        Some(WorkspaceHit::Extension(ExtensionHit { slot: hovered, hit })) if hovered == slot => {
+            Some((hit, model.hovered_for()))
+        }
+        _ => None,
+    }
+}
+
 /// What a status row or a band draws in `area`, its hits tagged with its
 /// slot and the room it had kept for the click that reaches it.
 pub(super) fn render_docked_slot(
@@ -361,6 +381,25 @@ pub(super) fn render_docked_slot(
     view: &uze_extensions::view::View,
     hits: &mut Vec<(Rect, WorkspaceHit)>,
 ) -> bool {
+    render_docked_slot_as(
+        frame,
+        area,
+        model,
+        (slot, view),
+        pointed_in(model, slot),
+        hits,
+    )
+}
+
+/// [`render_docked_slot`], drawn as though the pointer were on `pointed`.
+pub(super) fn render_docked_slot_as(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    model: &WorkspaceModel,
+    (slot, view): (SlotId, &uze_extensions::view::View),
+    pointed: Option<(ViewHit, usize)>,
+    hits: &mut Vec<(Rect, WorkspaceHit)>,
+) -> bool {
     model.slot_spaces.borrow_mut().insert(
         slot,
         uze_extensions::view::Size {
@@ -368,15 +407,16 @@ pub(super) fn render_docked_slot(
             height: area.height,
         },
     );
-    let hovered = match model.hovered {
-        Some(WorkspaceHit::Extension(ExtensionHit { slot: hovered, hit })) if hovered == slot => {
-            Some((hit, model.hovered_for()))
-        }
-        _ => None,
-    };
     let mut view_hits = Vec::new();
     let docked = crate::ui::graphics::in_slot(slot, || {
-        crate::ui::extension_view::render_docked(frame, view, area, hovered, &mut view_hits)
+        crate::ui::extension_view::render_docked(
+            frame,
+            view,
+            area,
+            TEXT_PADDING,
+            pointed,
+            &mut view_hits,
+        )
     });
     hits.extend(
         view_hits

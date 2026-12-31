@@ -1,7 +1,6 @@
 # uze snapshot · protocol 1 · drawer 46x30 · dark
  ┌───────────────────────────────────────────┐
  │ Focus                                     │
- │                                           │
  │   █  ███   ███ ███                        │
  │  ██  █ █ █   █ █ █                        │
  │   █  ███   ███ █ █                        │
@@ -28,11 +27,11 @@
  │                                           │
  │                                           │
  │                                           │
+ │                                           │
  └───────────────────────────────────────────┘
 ---
  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
  a bbbbb                                     a
- a                                           a
  a   c  ccc   ccc ccc                        a
  a  cc  c c c   c c c                        a
  a   c  ccc   ccc c c                        a
@@ -53,6 +52,7 @@
  a   d    d    d    d    d    d    c         a
  a                                           a
  a  bb bbbbbbbb bbbb bbbb              eedd  a
+ a                                           a
  a                                           a
  a                                           a
  a                                           a

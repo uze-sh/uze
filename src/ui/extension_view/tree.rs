@@ -273,12 +273,14 @@ fn nearest_showing(row: &Range<usize>, scroll: usize, room: usize) -> usize {
 
 /// A tree as a view's content: its heading over it, the way a view's lines
 /// have one, and the standard scrollbar on the edge beside it when it is
-/// taller than the room.
+/// taller than the room. `air` is the blank rows kept over the tree, none
+/// where the host drew a title right above it.
 pub(super) fn render_tree_content(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     tree: (&str, usize, Option<Sight>, &Node),
     modes: &[Mode],
+    air: u16,
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
@@ -305,9 +307,9 @@ pub(super) fn render_tree_content(
             area.height.saturating_sub(1),
         );
     }
-    let padding = match body.height > TEXT_PADDING.saturating_mul(2) {
-        true => TEXT_PADDING,
-        false => 0,
+    let (over, under) = match body.height > air.saturating_add(TEXT_PADDING) {
+        true => (air, TEXT_PADDING),
+        false => (0, 0),
     };
     let inset = match body.width > PROSE_INSET.saturating_mul(2) {
         true => PROSE_INSET,
@@ -315,9 +317,9 @@ pub(super) fn render_tree_content(
     };
     let content = Rect::new(
         body.x.saturating_add(inset),
-        body.y.saturating_add(padding),
+        body.y.saturating_add(over),
         body.width.saturating_sub(inset.saturating_mul(2)),
-        body.height.saturating_sub(padding.saturating_mul(2)),
+        body.height.saturating_sub(over.saturating_add(under)),
     );
     let total = height(root, content.width);
     let room = usize::from(content.height);
@@ -340,7 +342,13 @@ pub(super) fn render_tree_content(
 /// The rows [`render_tree_content`] needs to draw all of `root` under its
 /// heading at `width`, padding included: what a drawer that fits what it
 /// holds is cut to.
-pub(super) fn content_rows(heading: &str, modes: &[Mode], root: &Node, width: u16) -> u16 {
+pub(super) fn content_rows(
+    heading: &str,
+    modes: &[Mode],
+    root: &Node,
+    width: u16,
+    air: u16,
+) -> u16 {
     let heading = u16::from(!heading.is_empty() || !modes.is_empty());
     let inset = match width > PROSE_INSET.saturating_mul(2) {
         true => PROSE_INSET,
@@ -349,7 +357,8 @@ pub(super) fn content_rows(heading: &str, modes: &[Mode], root: &Node, width: u1
     let body = tree_height(root, width.saturating_sub(inset.saturating_mul(2)));
     heading
         .saturating_add(body)
-        .saturating_add(TEXT_PADDING.saturating_mul(2))
+        .saturating_add(air)
+        .saturating_add(TEXT_PADDING)
 }
 
 /// The rows `root` takes at `width`, for a host reserving a section's
@@ -395,9 +404,14 @@ fn picture_columns(picture: &Picture, rows: u16) -> u16 {
     cells_of(columns.max(1))
 }
 
-/// The rows [`render_title`] takes off the top of a surface: its title; the
-/// air under it is the view's own.
+/// The rows [`render_title`] takes off the top of a surface: its title. A
+/// drawer's view starts right under it; a view and an overlay keep their
+/// own air there.
 pub(crate) const TITLE_ROWS: u16 = 1;
+
+/// The blank rows between a plugin's drawer's title and what it draws: the
+/// title is all the head a drawer has.
+pub(crate) const AIR_UNDER_DRAWER_TITLE: u16 = 0;
 
 /// A declared surface's title across the top of `area` — the name its
 /// extension gave it, muted, as UZE's own surfaces head theirs — answering

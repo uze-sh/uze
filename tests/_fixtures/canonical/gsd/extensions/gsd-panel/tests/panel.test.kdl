@@ -34,7 +34,7 @@ test "a short drawer scrolls to its last row and stops there" {
 
 test "the page keys read a short drawer through" {
     surface "panel"
-    size 48 14
+    size 48 13
     expect-text "Fechamento de caixa"
     press "pagedown"
     expect-no-text "Fechamento de caixa"

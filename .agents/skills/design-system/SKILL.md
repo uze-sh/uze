@@ -473,10 +473,22 @@ on "cancel" must not save first.
   an extension that is told nothing (it needs consent or enabling) draws no item of its own, since its reason is the same sentence for every one: the bar counts them in one warning (`<attention mark> N issues`, in the warning hue) beside the door, and its click opens the Extensions screen on the first; the management modal's header is its tabs alone, since its name stands in the bar's door; items are parted by one faint dot with a space on each side (`text.separator`
   in `text.faint`), never a rule or a bare gap; what a plugin
   adds fills it, and a bundled item with nothing to say (the review's
-  comments) still draws nothing in it, never an empty cell. A bundled
+  comments) still draws nothing in it, never an empty cell. An item is
+  the door of what it opens only while it is drawn: withheld, empty or
+  with no room, it gives the surface its door back. UZE's own parts take
+  their room before any extension's: the door, then the warning, then the
+  restart. The two notices say less where the row is short
+  (`<attention mark> N`, `↑ restart`) and are left out, never cut, where
+  even that does not fit. Extensions share what is left, and a surface
+  never loses its way in to another's width: narrowing turns the last
+  items into doors, then cuts the doors from the last one to four columns
+  of name, and only then leaves surfaces out, one at a time from the end. A bundled
   drawer has no door; its item opens it. Items
-  stand two columns apart, counted from what each draws, never from the
-  room it asked for (its inset doubled the air).
+  stand three columns apart, counted from the columns each keeps, without
+  its inset (which doubled the air). An item keeps the columns its content
+  is measured at, never what it shows this moment: the pointer resting on
+  it and a time growing a digit move nothing on the bar, no item, door or
+  target.
 - The workspace has two layouts, and no form between them: the sidebar,
   and the focused layout, which keeps to the agent. The sidebar's header
   ends in `«`, which enters the focused layout; there the top strip begins
@@ -751,7 +763,9 @@ Toasts:
 
 **Spacing.** One cell of air is the norm: nothing cramped ("colado"),
 nothing loose. The settled specifics:
-- No empty line at the top of a surface.
+- No empty line at the top of a surface. A plugin's drawer is headed by
+  one row, its title, and what it draws starts on the next, snapshots
+  included; its foot keeps one row of air.
 - A rule under a section or menu title, then one blank line before its
   items.
 - A blank line between column headers and rows, and above a drawer's

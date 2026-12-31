@@ -58,7 +58,7 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
   |---|---|
   | `view` | the full frame, opened from its door in the bar under the agent area |
   | `section` | a block of the sidebar |
-  | `drawer` | a panel on the `side="right"` (the default), `"left"`, `"bottom"` or `"top"` of the agent area, opened from its door in the bar. Beside the pane, which gives up that room, or with `float=#true` over it, so the agent's terminal keeps its size; a floating one with `size="fit"` is a card as big as what it holds. Float what is glanced at and closed (a map, a timer), dock what is read while the agent works |
+  | `drawer` | a panel on the `side="right"` (the default), `"left"`, `"bottom"` or `"top"` of the agent area, opened from its door in the bar. Beside the pane, which gives up that room, or with `float=#true` over it, so the agent's terminal keeps its size; a floating one with `size="fit"` is a card as big as what it holds. Float what is glanced at and closed (a map, a timer), dock what is read while the agent works. Its `title` takes the first row and your view starts on the next, so begin with content, not with a blank line |
   | `status` | one row of the sidebar's header, folded to it |
   | `band` | `rows=1`…`6` along the `place="top"` (or `"bottom"`) of each agent's pane, taken before the pane is sized, so no answer resizes the agent |
   | `overlay` | a card over the frame, opened by an `open` action, closed by Esc |
@@ -66,7 +66,11 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
 
   The bar is where everything a plugin adds stands, apart from UZE's own
   tab strip: the doors to its views and drawers on the left, then its
-  items, in the order extensions were found. What is clicked is drawn
+  items, in the order extensions were found. UZE's own controls keep their
+  room at any width and extensions share the rest: an item with no room, or
+  with nothing it may say yet (no consent), is not drawn and the surface it
+  `opens` gets a door by its `title` instead, so give that surface a short
+  one. What is clicked is drawn
   lowercase, as UZE's own controls are (`Button`, `Tab`, `Toggle`, a form's
   submit, a door), whatever the manifest or view writes, and a test's
   `click` finds it in either case. Everything else keeps your case.

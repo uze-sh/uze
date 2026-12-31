@@ -2026,6 +2026,101 @@ fn a_section_is_drawn_from_a_script_that_reads_the_checkout_once_enabled() {
     let _ = std::fs::remove_dir_all(checkout);
 }
 
+/// An update that adds an item to the bar and a grant nobody accepted yet:
+/// the bar stays whole, and the drawer the item opens keeps the door it
+/// had, which says what the extension waits for.
+#[test]
+fn an_update_waiting_for_consent_leaves_the_bar_and_its_door_standing() {
+    let root = uze_testkit::temp::scratch("declared-bar-update");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let band = the_gsd_band_installed(&root, &home)
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    std::fs::write(
+        band.join("lines.uze"),
+        "<view>\nStack {\n    Text \"{lines} lines of state\"\n}\n</view>\n",
+    )
+    .unwrap();
+    let manifest = band.join("extension.kdl");
+    let declared = std::fs::read_to_string(&manifest).unwrap().replace(
+        "source \"milestone\" {",
+        "surface \"lines\" slot=\"drawer\" view=\"lines.uze\" source=\"state\" title=\"Lines\"\n\n\
+         source \"milestone\" {",
+    );
+    std::fs::write(&manifest, &declared).unwrap();
+    let checkout = checkout_outside_the_temporary_directory("declared-bar-update");
+    std::fs::write(checkout.join(".planning/STATE.md"), "a\nb\nc\nd").unwrap();
+
+    let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
+    let identity = ExtensionIdentity {
+        marketplace: "studio".to_owned(),
+        plugin: "gsd".to_owned(),
+        id: "gsd-band".to_owned(),
+    };
+    let extensions = app.extensions();
+    extensions
+        .consent(
+            &identity,
+            &extensions.digest(&identity).unwrap(),
+            uze_application::Asker::Operator,
+        )
+        .unwrap();
+    extensions
+        .enable(
+            &identity,
+            &uze_application::project_root_of(&checkout),
+            uze_application::Asker::Operator,
+        )
+        .unwrap();
+    let mut model = agent_session_in(&checkout.display().to_string());
+    model.remembered.declared.discovered_at = Some(std::time::Instant::now());
+    answered(
+        &mut model,
+        &home,
+        super::ExtensionJob::Discover(Default::default()),
+    );
+    let area = ratatui::layout::Rect::new(0, 0, 120, 40);
+    let foot = |rows: &[String]| rows.last().unwrap().clone();
+    let bar = foot(&frame_rows_at(&mut model, area));
+    assert!(bar.contains(" lines ") && bar.contains(" uze"), "{bar}");
+
+    std::fs::write(
+        &manifest,
+        declared
+            .replace(
+                "wants \"read:checkout\"",
+                "wants \"read:checkout\" \"store\"",
+            )
+            .replace(
+                "source \"milestone\" {",
+                "surface \"count\" slot=\"bar\" align=\"right\" view=\"lines.uze\" source=\"state\" opens=\"lines\"\n\n\
+                 source \"milestone\" {",
+            ),
+    )
+    .unwrap();
+    let installed: Vec<InstalledExtension> = model
+        .remembered
+        .declared
+        .extensions
+        .values()
+        .map(|hosted| hosted.installed.clone())
+        .collect();
+    answered(&mut model, &home, super::ExtensionJob::Recompile(installed));
+    let bar = foot(&frame_rows_at(&mut model, area));
+    assert!(
+        bar.contains("Waiting for data") && bar.contains(" uze"),
+        "until its source answers the item stands, a door itself: {bar}"
+    );
+    let rows = drawn_once_answered(&mut model, &home, area, "1 issue");
+    assert!(shown(&rows, "1 issue"), "{rows:#?}");
+    let bar = foot(&rows);
+    assert!(bar.contains(" lines ") && bar.contains(" uze"), "{bar}");
+
+    let _ = std::fs::remove_dir_all(root);
+    let _ = std::fs::remove_dir_all(checkout);
+}
+
 /// Consent and enabling are a record, not a compile: the discovery the
 /// answer starts finds it moved, and the section shown asks again without
 /// waiting for its extension to be saved or its view to be opened.

@@ -305,19 +305,22 @@ pub(super) fn frame_rows_at(model: &mut WorkspaceModel, area: Rect) -> Vec<Strin
 
 /// The frame drawn on a terminal of `area`'s size, colours and all.
 pub(super) fn frame_buffer_at(model: &mut WorkspaceModel, area: Rect) -> ratatui::buffer::Buffer {
+    frame_and_hits_at(model, area).0
+}
+
+/// [`frame_buffer_at`], with what answers the pointer in it and whether
+/// anything in it moves.
+pub(super) fn frame_and_hits_at(
+    model: &mut WorkspaceModel,
+    area: Rect,
+) -> (ratatui::buffer::Buffer, Vec<(Rect, WorkspaceHit)>, bool) {
     let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
+    let mut hits = Vec::new();
+    let mut metrics = render::FrameMetrics::default();
     terminal
-        .draw(|frame| {
-            render::render(
-                frame,
-                model,
-                &identities_fixture(),
-                &mut Vec::new(),
-                &mut render::FrameMetrics::default(),
-            )
-        })
+        .draw(|frame| render::render(frame, model, &identities_fixture(), &mut hits, &mut metrics))
         .unwrap();
-    terminal.backend().buffer().clone()
+    (terminal.backend().buffer().clone(), hits, metrics.marquee)
 }
 
 pub(super) fn label_every_tab(model: &mut WorkspaceModel, label: &str) {
