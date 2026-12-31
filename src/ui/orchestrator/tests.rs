@@ -27,6 +27,8 @@ mod context_menu;
 mod declared;
 #[cfg(test)]
 mod declared_actions;
+#[cfg(test)]
+mod declared_anywhere;
 mod declared_events;
 #[cfg(test)]
 mod declared_gestures;

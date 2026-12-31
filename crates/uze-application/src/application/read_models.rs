@@ -39,24 +39,24 @@ impl Plugins<'_> {
     }
 
     /// [`inspect_on`](Self::inspect_on), with the declared extensions the
-    /// plugin carries judged for the project rooted at `project`, or for
-    /// the machine with `None`.
+    /// plugin carries judged for where an agent stands (`here`), or for the
+    /// machine with `None`.
     #[tracing::instrument(name = "plugins.inspect_in", skip_all, fields(id = %id), err)]
     pub fn inspect_in(
         &self,
         id: &str,
         harness: Option<&str>,
-        project: Option<&std::path::Path>,
+        here: Option<&super::ExtensionPlace>,
     ) -> Result<PluginInspection> {
         let mut inspection = self.inspect_on(id, harness)?;
         inspection.extensions = self
             .0
             .extensions()
-            .reports(project)
+            .reports(here)
             .into_iter()
             .filter(|report| report.plugin_id() == inspection.plugin.id)
             .collect();
-        inspection.extensions_project = project.map(std::path::Path::to_path_buf);
+        inspection.extensions_project = here.map(|here| here.root.clone());
         Ok(inspection)
     }
 

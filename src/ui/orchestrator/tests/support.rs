@@ -1358,3 +1358,30 @@ pub(super) fn counted(model: &mut WorkspaceModel, additions: u32, deletions: u32
         engine.review_counted(root, additions, deletions);
     }
 }
+
+/// Tells `model` that `directory` belongs to the place `root`, standing in
+/// a checkout of its own there or in none, as the look off the frame would.
+pub(super) fn place_found(
+    model: &mut WorkspaceModel,
+    directory: &Path,
+    root: &Path,
+    in_a_checkout: Result<(), uze_application::NotACheckout>,
+) {
+    let place = match in_a_checkout {
+        Ok(()) => uze_application::ExtensionPlace::in_checkout(
+            root.to_path_buf(),
+            uze_application::ExtensionCheckout {
+                root: directory.to_path_buf(),
+                common_dir: directory.join(".git"),
+            },
+        ),
+        Err(why) => uze_application::ExtensionPlace::without_checkout(root.to_path_buf(), why),
+    };
+    model.absorb_extension_place(
+        super::ExtensionPlaceRead {
+            directory: directory.to_path_buf(),
+            found: super::PlaceFound::At(place),
+        },
+        Instant::now(),
+    );
+}

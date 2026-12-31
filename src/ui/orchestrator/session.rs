@@ -336,6 +336,7 @@ impl Attach<'_> {
         self.absorb_surface_answers();
         self.absorb_leftover_regions();
         self.absorb_target_syncs();
+        self.absorb_extension_places();
         self.absorb_unspelled_gates();
         self.absorb_command_approvals();
         self.absorb_launchers();

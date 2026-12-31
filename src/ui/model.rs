@@ -512,6 +512,9 @@ impl ExtensionEntry<'_> {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RefreshData {
+    /// What the reading was about. What it says of a place is shown only
+    /// over that place.
+    pub(crate) read_for: super::worker::Context,
     /// The plugins' revision ([`super::extension_switch::plugins_revision`])
     /// when the reading began: an answer older than one already shown is
     /// not shown over it.
@@ -521,8 +524,8 @@ pub(crate) struct RefreshData {
     pub(crate) marketplace_plugins: Vec<MarketplacePluginSummary>,
     pub(crate) marketplaces: Vec<MarketplaceSummary>,
     pub(crate) declared_extensions: Vec<DeclaredExtensionSummary>,
-    /// Where each declared extension stands, and the project it was judged
-    /// for (`None` outside every project).
+    /// Where each declared extension stands, and the place it was judged
+    /// for (`None` over no agent).
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
     pub(crate) extension_project: Option<PathBuf>,
     /// Each built-in's preferences as its drawer lists them, by id.
@@ -671,10 +674,15 @@ pub(crate) struct TuiModel {
     pub(crate) revealing: Option<uze_application::ExtensionIdentity>,
     pub(crate) declared_extensions: Vec<DeclaredExtensionSummary>,
     /// Where each of them stands in [`Self::extension_project`]: consent,
-    /// enabling, a held update, the checkout it may not read.
+    /// enabling, a held update, what of it needs a checkout.
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
-    /// The project those were judged for, `None` outside every project.
+    /// The place those were judged for: the project of the agent the screen
+    /// was opened over, or its folder where it is in none. `None` over no
+    /// agent.
     pub(crate) extension_project: Option<PathBuf>,
+    /// The screen stands over a place those were not read for yet: none of
+    /// them is known, so nothing of theirs is switched.
+    pub(crate) standings_unread: bool,
     /// Each built-in's preferences, by id, as the last refresh read them.
     pub(crate) builtin_preferences: BTreeMap<String, Vec<uze_application::PreferenceRow>>,
     /// The ids of those the operator switched off, as last written: a
@@ -683,6 +691,8 @@ pub(crate) struct TuiModel {
     pub(crate) disabled_extensions: BTreeSet<String>,
 
     pub(crate) context_root: PathBuf,
+    /// Where the agent this was opened over stands, when there is one.
+    pub(crate) agent_at: Option<PathBuf>,
 
     /// Whether the pointer is on the plugin drawer's source address.
     /// A link in a terminal has no cursor to change shape, so the colour
@@ -799,6 +809,9 @@ pub(crate) struct Remembered {
     pub(crate) declared_extensions: Vec<DeclaredExtensionSummary>,
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
     pub(crate) extension_project: Option<PathBuf>,
+    /// What those standings were read for: over anything else, their place
+    /// is not where an extension would be enabled.
+    pub(crate) extensions_read_for: Option<super::worker::Context>,
     /// The Overview: what the machine's harnesses carry, as last collected.
     pub(crate) machine: super::machine::MachineScreen,
 }
@@ -908,9 +921,11 @@ impl TuiModel {
             revealing: None,
             extension_standings,
             extension_project,
+            standings_unread: false,
             builtin_preferences: BTreeMap::new(),
             disabled_extensions: super::extension_switch::disabled(),
             context_root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            agent_at: None,
             source_link_hovered: false,
             version_hovered: false,
             health_hovered: false,
@@ -1188,9 +1203,9 @@ impl TuiModel {
             .find(|standing| standing.identity() == *identity)
     }
 
-    /// The standing of an entry that runs code in a project known here:
-    /// what decides that its Enable and Disable are this project's.
-    fn standing_in_a_project(
+    /// The standing of an entry that runs code: what decides that its
+    /// Enable and Disable are this place's.
+    fn standing_of_code(
         &self,
         extension: ExtensionEntry<'_>,
     ) -> Option<&uze_application::ExtensionReport> {
@@ -1227,6 +1242,9 @@ impl TuiModel {
                     switched_on,
                     !editing && !self.preference_rows(extension).is_empty(),
                 )
+            }
+            ExtensionEntry::Declared(_) if self.standings_unread => {
+                uze_application::application::offers::unread_extension_offers()
             }
             ExtensionEntry::Declared(summary) => {
                 let mut offers = uze_application::application::offers::declared_extension_offers(
@@ -1297,26 +1315,32 @@ impl TuiModel {
         crate::ui::worker::Intent::None
     }
 
-    /// Whether `extension` runs code and nothing says which project it is
-    /// about: the screen was opened with no agent's project in front.
-    pub(crate) fn extension_waits_for_a_project(&self, extension: ExtensionEntry<'_>) -> bool {
+    /// What the screens are read for.
+    pub(crate) fn context(&self) -> crate::ui::worker::Context {
+        crate::ui::worker::Context {
+            root: self.context_root.clone(),
+            agent_at: self.agent_at.clone(),
+        }
+    }
+
+    /// Whether `extension` runs code and nothing says where it would be
+    /// enabled: the screen was opened over no agent.
+    pub(crate) fn extension_waits_for_an_agent(&self, extension: ExtensionEntry<'_>) -> bool {
         use uze_application::ExtensionCondition as Condition;
         self.extension_project.is_none()
             && self.extension_enabled(&extension.id())
-            && self
-                .standing_in_a_project(extension)
-                .is_some_and(|standing| {
-                    matches!(
-                        standing.condition,
-                        Condition::NeedsConsent | Condition::NeedsEnabling | Condition::Held
-                    )
-                })
+            && self.standing_of_code(extension).is_some_and(|standing| {
+                matches!(
+                    standing.condition,
+                    Condition::NeedsConsent | Condition::NeedsEnabling | Condition::Held
+                )
+            })
     }
 
     /// Switching the selected extension to `enabled`, or nothing when it
     /// already is — an offer that is not available answers no key. One
     /// that runs code is switched for the machine, as this screen's every
-    /// switch is: in every project, or in this one alone when it reaches
+    /// switch is: everywhere, or in this place alone when it reaches
     /// agents. Enabling it asks for its grants first when nobody accepted
     /// them.
     pub(crate) fn switch_selected_extension(&mut self, enabled: bool) -> crate::ui::worker::Intent {
@@ -1339,7 +1363,7 @@ impl TuiModel {
         }
         let switched_on = self.extension_enabled(&extension.id());
         let (Some(standing), Some(project)) = (
-            self.standing_in_a_project(extension).cloned(),
+            self.standing_of_code(extension).cloned(),
             self.extension_project.clone(),
         ) else {
             return Intent::SwitchExtension {
@@ -1457,7 +1481,7 @@ impl TuiModel {
             .extension_offers(extension)
             .into_iter()
             .any(|offer| offer.is_available() && offer.action == uze_keys::Action::ResolvePrograms);
-        let Some(standing) = self.standing_in_a_project(extension).filter(|_| offered) else {
+        let Some(standing) = self.standing_of_code(extension).filter(|_| offered) else {
             return Intent::None;
         };
         Intent::ResolvePrograms {
@@ -2359,6 +2383,8 @@ impl TuiModel {
         if data.plugins_revision < self.remembered.plugins_revision {
             return;
         }
+        let here = data.read_for == self.context();
+        let same_root = data.read_for.root == self.context_root;
         self.remembered.plugins_revision = data.plugins_revision;
         self.remembered.plugins = data.plugins;
         self.remembered.doctor = data.doctor;
@@ -2368,8 +2394,12 @@ impl TuiModel {
         self.remembered.marketplaces = data.marketplaces;
         self.clamp_list_selection(Route::Plugins);
         self.declared_extensions = data.declared_extensions;
-        self.extension_standings = data.extension_standings;
-        self.extension_project = data.extension_project;
+        if here {
+            self.extension_standings = data.extension_standings;
+            self.extension_project = data.extension_project;
+            self.standings_unread = false;
+            self.remembered.extensions_read_for = Some(data.read_for);
+        }
         self.builtin_preferences = data.builtin_preferences;
         self.clamp_list_selection(Route::Extensions);
         // The keys stay on preferences only while the drawer still shows
@@ -2386,10 +2416,10 @@ impl TuiModel {
             self.preferences = None;
         }
         self.reveal_pending();
-        if data.context_status.is_some() {
+        if same_root && data.context_status.is_some() {
             self.remembered.context_status = data.context_status;
         }
-        if data.workspace.is_some() {
+        if same_root && data.workspace.is_some() {
             self.remembered.workspace = data.workspace;
         }
         // Additive, never a replacement: only the startup refresh carries
@@ -2403,7 +2433,9 @@ impl TuiModel {
                 });
             }
         }
-        self.status = Status::Idle;
+        if here {
+            self.status = Status::Idle;
+        }
     }
 
     /// The path the workspace-aware read models resolve against: the

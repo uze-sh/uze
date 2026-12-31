@@ -11,15 +11,17 @@
 //! Remembered per path asked, and only when Git answered. A failure is
 //! never remembered: a directory that is not a repository yet is exactly
 //! the thing `uze setup` and `git init` turn into one, and a remembered
-//! "no" would outlive the truth. A path that *stops* being a repository
-//! leaves a remembered answer behind, and the command that follows it fails
-//! on its own — the same outcome as asking again, one process later.
+//! "no" would outlive the truth. An answer is kept with the `.git` Git
+//! found it by, and stands only while that is still the first one at or
+//! above the path and leads to the same Git directory: a repository made
+//! inside another, or taken away, and a path another repository's worktree
+//! now stands at, are asked about again. An answer that is not about that
+//! `.git` (Git does not take a half-made one for a repository, and answers
+//! the one around it) is not kept. Looking costs a few `stat`s, a
+//! worktree's one-line file, and no process.
 //!
-//! Within a repository, a path is only ever reused by a checkout of that
-//! same repository (a slot handed to the next agent), so a reused path
-//! answers its root and common directory with what it answered before. Its
-//! own Git directory is the exception: a moved worktree keeps the
-//! administrative directory it was first given, so a remembered one is
+//! A path's own Git directory asks one thing more: a moved worktree keeps
+//! the administrative directory it was first given, so a remembered one is
 //! checked against the worktree it serves now before it is answered.
 
 use std::{
@@ -40,8 +42,46 @@ enum Question {
     GitDir,
 }
 
-fn remembered() -> &'static Mutex<HashMap<(Question, PathBuf), PathBuf>> {
-    static MEMO: OnceLock<Mutex<HashMap<(Question, PathBuf), PathBuf>>> = OnceLock::new();
+/// What Git answered, and the `.git` it was found by.
+#[derive(Clone)]
+struct Remembered {
+    answer: PathBuf,
+    by: Marker,
+}
+
+/// The `.git` a path's repository is found by.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Marker {
+    /// The directory holding it, canonical.
+    at: PathBuf,
+    leads_to: LeadsTo,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum LeadsTo {
+    /// A repository's own directory, canonical.
+    Directory(PathBuf),
+    /// A linked worktree's file, by what it says.
+    File(String),
+}
+
+impl Marker {
+    /// Whether `answer` is about the repository this one marks, rather than
+    /// one around it that Git answered for want of taking this for one.
+    fn is_what_answered(&self, question: Question, answer: &Path) -> bool {
+        let about = match (question, &self.leads_to) {
+            (Question::Root, _) => &self.at,
+            (_, LeadsTo::Directory(git_dir)) => git_dir,
+            (_, LeadsTo::File(_)) => return true,
+        };
+        uze_platform::path::canonical(answer).is_ok_and(|answer| answer == *about)
+    }
+}
+
+type Memo = Mutex<HashMap<(Question, PathBuf), Remembered>>;
+
+fn remembered() -> &'static Memo {
+    static MEMO: OnceLock<Memo> = OnceLock::new();
     MEMO.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -73,14 +113,16 @@ pub fn git_dir(cwd: &Path) -> Result<PathBuf, String> {
 
 fn answer(question: Question, cwd: &Path, args: &[&str]) -> Result<PathBuf, String> {
     let key = (question, cwd.to_path_buf());
+    let found_by = nearest_marker(cwd);
     let known = remembered()
         .lock()
         .ok()
         .and_then(|memo| memo.get(&key).cloned());
     if let Some(known) = known
-        && (question != Question::GitDir || still_serves(&known, cwd))
+        && found_by.as_ref() == Some(&known.by)
+        && (question != Question::GitDir || still_serves(&known.answer, cwd))
     {
-        return Ok(known);
+        return Ok(known.answer);
     }
     let stdout = crate::read(cwd, args)
         .map_err(|error| error.to_string())?
@@ -89,10 +131,38 @@ fn answer(question: Question, cwd: &Path, args: &[&str]) -> Result<PathBuf, Stri
     if resolved.as_os_str().is_empty() {
         return Err(format!("git {} answered with nothing", args.join(" ")));
     }
-    if let Ok(mut memo) = remembered().lock() {
-        memo.insert(key, resolved.clone());
+    if let Some(by) = found_by.filter(|marker| marker.is_what_answered(question, &resolved))
+        && let Ok(mut memo) = remembered().lock()
+    {
+        memo.insert(
+            key,
+            Remembered {
+                answer: resolved.clone(),
+                by,
+            },
+        );
     }
     Ok(resolved)
+}
+
+/// The nearest `.git` at or above `cwd` that marks a repository: the file a
+/// linked worktree has, or a directory with a `HEAD`.
+fn nearest_marker(cwd: &Path) -> Option<Marker> {
+    let cwd = uze_platform::path::canonical(cwd).ok()?;
+    cwd.ancestors().find_map(|directory| {
+        let marker = directory.join(".git");
+        let leads_to = if marker.is_file() {
+            LeadsTo::File(std::fs::read_to_string(&marker).ok()?)
+        } else if marker.join("HEAD").is_file() {
+            LeadsTo::Directory(uze_platform::path::canonical(&marker).ok()?)
+        } else {
+            return None;
+        };
+        Some(Marker {
+            at: directory.to_path_buf(),
+            leads_to,
+        })
+    })
 }
 
 /// Whether a remembered Git directory still belongs to the checkout `cwd`
@@ -153,6 +223,99 @@ mod tests {
             root(&path).ok().map(|found| found.canonicalize().unwrap()),
             Some(path.canonicalize().unwrap()),
             "the same path, asked again after `git init`, is its own root"
+        );
+    }
+
+    /// A folder of one repository that becomes a repository of its own, and
+    /// stops being one, is answered for what it is each time.
+    #[test]
+    fn a_repository_made_inside_another_is_its_own_root_until_it_is_gone() {
+        let outer = uze_testkit::git::Repository::new("git-memo-nested");
+        let canonical = |path: &Path| path.canonicalize().unwrap();
+        let notes = outer.root().join("notes");
+        std::fs::create_dir_all(&notes).unwrap();
+        let answers = || {
+            (
+                canonical(&root(&notes).unwrap()),
+                canonical(&common_dir(&notes).unwrap()),
+            )
+        };
+        let of_the_outer = (
+            canonical(outer.root()),
+            canonical(&outer.root().join(".git")),
+        );
+        assert_eq!(answers(), of_the_outer);
+
+        uze_testkit::git::isolated_git_in(&notes, &["init", "-q"]);
+        assert_eq!(
+            answers(),
+            (canonical(&notes), canonical(&notes.join(".git")))
+        );
+
+        std::fs::remove_dir_all(notes.join(".git")).unwrap();
+        assert_eq!(answers(), of_the_outer);
+    }
+
+    /// A path answers with the repository whose checkout is there now: a
+    /// worktree of another one put in its place, or one put where a
+    /// repository of its own stood.
+    #[test]
+    fn a_path_given_to_another_repository_answers_with_that_one() {
+        let scratch = uze_testkit::temp::TempDir::new("git-memo-other-repository");
+        let slot = scratch.path().join("slot");
+        let canonical = |path: &Path| path.canonicalize().unwrap();
+        let git = uze_testkit::git::isolated_git_in;
+        let [first, second] = ["first", "second"].map(|name| {
+            let repository = scratch.path().join(name);
+            std::fs::create_dir_all(&repository).unwrap();
+            std::fs::write(repository.join("f.txt"), "one\n").unwrap();
+            uze_testkit::git::commit_everything_in(&repository);
+            repository
+        });
+        let at = slot.to_str().unwrap();
+        for repository in [&first, &second, &first] {
+            git(repository, &["worktree", "add", "-q", "--detach", at]);
+            assert_eq!(
+                canonical(&common_dir(&slot).unwrap()),
+                canonical(&repository.join(".git"))
+            );
+            git(repository, &["worktree", "remove", "--force", at]);
+        }
+        std::fs::create_dir_all(&slot).unwrap();
+        uze_testkit::git::isolated_git_in(&slot, &["init", "-q"]);
+        assert_eq!(
+            canonical(&common_dir(&slot).unwrap()),
+            canonical(&slot.join(".git"))
+        );
+        std::fs::remove_dir_all(&slot).unwrap();
+        git(&second, &["worktree", "add", "-q", "--detach", at]);
+        assert_eq!(
+            canonical(&common_dir(&slot).unwrap()),
+            canonical(&second.join(".git"))
+        );
+    }
+
+    /// A `.git` Git does not take for a repository yet has it answer the
+    /// one around, and that answer does not outlive the repository's making.
+    #[test]
+    fn an_answer_given_while_a_repository_is_being_made_is_not_kept() {
+        let outer = uze_testkit::git::Repository::new("git-memo-halfway");
+        let notes = outer.root().join("notes");
+        std::fs::create_dir_all(notes.join(".git")).unwrap();
+        std::fs::write(notes.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        let canonical = |path: PathBuf| path.canonicalize().unwrap();
+        let answers = || [root, common_dir, git_dir].map(|ask| canonical(ask(&notes).unwrap()));
+        let whole = canonical(outer.root().to_path_buf());
+        assert_eq!(
+            answers(),
+            [whole.clone(), whole.join(".git"), whole.join(".git")]
+        );
+
+        uze_testkit::git::isolated_git_in(&notes, &["init", "-q"]);
+        let made = canonical(notes.clone());
+        assert_eq!(
+            answers(),
+            [made.clone(), made.join(".git"), made.join(".git")]
         );
     }
 

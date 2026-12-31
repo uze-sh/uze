@@ -20,7 +20,7 @@ struct NoCheckout;
 
 impl Reach for NoCheckout {
     fn read_checkout(&self, _: &CheckoutPath) -> Result<String, ReachError> {
-        Err(ReachError("no checkout".to_owned()))
+        Err(ReachError::new("no checkout"))
     }
 
     fn list_checkout(&self, _: &CheckoutPath) -> Result<Vec<Entry>, ReachError> {
@@ -92,7 +92,10 @@ fn a_url_of_exactly_the_bound_is_read() {
 #[test]
 fn a_url_one_byte_past_the_bound_is_refused() {
     let refused = host_of(&url_of(URL_SIZE + 1)).unwrap_err();
-    assert!(refused.0.contains("longer than 8 KiB"), "{refused}");
+    assert!(
+        refused.to_string().contains("longer than 8 KiB"),
+        "{refused}"
+    );
 }
 
 fn glob_match(pattern: &str, path: &str) -> Result<Value, ScriptError> {

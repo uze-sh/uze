@@ -23,20 +23,110 @@ pub struct ExtensionCheckout {
     pub common_dir: PathBuf,
 }
 
-/// Why a directory is not a checkout an extension may read, said as the
-/// sentence the operator reads.
+/// Why there is no checkout an extension may read where an agent stands.
+/// The one owner of what the operator reads about it: [`Self::reason`]
+/// names the path, and [`Self::in_short`] leaves it out, for a toast it
+/// would push the reason off.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct NotACheckout(String);
+pub enum NotACheckout {
+    /// The directory itself is not there.
+    Gone(PathBuf),
+    /// The workspace has not finished looking at the directory.
+    NotLookedAtYet(PathBuf),
+    OutsideGit(PathBuf),
+    Bare(PathBuf),
+    Unresolved(PathBuf),
+    VolumeRoot(PathBuf),
+    Home,
+    HoldsHome(PathBuf),
+    OfUze(PathBuf),
+    Temporary(PathBuf),
+    /// Its repository is not at its root, as a bare repository's worktree.
+    RepositoryOutside(PathBuf),
+    NoGitDirectory(PathBuf),
+    /// A checkout of the project `owner`, which the extension asking is
+    /// not enabled in.
+    OfAnotherProject {
+        root: PathBuf,
+        owner: PathBuf,
+    },
+}
 
 impl NotACheckout {
-    pub fn reason(&self) -> &str {
-        &self.0
+    /// Why, naming the directory it is said of.
+    pub fn reason(&self) -> String {
+        match self {
+            Self::Gone(at) => format!("{} is not there", at.display()),
+            Self::NotLookedAtYet(at) => format!("{} is still being looked at", at.display()),
+            Self::OutsideGit(at) => format!("{} is not inside a Git checkout", at.display()),
+            Self::Bare(at) => format!(
+                "{} is a bare repository, which has no files to read",
+                at.display()
+            ),
+            Self::Unresolved(at) => format!("{} cannot be resolved", at.display()),
+            Self::VolumeRoot(at) => {
+                format!("{} is the root of a volume, not a checkout", at.display())
+            }
+            Self::Home => "your home directory is not a checkout".to_owned(),
+            Self::HoldsHome(at) => format!(
+                "{} holds your home directory, and is not a checkout",
+                at.display()
+            ),
+            Self::OfUze(at) => format!(
+                "{} is UZE's own directory or holds it, and is not a checkout",
+                at.display()
+            ),
+            Self::Temporary(at) => format!(
+                "{} is in a temporary directory, and is not a checkout",
+                at.display()
+            ),
+            Self::RepositoryOutside(at) => format!(
+                "{}'s repository lives outside it, as a bare repository's worktree does",
+                at.display()
+            ),
+            Self::NoGitDirectory(at) => {
+                format!("{}'s Git directory cannot be found", at.display())
+            }
+            Self::OfAnotherProject { root, owner } => format!(
+                "{} is the checkout of {}, where this extension is not enabled",
+                root.display(),
+                owner.display()
+            ),
+        }
     }
+
+    /// Why, without the path: what a toast has room for.
+    pub fn in_short(&self) -> &'static str {
+        match self {
+            Self::Gone(_) => "this folder is not there",
+            Self::NotLookedAtYet(_) => "this folder is still being looked at",
+            Self::OutsideGit(_) => "this folder is not a Git checkout",
+            Self::Bare(_) => "this folder is a bare repository",
+            Self::Unresolved(_) => "this checkout cannot be resolved",
+            Self::VolumeRoot(_) => "a volume's root is not a checkout",
+            Self::Home => "your home directory is not a checkout",
+            Self::HoldsHome(_) => "this checkout holds your home directory",
+            Self::OfUze(_) => "UZE's own directory is not a checkout",
+            Self::Temporary(_) => "a temporary directory is not a checkout",
+            Self::RepositoryOutside(_) => "this checkout's repository is outside it",
+            Self::NoGitDirectory(_) => "this checkout's Git directory is missing",
+            Self::OfAnotherProject { .. } => "not enabled in the project around this one",
+        }
+    }
+}
+
+/// What a report calls the parts of an extension that need a checkout.
+pub const NEEDS_A_CHECKOUT: &str = "needs a checkout";
+
+/// The sentence for something that needs a checkout where `why` says there
+/// is none.
+pub fn needs_a_checkout(why: &str) -> String {
+    format!("{NEEDS_A_CHECKOUT}: {why}")
 }
 
 impl std::fmt::Display for NotACheckout {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.reason())
     }
 }
 
@@ -79,19 +169,19 @@ pub(crate) fn extension_checkout(
     path: &Path,
     around: &Surroundings,
 ) -> Result<ExtensionCheckout, NotACheckout> {
-    let refuse = |reason: String| Err(NotACheckout(reason));
-    let shown = path.display();
-    let root = match uze_git::repository::root(path) {
-        Ok(root) => root,
-        Err(_) if is_bare(path) => {
-            return refuse(format!(
-                "{shown} is a bare repository, which has no files to read"
-            ));
-        }
-        Err(_) => return refuse(format!("{shown} is not inside a Git checkout")),
+    // The markers alone say so, before Git, whose "no" is not remembered,
+    // is asked on every question.
+    let root = uze_core::project_root::repository_root_of(path)
+        .and_then(|_| uze_git::repository::root(path).ok());
+    let Some(root) = root else {
+        return Err(if is_bare(path) {
+            NotACheckout::Bare(path.to_path_buf())
+        } else {
+            NotACheckout::OutsideGit(path.to_path_buf())
+        });
     };
     let Ok(root) = uze_platform::path::canonical(&root) else {
-        return refuse(format!("{} cannot be resolved", root.display()));
+        return Err(NotACheckout::Unresolved(root));
     };
     let within = uze_platform::path::is_within;
     let canonical =
@@ -102,29 +192,20 @@ pub(crate) fn extension_checkout(
             .iter()
             .any(|volume| uze_platform::path::same_path(&root, &canonical(volume)))
     {
-        return refuse(format!(
-            "{} is the root of a volume, not a checkout",
-            root.display()
-        ));
+        return Err(NotACheckout::VolumeRoot(root));
     }
     if let Some(home) = around.home.as_deref().map(canonical)
         && within(&home, &root)
     {
-        return refuse(if uze_platform::path::same_path(&home, &root) {
-            "your home directory is not a checkout".to_owned()
+        return Err(if uze_platform::path::same_path(&home, &root) {
+            NotACheckout::Home
         } else {
-            format!(
-                "{} holds your home directory, and is not a checkout",
-                root.display()
-            )
+            NotACheckout::HoldsHome(root)
         });
     }
     let uze_home = canonical(&around.uze_home);
     if within(&root, &uze_home) || within(&uze_home, &root) {
-        return refuse(format!(
-            "{} is UZE's own directory or holds it, and is not a checkout",
-            root.display()
-        ));
+        return Err(NotACheckout::OfUze(root));
     }
     if around
         .temp
@@ -132,25 +213,16 @@ pub(crate) fn extension_checkout(
         .map(|temp| canonical(temp))
         .any(|temp| within(&root, &temp))
     {
-        return refuse(format!(
-            "{} is in a temporary directory, and is not a checkout",
-            root.display()
-        ));
+        return Err(NotACheckout::Temporary(root));
     }
     if !root.join(".git").exists() {
-        return refuse(format!(
-            "{}'s repository lives outside it, as a bare repository's worktree does",
-            root.display()
-        ));
+        return Err(NotACheckout::RepositoryOutside(root));
     }
     let common_dir = uze_git::repository::common_dir(&root)
         .ok()
         .and_then(|common| uze_platform::path::canonical(&common).ok());
     let Some(common_dir) = common_dir else {
-        return refuse(format!(
-            "{}'s Git directory cannot be found",
-            root.display()
-        ));
+        return Err(NotACheckout::NoGitDirectory(root));
     };
     Ok(ExtensionCheckout { root, common_dir })
 }
@@ -199,7 +271,6 @@ mod tests {
         extension_checkout(path, around)
             .expect_err("refused")
             .reason()
-            .to_owned()
     }
 
     #[test]

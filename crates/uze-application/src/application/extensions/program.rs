@@ -175,7 +175,7 @@ pub(super) fn answer(asked: &Asked<'_>) -> Answer {
 /// both streams, or why it did not run.
 pub(super) fn reply(asked: &Asked<'_>) -> Result<uze_script::ProgramReply, uze_script::ReachError> {
     let name = asked.program.program();
-    let refused = |reason: String| uze_script::ReachError(format!("`{name}`: {reason}"));
+    let refused = |reason: String| uze_script::ReachError::new(format!("`{name}`: {reason}"));
     let ended = ran(asked).map_err(|not_run| match not_run {
         NotRun::Withheld(reason) | NotRun::Failed(reason) => refused(reason),
     })?;
@@ -1017,8 +1017,8 @@ mod tests {
         let mut asked = question.asked(Asking::Source, Some(&unpinned));
         asked.literal = true;
         let refused = reply(&asked).unwrap_err();
-        assert!(refused.0.starts_with("`tool`: "), "{refused:?}");
-        assert!(refused.0.contains("not found"), "{refused:?}");
+        assert!(refused.to_string().starts_with("`tool`: "), "{refused:?}");
+        assert!(refused.to_string().contains("not found"), "{refused:?}");
     }
 
     /// A scratch whose process cannot be told is kept for far longer than

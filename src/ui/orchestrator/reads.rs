@@ -265,6 +265,51 @@ pub(super) fn spawn_commands_awaiting(
     });
 }
 
+/// Where an extension stands for a directory, as one look found it.
+pub(super) struct ExtensionPlaceRead {
+    pub(super) directory: PathBuf,
+    pub(super) found: PlaceFound,
+}
+
+pub(super) enum PlaceFound {
+    At(uze_application::ExtensionPlace),
+    /// The directory is not there.
+    Gone,
+    /// The look itself failed, which says nothing of the directory.
+    Unread,
+}
+
+/// Finds the place each of `directories` belongs to, by the rule the
+/// runner judges an extension with. Off the frame: it asks Git.
+pub(super) fn spawn_extension_places(
+    home: &UzeHome,
+    directories: Vec<PathBuf>,
+    sender: mpsc::Sender<ExtensionPlaceRead>,
+) {
+    if directories.is_empty() {
+        return;
+    }
+    let home = home.clone();
+    thread::spawn(move || {
+        let app = answered_or(|| tui_application(home).ok(), None);
+        for directory in directories {
+            // Each is answered whatever happens: one asked and never
+            // answered is never asked again.
+            let found = answered_or(
+                || match &app {
+                    Some(app) => app
+                        .extensions()
+                        .place_here(&directory)
+                        .map_or(PlaceFound::Gone, PlaceFound::At),
+                    None => PlaceFound::Unread,
+                },
+                PlaceFound::Unread,
+            );
+            let _ = sender.send(ExtensionPlaceRead { directory, found });
+        }
+    });
+}
+
 /// What a project offers to enable where it opens.
 pub(super) struct ExtensionOffersRead {
     pub(super) project: PathBuf,
@@ -291,13 +336,14 @@ pub(super) fn spawn_extension_offers(
         };
         let mut asked = BTreeSet::new();
         for directory in directories {
-            let Some(project) = app.extensions().project_here(&directory) else {
+            let Some(here) = app.extensions().place_here(&directory) else {
                 continue;
             };
+            let project = here.root.clone();
             if !asked.insert(project.clone()) {
                 continue;
             }
-            let offers = app.extensions().offers(&project);
+            let offers = app.extensions().offers(&here);
             if !offers.is_empty() {
                 let _ = sender.send(ExtensionOffersRead { project, offers });
             }

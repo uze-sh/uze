@@ -127,12 +127,13 @@ impl WorkspaceModel {
             Outcome::Close => self.close_overlay(),
             Outcome::Notice(span) => self.overlay_notice = Some(span),
             Outcome::OpenPath {
+                label,
                 project,
                 target,
                 line,
             } => {
                 self.close_overlay();
-                open_code_at(self, &project, &target, line);
+                self.open_path_for(id, label, &project, &target, line);
             }
             Outcome::Copy(text) => self.copy_answered_by(text, id),
             Outcome::Toast(text) => {

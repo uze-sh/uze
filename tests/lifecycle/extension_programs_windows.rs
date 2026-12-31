@@ -134,7 +134,7 @@ impl World {
                 declaration: source.to_owned(),
                 asking: Asking::Refresh,
                 input: serde_json::json!({ "path": path.display().to_string() }),
-                checkout: Some(self.checkout.clone()),
+                directory: Some(self.checkout.clone()),
             },
         )
     }

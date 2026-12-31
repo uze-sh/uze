@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn every_installed_extension_is_summarized() {
-        let world = crate::application::extensions::runner::tests::World::new("summaries");
+        let world = crate::application::extensions::runner::World::new("summaries");
         let ids: Vec<String> = world
             .app
             .extensions()

@@ -177,18 +177,18 @@ pub fn builtin_extension_offers(enabled: bool, has_preferences: bool) -> Vec<Act
     offers
 }
 
-/// What can be done to a declared extension, as it stands in the project
-/// the screen was opened in. One that runs code is enabled and disabled
-/// per project, after consent; one that runs nothing or does not compile
-/// has only the machine's switch. Seen with no project open (`in_a_project`
+/// What can be done to a declared extension, as it stands where the agent
+/// the screen was opened over does. One that runs code is enabled and
+/// disabled there, after consent; one that runs nothing or does not compile
+/// has only the machine's switch. Seen over no agent (`over_an_agent`
 /// false), one that runs code is enabled nowhere: its switch is not what
 /// holds it back, so flipping it would answer the click with nothing.
 pub fn declared_extension_offers(
     switched_on: bool,
     standing: Option<&super::ExtensionReport>,
-    in_a_project: bool,
+    over_an_agent: bool,
 ) -> Vec<ActionOffer> {
-    let mut offers = switch_offers(switched_on, standing, in_a_project);
+    let mut offers = switch_offers(switched_on, standing, over_an_agent);
     // Preferences are the machine's: they are set in any condition the
     // extension stands in, here or in no project.
     if standing.is_some_and(|standing| !standing.preferences.is_empty()) {
@@ -197,15 +197,23 @@ pub fn declared_extension_offers(
     offers
 }
 
+/// What a declared extension offers while the screen has not read where it
+/// stands: its switch depends on that, so neither way is.
+pub fn unread_extension_offers() -> Vec<ActionOffer> {
+    [Action::EnableExtension, Action::DisableExtension]
+        .map(|action| ActionOffer::unavailable(action, "reading where it stands"))
+        .to_vec()
+}
+
 /// What switching a declared extension, and finding its programs, offers
 /// where it stands.
 fn switch_offers(
     switched_on: bool,
     standing: Option<&super::ExtensionReport>,
-    in_a_project: bool,
+    over_an_agent: bool,
 ) -> Vec<ActionOffer> {
     use super::ExtensionCondition as Condition;
-    if !in_a_project
+    if !over_an_agent
         && switched_on
         && standing.is_some_and(|standing| {
             matches!(
@@ -217,7 +225,7 @@ fn switch_offers(
         let mut offers = extension_offers(switched_on);
         offers[0] = ActionOffer::unavailable(
             Action::EnableExtension,
-            "it is enabled per project: open an agent in one, then enable it here",
+            "it is enabled where an agent stands: open one, then enable it here",
         );
         return offers;
     }
@@ -234,16 +242,14 @@ fn switch_offers(
     };
     let enabled_here = switched_on && standing.condition == Condition::Enabled;
     let enable = if enabled_here {
-        ActionOffer::unavailable(Action::EnableExtension, "already enabled in this project")
-    } else if let Some(reason) = &standing.checkout_refused {
-        ActionOffer::unavailable(Action::EnableExtension, reason.clone())
+        ActionOffer::unavailable(Action::EnableExtension, "already enabled here")
     } else {
         ActionOffer::available(Action::EnableExtension)
     };
     let disable = if standing.condition == Condition::Enabled {
         ActionOffer::available(Action::DisableExtension)
     } else {
-        ActionOffer::unavailable(Action::DisableExtension, "not enabled in this project")
+        ActionOffer::unavailable(Action::DisableExtension, "not enabled here")
     };
     // Programs were pinned when it was allowed; one installed since, or
     // moved, is found again only when the operator asks.
@@ -429,6 +435,7 @@ mod tests {
             enabled_everywhere: false,
             reaches_agents: false,
             updated_at: None,
+            needs_checkout: Vec::new(),
             checkout_refused: None,
             offer_declined: false,
             errors: Vec::new(),
@@ -526,17 +533,17 @@ mod tests {
         );
     }
 
-    /// Outside a project, one that runs code is enabled nowhere, so its
-    /// enable says where to go instead of flipping a switch that changes
-    /// nothing; inside one, the same extension can be enabled.
+    /// With no agent in front there is no place to enable one that runs
+    /// code in, so its enable says where to go instead of flipping a switch
+    /// that changes nothing; over an agent, the same extension can be.
     #[test]
-    fn an_extension_enabled_per_project_is_enabled_from_inside_one() {
+    fn an_extension_enabled_by_place_is_enabled_from_over_an_agent() {
         let report = standing(ExtensionCondition::NeedsEnabling);
         let outside = declared_extension_offers(true, Some(&report), false);
         assert!(
             found(&outside, Action::EnableExtension)
                 .reason()
-                .is_some_and(|reason| reason.contains("per project")),
+                .is_some_and(|reason| reason.contains("where an agent stands")),
             "{outside:?}"
         );
         let inside = declared_extension_offers(true, Some(&report), true);

@@ -13,7 +13,7 @@ struct NoCheckout;
 
 impl Reach for NoCheckout {
     fn read_checkout(&self, _: &CheckoutPath) -> Result<String, ReachError> {
-        Err(ReachError("no checkout".to_owned()))
+        Err(ReachError::new("no checkout"))
     }
 
     fn list_checkout(&self, _: &CheckoutPath) -> Result<Vec<Entry>, ReachError> {
@@ -114,6 +114,56 @@ fn an_answer_nested_too_deep_says_why() {
         refused,
         "the answer is not an envelope: `data` is nested deeper than 128 levels"
     );
+}
+
+struct Outside;
+
+impl Reach for Outside {
+    fn read_checkout(&self, _: &CheckoutPath) -> Result<String, ReachError> {
+        Err(ReachError::NeedsCheckout("no checkout here".to_owned()))
+    }
+
+    fn list_checkout(&self, _: &CheckoutPath) -> Result<Vec<Entry>, ReachError> {
+        Err(ReachError::NeedsCheckout("no checkout here".to_owned()))
+    }
+}
+
+fn outside(body: &str) -> Result<serde_json::Value, ScriptError> {
+    let source = format!("fn answer(input, context) {{ {body} }}");
+    Script::compile(source.as_bytes())
+        .unwrap()
+        .answer(
+            &json!({}),
+            &json!({}),
+            &std::iter::once(uze_script::Grant::ReadCheckout).collect::<Grants>(),
+            Arc::new(Outside),
+        )
+        .outcome
+        .map(|envelope| envelope.data)
+}
+
+/// The refusal keeps its kind through the functions it unwinds and a
+/// `throw` that passes it on, and is an ordinary value to a script that
+/// copes with it.
+#[test]
+fn a_script_that_needs_a_checkout_says_so_by_type_unless_it_catches_it() {
+    let needs = |outcome: &Result<serde_json::Value, ScriptError>| matches!(outcome, Err(ScriptError::NeedsCheckout { reason, .. }) if reason == "no checkout here");
+    assert!(needs(&outside("#{ data: read_checkout(\"a\") }")));
+    assert!(needs(&outside("#{ data: list_checkout(\"\") }")));
+    assert!(needs(&outside(
+        "let read = |path| read_checkout(path); #{ data: read.call(\"a\") }"
+    )));
+    assert!(needs(&outside(
+        "try { read_checkout(\"a\") } catch (why) { throw why }"
+    )));
+    assert_eq!(
+        outside("try { read_checkout(\"a\") } catch (why) { return #{ data: why } }"),
+        Ok(json!("no checkout here"))
+    );
+    assert!(matches!(
+        outside("try { read_checkout(\"a\") } catch { throw \"no checkout here\" }"),
+        Err(ScriptError::Runtime { .. })
+    ));
 }
 
 #[test]

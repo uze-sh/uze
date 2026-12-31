@@ -171,7 +171,7 @@ impl World {
                 declaration: source.to_owned(),
                 asking: Asking::Refresh,
                 input,
-                checkout: Some(self.checkout.clone()),
+                directory: Some(self.checkout.clone()),
             },
         )
     }
@@ -504,7 +504,7 @@ fn the_gpu_meter_reads_the_real_gpu_confined_and_keeps_its_history() {
                 declaration: "gpu".to_owned(),
                 asking: Asking::Refresh,
                 input: serde_json::json!({}),
-                checkout: Some(checkout.clone()),
+                directory: Some(checkout.clone()),
             },
         )
     };
@@ -633,7 +633,7 @@ fn the_screen_program_leaves_a_picture_its_views_read_from_scratch() {
             declaration: "screen".to_owned(),
             asking: Asking::Refresh,
             input: serde_json::json!({}),
-            checkout: Some(checkout.clone()),
+            directory: Some(checkout.clone()),
         },
     );
     match answer {

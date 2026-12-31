@@ -200,16 +200,31 @@ pub trait Host {
     /// never reads differently twice.
     fn list_dir(&self, path: &std::path::Path) -> Result<Vec<DirEntry>, String>;
 
-    /// Whether `root`, a checkout, has something at `relative`: what an
+    /// Whether the extension `asking` has a checkout it may read for an
+    /// agent in `directory`.
+    fn has_checkout(&self, _asking: &uze_contract::Identity, _directory: &std::path::Path) -> bool {
+        true
+    }
+
+    /// Whether `root`, a directory `asking` [has a checkout
+    /// in](Self::has_checkout), has something at `relative`: what an
     /// `applies-when` asks. One bit, from the listing of its parent, so
     /// nothing of the file is read; a path that climbs out has nothing.
-    fn checkout_has(&self, root: &std::path::Path, relative: &std::path::Path) -> bool {
+    fn checkout_has(
+        &self,
+        asking: &uze_contract::Identity,
+        root: &std::path::Path,
+        relative: &std::path::Path,
+    ) -> bool {
         let inside = relative
             .components()
             .all(|part| matches!(part, std::path::Component::Normal(_)));
         let (Some(name), true) = (relative.file_name(), inside) else {
             return false;
         };
+        if !self.has_checkout(asking, root) {
+            return false;
+        }
         let parent = relative
             .parent()
             .map_or(root.to_path_buf(), |parent| root.join(parent));

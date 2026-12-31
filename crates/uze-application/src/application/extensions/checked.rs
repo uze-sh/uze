@@ -805,7 +805,7 @@ source "board" { fixture "fixtures/board.json"; }
     /// `fixtures/`, and nowhere else.
     #[test]
     fn a_recording_is_written_only_under_a_linked_extensions_fixtures() {
-        let world = crate::application::extensions::runner::tests::World::new("record-fixture");
+        let world = crate::application::extensions::runner::World::new("record-fixture");
         let extensions = world.app.extensions();
         let events = serde_json::json!([{ "name": "checkout.changed", "synthetic": true }]);
         let written = extensions
@@ -1041,7 +1041,7 @@ source "board" { fixture "fixtures/board.json"; }
     /// refused.
     #[test]
     fn a_recording_up_to_the_fixture_bound_is_written() {
-        let world = crate::application::extensions::runner::tests::World::new("record-bound");
+        let world = crate::application::extensions::runner::World::new("record-bound");
         let extensions = world.app.extensions();
         // A JSON string is written with its two quotes.
         let at_bound = serde_json::Value::String("a".repeat(1024 * 1024 - 2));

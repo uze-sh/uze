@@ -123,7 +123,7 @@ fn question(identity: &ExtensionIdentity, checkout: &Path, asking: Asking) -> Qu
         declaration: "state".to_owned(),
         asking,
         input: serde_json::json!({}),
-        checkout: Some(checkout.to_path_buf()),
+        directory: Some(checkout.to_path_buf()),
     }
 }
 

@@ -102,6 +102,7 @@ fn hosting(root: &Path, compiled: CompiledExtension) -> WorkspaceModel {
             data: BTreeMap::new(),
         }],
     }));
+    place_found(&mut model, root, root, Ok(()));
     model
 }
 
@@ -411,6 +412,35 @@ fn an_observer_not_enabled_in_the_agents_project_sees_nothing_of_it() {
     );
 }
 
+/// A folder the session files under a project the observer is enabled in
+/// is told of only once its place is found, and only when that is the
+/// project: until then neither its journal nor its events are its.
+#[test]
+fn an_observer_is_told_nothing_of_an_agent_whose_place_is_a_guess() {
+    use uze_application::NotACheckout::OutsideGit;
+    let around = PathBuf::from("/repo");
+    let below = around.join("notes");
+    let (mut model, mut agent) = observed(&around);
+    agent.checkout = below.clone();
+    model.projects.insert(below.clone(), around.clone());
+    model.see_agents(vec![agent]);
+    assert_eq!(
+        model.place_of_directory(&below),
+        Some(around.clone()),
+        "the frame's guess is a place it is enabled in"
+    );
+    let told = |model: &mut WorkspaceModel| {
+        let journals = model.extension_watch().journals.len();
+        let owner = super::Owner::Declared(identity());
+        (journals, model.reaches_agent_in(&owner, &below))
+    };
+    assert_eq!(told(&mut model), (0, false), "not found yet");
+    place_found(&mut model, &below, &below, Err(OutsideGit(below.clone())));
+    assert_eq!(told(&mut model), (0, false), "a place of its own");
+    place_found(&mut model, &below, &around, Err(OutsideGit(below.clone())));
+    assert_eq!(told(&mut model), (1, true), "the project's");
+}
+
 #[test]
 fn an_agents_source_never_consented_to_says_so_rather_than_wait() {
     let root = PathBuf::from("/repo");
@@ -655,4 +685,70 @@ fn a_plugins_prompt_over_an_unknown_line_is_refused_without_asking() {
         said.contains("ctrl-c if it holds text, else enter"),
         "{said}"
     );
+}
+
+/// Nothing is read for an extension where it has no checkout, or before
+/// that is known; what it hears there is nothing.
+#[test]
+fn nothing_is_watched_where_the_extension_has_no_checkout() {
+    use uze_application::NotACheckout;
+    let home = UzeHome::at(uze_testkit::temp::scratch("orchestrator-watch-nowhere"));
+    let root = PathBuf::from("/repo");
+    let events = vec![
+        EventName::CheckoutChanged,
+        EventName::PathsChanged {
+            paths: vec![".planning".to_owned()],
+        },
+    ];
+    let mut model = hosting(&root, compiled(None, events));
+    let (sender, _answers) = std::sync::mpsc::channel();
+    model.schedule_engine_jobs(&home, &sender);
+    let watched = |model: &WorkspaceModel| {
+        let watch = model.extension_watch();
+        (watch.checkouts.len(), watch.paths.len())
+    };
+    assert_eq!(watched(&model), (1, 1));
+    place_found(&mut model, &root, &root, Err(NotACheckout::Home));
+    assert_eq!(watched(&model), (0, 0));
+
+    // A project of its own in a checkout that is another's: watched only
+    // once enabled in the project the files belong to.
+    model
+        .remembered
+        .declared
+        .extensions
+        .get_mut(&identity())
+        .expect("hosted")
+        .per_project = true;
+    let (around, nested) = (root.clone(), root.join("packages/one"));
+    let enabled_in = |model: &mut WorkspaceModel, places: &[&PathBuf]| {
+        model
+            .remembered
+            .declared
+            .extensions
+            .get_mut(&identity())
+            .expect("hosted")
+            .record = Some(Some(uze_application::ExtensionConsent {
+            enabled_in: places.iter().map(|place| (*place).clone()).collect(),
+            ..Default::default()
+        }));
+    };
+    model.absorb_extension_place(
+        super::ExtensionPlaceRead {
+            directory: root.clone(),
+            found: super::PlaceFound::At(uze_application::ExtensionPlace::in_checkout_of(
+                nested.clone(),
+                uze_application::ExtensionCheckout {
+                    root: around.clone(),
+                    common_dir: around.join(".git"),
+                },
+                around.clone(),
+            )),
+        },
+        Instant::now(),
+    );
+    enabled_in(&mut model, &[&nested]);
+    assert_eq!(watched(&model), (0, 0));
+    enabled_in(&mut model, &[&nested, &around]);
+    assert_eq!(watched(&model), (1, 1));
 }

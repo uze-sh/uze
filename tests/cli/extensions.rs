@@ -21,7 +21,10 @@ impl World {
     /// `band` rewrites the `gsd-band` manifest before the marketplace is
     /// staged, as an author's next release would.
     fn new(label: &str, band: impl FnOnce(&str) -> String) -> Self {
-        let root = uze_testkit::temp::scratch(label);
+        Self::rooted_at(uze_testkit::temp::scratch(label), band)
+    }
+
+    fn rooted_at(root: PathBuf, band: impl FnOnce(&str) -> String) -> Self {
         let plugin = root.join("source/gsd");
         uze_testkit::fixtures::copy_tree(&uze_testkit::fixtures::canonical("gsd"), &plugin);
         let manifest = plugin.join("extensions/gsd-band/extension.kdl");
@@ -78,6 +81,24 @@ impl World {
         let installed = self.uze(&self.project, &["add", "gsd@studio"]);
         assert!(installed.status.success(), "{}", stderr(&installed));
         installed
+    }
+
+    /// The band accepted and enabled everywhere, as the workspace's own
+    /// Enable records it.
+    fn band_enabled_everywhere(&self) {
+        let record = serde_json::json!({
+            "schema_version": 1,
+            "extensions": { BAND: {
+                "accepted_grants": ["read:checkout"],
+                "accepted_digest": "sha256:earlier",
+                "accepted_at": 1,
+                "enabled_in": [],
+                "enabled_everywhere": true,
+            } }
+        });
+        let state = self.root.join("uze/state/extensions");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join("consent.json"), record.to_string()).unwrap();
     }
 
     fn status_json(&self) -> serde_json::Value {
@@ -258,4 +279,49 @@ fn a_held_extension_is_listed_as_held_naming_the_new_grant() {
         .unwrap_or_else(|| panic!("{text}"));
     assert!(row.contains("held"), "{row}");
     assert!(row.contains("its update wants clipboard"), "{row}");
+}
+
+/// Enabled everywhere, the reports say what of it needs a checkout, and in
+/// a folder that is no repository, why that part is absent there.
+#[test]
+fn the_reports_say_what_needs_a_checkout_and_why_it_is_absent_in_a_plain_folder() {
+    let outside = uze_testkit::temp::TempDir::outside_the_temporary_directory("cli-anywhere");
+    let root = uze_platform::path::canonical(outside.path()).unwrap();
+    let world = World::rooted_at(root.join("world"), str::to_owned);
+    world.installed();
+    world.band_enabled_everywhere();
+    let notes = world.root.join("notes");
+    std::fs::create_dir_all(&notes).unwrap();
+
+    let said = |cwd: &Path, args: &[&str]| {
+        let output = world.uze(cwd, args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        stdout(&output)
+    };
+    for text in [
+        said(&world.project, &["status"]),
+        said(&world.project, &["inspect", "gsd"]),
+    ] {
+        assert!(text.contains("enabled everywhere"), "{text}");
+        assert!(text.contains("needs a checkout: read:checkout"), "{text}");
+        assert!(
+            !text.contains("absent here"),
+            "a checkout has it all: {text}"
+        );
+    }
+    let text = said(&notes, &["inspect", "gsd"]);
+    assert!(text.contains("enabled everywhere"), "{text}");
+    assert!(text.contains("needs a checkout: read:checkout"), "{text}");
+    let why = format!(
+        "absent here: {} is not inside a Git checkout",
+        notes.display()
+    );
+    assert!(text.contains(&why), "{text}");
+    let inspected = said(&notes, &["inspect", "gsd", "--format", "json"]);
+    let inspected: serde_json::Value = serde_json::from_str(&inspected).unwrap();
+    assert_eq!(
+        inspected["extensions_project"],
+        serde_json::json!(notes),
+        "judged where it was asked: {inspected}"
+    );
 }

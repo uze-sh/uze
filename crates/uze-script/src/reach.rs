@@ -25,7 +25,7 @@ impl CheckoutPath {
     /// The path, refusing an absolute one or one that climbs. `""` and `.`
     /// are the root itself.
     pub fn parse(requested: &str) -> Result<Self, ReachError> {
-        let refuse = |why: &str| Err(ReachError(format!("`{requested}` {why}")));
+        let refuse = |why: &str| Err(ReachError::new(format!("`{requested}` {why}")));
         if requested.contains('\0') {
             return refuse("contains a NUL byte");
         }
@@ -84,10 +84,24 @@ impl EntryKind {
     }
 }
 
-/// Why the host would not answer; the script sees it as a thrown error.
+/// Why the host would not answer; the script sees it as a thrown error
+/// reading as its sentence, which it may catch.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{0}")]
-pub struct ReachError(pub String);
+pub enum ReachError {
+    /// It was refused, or it failed.
+    #[error("{0}")]
+    Refused(String),
+    /// It reads or runs in a checkout, and the script is asked where there
+    /// is none it may read: the sentence is why.
+    #[error("{0}")]
+    NeedsCheckout(String),
+}
+
+impl ReachError {
+    pub fn new(reason: impl Into<String>) -> Self {
+        Self::Refused(reason.into())
+    }
+}
 
 /// The host's narrow interface for the functions a grant registers.
 pub trait Reach: Send + Sync {
@@ -104,14 +118,14 @@ pub trait Reach: Send + Sync {
 
     /// What the extension's store holds now, as JSON.
     fn store(&self) -> Result<serde_json::Value, ReachError> {
-        Err(ReachError("this extension keeps no store".to_owned()))
+        Err(ReachError::new("this extension keeps no store"))
     }
 
     /// Runs the program `name` an `exec:` grant covers with `args`, under
     /// the same pinning, bounds and confinement as a `run` source.
     fn run_program(&self, name: &str, args: &[String]) -> Result<ProgramReply, ReachError> {
         let _ = args;
-        Err(ReachError(format!(
+        Err(ReachError::new(format!(
             "`{name}` is not a program this extension may run"
         )))
     }
@@ -126,7 +140,7 @@ pub trait Reach: Send + Sync {
         arguments: &serde_json::Value,
     ) -> Result<serde_json::Value, ReachError> {
         let _ = arguments;
-        Err(ReachError(format!(
+        Err(ReachError::new(format!(
             "mcp: `{server}/{tool}` is not reached here"
         )))
     }
@@ -134,7 +148,7 @@ pub trait Reach: Send + Sync {
     /// Makes `request`, already checked against the extension's `net:`
     /// grants, under the bounds and confinement of a program run.
     fn fetch(&self, request: &FetchRequest) -> Result<FetchReply, ReachError> {
-        Err(ReachError(format!(
+        Err(ReachError::new(format!(
             "fetch: `{}` is not reached here",
             request.host
         )))

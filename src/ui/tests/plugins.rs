@@ -99,6 +99,7 @@ fn an_auto_updated_plugin_badges_until_the_plugins_screen_has_shown_it() {
     let mut model = model_with_plugins(&["one"]);
     model.route = Route::Overview;
     model.refreshed(RefreshData {
+        read_for: model.context(),
         auto_updated: vec!["one".to_owned()],
         ..RefreshData::default()
     });

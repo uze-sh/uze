@@ -1,12 +1,12 @@
 //! The operator's consent to the extensions plugins declare: which grants
-//! they accepted for which code, and the projects each extension is
-//! enabled in (`extension-platform` D5).
+//! they accepted for which code, and the places each extension is
+//! enabled in, a project or a folder that is in none (`extension-platform` D5).
 //!
 //! One record for the machine, `state/extensions.json`, keyed by the
 //! extension's identity `plugin@marketplace/id`: consent is given once per
-//! machine, because the code is the same in every project, and enabling
-//! is per project. A same-named extension of another plugin, or the same
-//! plugin from another marketplace, is a different key and shares nothing.
+//! machine, because the code is the same wherever it runs, and enabling is
+//! per place or everywhere. A same-named extension of another plugin, or the
+//! same plugin from another marketplace, is a different key and shares nothing.
 //!
 //! Grants are kept as the words a manifest spells them with, so a grant a
 //! newer build knows reads here as one this build does not, never as none.
@@ -38,12 +38,12 @@ pub struct Consent {
     /// seconds since the epoch; absent once the operator answers again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<u64>,
-    /// The projects it runs in, each by its canonical root, as a
+    /// The places it runs in, each by its canonical root, as a
     /// project's approved commands name it (ADR-055).
     pub enabled_in: BTreeSet<PathBuf>,
-    /// Whether it runs in every project, `enabled_in` or not: the
-    /// operator's answer once, rather than once a repository. Never set for
-    /// one that reaches agents, which stays with the projects named.
+    /// Whether it runs everywhere, `enabled_in` or not: the operator's
+    /// answer once, rather than once a place. Never set for one that
+    /// reaches agents, which stays with the places named.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub enabled_everywhere: bool,
     /// Each `exec:` program as it was resolved when accepted, by name: the
@@ -317,8 +317,8 @@ pub fn enable(home: &UzeHome, key: &str, project: &Path) -> Result<bool> {
     })
 }
 
-/// Enables a consented extension in every project, and says whether it was
-/// not already. Refused, as [`enable`] is, before consent.
+/// Enables a consented extension everywhere, and says whether it was not
+/// already. Refused, as [`enable`] is, before consent.
 pub fn enable_everywhere(home: &UzeHome, key: &str) -> Result<bool> {
     rewrite(home, |extensions| {
         let consent = extensions.get_mut(key).ok_or_else(|| {
@@ -330,8 +330,8 @@ pub fn enable_everywhere(home: &UzeHome, key: &str) -> Result<bool> {
     })
 }
 
-/// Disables it everywhere: in every project and as an answer for all of
-/// them, keeping what was accepted. Says whether it was enabled anywhere.
+/// Disables it everywhere: in each place named and as an answer for all
+/// of them, keeping what was accepted. Says whether it was enabled anywhere.
 pub fn disable_everywhere(home: &UzeHome, key: &str) -> Result<bool> {
     if !consent(home, key)
         .is_some_and(|consent| consent.enabled_everywhere || !consent.enabled_in.is_empty())
@@ -348,9 +348,9 @@ pub fn disable_everywhere(home: &UzeHome, key: &str) -> Result<bool> {
     })
 }
 
-/// Takes back "every project" from `key`, leaving the projects it was
-/// enabled in by name: for an extension whose accepted grants now reach
-/// agents, which only the projects named may give it.
+/// Takes back "everywhere" from `key`, leaving the places it was enabled
+/// in by name: for an extension whose accepted grants now reach agents,
+/// which only the places named may give it.
 pub fn keep_to_named_projects(home: &UzeHome, key: &str) -> Result<bool> {
     if !consent(home, key).is_some_and(|consent| consent.enabled_everywhere) {
         return Ok(false);

@@ -42,6 +42,8 @@ pub enum DataState {
     Failed(String),
     /// The host would not ask the source, saying why.
     Withheld(String),
+    /// The source does not apply where the surface stands, saying why.
+    NotHere(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]

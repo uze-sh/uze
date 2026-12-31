@@ -3,7 +3,9 @@
 //!
 //! A server is the one a harness is handed: the stdio launch the plugin's
 //! `mcp.json` declares, read by `uze-integrations` as delivery reads it,
-//! started with the operator's environment, unconfined, in the checkout.
+//! started with the operator's environment, unconfined, in the checkout of
+//! the agent whose call started it, or, where it stands in none, in the
+//! delivered copy of the plugin the server comes from.
 //! It starts on the first call and stays for the next, its calls one at a
 //! time; it is ended once idle for [`IDLE`], when a call times out or the
 //! server stops answering, and when the runner holding it goes. A server
@@ -65,7 +67,9 @@ pub(super) struct Call<'a> {
     pub home: &'a UzeHome,
     pub identity: &'a Identity,
     pub manifest: &'a Manifest,
-    pub checkout: &'a Path,
+    /// The root of the checkout the call is made from, when there is one:
+    /// where a server this call starts runs.
+    pub checkout: Option<&'a Path>,
 }
 
 impl McpSessions {
@@ -98,7 +102,7 @@ impl McpSessions {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         live.used = Some(Instant::now());
         if live.session.is_none() {
-            let launch = launch_of(call, server).map_err(ReachError)?;
+            let launch = launch_of(call, server).map_err(ReachError::new)?;
             live.session =
                 Some(McpSession::start(&launch, within).map_err(|error| said(server, &error))?);
         }
@@ -150,7 +154,7 @@ impl McpSessions {
 
 /// `error` as the script reads it, naming the server.
 fn said(server: &str, error: &McpError) -> ReachError {
-    ReachError(format!("mcp `{server}`: {error}"))
+    ReachError::new(format!("mcp `{server}`: {error}"))
 }
 
 /// The launch of `server`: the plugin an `mcp` node names, or the
@@ -179,7 +183,7 @@ fn launch_of(call: &Call<'_>, server: &str) -> Result<McpLaunch, String> {
         .map_err(|_| format!("{plugin}@{marketplace} is not installed"))?;
     // `${PLUGIN_ROOT}` names the delivered copy, which a plugin no harness
     // was handed yet has not got.
-    uze_core::delivered_root::materialize(call.home, &package)
+    let delivered = uze_core::delivered_root::materialize(call.home, &package)
         .map_err(|error| error.to_string())?;
     let (command, args) = uze_integrations::stdio_server_launch(&package, server)?;
     Ok(McpLaunch {
@@ -188,7 +192,7 @@ fn launch_of(call: &Call<'_>, server: &str) -> Result<McpLaunch, String> {
         environment: std::env::vars_os()
             .filter_map(|(key, value)| Some((key.into_string().ok()?, value)))
             .collect(),
-        cwd: call.checkout.to_path_buf(),
+        cwd: call.checkout.unwrap_or(&delivered).to_path_buf(),
     })
 }
 
@@ -271,19 +275,25 @@ impl crate::application::Collectable for DeliveredPackages {
     }
 }
 
+// The server it installs is a POSIX `sh` stand-in, which only a Unix runs.
+#[cfg(all(test, unix))]
+pub(super) use tests::tracker_installed;
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// A stdio MCP server in POSIX `sh`: it answers `initialize`, a call of
     /// the tool `refuse` with a tool error, and every other `tools/call`
-    /// with its own process id as JSON text.
+    /// with its own process id as JSON text, the tool `where` with the
+    /// directory it runs in.
     #[cfg(unix)]
     const SERVER: &str = r#"while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in
     *'"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{}}}\n' "$id" ;;
     *'"refuse"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"isError":true,"content":[{"type":"text","text":"refused"}]}}\n' "$id" ;;
+    *'"where"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"{\\"cwd\\":\\"%s\\"}"}]}}\n' "$id" "$(pwd -P)" ;;
     *'"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"{\\"pid\\":%s}"}]}}\n' "$id" "$$" ;;
   esac
 done
@@ -337,7 +347,7 @@ done
             home: &home,
             identity: &identity,
             manifest: &manifest,
-            checkout: &root,
+            checkout: Some(&root),
         };
         let sessions = Arc::new(McpSessions::default());
         let pid = |sessions: &Arc<McpSessions>| {
@@ -360,7 +370,10 @@ done
         let absent = sessions
             .call(&call, "jira", "search", &serde_json::json!({}))
             .unwrap_err();
-        assert!(absent.0.contains("no MCP server `jira`"), "{absent:?}");
+        assert!(
+            absent.to_string().contains("no MCP server `jira`"),
+            "{absent:?}"
+        );
     }
 
     /// The launcher's copy of a plugin with an MCP server stays; the
@@ -454,7 +467,7 @@ done
     /// into `home`.
     // The server is the POSIX `sh` stand-in above.
     #[cfg(unix)]
-    fn tracker_installed(root: &Path, home: &UzeHome) {
+    pub(crate) fn tracker_installed(root: &Path, home: &UzeHome) {
         let source = root.join("tracker");
         std::fs::create_dir_all(&source).unwrap();
         std::fs::write(source.join("plugin.json"), r#"{"name":"tracker"}"#).unwrap();
@@ -493,6 +506,43 @@ done
         }
     }
 
+    /// A server starts in the checkout's root, and, for an agent that
+    /// stands in none, in the delivered copy of the plugin it comes from.
+    // The server is the POSIX `sh` stand-in above.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_starts_in_the_checkout_or_in_its_own_package() {
+        let root =
+            uze_platform::path::canonical(&uze_testkit::temp::scratch("mcp-directory")).unwrap();
+        let home = UzeHome::at(root.join("home"));
+        tracker_installed(&root, &home);
+        let checkout = root.join("checkout");
+        std::fs::create_dir_all(&checkout).unwrap();
+        let identity = Identity {
+            marketplace: "local".into(),
+            plugin: "tracker".into(),
+            id: "timesheet".into(),
+        };
+        let manifest = manifest_naming(Vec::new());
+        let started_in = |checkout: Option<&Path>| {
+            let call = Call {
+                home: &home,
+                identity: &identity,
+                manifest: &manifest,
+                checkout,
+            };
+            let answered = Arc::new(McpSessions::default())
+                .call(&call, "rtc", "where", &serde_json::json!({}))
+                .unwrap();
+            std::path::PathBuf::from(answered["cwd"].as_str().unwrap())
+        };
+        assert_eq!(started_in(Some(&checkout)), checkout);
+        let package =
+            PackageId::from_marketplace_plugin("local", "tracker", &home.plugins_dir()).unwrap();
+        assert_eq!(started_in(None), home.delivered_package_dir(&package));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A server its manifest says another plugin delivers is started from
     /// that plugin, and a tool's error leaves the session as it was.
     // The server is the POSIX `sh` stand-in above.
@@ -516,7 +566,7 @@ done
             home: &home,
             identity: &identity,
             manifest: &manifest,
-            checkout: &root,
+            checkout: Some(&root),
         };
         let sessions = Arc::new(McpSessions::default());
         let pid = |sessions: &Arc<McpSessions>| {
@@ -531,7 +581,7 @@ done
         let refused = sessions
             .call(&call, "rtc", "refuse", &serde_json::json!({}))
             .unwrap_err();
-        assert!(refused.0.contains("refused"), "{refused:?}");
+        assert!(refused.to_string().contains("refused"), "{refused:?}");
         assert_eq!(pid(&sessions), first, "the same server answers after it");
         let _ = std::fs::remove_dir_all(&root);
     }
