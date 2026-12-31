@@ -392,7 +392,7 @@ impl DeclaredExtension {
         self.data.insert(source, data);
     }
 
-    /// Whether a click or Enter on `surface` lands within [`RELAYOUT_GUARD`] of its
+    /// Whether a click, or Enter on a row, on `surface` lands within [`RELAYOUT_GUARD`] of its
     /// composed source answering a new tree: what was under the pointer
     /// may not be what the operator aimed at (D15).
     fn just_laid_out(&self, surface: &str) -> bool {
@@ -1229,8 +1229,17 @@ impl DeclaredExtension {
 
     /// Selects `row` of the list keeping its selection under `key`, and
     /// takes the focus from any input and the keys from any other list:
-    /// they act on what was chosen last.
+    /// they act on what was chosen last. What the last frame hid is the
+    /// row chosen before, so another one is not out of sight for it.
     fn choose_row(&mut self, surface: &str, key: String, row: usize) {
+        let before = self.list_of_the_keys(surface, self.last_space(surface));
+        let unmoved = matches!(
+            before,
+            Some(Act::List { key: held, selected, .. }) if held == key && selected == Some(row)
+        );
+        if !unmoved && let Some(drawn) = self.rows.get_mut().get_mut(surface) {
+            drawn.chosen_hidden = false;
+        }
         self.leave_inputs(surface);
         self.set_ui(surface, LAST_LIST.to_owned(), key.clone());
         self.set_ui(surface, key, row.to_string());
@@ -1334,10 +1343,6 @@ impl Extension for DeclaredExtension {
     fn command(&mut self, surface: &str, command: Command, space: Size) -> Outcome {
         if let Some(outcome) = self.command_while_asking(surface, &command) {
             return outcome;
-        }
-        let enter = matches!(command, Command::Activate | Command::Newline);
-        if enter && self.just_laid_out(surface) {
-            return Outcome::Stay;
         }
         let space = self.space_for(surface, space);
         if let Some(outcome) = self.command_while_editing(surface, &command, space) {

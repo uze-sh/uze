@@ -504,9 +504,6 @@ fn enter_acts_on_the_row_chosen_after_an_input_was_focused() {
     ));
     engine.command(VIEW, Command::SelectNext, SPACE);
     engine.command(VIEW, Command::Activate, SPACE);
-    assert!(opened(&engine).is_empty(), "no frame showed that row yet");
-    engine.measured(VIEW, Default::default());
-    engine.command(VIEW, Command::Activate, SPACE);
     assert_eq!(opened(&engine), [json!("billing")]);
     assert!(
         !engine.typing(VIEW),

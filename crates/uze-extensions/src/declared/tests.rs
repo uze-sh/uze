@@ -2310,3 +2310,125 @@ fn enter_as_a_composed_tree_lands_is_held_back() {
     extension.command(VIEW, Command::Activate, SPACE);
     assert_eq!(extension.recorded().len(), 1, "and then it runs, once");
 }
+
+/// The Enter that sends what is being typed is aimed at no row, so a tree
+/// landing under it does not hold it back.
+#[test]
+fn enter_sending_a_field_as_a_composed_tree_lands_is_not_held_back() {
+    let mut compiled = extension(compiled_view(
+        vec![n(NodeName::Text).arg("a view").item()],
+        Vec::new(),
+        Vec::new(),
+    ));
+    compiled.manifest.sources[0].output = uze_contract::Output::View;
+    let mut say = uze_contract::ActionDecl::new(
+        "say",
+        "Say",
+        VIEW,
+        uze_contract::Does::Clipboard("said".to_owned()),
+    );
+    say.with = vec!["form.said".to_owned()];
+    compiled.manifest.actions.push(say);
+    let mut extension = DeclaredExtension::new(compiled, "en");
+    let start = Instant::now();
+    let pass = |extension: &mut DeclaredExtension, now| {
+        extension.pass(&Pass {
+            now,
+            visible: &[],
+            happened: &[],
+        });
+    };
+    let form = |word: &str| {
+        Ok(json!({
+            "type": "Stack",
+            "children": [
+                { "type": "Text", "args": [word] },
+                {
+                    "type": "Form",
+                    "props": { "action": "say" },
+                    "children": [{ "type": "Field", "props": { "id": "said" } }],
+                },
+            ],
+        }))
+    };
+    pass(&mut extension, start);
+    extension.set_data(SOURCE, form("old"));
+    pass(&mut extension, start + RELAYOUT_GUARD);
+    // The form first, then the field in it.
+    extension.command(VIEW, Command::FocusNext, SPACE);
+    extension.command(VIEW, Command::FocusNext, SPACE);
+    extension.command(VIEW, Command::Activate, SPACE);
+    assert!(extension.typing(VIEW));
+    extension.command(VIEW, Command::Type('x'), SPACE);
+
+    extension.set_data(SOURCE, form("new"));
+    extension.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(extension.recorded().len(), 1, "sent once, at once");
+    assert!(!extension.typing(VIEW));
+}
+
+/// The list the keys act on ran out of rows: they act on the first that has
+/// some, and on it again once it does.
+#[test]
+fn the_keys_leave_a_list_that_ran_out_of_rows() {
+    let list = |each: &str| {
+        n(NodeName::List)
+            .literal("id", json!(each))
+            .literal("action", json!("open"))
+            .each(each)
+            .child(n(NodeName::Text).arg("{name}"))
+            .item()
+    };
+    let mut compiled = extension(compiled_view(
+        vec![list("none"), list("first"), list("second")],
+        Vec::new(),
+        Vec::new(),
+    ));
+    compiled
+        .manifest
+        .actions
+        .push(uze_contract::ActionDecl::new(
+            "open",
+            "Open",
+            VIEW,
+            uze_contract::Does::Clipboard("{name}".to_owned()),
+        ));
+    let mut extension = DeclaredExtension::new(compiled, "en");
+    let data = |second: Value| {
+        Ok(json!({
+            "none": [],
+            "first": [{ "name": "a" }, { "name": "b" }],
+            "second": second,
+        }))
+    };
+    extension.set_data(SOURCE, data(json!([{ "name": "c" }])));
+    let chosen = |extension: &DeclaredExtension| -> Vec<Option<usize>> {
+        nodes(&tree(extension))
+            .into_iter()
+            .filter_map(|node| match node.kind {
+                NodeKind::List { selected, .. } => Some(selected),
+                _ => None,
+            })
+            .collect()
+    };
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    assert_eq!(chosen(&extension), [None, Some(0), None], "past the empty");
+    let second = nodes(&tree(&extension))
+        .into_iter()
+        .filter(|node| matches!(node.kind, NodeKind::List { .. }))
+        .nth(2)
+        .expect("three lists")
+        .id;
+    extension.hit(VIEW, act(second, NodeAct::Row(0)), SPACE);
+
+    extension.set_data(SOURCE, data(json!([])));
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    assert_eq!(chosen(&extension), [None, Some(1), None], "still walked");
+    extension.command(VIEW, Command::Activate, SPACE);
+    let opened: Vec<Value> = extension
+        .recorded()
+        .iter()
+        .map(|recorded| recorded.item["name"].clone())
+        .collect();
+    assert_eq!(opened, [json!("c"), json!("b")]);
+}

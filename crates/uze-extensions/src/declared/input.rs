@@ -119,7 +119,10 @@ impl DeclaredExtension {
         else {
             return Outcome::Stay;
         };
-        if self.rows_drawn(surface).chosen_hidden || self.seeking.get_mut().contains(surface) {
+        if self.just_laid_out(surface) {
+            return Outcome::Stay;
+        }
+        if self.rows_drawn(surface).chosen_hidden {
             self.bring_chosen_into_sight(surface);
             return Outcome::Stay;
         }
