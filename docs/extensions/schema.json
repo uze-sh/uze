@@ -570,7 +570,7 @@
         {
           "type": "string",
           "const": "Store",
-          "description": "Keeping a store per project."
+          "description": "Keeping a store per project, or per folder that is in none."
         },
         {
           "type": "string",

@@ -79,7 +79,9 @@ on "cancel" must not save first.
   fix there, is absent: it draws nothing and counts in no warning. The
   screen that describes it says what it needs. For example, a bar item fed
   by a file outside a checkout. What the operator pressed is never absent:
-  it fails, with the reason first in the toast, whose detail is one line.
+  it fails, with the reason alone in the toast, whose detail is one line of
+  48 columns: "this folder is not a Git checkout", with no path before it.
+  The sentence with the path is the Extensions screen's and the CLI's.
 
 **Moving between agents:**
 - A surface belongs to the agent it was opened on: its own tab and the

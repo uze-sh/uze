@@ -48,3 +48,15 @@
 - [x] 7.7 The old gate's consumers: `report.rs` `checkout_refused` and the offer, `Extensions::project_here`, "runs nothing here" in `src/cli/extensions.rs` and `view/extensions.rs`, `withheld_because`, the refusals in `declared/action.rs`, and "Needs a project" in the design-system skill
 - [x] 7.8 Static "needs a checkout" in `uze status` / `uze inspect` and the screen, with the refusal's sentence kept (D16)
 
+## 8. After the implementation review
+
+- [x] 8.1 One application-level question, `ExtensionPlace`, asked by the runner, the reports, the workspace's own answers, the bands and bar and the agent bridge (D19)
+- [x] 8.2 The place answered is never a root `extension_checkout` refuses unless an `agents.yaml` declares it, a marketplace anchor not counting (D11); tests for a slot of a home-directory repository and for `~/marketplace.json`
+- [x] 8.3 The report judges the directory asked about as the runner does; `open-path`, `applies-when` and the change signals follow D18; a cached answer is keyed by the place too
+- [x] 8.4 A management reading is shown only over the context it was read for, and the one at launch is about no agent
+- [x] 8.5 A running resident is held to the project owning its checkout, and only its start may be "does not apply" (D13, D18)
+- [x] 8.6 Every directory in use is looked at again, an open surface's included; a repository made inside another is noticed; a look that fails is made again
+- [x] 8.7 A band keeps the rows it was sized with where its source does not apply
+- [x] 8.8 Toasts say the reason without the path; the Extensions drawer says it once; "this place" is gone from what is shown
+- [x] 8.9 Tests: fetch and MCP through the runner outside a checkout, the guess that grants nothing, the CLI's words, the answer kept to a project, the `where` field, both widths, and nothing drawn in a band, a status row, a drawer and its door
+- [x] 8.10 `docs/architecture/invariants.md` amended, each new property tied to its test

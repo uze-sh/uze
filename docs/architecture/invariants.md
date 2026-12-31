@@ -3152,14 +3152,79 @@ there is one path from a source to whatever runs.
 ### Consent comes before the first run
 
 A script runs only once the operator consented to the extension's grants
-and enabled it in the project of the checkout asking; until then the
-runner withholds, says why, and runs nothing. Disabling stops a remembered
-answer at once, since the state is judged before the session's cache is
-looked at. An extension that only declares fixtures needs no consent.
+and enabled it in the place asking (the agent's project, or its folder
+where it belongs to none) or everywhere; until then the runner withholds,
+says why, and runs nothing. Disabling stops a remembered answer at once,
+since the state is judged before the session's cache is looked at, and a
+running resident at its next call. An extension that only declares
+fixtures needs no consent.
 
 > `crates/uze-application/src/application/extensions/runner.rs::tests::a_script_answers_only_once_consented_to_and_enabled_in_the_project`
 > `tests/lifecycle/extension_consent.rs::a_script_runs_only_once_consented_to_and_enabled_in_its_project`
 > `tests/lifecycle/extension_consent.rs::a_fixtures_only_extension_needs_no_consent`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::a_running_resident_is_held_to_the_project_whose_checkout_it_was_handed`
+
+### Where an extension stands is one question
+
+The runner, the report, the workspace's own answers, what it draws and the
+agent bridge all read one `ExtensionPlace`: the place an extension is
+enabled in, and the checkout it may use there or the typed reason there is
+none. What the operator reads before enabling is what then runs, and what
+is drawn is judged again when the directory changes under it.
+
+> `crates/uze-application/src/application/extensions/report.rs::tests::the_report_says_of_a_directory_what_the_runner_does_there`
+> `src/ui/orchestrator/tests/declared_anywhere.rs::a_folder_that_becomes_a_checkout_or_stops_being_one_is_seen`
+> `src/ui/orchestrator/tests/declared_events.rs::an_observer_is_told_nothing_of_an_agent_whose_place_is_a_guess`
+
+### A place is never a root the checkout rules refuse
+
+The home directory, a volume's root, UZE's own directory and a temporary
+one are nobody's place because a repository or a marketplace is there: a
+directory under one is its own place, with its own enabling and store. Only
+an `agents.yaml` declares such a root a project.
+
+> `crates/uze-application/src/application/extensions/place.rs::tests::a_place_is_never_a_root_the_checkout_rules_refuse_unless_declared`
+> `crates/uze-application/src/application/extensions/place.rs::tests::a_worktree_of_a_home_directory_repository_is_its_own_place`
+> `crates/uze-application/src/application/extensions/place.rs::tests::a_marketplace_in_the_home_directory_is_the_place_of_nothing_under_it`
+
+### A read or a program needs a checkout, and says so by type
+
+Outside a checkout an extension still fetches, keeps its store and calls
+its MCP servers. Reading files and running a program are refused with a
+type: a source is absent there, drawing nothing, and what the operator
+pressed fails with the reason. No wording of a script's own failure is
+taken for that refusal.
+
+> `crates/uze-application/src/application/extensions/runner.rs::tests::a_source_that_only_fetches_answers_outside_a_checkout`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::in_a_home_directory_repository_a_fetch_answers_and_a_read_does_not`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::a_running_resident_wanting_a_checkout_fails_where_there_is_none`
+> `src/ui/orchestrator/tests/declared_anywhere.rs::outside_a_checkout_the_part_that_needs_one_is_absent_and_the_rest_is_drawn`
+> `src/ui/orchestrator/tests/declared_anywhere.rs::an_action_that_needs_a_checkout_says_why_it_failed_outside_one`
+
+### A nested project is not handed the checkout around it
+
+Enabled in a project declared below a repository's root, an extension reads
+nothing of that repository unless it is enabled in the project owning it.
+
+> `crates/uze-application/src/application/extensions/runner.rs::tests::enabling_in_a_nested_project_does_not_hand_over_the_checkout_around_it`
+
+### The workspace answers about files only where an extension may read
+
+`applies-when`, `paths.changed`, `checkout.changed` and `open-path` are
+answered without a script having asked, so they are answered only where the
+extension has a checkout. Elsewhere the path is absent, nothing changes and
+nothing opens.
+
+> `crates/uze-application/src/application/extensions/watch.rs::tests::files_are_answered_about_only_where_the_extension_may_read_them`
+> `src/ui/orchestrator/tests/declared_events.rs::nothing_is_watched_where_the_extension_has_no_checkout`
+> `src/ui/orchestrator/tests/declared.rs::a_view_that_asks_for_a_copy_or_a_path_gets_the_clipboard_or_the_code_surface`
+
+### Checkouts of one project do not share an answer
+
+A remembered answer is one directory's, in one checkout and one place.
+
+> `crates/uze-application/src/application/extensions/runner.rs::tests::two_slots_of_one_project_keep_separate_answers`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::an_answer_is_not_served_in_another_place_over_the_same_directory`
 
 ### The identity keys the record
 
@@ -3261,8 +3326,9 @@ cannot enforce is named as an outcome, the same way on every platform.
 
 ### An extension's store is its own, bounded, and leaves with its plugin
 
-What an extension keeps is one record per extension and project (or for
-the machine under `store:global`), at most 1 MiB, patched only from a
+What an extension keeps is one record per extension and place, a project
+or a folder that is in none (or for the machine under `store:global`), at
+most 1 MiB, patched only from a
 fresh answer of an extension that wants `store`, and removed with its
 plugin.
 
@@ -3272,10 +3338,11 @@ plugin.
 ### A band never resizes the pane it stands over
 
 A band's rows are taken from the agent's pane before the terminal is
-sized, so an answer, an empty answer or a band's withdrawal never sends a
-resize; a click on the pane under a band reaches the agent at the pane's
-own coordinates. A band stands only over an agent's own tab, in a project
-the extension is enabled in.
+sized, so an answer, an empty answer, a source that does not apply there or
+a band's withdrawal never sends a resize: the rows stay, blank. A click on
+the pane under a band reaches the agent at the pane's own coordinates. A
+band stands only over an agent's own tab, in a place the extension is
+enabled in.
 
 > `src/ui/orchestrator/tests/slots.rs::a_band_takes_its_rows_before_the_pane_is_sized_and_no_answer_resizes_it`
 > `src/ui/orchestrator/tests/slots.rs::a_click_on_the_panes_first_row_under_a_top_band_reaches_it_as_its_first_row`

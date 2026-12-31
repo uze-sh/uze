@@ -157,6 +157,10 @@ volume root, UZE's own directory, a temporary directory) and no
 directory itself. Otherwise a repository in the home directory would make
 every folder under it one place, with one store and one enabling by name.
 
+What is judged is the root answered, not the agent's own checkout, and
+only an `agents.yaml` declares a refused root: a `marketplace.json` there
+does not. A repository under one is its own place (A13).
+
 ### D12 — The workspace's own reads pass the same rule (replaces D9)
 
 `applies-when`, `paths.changed` and `checkout.changed` are answered by the
@@ -175,6 +179,11 @@ apply": it may already have sent a request, so it fails where the operator
 sees it. A source that does not apply is a data state of its own, silent
 in the bar's count, and is remembered per source and directory so it is
 not asked again on every frame.
+
+The same holds of a resident: only its start may be "does not apply", and
+an input or an event fails as an action does. A toast says the reason
+without the path (A14), and a band whose source does not apply keeps its
+rows, blank (A15).
 
 ### D14 — An MCP server without a checkout starts in the package (replaces D7)
 
@@ -213,6 +222,17 @@ holds too: enabled by name at the root only, it needs enabling in the
 nested project. An `agents.yaml` in the home directory makes the home
 directory a place, because the operator declared it; it is still never a
 checkout.
+
+The workspace's own answers (`open-path`, `applies-when` and the two change
+signals) and a running resident's calls are held to it too (A12, A18).
+
+### D19 — Where an extension stands is one question
+
+The place, the checkout it may use there and the reason there is none are
+one answer, `ExtensionPlace`. The runner, the reports, the workspace's own
+answers, what is drawn and the agent bridge ask it, and none keeps a rule
+of its own. It is asked again every 10 s for every directory in use, and
+what was read about one place is never shown over another (A12, A16, A19).
 
 ## Risks / Trade-offs
 

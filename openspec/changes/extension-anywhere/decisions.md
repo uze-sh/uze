@@ -26,7 +26,7 @@
 - task:     7.5
 - commit:   (this change)
 - trigger:  D3 and D13 speak of a program and of an action apart.
-- decided:  A program source outside a checkout is `NotHere`; an action's program and an action's script both fail as "needs a checkout: <why>", with the reason first and without the script's position, since a toast's detail is one line.
+- decided:  A program source outside a checkout is `NotHere`; an action's program and an action's script both fail with the reason first (A14 leaves out the "needs a checkout:") and without the script's position, since a toast's detail is one line.
 - rejected: Keeping `board.uze: the script failed at 10:5: …` before the reason: drawn, the line was cut before it said why.
 - blast:    `runner.rs`.
 
@@ -76,7 +76,7 @@
 - task:     7.7
 - commit:   (this change)
 - trigger:  The place rule asks Git, and nothing the client draws waits on a repository. The session's own map says a project, which for a folder under a home-directory repository is not the place.
-- decided:  A map from each agent's directory to its place, by `Extensions::place_here`, asked again every 10 s where there is no checkout. Until it answers, bands, the bar and status rows are laid out by the session's project, and the runner still judges every answer; the agent bridge takes only a place that was found, or a project's own root.
+- decided:  A map from each agent's directory to its place, by `Extensions::place_here`, asked again every 10 s (A16). Until it answers, bands, the bar and status rows are laid out by the session's project, and the runner still judges every answer; the agent bridge takes only a place that was found, or a project's own root.
 - rejected: One map for tasks and extensions: a task's project is the repository, whatever may be read of it.
 - blast:    `declared/place.rs`, `bar.rs`, `band.rs`, `status.rs`, `bridge.rs`.
 
@@ -109,3 +109,93 @@
 - decided:  A report carries `needs_checkout`, the manifest's own spellings (`read:checkout`, `open-path`, `exec:…`, `run …`, `applies-when …`), and `checkout_refused` only when that list is not empty and there is none here. Neither blocks Enable nor hides an offer. `uze inspect` and the question after an install use the place the command runs in; `uze status` outside a project stays the machine's report.
 - rejected: Turning `uze status` in a plain folder into a report about that folder: it is what `-m` means there today.
 - blast:    `report.rs`, `offers.rs`, `doctor.rs`, `src/cli/extensions.rs`, `view/extensions.rs`.
+
+## A12 — One question says where an extension stands
+
+- status:   pending
+- task:     8.1
+- commit:   (this change)
+- trigger:  The rule was written five times (the runner, the report, the workspace's own answers, the bands and bar, the bridge) and they disagreed: the report judged the agent's directory, the workspace's answers ignored D18.
+- decided:  `ExtensionPlace` answers the place and the checkout an extension may use there, or the typed reason (`NotACheckout`) there is none, D18 included. `Extensions::place_here` makes it; every caller asks it with its own reading of what is enabled, so the workspace can ask while drawing. "needs a checkout" is spelled in `checkout.rs` alone.
+- rejected: A shared helper per half (place, checkout): two answers can disagree again.
+- blast:    `extensions/place.rs`, `checkout.rs`, `runner.rs`, `report.rs`, `watch.rs`, `extension_host.rs`, `declared/place.rs`, `declared/events.rs`, `worker.rs`, `src/cli/`.
+
+## A13 — A place is an accepted root, a declared one, or the directory
+
+- status:   pending
+- task:     8.2
+- commit:   (this change)
+- trigger:  The rule looked at the agent's own checkout and not at the root it answered: a slot of a home-directory repository, or any repository beside `~/marketplace.json`, got the place `~`.
+- decided:  An `agents.yaml` declares a root whatever it is. Otherwise the project's root is taken where the checkout rules accept it, then the repository the slot was made from, then the checkout, then the directory itself. A marketplace anchor alone declares nothing.
+- rejected: Refusing every place under such a root: an agent there would have no place to enable in.
+- blast:    `extensions/place.rs`.
+
+## A14 — A toast says why without the path
+
+- status:   pending
+- task:     8.8
+- commit:   (this change)
+- trigger:  Drawn, the failed action's toast was cut before the reason, which came after "needs a checkout:" and a path; `open-path` led with the extension's attribution.
+- decided:  Each refusal has a short form of at most 48 columns, the toast's room, said alone; the full sentence stays on the Extensions screen and in the CLI. A refused `open-path` is titled "<label> did not run", as its siblings are.
+- rejected: Two-line toasts: every toast keeps one height.
+- blast:    `checkout.rs` (`in_short`), `runner.rs`, `declared/place.rs`, `Outcome::OpenPath` (`label`).
+
+## A15 — A band keeps its rows where its source does not apply
+
+- status:   pending
+- task:     8.7
+- commit:   (this change)
+- trigger:  Giving them back resized the agent's pane when the answer came, and again at every reload.
+- decided:  A band stands by its switch, its enabling and its own `applies-when`; its source not applying blanks it. The rows are not given back at a later layout either: the next answer would take them again.
+- rejected: Releasing the rows at the next relayout: the pane would then change size with what a source answers.
+- blast:    `declared.rs` (`applies`).
+
+## A16 — Every place is looked at again, and a change asks again
+
+- status:   pending
+- task:     8.6
+- commit:   (this change)
+- trigger:  Only a place without a checkout was looked at again, so one that stopped being a repository, or gained an `agents.yaml`, kept the old place while the runner judged the new.
+- decided:  Every directory in use is looked at every 10 s, off the drawing thread, those of open and put-away surfaces included after their agent moved. A place that moved has the extensions about that directory ask again. A look that failed leaves what was known and says nothing.
+- rejected: Watching the filesystem: a second mechanism for what a few `stat`s answer.
+- blast:    `declared/place.rs`, `reads.rs`.
+
+## A17 — A repository's remembered root is held to the `.git` that gave it
+
+- status:   pending
+- task:     8.6
+- commit:   (this change)
+- trigger:  `uze_git::repository::root` remembers an answer for the process, so a repository made inside another was never noticed.
+- decided:  Each remembered answer keeps the nearest directory holding a `.git` when it was read, and stands only while that is still the first one at or above the path: `stat`s, and Git is asked again when it moved.
+- rejected: A read that skips the memory for the relook alone: the runner would keep the old answer. An expiry: wrong until it passes, and a Git process per path afterwards.
+- blast:    `crates/uze-git/src/repository.rs`, every caller of `root`.
+
+## A18 — A running resident is also held to the lender of its checkout
+
+- status:   pending
+- task:     8.5
+- commit:   (this change)
+- trigger:  A session kept its place and not the project owning the checkout it was handed, so disabling it there did not stop it.
+- decided:  A session keeps both, and each call but `stop` checks both. The record is read from disk at each call: 15 us with one extension recorded and 41 us with 25, in a render call of 108 to 132 us (release build), which at 30 renders a second is about 1 ms a second.
+- rejected: Reading it once per reload: a disable from a shell would reach a running session late.
+- blast:    `runner.rs` (`Stands`).
+
+## A19 — A screen's reading is shown over what it was read for
+
+- status:   pending
+- task:     8.4
+- commit:   (this change)
+- trigger:  The reading made at launch was about the launch directory, and landing late over no agent it offered to enable an extension there.
+- decided:  A reading carries its context: the machine's lists are always taken, and what is about a place only over that place. At launch there is no agent. The screen is read for the agent's own directory, since two checkouts of one place may differ.
+- rejected: Dropping a reading about another place whole: the plugin lists would wait for the next.
+- blast:    `worker.rs`, `model.rs`, `management.rs`, `session/manage.rs`.
+
+## A20 — Words for where state is kept
+
+- status:   pending
+- task:     8.8
+- commit:   (this change)
+- trigger:  "this place" is our word, beside "this project" in one dialog.
+- decided:  `store` keeps state "for this project or folder", `store:global` "for this machine". The offer's `where` stays "this project": it is made only where an `agents.yaml` declares the plugin (`Extensions::offers`), so there is no folder for it to name. One kept to the project after "everywhere" was answered is said as "acme alone, as it reaches agents".
+- rejected: A `where` that reads "this folder": nothing reaches it.
+- blast:    `report.rs` (`grant_meaning`), `extension_offer.rs`, journeys 22 and 29.

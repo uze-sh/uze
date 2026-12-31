@@ -530,9 +530,9 @@ machine is.
 
 ## The store
 
-An extension that wants `store` keeps one JSON object per project
-(`store:global`: one for the machine, asked about on its own), at most
-1 MiB, removed with its plugin. Any answer's envelope may carry `store`,
+An extension that wants `store` keeps one JSON object per project, or per
+folder where the agent is in none (`store:global`: one for the machine,
+asked about on its own), at most 1 MiB, removed with its plugin. Any answer's envelope may carry `store`,
 an object whose keys replace the store's (`null` removes one), applied in
 the order answers arrive. A script reads it with `store()`; a program
 source that declares `store` gets it on its input.
