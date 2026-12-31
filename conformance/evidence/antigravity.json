@@ -1,9 +1,9 @@
 {
  "harness": "antigravity",
- "harness_version": "1.6.4",
+ "harness_version": "1.6.7",
  "uze_version": "uze 1.0.0-beta.27",
- "fixture_revision": "2475d25d0c332677",
- "recorded_at": "2026-12-27T09:26:30-0300",
+ "fixture_revision": "47eebc272ecf50e0",
+ "recorded_at": "2026-12-31T14:59:03-0300",
  "gate": {
   "passed": 240,
   "total": 240,

@@ -1022,7 +1022,7 @@ const FACTS: &[HarnessFact] = &[
     },
 ];
 /// The version the facts above were measured on.
-const VERSION: &str = "1.5.0";
+const VERSION: &str = "1.6.7";
 
 #[cfg(test)]
 mod detach_tests {
