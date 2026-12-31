@@ -60,3 +60,8 @@
 - [x] 8.8 Toasts say the reason without the path; the Extensions drawer says it once; "this place" is gone from what is shown
 - [x] 8.9 Tests: fetch and MCP through the runner outside a checkout, the guess that grants nothing, the CLI's words, the answer kept to a project, the `where` field, both widths, and nothing drawn in a band, a status row, a drawer and its door
 - [x] 8.10 `docs/architecture/invariants.md` amended, each new property tied to its test
+- [x] 8.11 A remembered repository is held to the `.git` that gave it, by what it leads to, and an answer about the one around it is not kept; a repository inside another project's directory is its own place unless an `agents.yaml` declares it
+- [x] 8.12 A nested project is the same place in the primary checkout and in every slot
+- [x] 8.13 A directory that is gone is no place, for the runner and for what is drawn
+- [x] 8.14 Standings are kept only with the place they were read for, and nothing is switched while they are unread
+- [x] 8.15 A band is judged by its source's `applies-when` as by its own, before the pane is sized

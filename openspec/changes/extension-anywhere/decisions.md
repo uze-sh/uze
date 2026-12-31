@@ -199,3 +199,53 @@
 - decided:  `store` keeps state "for this project or folder", `store:global` "for this machine". The offer's `where` stays "this project": it is made only where an `agents.yaml` declares the plugin (`Extensions::offers`), so there is no folder for it to name. One kept to the project after "everywhere" was answered is said as "acme alone, as it reaches agents".
 - rejected: A `where` that reads "this folder": nothing reaches it.
 - blast:    `report.rs` (`grant_meaning`), `extension_offer.rs`, journeys 22 and 29.
+
+## A21 — A repository inside a project's directory is its own place
+
+- status:   pending
+- task:     8.11
+- commit:   (this change)
+- trigger:  The project around a checkout was taken for its place, and for the owner of its files, wherever that project was accepted, though it was another repository: a separate clone below a directory with only a `marketplace.json`, or at a path shaped like a slot's.
+- decided:  An undeclared project is the place only of checkouts of its own repository, compared by Git common directory. A slot is one by its path and its repository both. An `agents.yaml` above still declares what is under it (D11), another repository included; the nearest one wins. `origin/main` answers the project in both cases, so this narrows it.
+- rejected: Comparing the paths, which is what joined them.
+- blast:    `place.rs`, `uze-git/repository.rs`.
+
+## A22 — A nested project is the same place in every checkout
+
+- status:   pending
+- task:     8.12
+- commit:   (this change)
+- trigger:  A slot's path was cut to its primary before the project was looked for, so a nested `agents.yaml` was seen in the primary checkout and not in a slot, and D18 held in one alone.
+- decided:  The project is looked for from the agent's directory, and one found below a slot's root is named by where it is in the primary. The checkout lent is still the slot's own, and its owner the repository's project.
+- rejected: Naming it by the slot, which would ask the operator again for each slot.
+- blast:    `place.rs`.
+
+## A23 — A directory that is gone is no place
+
+- status:   pending
+- task:     8.13
+- commit:   (this change)
+- trigger:  The runner fell back to the path as a place and said it needed enabling, a warning nothing could clear, while the workspace went on drawing it as enabled.
+- decided:  A question asked there does not apply, a resident running there ends the same way, and an action fails with the reason. The workspace draws nothing of an extension for it until it is back.
+- rejected: Keeping the project the session had, which the runner does not judge by.
+- blast:    `runner.rs`, `declared/place.rs`.
+
+## A24 — What was not read for this place is said to be unread
+
+- status:   pending
+- task:     8.14
+- commit:   (this change)
+- trigger:  An opening over another agent drew the last place's standings, and with no project known its Disable was the machine's switch.
+- decided:  Standings are dropped with the place they were read for. Until this one is read, a declared extension says so and offers neither switch; a reading that failed says that and the next opening asks again.
+- rejected: Keeping the list as it was, dimmed: an old answer beside a live button.
+- blast:    `management.rs`, `model.rs`, `offers.rs`, `view/extensions.rs`.
+
+## A25 — A band is for the checkouts its source is for
+
+- status:   pending
+- task:     8.15
+- commit:   (this change)
+- trigger:  A band whose source names a missing `applies-when` took its rows and drew nothing, with no reason anywhere.
+- decided:  The source's path is known without asking the source, so it decides the band with the band's own, before the pane is sized (amends A15, which stands for what only an answer tells).
+- rejected: Drawing the reason in the band, which costs the agent rows to say nothing is there.
+- blast:    `declared.rs`, `declared/applies.rs`.

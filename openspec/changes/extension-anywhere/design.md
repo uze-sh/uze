@@ -159,7 +159,9 @@ every folder under it one place, with one store and one enabling by name.
 
 What is judged is the root answered, not the agent's own checkout, and
 only an `agents.yaml` declares a refused root: a `marketplace.json` there
-does not. A repository under one is its own place (A13).
+does not. A repository under one is its own place (A13), and so is one in
+the directory of another repository's project that no `agents.yaml`
+declares (A21).
 
 ### D12 — The workspace's own reads pass the same rule (replaces D9)
 
@@ -222,6 +224,9 @@ holds too: enabled by name at the root only, it needs enabling in the
 nested project. An `agents.yaml` in the home directory makes the home
 directory a place, because the operator declared it; it is still never a
 checkout.
+
+A nested project is the same place in every checkout of its repository, so
+all of this holds in a slot as in the primary checkout (A22).
 
 The workspace's own answers (`open-path`, `applies-when` and the two change
 signals) and a running resident's calls are held to it too (A12, A18).

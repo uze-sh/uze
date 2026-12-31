@@ -3181,11 +3181,16 @@ is drawn is judged again when the directory changes under it.
 The home directory, a volume's root, UZE's own directory and a temporary
 one are nobody's place because a repository or a marketplace is there: a
 directory under one is its own place, with its own enabling and store. Only
-an `agents.yaml` declares such a root a project.
+an `agents.yaml` declares such a root a project. Nor does standing inside
+another repository's directory, or at a slot's path, make a repository part
+of that one's project; and a directory that is gone is no place at all.
 
 > `crates/uze-application/src/application/extensions/place.rs::tests::a_place_is_never_a_root_the_checkout_rules_refuse_unless_declared`
 > `crates/uze-application/src/application/extensions/place.rs::tests::a_worktree_of_a_home_directory_repository_is_its_own_place`
 > `crates/uze-application/src/application/extensions/place.rs::tests::a_marketplace_in_the_home_directory_is_the_place_of_nothing_under_it`
+> `crates/uze-application/src/application/extensions/place.rs::tests::a_repository_inside_another_is_its_own_place`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::a_directory_that_is_gone_is_no_place_to_run_in`
+> `src/ui/orchestrator/tests/declared_anywhere.rs::nothing_of_an_extension_is_drawn_where_the_directory_is_gone`
 
 ### A read or a program needs a checkout, and says so by type
 
@@ -3205,8 +3210,11 @@ taken for that refusal.
 
 Enabled in a project declared below a repository's root, an extension reads
 nothing of that repository unless it is enabled in the project owning it.
+It is the same place in the primary checkout and in every slot.
 
 > `crates/uze-application/src/application/extensions/runner.rs::tests::enabling_in_a_nested_project_does_not_hand_over_the_checkout_around_it`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::a_nested_project_is_judged_alike_in_the_primary_checkout_and_a_slot`
+> `crates/uze-application/src/application/extensions/place.rs::tests::a_nested_project_is_the_same_place_in_every_checkout`
 
 ### The workspace answers about files only where an extension may read
 
@@ -3339,7 +3347,9 @@ plugin.
 
 A band's rows are taken from the agent's pane before the terminal is
 sized, so an answer, an empty answer, a source that does not apply there or
-a band's withdrawal never sends a resize: the rows stay, blank. A click on
+a band's withdrawal never sends a resize: the rows stay, blank. Where the
+path it or its source names is missing, which is known without an answer,
+the rows are not taken. A click on
 the pane under a band reaches the agent at the pane's own coordinates. A
 band stands only over an agent's own tab, in a place the extension is
 enabled in.
