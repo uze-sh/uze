@@ -103,6 +103,8 @@ impl Act {
 /// read either back as `ui.`.
 pub(super) const FOCUS: &str = "#focus";
 pub(super) const EDITING: &str = "#editing";
+/// The list a row was last chosen from, kept as the two above are.
+pub(super) const LAST_LIST: &str = "#list";
 
 /// One build of a surface.
 #[derive(Clone, Debug)]
@@ -122,6 +124,21 @@ pub(super) struct Built {
 }
 
 impl Built {
+    /// The list the keys act on, by node id: the one a row was last chosen
+    /// from, kept under `last`, while it is drawn, else the first.
+    pub fn list_of_the_keys(&self, last: Option<&String>) -> Option<(usize, &Act)> {
+        let mut lists = self.acts.iter().filter_map(|(node, act)| match act {
+            Act::List { key, .. } => Some((*node, act, key)),
+            _ => None,
+        });
+        let first = lists.next()?;
+        std::iter::once(first)
+            .chain(lists)
+            .find(|(_, _, key)| Some(*key) == last)
+            .or(Some(first))
+            .map(|(node, act, _)| (node, act))
+    }
+
     /// A tree that is only something the engine has to say, such as that
     /// the data has not arrived.
     pub fn notice(view: &CompiledView, text: &str, role: Role) -> Self {

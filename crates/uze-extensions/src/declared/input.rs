@@ -92,8 +92,8 @@ impl DeclaredExtension {
     }
 
     /// Enter on the focused input: a select steps on, a field is typed
-    /// into, a form is sent. With no input focused, Enter on the row
-    /// selected in the first list is a press on it.
+    /// into, a form is sent. With no input focused, Enter on the row chosen
+    /// in the list the keys act on is a press on it, once it is in sight.
     pub(super) fn activate(&mut self, surface: &str, space: Size) -> Outcome {
         match self.focused(surface, space) {
             Some(act @ Act::Select { .. }) => {
@@ -110,15 +110,20 @@ impl DeclaredExtension {
     }
 
     fn press_selected_row(&mut self, surface: &str, space: Size) -> Outcome {
-        match self.first_act(surface, space, |act| matches!(act, Act::List { .. })) {
-            Some(
-                list @ Act::List {
-                    selected: Some(row),
-                    ..
-                },
-            ) => self.perform(surface, list, NodeAct::Row(row)),
-            _ => Outcome::Stay,
+        let Some(
+            list @ Act::List {
+                selected: Some(row),
+                ..
+            },
+        ) = self.list_of_the_keys(surface, space)
+        else {
+            return Outcome::Stay;
+        };
+        if self.rows_drawn(surface).chosen_hidden || self.seeking.get_mut().contains(surface) {
+            self.bring_chosen_into_sight(surface);
+            return Outcome::Stay;
         }
+        self.perform(surface, list, NodeAct::Row(row))
     }
 
     /// A select's next choice, or its previous, around at either end.

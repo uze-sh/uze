@@ -1109,9 +1109,9 @@ fn a_scrollbar_held_at_a_row_scrolls_there_and_no_further_than_the_last_page() {
 
 fn rows(visible: usize, total: usize) -> crate::view::ContentRows {
     crate::view::ContentRows {
-        first: 0,
         visible,
         total,
+        ..Default::default()
     }
 }
 
@@ -2221,4 +2221,91 @@ fn a_trace_counts_a_template_drawn_and_an_each_that_could_not_repeat() {
             field: "nope".into()
         }]
     );
+}
+
+/// A list `id` of `rows`, a click on one of which archives it.
+fn archives(id: &str, rows: &str) -> Item {
+    n(NodeName::List)
+        .prop("id", id)
+        .prop("action", "archive")
+        .each(rows)
+        .child(n(NodeName::Text).arg("{name}"))
+        .item()
+}
+
+fn sight(extension: &DeclaredExtension) -> Option<crate::view::Sight> {
+    match extension.view(VIEW, SPACE).expect("a view").content {
+        Content::Tree { sight, .. } => sight,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A wheel turned before the frame that would show the arrow's row is the
+/// later word: the frame shows where it scrolled.
+#[test]
+fn a_scroll_gives_up_the_row_an_arrow_was_bringing_into_sight() {
+    let data = json!({ "phases": [{ "name": "a" }, { "name": "b" }] });
+    let mut extension = hosted(vec![archives("phase", "phases")], data);
+    let bringing =
+        |extension: &DeclaredExtension| sight(extension).is_some_and(|sight| sight.bring);
+    extension.measured(VIEW, rows(1, 2));
+    assert!(!bringing(&extension));
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    assert!(bringing(&extension));
+    extension.scroll(VIEW, ScrollTarget::Content, ScrollDirection::Down, SPACE);
+    assert!(!bringing(&extension), "the wheel");
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.scroll_to(VIEW, 1, SPACE);
+    assert!(!bringing(&extension), "the scrollbar");
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.measured(VIEW, rows(1, 2));
+    assert!(!bringing(&extension), "and the frame that showed it");
+}
+
+/// Enter waits out a composed tree that just landed, as a click does.
+#[test]
+fn enter_as_a_composed_tree_lands_is_held_back() {
+    let mut compiled = extension(compiled_view(
+        vec![n(NodeName::Text).arg("a view").item()],
+        Vec::new(),
+        Vec::new(),
+    ));
+    compiled.manifest.sources[0].output = uze_contract::Output::View;
+    compiled.manifest.actions.push(uze_contract::ActionDecl {
+        id: "archive".to_owned(),
+        label: "Archive".to_owned(),
+        on: VIEW.to_owned(),
+        key: None,
+        confirm: None,
+        does: uze_contract::Does::Clipboard("{name}".to_owned()),
+        with: Vec::new(),
+        then: None,
+    });
+    let mut extension = DeclaredExtension::new(compiled, "en");
+    let start = Instant::now();
+    let pass = |extension: &mut DeclaredExtension, now| {
+        extension.pass(&Pass {
+            now,
+            visible: &[],
+            happened: &[],
+        });
+    };
+    let list = |name: &str| {
+        Ok(json!({
+            "type": "List",
+            "props": { "id": "phase", "action": "archive" },
+            "children": [{ "type": "Text", "args": [name], "item": { "name": name } }],
+        }))
+    };
+    pass(&mut extension, start);
+    extension.set_data(SOURCE, list("old"));
+    pass(&mut extension, start + RELAYOUT_GUARD);
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.measured(VIEW, rows(0, 0));
+    extension.set_data(SOURCE, list("new"));
+    extension.command(VIEW, Command::Activate, SPACE);
+    assert!(extension.recorded().is_empty(), "the row was just replaced");
+    pass(&mut extension, start + RELAYOUT_GUARD * 2);
+    extension.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(extension.recorded().len(), 1, "and then it runs, once");
 }

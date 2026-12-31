@@ -65,14 +65,14 @@ use crate::contract::{
 };
 use crate::view::{
     Command, Content, ContentRows, Layout, NodeAct, Role, ScrollDirection, ScrollTarget, Section,
-    Size, Span, View, ViewHit,
+    Sight, Size, Span, View, ViewHit,
 };
 use action::{ActionAnswer, Pending, Queued};
 pub use action::{COPY_UNASKED_MAX, RECORDED_MAX};
 pub use applies::RECHECK as APPLIES_RECHECK;
 pub use authoring::fake_agents;
 pub use bind::NODE_CAP;
-use bind::{Act, Built};
+use bind::{Act, Built, LAST_LIST};
 pub use events::COALESCE;
 pub use fixture_check::{MissingField, TAB_COMBINATIONS_MAX, missing_fields};
 pub use input::FIELD_MAX;
@@ -392,7 +392,7 @@ impl DeclaredExtension {
         self.data.insert(source, data);
     }
 
-    /// Whether a click on `surface` lands within [`RELAYOUT_GUARD`] of its
+    /// Whether a click or Enter on `surface` lands within [`RELAYOUT_GUARD`] of its
     /// composed source answering a new tree: what was under the pointer
     /// may not be what the operator aimed at (D15).
     fn just_laid_out(&self, surface: &str) -> bool {
@@ -1179,15 +1179,14 @@ impl DeclaredExtension {
         self.set_ui(surface, key, values[next].clone());
     }
 
-    /// The next (or previous) row of the surface's first `List`.
+    /// The next (or previous) row of the list the keys act on.
     fn move_selection(&mut self, surface: &str, space: Size, forward: bool) {
-        let first = self.first_act(surface, space, |act| matches!(act, Act::List { .. }));
         let Some(Act::List {
             key,
             rows,
             selected,
             ..
-        }) = first
+        }) = self.list_of_the_keys(surface, space)
         else {
             return;
         };
@@ -1200,25 +1199,40 @@ impl DeclaredExtension {
             (Some(row), false) => row.saturating_sub(1),
         };
         self.choose_row(surface, key, row);
+        self.bring_chosen_into_sight(surface);
+    }
+
+    fn bring_chosen_into_sight(&mut self, surface: &str) {
         self.seeking.get_mut().insert(surface.to_owned());
     }
 
-    /// The first `List` of what is drawn, while its chosen row is sought.
-    fn sought_list(&self, surface: &str, built: &Built) -> Option<usize> {
-        if !self.seeking.borrow().contains(surface) {
-            return None;
-        }
-        built
-            .acts
-            .iter()
-            .find(|(_, act)| matches!(act, Act::List { .. }))
-            .map(|(node, _)| *node)
+    fn last_list(&self, surface: &str) -> Option<&String> {
+        self.ui.get(surface)?.get(LAST_LIST)
+    }
+
+    fn list_of_the_keys(&self, surface: &str, space: Size) -> Option<Act> {
+        self.with_built(surface, space, |built| {
+            built
+                .list_of_the_keys(self.last_list(surface))
+                .map(|(_, list)| list.clone())
+        })
+        .flatten()
+    }
+
+    fn sight(&self, surface: &str, built: &Built) -> Option<Sight> {
+        let (list, _) = built.list_of_the_keys(self.last_list(surface))?;
+        Some(Sight {
+            list,
+            bring: self.seeking.borrow().contains(surface),
+        })
     }
 
     /// Selects `row` of the list keeping its selection under `key`, and
-    /// takes the focus from any input: Enter acts on what was chosen last.
+    /// takes the focus from any input and the keys from any other list:
+    /// they act on what was chosen last.
     fn choose_row(&mut self, surface: &str, key: String, row: usize) {
         self.leave_inputs(surface);
+        self.set_ui(surface, LAST_LIST.to_owned(), key.clone());
         self.set_ui(surface, key, row.to_string());
     }
 }
@@ -1274,7 +1288,7 @@ impl Extension for DeclaredExtension {
         }
         let title = self.clean_title(decl);
         let (root, sight) = self.with_built(surface, space, |built| {
-            (built.root.clone(), self.sought_list(surface, built))
+            (built.root.clone(), self.sight(surface, built))
         })?;
         self.frames.set(self.frames.get() + 1);
         Some(View {
@@ -1320,6 +1334,10 @@ impl Extension for DeclaredExtension {
     fn command(&mut self, surface: &str, command: Command, space: Size) -> Outcome {
         if let Some(outcome) = self.command_while_asking(surface, &command) {
             return outcome;
+        }
+        let enter = matches!(command, Command::Activate | Command::Newline);
+        if enter && self.just_laid_out(surface) {
+            return Outcome::Stay;
         }
         let space = self.space_for(surface, space);
         if let Some(outcome) = self.command_while_editing(surface, &command, space) {

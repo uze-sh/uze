@@ -624,12 +624,21 @@ pub enum Content {
         heading: String,
         /// First row to show. The host clamps it to what the tree takes.
         scroll: usize,
-        /// The `List` whose chosen row is to be drawn, by node id: the host
-        /// shows from the row nearest `scroll` that has it on screen, since
-        /// only the drawing knows where a row stands.
-        sight: Option<usize>,
+        /// The `List` the keys act on, when there is one.
+        sight: Option<Sight>,
         root: Node,
     },
+}
+
+/// The `List` of a tree whose chosen row the host looks for as it draws,
+/// since only the drawing knows where a row stands.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Sight {
+    /// The list, by node id.
+    pub list: usize,
+    /// Whether to show from the row nearest `scroll` that has the chosen one
+    /// on screen, rather than only to say whether it is.
+    pub bring: bool,
 }
 
 /// One node of a [`Content::Tree`].
@@ -1315,6 +1324,9 @@ pub struct ContentRows {
     pub first: usize,
     pub visible: usize,
     pub total: usize,
+    /// Whether the chosen row of the list the keys act on is out of sight,
+    /// or cut at an edge.
+    pub chosen_hidden: bool,
 }
 
 impl ContentRows {

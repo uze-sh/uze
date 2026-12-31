@@ -77,9 +77,10 @@ pub(crate) struct Rendered {
     /// host's clock turning for the next frame of it.
     pub(crate) marquee: bool,
     pub(crate) navigator_bar: Option<Scrollbar>,
-    pub(crate) content_bar: Option<Scrollbar>,
-    /// The first row the content was shown from.
-    pub(crate) content_first: usize,
+    /// The content's, with the first row it was shown from.
+    pub(crate) content_bar: Option<(Scrollbar, usize)>,
+    /// Whether the chosen row of the list the keys act on is not on screen.
+    pub(crate) chosen_hidden: bool,
     /// How many columns of the content row the gutter took, so a click
     /// on it can be turned into a position in the text.
     ///
@@ -174,20 +175,14 @@ pub(crate) fn render(
     rendered
 }
 
-impl Rendered {
-    /// The content's scrollbar and the first row it showed, when it scrolls.
-    pub(crate) fn scrolled(&self) -> Option<(Scrollbar, usize)> {
-        self.content_bar.map(|bar| (bar, self.content_first))
-    }
-}
-
 /// What an extension is told of the rows its content was drawn in, read
 /// from the scrollbar drawn beside it: none when everything fits.
-pub(crate) fn measured_rows(bar: Option<(Scrollbar, usize)>) -> ContentRows {
+pub(crate) fn measured_rows(bar: Option<(Scrollbar, usize)>, chosen_hidden: bool) -> ContentRows {
     bar.map_or_else(ContentRows::default, |(bar, first)| ContentRows {
         first,
         visible: bar.visible,
         total: bar.total,
+        chosen_hidden,
     })
 }
 
@@ -198,6 +193,8 @@ pub(crate) struct Docked {
     pub(crate) animates: bool,
     /// Its scrollbar, and the first row it showed, when it scrolls.
     pub(crate) bar: Option<(Scrollbar, usize)>,
+    /// Whether the chosen row of the list the keys act on is not on screen.
+    pub(crate) chosen_hidden: bool,
 }
 
 /// A view drawn in a drawer docked beside the pane rather than in the
@@ -228,7 +225,8 @@ pub(crate) fn render_docked(
             );
             Docked {
                 animates: drawn.animates,
-                bar: drawn.bar.map(|bar| (bar, drawn.first)),
+                bar: drawn.bar,
+                chosen_hidden: drawn.chosen_hidden,
             }
         }
         Content::Message { text, hint, role } => {
@@ -337,7 +335,7 @@ fn render_surface(
                 hits,
             );
             rendered.content_bar = drawn.bar;
-            rendered.content_first = drawn.first;
+            rendered.chosen_hidden = drawn.chosen_hidden;
             rendered.content_at_end = drawn.at_end;
             rendered.marquee |= drawn.animates;
         }
@@ -572,7 +570,7 @@ fn render_board(
                 hits,
             );
             rendered.content_bar = drawn.bar;
-            rendered.content_first = drawn.first;
+            rendered.chosen_hidden = drawn.chosen_hidden;
             rendered.content_at_end = drawn.at_end;
             rendered.marquee = drawn.animates;
         }
@@ -640,7 +638,6 @@ fn render_board(
             // show"; where its edge lies is the extension's to say.
             rendered.content_at_end = *medium != Medium::Drawing
                 && scroll.saturating_add(usize::from(board.height)) >= *total;
-            rendered.content_first = *scroll;
             rendered.content_bar =
                 render_scrollbar(frame, bar, *scroll, hits, ViewHit::DragContentScrollbar);
         }

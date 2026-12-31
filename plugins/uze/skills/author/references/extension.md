@@ -87,8 +87,9 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
   action's id runs it wherever it is drawn; `key` runs it while its `on`
   surface is in front, on the row selected in that surface's first `List`.
   A `List` with an `action` runs it on the row clicked, and on Enter for
-  the selected row of the surface's first `List`; the arrows choose it,
-  and the host scrolls to keep it on screen.
+  its selected row. The arrows and Enter act on the `List` a row was last
+  chosen from, the first until then; the host scrolls to show the row an
+  arrow chose, and Enter on one scrolled away only brings it back.
 - **Templates** (`input`, `confirm`, `clipboard`, `open-path`) read the
   item acted on: `{text}` and `{item.text}` are the same field, beside
   `ui.*` and `context.{checkout,slot,locale}`.

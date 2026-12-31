@@ -22,7 +22,7 @@ use ratatui::widgets::{Block, BorderType, Borders};
 use uze_contract::catalog::Size as Length;
 use uze_extensions::view::{
     Align, Border, BorderStyle, BoxLayout, CellGlyph, CellRegion, Ground, Justify, Node, NodeAct,
-    NodeKind, Picture, Segment, Tab, sprite_frame, sprite_moves,
+    NodeKind, Picture, Segment, Sight, Tab, sprite_frame, sprite_moves,
 };
 
 use super::*;
@@ -149,9 +149,10 @@ pub(crate) struct TreeDrawn {
     /// Whether anything on it moves with the clock, which is what keeps
     /// the host's clock turning for the next frame.
     pub(crate) animates: bool,
-    /// The first row it showed.
-    pub(crate) first: usize,
-    pub(crate) bar: Option<Scrollbar>,
+    /// Its scrollbar and the first row it showed, when it scrolls.
+    pub(crate) bar: Option<(Scrollbar, usize)>,
+    /// Whether the chosen row looked for is not on screen.
+    pub(crate) chosen_hidden: bool,
     /// Whether the tree's last row is on screen.
     pub(crate) at_end: bool,
 }
@@ -163,6 +164,20 @@ pub(super) fn render_tree(
     area: Rect,
     scroll: usize,
     root: &Node,
+    held: TreeFrame,
+    hits: &mut Vec<(Rect, ViewHit)>,
+) -> TreeDrawn {
+    render_tree_seeking(frame, area, scroll, root, None, held, hits)
+}
+
+/// [`render_tree`], saying whether the chosen row of the list `sought`
+/// came out on screen.
+fn render_tree_seeking(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    scroll: usize,
+    root: &Node,
+    sought: Option<usize>,
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
@@ -184,7 +199,7 @@ pub(super) fn render_tree(
         held,
         hits,
         folded: None,
-        sought: None,
+        sought: sought.map(|list| Sought { list, row: None }),
         gauge_labels: None,
         form_labels: None,
         ink: None,
@@ -196,6 +211,12 @@ pub(super) fn render_tree(
         painter.more(at.min(scroll + rows), more);
     }
     let sliding = painter.sliding;
+    // A list below the window is not even reached, so its row is not found.
+    let chosen_hidden = painter.sought.is_some_and(|sought| {
+        sought
+            .row
+            .is_none_or(|row| nearest_showing(&row, scroll, room) != scroll)
+    });
     // A cut line's target only reads the pointer: behind every target that
     // answers a press, so a row whose text is cut is still what a click on
     // that text chooses.
@@ -210,8 +231,8 @@ pub(super) fn render_tree(
     });
     TreeDrawn {
         animates: tree_animates(root) || sliding,
-        first: scroll,
         bar: None,
+        chosen_hidden,
         at_end: !overflows,
     }
 }
@@ -256,7 +277,7 @@ fn nearest_showing(row: &Range<usize>, scroll: usize, room: usize) -> usize {
 pub(super) fn render_tree_content(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    tree: (&str, usize, Option<usize>, &Node),
+    tree: (&str, usize, Option<Sight>, &Node),
     modes: &[Mode],
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
@@ -302,9 +323,11 @@ pub(super) fn render_tree_content(
     let room = usize::from(content.height);
     let scroll = scroll.min(total.saturating_sub(room));
     let scroll = sight
-        .and_then(|list| chosen_row(frame, content, root, list, held))
+        .filter(|sight| sight.bring)
+        .and_then(|sight| chosen_row(frame, content, root, sight.list, held))
         .map_or(scroll, |row| nearest_showing(&row, scroll, room));
-    let mut drawn = render_tree(frame, content, scroll, root, held, hits);
+    let list = sight.map(|sight| sight.list);
+    let mut drawn = render_tree_seeking(frame, content, scroll, root, list, held, hits);
     let bar = Scrollbar::measure(
         Rect::new(body.right(), body.y, Scrollbar::width(), body.height),
         usize::from(content.height),

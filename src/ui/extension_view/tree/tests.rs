@@ -1465,6 +1465,17 @@ fn a_gsd_band_board_draws_every_part_and_answers_every_control() {
 /// the list is brought into sight, and what it then draws. The list stands
 /// under a line, in a bordered box; its rows are three tall, but `tall`.
 fn sighted(chosen: Option<usize>, scroll: usize, tall: usize) -> (usize, Vec<String>) {
+    let (drawn, rows) = seeking(chosen, scroll, tall, true);
+    assert!(!drawn.chosen_hidden || chosen.is_none(), "{rows:#?}");
+    (drawn.bar.expect("it overflows").1, rows)
+}
+
+fn seeking(
+    chosen: Option<usize>,
+    scroll: usize,
+    tall: usize,
+    bring: bool,
+) -> (TreeDrawn, Vec<String>) {
     let row = |index: usize| {
         let first = 100 * (index + 1);
         let lines = if index == tall { 14 } else { 3 };
@@ -1509,7 +1520,7 @@ fn sighted(chosen: Option<usize>, scroll: usize, tall: usize) -> (usize, Vec<Str
             drawn = render_tree_content(
                 frame,
                 Rect::new(0, 0, 29, 12),
-                ("", scroll, Some(2), &root),
+                ("", scroll, Some(Sight { list: 2, bring }), &root),
                 &[],
                 at(0),
                 &mut Vec::new(),
@@ -1520,7 +1531,7 @@ fn sighted(chosen: Option<usize>, scroll: usize, tall: usize) -> (usize, Vec<Str
     let rows = (0..12)
         .map(|y| (0..29).map(|x| buffer[(x, y)].symbol()).collect())
         .collect();
-    (drawn.first, rows)
+    (drawn, rows)
 }
 
 /// Two rows stand over the list: the line, and the box's border.
@@ -1538,6 +1549,18 @@ fn the_chosen_row_of_a_list_is_brought_into_sight_by_the_least_scroll() {
     let (first, rows) = sighted(Some(2), 0, 2);
     assert_eq!(first, 2 + 2 * 3, "taller than the room, from its top");
     assert!(rows[1].contains("row 2 line 0"), "{rows:#?}");
+}
+
+#[test]
+fn a_chosen_row_cut_at_an_edge_or_past_it_is_hidden() {
+    const NONE: usize = usize::MAX;
+    let hidden = |chosen, scroll| seeking(chosen, scroll, NONE, false).0.chosen_hidden;
+    // The third row stands on the tree's ninth to eleventh.
+    assert!(hidden(Some(2), 0), "its last line under the edge");
+    assert!(!hidden(Some(2), 1), "whole at the end");
+    assert!(!hidden(Some(2), 8), "whole at the start");
+    assert!(hidden(Some(2), 9), "its first line over the edge");
+    assert!(hidden(Some(7), 0), "past the end");
 }
 
 #[test]
