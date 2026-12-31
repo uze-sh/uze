@@ -1482,7 +1482,7 @@ impl WorkspaceModel {
 
     /// Tells `id`'s engine the rows its content was just drawn in, which
     /// its next scroll is bounded and paged by.
-    pub(super) fn tell_rows(&self, id: SlotId, bar: Option<crate::ui::widget::Scrollbar>) {
+    pub(super) fn tell_rows(&self, id: SlotId, bar: Option<(crate::ui::widget::Scrollbar, usize)>) {
         let declared = &self.remembered.declared;
         if let Some(slot) = declared.slot(id)
             && let Some(engine) = declared.engine(&slot.owner)

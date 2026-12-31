@@ -177,8 +177,12 @@ pub struct DeclaredExtension {
     chosen: BTreeMap<String, Chosen>,
     /// `ui.<id>` values, by surface then id.
     ui: BTreeMap<String, BTreeMap<String, String>>,
-    /// The first row shown, by surface.
-    scroll: BTreeMap<String, usize>,
+    /// The first row shown, by surface. Behind a cell because bringing the
+    /// chosen row into sight is settled while drawing, through `&self`.
+    scroll: RefCell<BTreeMap<String, usize>>,
+    /// The surfaces whose chosen row an arrow just moved, which their next
+    /// frame brings into sight.
+    seeking: RefCell<BTreeSet<String>>,
     /// The rows each surface's content was last drawn in. Behind a cell
     /// because the host tells it while drawing, through `&self`.
     rows: RefCell<BTreeMap<String, ContentRows>>,
@@ -308,7 +312,8 @@ impl DeclaredExtension {
             questions: 0,
             chosen: BTreeMap::new(),
             ui: BTreeMap::new(),
-            scroll: BTreeMap::new(),
+            scroll: RefCell::default(),
+            seeking: RefCell::default(),
             rows: RefCell::default(),
             locale: locale.into(),
             preferences: serde_json::Value::Object(serde_json::Map::new()),
@@ -846,7 +851,7 @@ impl DeclaredExtension {
     /// opened in, since one engine answers for every space.
     pub fn forget(&mut self, surface: &str) {
         self.ui.remove(surface);
-        self.scroll.remove(surface);
+        self.scroll_from(surface, 0);
     }
 
     pub fn locale(&self) -> &str {
@@ -954,16 +959,28 @@ impl DeclaredExtension {
         self.rows.borrow().get(surface).copied().unwrap_or_default()
     }
 
+    /// The first row `surface` is asked to show.
+    fn first_row(&self, surface: &str) -> usize {
+        self.scroll.borrow().get(surface).copied().unwrap_or(0)
+    }
+
+    /// Shows `surface` from row `first`, wherever its chosen row stands.
+    fn scroll_from(&mut self, surface: &str, first: usize) {
+        self.seeking.get_mut().remove(surface);
+        self.scroll.get_mut().insert(surface.to_owned(), first);
+    }
+
     /// Moves what `surface` shows by `rows`, from where the last frame
     /// showed it: content that got shorter since was drawn at its end,
     /// whatever row is still held.
     fn scroll_by(&mut self, surface: &str, rows: isize) {
         let furthest = self.rows_drawn(surface).furthest();
-        let scroll = self.scroll.entry(surface.to_owned()).or_default();
-        *scroll = (*scroll)
+        let first = self
+            .first_row(surface)
             .min(furthest)
             .saturating_add_signed(rows)
             .min(furthest);
+        self.scroll_from(surface, first);
     }
 
     /// Moves what `surface` shows by a page.
@@ -1183,6 +1200,19 @@ impl DeclaredExtension {
             (Some(row), false) => row.saturating_sub(1),
         };
         self.choose_row(surface, key, row);
+        self.seeking.get_mut().insert(surface.to_owned());
+    }
+
+    /// The first `List` of what is drawn, while its chosen row is sought.
+    fn sought_list(&self, surface: &str, built: &Built) -> Option<usize> {
+        if !self.seeking.borrow().contains(surface) {
+            return None;
+        }
+        built
+            .acts
+            .iter()
+            .find(|(_, act)| matches!(act, Act::List { .. }))
+            .map(|(node, _)| *node)
     }
 
     /// Selects `row` of the list keeping its selection under `key`, and
@@ -1243,8 +1273,9 @@ impl Extension for DeclaredExtension {
             return None;
         }
         let title = self.clean_title(decl);
-        let scroll = self.scroll.get(surface).copied().unwrap_or(0);
-        let root = self.with_built(surface, space, |built| built.root.clone())?;
+        let (root, sight) = self.with_built(surface, space, |built| {
+            (built.root.clone(), self.sought_list(surface, built))
+        })?;
         self.frames.set(self.frames.get() + 1);
         Some(View {
             tabs: Vec::new(),
@@ -1253,7 +1284,8 @@ impl Extension for DeclaredExtension {
             navigator: None,
             content: Content::Tree {
                 heading: String::new(),
-                scroll,
+                scroll: self.first_row(surface),
+                sight,
                 root,
             },
             footer: vec![Command::Close],
@@ -1362,11 +1394,16 @@ impl Extension for DeclaredExtension {
 
     fn scroll_to(&mut self, surface: &str, first: usize, _space: Size) {
         let furthest = self.rows_drawn(surface).furthest();
-        self.scroll.insert(surface.to_owned(), first.min(furthest));
+        self.scroll_from(surface, first.min(furthest));
     }
 
     fn measured(&self, surface: &str, rows: ContentRows) {
         self.rows.borrow_mut().insert(surface.to_owned(), rows);
+        if self.seeking.borrow_mut().remove(surface) {
+            self.scroll
+                .borrow_mut()
+                .insert(surface.to_owned(), rows.first);
+        }
     }
 
     /// Its source is asked again: what the operator allowed may have
@@ -1686,7 +1723,7 @@ impl Extension for DeclaredExtension {
         self.declaration(surface)?;
         Some(Opaque::new(Place {
             ui: self.ui.get(surface).cloned().unwrap_or_default(),
-            scroll: self.scroll.get(surface).copied().unwrap_or(0),
+            scroll: self.first_row(surface),
         }))
     }
 
@@ -1695,7 +1732,7 @@ impl Extension for DeclaredExtension {
             return;
         };
         self.ui.insert(surface.to_owned(), place.ui);
-        self.scroll.insert(surface.to_owned(), place.scroll);
+        self.scroll_from(surface, place.scroll);
     }
 
     fn memory(&self) -> Option<Opaque> {

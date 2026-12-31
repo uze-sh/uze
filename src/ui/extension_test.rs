@@ -467,7 +467,7 @@ impl Stage {
                             };
                             if let Some(view) = self.engine.view(&self.surface, space) {
                                 let docked = render_docked(frame, &view, content, None, &mut hits);
-                                rows = measured_rows(docked.bar.map(|(bar, _)| bar));
+                                rows = measured_rows(docked.bar);
                             }
                         }
                         // A row of the header, an item of the bar or a band
@@ -503,7 +503,7 @@ impl Stage {
                                     None,
                                     &mut hits,
                                 );
-                                rows = measured_rows(rendered.content_bar);
+                                rows = measured_rows(rendered.scrolled());
                             }
                         }
                     }

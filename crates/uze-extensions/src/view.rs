@@ -624,6 +624,10 @@ pub enum Content {
         heading: String,
         /// First row to show. The host clamps it to what the tree takes.
         scroll: usize,
+        /// The `List` whose chosen row is to be drawn, by node id: the host
+        /// shows from the row nearest `scroll` that has it on screen, since
+        /// only the drawing knows where a row stands.
+        sight: Option<usize>,
         root: Node,
     },
 }
@@ -1300,14 +1304,15 @@ pub enum ScrollDirection {
     Down,
 }
 
-/// The rows a frame drew a surface's content in: how many it showed at
-/// once, of how many there are. Both nought for content that fits, which
-/// has nowhere to scroll.
+/// The rows a frame drew a surface's content in: the first it showed, how
+/// many at once, of how many there are. All nought for content that fits,
+/// which has nowhere to scroll.
 ///
 /// The host's to say: how many rows a tree takes is settled by the width
 /// its text wrapped at, which only the drawing knows.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ContentRows {
+    pub first: usize,
     pub visible: usize,
     pub total: usize,
 }

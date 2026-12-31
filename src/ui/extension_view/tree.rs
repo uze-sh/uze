@@ -15,6 +15,7 @@
 mod digits;
 mod display;
 
+use std::ops::Range;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ratatui::widgets::{Block, BorderType, Borders};
@@ -148,6 +149,8 @@ pub(crate) struct TreeDrawn {
     /// Whether anything on it moves with the clock, which is what keeps
     /// the host's clock turning for the next frame.
     pub(crate) animates: bool,
+    /// The first row it showed.
+    pub(crate) first: usize,
     pub(crate) bar: Option<Scrollbar>,
     /// Whether the tree's last row is on screen.
     pub(crate) at_end: bool,
@@ -181,6 +184,7 @@ pub(super) fn render_tree(
         held,
         hits,
         folded: None,
+        sought: None,
         gauge_labels: None,
         form_labels: None,
         ink: None,
@@ -206,9 +210,44 @@ pub(super) fn render_tree(
     });
     TreeDrawn {
         animates: tree_animates(root) || sliding,
+        first: scroll,
         bar: None,
         at_end: !overflows,
     }
+}
+
+/// The rows the chosen row of the list `list` takes, counted from the first
+/// of `root` drawn in `area`. Read from a drawing with no column to draw
+/// in, so where a row stands is said in one place.
+fn chosen_row(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    root: &Node,
+    list: usize,
+    held: TreeFrame,
+) -> Option<Range<usize>> {
+    let mut painter = Painter {
+        frame,
+        area: Rect { width: 0, ..area },
+        scroll: 0,
+        rows: height(root, area.width),
+        held,
+        hits: &mut Vec::new(),
+        folded: None,
+        sought: Some(Sought { list, row: None }),
+        gauge_labels: None,
+        form_labels: None,
+        ink: None,
+        sliding: false,
+    };
+    painter.node(root, area.x, area.width, 0);
+    painter.sought?.row
+}
+
+/// The first row nearest `scroll` that shows all of `row` in `room` rows, or
+/// its top when it is taller than that.
+fn nearest_showing(row: &Range<usize>, scroll: usize, room: usize) -> usize {
+    scroll.max(row.end.saturating_sub(room)).min(row.start)
 }
 
 /// A tree as a view's content: its heading over it, the way a view's lines
@@ -217,12 +256,12 @@ pub(super) fn render_tree(
 pub(super) fn render_tree_content(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    tree: (&str, usize, &Node),
+    tree: (&str, usize, Option<usize>, &Node),
     modes: &[Mode],
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
-    let (heading, scroll, root) = tree;
+    let (heading, scroll, sight, root) = tree;
     let mut body = area;
     if !heading.is_empty() || !modes.is_empty() {
         frame.render_widget(
@@ -260,7 +299,11 @@ pub(super) fn render_tree_content(
         body.height.saturating_sub(padding.saturating_mul(2)),
     );
     let total = height(root, content.width);
-    let scroll = scroll.min(total.saturating_sub(usize::from(content.height)));
+    let room = usize::from(content.height);
+    let scroll = scroll.min(total.saturating_sub(room));
+    let scroll = sight
+        .and_then(|list| chosen_row(frame, content, root, list, held))
+        .map_or(scroll, |row| nearest_showing(&row, scroll, room));
     let mut drawn = render_tree(frame, content, scroll, root, held, hits);
     let bar = Scrollbar::measure(
         Rect::new(body.right(), body.y, Scrollbar::width(), body.height),
@@ -1277,6 +1320,8 @@ struct Painter<'p, 'f> {
     hits: &'p mut Vec<(Rect, ViewHit)>,
     /// Where a folded tree stopped and how many nodes it left out there.
     folded: Option<(usize, usize)>,
+    /// The chosen row being looked for, while that is what is drawn for.
+    sought: Option<Sought>,
     /// The label column the gauges of the stack being drawn share, so
     /// their bars start together.
     gauge_labels: Option<u16>,
@@ -1288,6 +1333,13 @@ struct Painter<'p, 'f> {
     ink: Option<Color>,
     /// Whether a cut line slid under the pointer: the clock turns for it.
     sliding: bool,
+}
+
+/// The list, by node id, whose chosen row is looked for, and the rows it
+/// was found to take.
+struct Sought {
+    list: usize,
+    row: Option<Range<usize>>,
 }
 
 impl Painter<'_, '_> {
@@ -1336,7 +1388,7 @@ impl Painter<'_, '_> {
     fn columns(&self, x: u16, width: u16) -> Option<(u16, u16)> {
         let start = x.max(self.area.x);
         let end = x.saturating_add(width).min(self.area.right());
-        (end > start).then_some((start, end - start))
+        (end > start).then(|| (start, end - start))
     }
 
     fn fits(&self, y: usize, rows: usize) -> bool {
@@ -2224,6 +2276,12 @@ impl Painter<'_, '_> {
                 act: NodeAct::Row(index),
             };
             let pointed = self.hovered(hit) || self.pointed_inside(child);
+            if let Some(sought) = &mut self.sought
+                && sought.list == node.id
+                && selected == Some(index)
+            {
+                sought.row = Some(at..at + rows);
+            }
             let state = RowState::of(selected == Some(index), pointed);
             // A section's rows read as the sidebar's own: no ground, the
             // text held back at rest and lit in its own hues under the

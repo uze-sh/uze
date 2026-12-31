@@ -1108,7 +1108,11 @@ fn a_scrollbar_held_at_a_row_scrolls_there_and_no_further_than_the_last_page() {
 }
 
 fn rows(visible: usize, total: usize) -> crate::view::ContentRows {
-    crate::view::ContentRows { visible, total }
+    crate::view::ContentRows {
+        first: 0,
+        visible,
+        total,
+    }
 }
 
 /// A page is what was shown less a row, a scroll stops at the last page,

@@ -215,6 +215,7 @@ fn tree(heading: String, root: Node) -> View {
         content: Content::Tree {
             heading,
             scroll: 0,
+            sight: None,
             root,
         },
         footer: Vec::new(),

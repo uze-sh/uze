@@ -711,7 +711,7 @@ fn render_extension(
     metrics.marquee |= metrics.surface.as_ref().is_some_and(|drawn| drawn.marquee);
     model.tell_rows(
         tag,
-        metrics.surface.as_ref().and_then(|drawn| drawn.content_bar),
+        metrics.surface.as_ref().and_then(|drawn| drawn.scrolled()),
     );
     crate::ui::extension_view::render_row_menu(frame, view, area, model.menu_at, &mut view_hits);
     hits.extend(view_hits.into_iter().map(|(rect, hit)| {

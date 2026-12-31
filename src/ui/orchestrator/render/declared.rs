@@ -129,7 +129,7 @@ pub(super) fn render_declared_drawer(
         crate::ui::extension_view::render_docked(frame, &view, content, hovered, &mut view_hits)
     });
     model.dock_bar.set(docked.bar);
-    model.tell_rows(slot.id, docked.bar.map(|(bar, _)| bar));
+    model.tell_rows(slot.id, docked.bar);
     let animates = docked.animates;
     let errors = model.remembered.declared.errors_of(&slot.owner);
     if !errors.is_empty() {
@@ -307,7 +307,7 @@ pub(super) fn render_overlay(
         )
     });
     model.overlay_area.set(drawn.content_area);
-    model.tell_rows(slot.id, drawn.content_bar);
+    model.tell_rows(slot.id, drawn.scrolled());
     let tag = slot.id;
     let mut targets: Vec<(Rect, WorkspaceHit)> = vec![(close_rect, WorkspaceHit::CloseOverlay)];
     targets.extend(view_hits.into_iter().map(|(rect, hit)| {

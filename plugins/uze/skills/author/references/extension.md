@@ -87,7 +87,8 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
   action's id runs it wherever it is drawn; `key` runs it while its `on`
   surface is in front, on the row selected in that surface's first `List`.
   A `List` with an `action` runs it on the row clicked, and on Enter for
-  the selected row of the surface's first `List`.
+  the selected row of the surface's first `List`; the arrows choose it,
+  and the host scrolls to keep it on screen.
 - **Templates** (`input`, `confirm`, `clipboard`, `open-path`) read the
   item acted on: `{text}` and `{item.text}` are the same field, beside
   `ui.*` and `context.{checkout,slot,locale}`.

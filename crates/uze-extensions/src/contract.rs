@@ -309,7 +309,8 @@ pub trait Extension: Send {
     );
 
     /// The rows the frame just drew `surface`'s content in, told as it is
-    /// drawn: what a scroll counted in rows stops at and a page is.
+    /// drawn: what a scroll counted in rows stops at, what a page is, and
+    /// where the chosen row brought into sight left it.
     fn measured(&self, _surface: &str, _rows: ContentRows) {}
 
     /// `surface` is opening full-frame on `checkout`, before any place is
