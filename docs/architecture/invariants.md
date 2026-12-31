@@ -3836,12 +3836,23 @@ made, and the floating menu never resizes it at all.
 
 ### UZE's own parts of the bar stand whatever an extension does
 
-Its door, its warning and its restart take their room before any
-extension's doors and items, at every width. An item is the door of what it
-opens only while it is drawn: withheld, empty or with no room, the surface
-gets a door of its own.
+Its door, its warning and its restart, in that order, take their room before
+any extension's doors and items. The door stands at every width that holds
+it; a notice says less where the row is short, and is left out where even
+that does not fit.
 
-> `src/ui/orchestrator/tests/slots.rs::the_bars_own_parts_stand_at_every_width_whatever_extensions_do`
+> `src/ui/orchestrator/tests/slots.rs::the_bars_own_parts_stand_wherever_the_row_holds_them_whatever_extensions_do`
+> `src/ui/orchestrator/tests/slots.rs::the_restart_says_less_before_it_is_left_out`
+
+### Every plugin surface on the bar keeps a way in while the row holds one
+
+An item is the door of what it opens only while it is drawn: withheld,
+drawing no cell or with no room, the surface gets a door of its own. A
+column less costs at most the last surface its way in, and only when the
+narrowest form of every one before it leaves no room.
+
+> `src/ui/orchestrator/tests/slots.rs::a_column_less_costs_at_most_one_surface_its_way_in`
+> `src/ui/orchestrator/tests/slots.rs::an_item_that_draws_no_cell_gives_its_door_back`
 > `src/ui/orchestrator/tests/slots.rs::a_withheld_item_gives_its_door_back_and_the_door_says_why`
 > `src/ui/orchestrator/tests/declared.rs::an_update_waiting_for_consent_leaves_the_bar_and_its_door_standing`
 

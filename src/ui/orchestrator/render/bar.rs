@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::ui::orchestrator::declared::{HostedSlot, folded, is_withheld};
+use ratatui::buffer::{Buffer, Cell};
 use tab_strip::{GroupButton, button_group, group_member_width, group_width};
 use uze_extensions::contract::SurfaceSlot;
 use uze_extensions::view::{PROSE_INSET, View};
@@ -20,7 +21,7 @@ const ITEM_GAP: u16 = 3;
 /// The most a plugin's door's name takes of the bar: a title is the
 /// plugin's to make long.
 const DOOR_LABEL: usize = 16;
-/// The fewest columns of a door's name worth drawing cut: under it the
+/// The fewest columns a door's name is cut to: with no room for that the
 /// door is left out.
 const DOOR_LABEL_LEAST: usize = 4;
 
@@ -38,9 +39,8 @@ pub(super) fn render_bar(
     let row = Rule::new(Edge::Top)
         .padding(Padding::new(0, 1, 0, 0))
         .render(frame, area);
-    let mut left_x = row.x;
+    let left_x = row.x;
     let mut right_x = row.right();
-    let mut animates = false;
 
     // The door to the management modal is UZE's, and always at the right
     // end, so it is where it was whatever form the sidebar is in. The one
@@ -118,54 +118,34 @@ pub(super) fn render_bar(
         right_x = rect.x.saturating_sub(ITEM_GAP);
     }
 
-    let (doors, items) = arrange(model, left_x, right_x);
+    let ways = ways_in(model, drawn_items(frame, row, model));
+    let Arranged { doors, items } = arrange(ways, left_x, right_x);
     if !doors.is_empty() {
         let rect = Rect::new(left_x, row.y, group_width(&doors), 1);
         let (spans, group_hits) =
             button_group(model, &doors, Token::SurfaceRaised, (rect.x, rect.y));
         hits.extend(group_hits);
         frame.render_widget(Paragraph::new(Line::from(spans)), rect);
-        left_x = rect.right().saturating_add(GAP);
     }
-
-    // The right end goes down first, from the edge inward, so an item on
-    // the left can never take the room of one on the right.
-    let mut right_inner = warning_x;
     let mut left_end: Option<u16> = None;
-    for item in items.iter().filter(|item| item.right).rev() {
-        let width = item.width;
-        if left_x.saturating_add(width) > right_x {
-            break;
-        }
-        let x = right_x - width;
-        let rect = Rect::new(x, row.y, width, 1);
-        animates |= render_item(frame, rect, model, item, hits);
-        let drawn = drawn_columns(frame, rect);
-        if let Some((first, last)) = drawn {
-            if let Some(inner) = right_inner {
-                part_items(frame, row.y, last + 1, inner);
+    let mut right_start = warning_x;
+    let mut animates = false;
+    for (x, item) in &items {
+        let end = x + item.width();
+        lay_item(frame, (*x, row.y), model, item, hits);
+        animates |= item.animates;
+        match item.right {
+            true => {
+                if let Some(next) = right_start.replace(*x) {
+                    part_items(frame, row.y, end, next);
+                }
             }
-            right_inner = Some(first);
-        }
-        let drawn_from = drawn.map_or(x, |(first, _)| first);
-        right_x = drawn_from.saturating_sub(ITEM_GAP);
-    }
-    for item in items.iter().filter(|item| !item.right) {
-        let width = item.width;
-        if left_x.saturating_add(width) > right_x {
-            break;
-        }
-        let rect = Rect::new(left_x, row.y, width, 1);
-        animates |= render_item(frame, rect, model, item, hits);
-        let drawn = drawn_columns(frame, rect);
-        if let Some((first, last)) = drawn {
-            if let Some(end) = left_end {
-                part_items(frame, row.y, end, first);
+            false => {
+                if let Some(before) = left_end.replace(end) {
+                    part_items(frame, row.y, before, *x);
+                }
             }
-            left_end = Some(last + 1);
         }
-        let drawn_to = drawn.map_or(rect.right(), |(_, last)| last + 1);
-        left_x = drawn_to.saturating_add(ITEM_GAP);
     }
     animates
 }
@@ -206,41 +186,250 @@ fn render_notice(
     rect
 }
 
-/// An extension's item with something to draw: its line, what a click on it
-/// opens, and the columns it asks for, the host's inset included.
-struct BarItem<'a> {
-    slot: &'a HostedSlot,
-    view: View,
+/// An extension's item as it is drawn, off the bar: its cells, from the
+/// first it draws to the last, with what answers in them. What it takes of
+/// the bar is what it draws, never the room it asked for, whose inset and
+/// whose fields that can still grow would count as air.
+struct BarItem {
     target: Option<WorkspaceHit>,
-    width: u16,
     right: bool,
+    cells: Vec<Cell>,
+    /// Its own targets, counted from its first column.
+    hits: Vec<(Rect, WorkspaceHit)>,
+    animates: bool,
 }
 
-/// What extensions put between `left` and `right`: the doors, then the
-/// items. Doors come first, the last one cut and those after it left out
-/// where the room ends; then the items on the right from the edge inward,
-/// then those on the left. An item with no room left is not drawn, and what
-/// it opens gets a door like any other: an item is a door only while it is
-/// on the bar.
-fn arrange(model: &WorkspaceModel, left: u16, right: u16) -> (Vec<GroupButton>, Vec<BarItem<'_>>) {
-    let mut items = drawable_items(model);
-    loop {
-        let doors = fitting_doors(model, &items, right.saturating_sub(left));
-        let start = match doors.is_empty() {
-            true => left,
-            false => left + group_width(&doors) + GAP,
-        };
-        match first_without_room(&items, start, right) {
-            Some(at) => items.remove(at),
-            None => return (doors, items),
-        };
+impl BarItem {
+    fn width(&self) -> u16 {
+        self.cells.len() as u16
     }
 }
 
-/// The items that draw something here. One that is told nothing draws
-/// none: why is the same sentence for every extension, and the bar's
-/// warning counts it instead.
-fn drawable_items(model: &WorkspaceModel) -> Vec<BarItem<'_>> {
+/// The door of a surface: its title in lowercase whatever a manifest writes,
+/// since every button UZE draws is, and a plugin's is drawn by UZE.
+struct Door {
+    hit: WorkspaceHit,
+    label: String,
+    lit: bool,
+}
+
+/// One thing an extension may have on the bar: a surface's door, the item
+/// that opens that surface in its place, or an item that is no plugin
+/// surface's way in.
+struct WayIn {
+    door: Option<Door>,
+    item: Option<BarItem>,
+}
+
+/// How a [`WayIn`] stands on the bar.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Form {
+    Out,
+    Item,
+    Door(String),
+}
+
+/// What of the extensions' is on the bar: the doors, one group from its
+/// left end, and each item with the column it starts at.
+struct Arranged {
+    doors: Vec<GroupButton>,
+    items: Vec<(u16, BarItem)>,
+}
+
+/// Decides what stands between `left` and `right`, and where: drawing and
+/// hit targets follow it and decide nothing.
+///
+/// Every surface is first given its narrowest way in, its item or its door
+/// cut to [`DOOR_LABEL_LEAST`], and those that do not fit even so are left
+/// out from the end. What room remains then widens them in the same order,
+/// to the item or, where that does not fit, to as much of the door as does.
+/// So a surface is never lost to another's width, and one column less
+/// costs at most the last way in.
+fn arrange(ways: Vec<WayIn>, left: u16, right: u16) -> Arranged {
+    let room = right.saturating_sub(left);
+    let mut forms: Vec<Form> = ways.iter().map(narrowest).collect();
+    let mut all_stand = true;
+    while extent(&ways, &forms) > room {
+        let Some(last) = forms.iter().rposition(|form| *form != Form::Out) else {
+            break;
+        };
+        forms[last] = Form::Out;
+        all_stand = false;
+    }
+    for (at, way) in ways.iter().enumerate() {
+        let least = forms[at].clone();
+        // A surface with no room at all, or an item that is nobody's way in
+        // where a surface was left out for want of room.
+        if least == Form::Out && (way.door.is_some() || !all_stand) {
+            continue;
+        }
+        let fuller = [
+            way.item.as_ref().map(|_| Form::Item),
+            way.door.as_ref().map(|door| Form::Door(door.label.clone())),
+        ];
+        let widened = fuller.into_iter().flatten().any(|form| {
+            forms[at] = form;
+            extent(&ways, &forms) <= room
+        });
+        if widened {
+            continue;
+        }
+        let cut = match (&way.door, &least) {
+            (Some(door), Form::Door(label)) => {
+                forms[at] = least.clone();
+                let spare = room - extent(&ways, &forms);
+                Form::Door(text::elide(
+                    &door.label,
+                    usize::from(width_of(label) + spare),
+                ))
+            }
+            _ => least,
+        };
+        forms[at] = cut;
+    }
+    place(ways, forms, left, right)
+}
+
+/// The form of `way` that takes the least of the bar. An item that is no
+/// surface's way in needs none.
+fn narrowest(way: &WayIn) -> Form {
+    let Some(door) = &way.door else {
+        return Form::Out;
+    };
+    let label = text::elide(&door.label, DOOR_LABEL_LEAST);
+    match &way.item {
+        Some(item) if item.width() + ITEM_GAP <= group_member_width(&label) => Form::Item,
+        _ => Form::Door(label),
+    }
+}
+
+/// The columns the doors in `forms` take, side by side.
+fn doors_width(forms: &[Form]) -> u16 {
+    forms
+        .iter()
+        .map(|form| match form {
+            Form::Door(label) => group_member_width(label),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The columns kept before the first item: the air between two things
+/// after the doors, and the inset of a line where there are none.
+fn lead(doors: u16) -> u16 {
+    match doors {
+        0 => PROSE_INSET,
+        doors => doors + ITEM_GAP,
+    }
+}
+
+/// The columns `ways` take in `forms`.
+fn extent(ways: &[WayIn], forms: &[Form]) -> u16 {
+    let doors = doors_width(forms);
+    let items = ways
+        .iter()
+        .zip(forms)
+        .filter(|(_, form)| **form == Form::Item)
+        .filter_map(|(way, _)| way.item.as_ref())
+        .map(|item| item.width() + ITEM_GAP)
+        .sum::<u16>();
+    match items {
+        0 => doors,
+        items => lead(doors) + items - ITEM_GAP,
+    }
+}
+
+/// Where each thing [`arrange`] kept stands: the doors at `left`, the items
+/// on the left after them, those on the right from `right` inward.
+fn place(ways: Vec<WayIn>, forms: Vec<Form>, left: u16, right: u16) -> Arranged {
+    let mut next = left + lead(doors_width(&forms));
+    let mut end = right;
+    let mut arranged = Arranged {
+        doors: Vec::new(),
+        items: Vec::new(),
+    };
+    for (way, form) in ways.into_iter().zip(forms) {
+        match (form, way.door, way.item) {
+            (Form::Door(label), Some(door), _) => arranged.doors.push(GroupButton {
+                hit: door.hit,
+                label,
+                hue: theme::color(Token::TextSecondary),
+                strong: false,
+                lit: door.lit,
+                switch: true,
+            }),
+            (Form::Item, _, Some(item)) if item.right => {
+                let x = end - item.width();
+                end = x.saturating_sub(ITEM_GAP);
+                arranged.items.push((x, item));
+            }
+            (Form::Item, _, Some(item)) => {
+                let x = next;
+                next += item.width() + ITEM_GAP;
+                arranged.items.push((x, item));
+            }
+            _ => {}
+        }
+    }
+    arranged
+}
+
+/// Everything extensions would put on the bar, in the order it is kept: the
+/// doors no item stands for, the items on the right from the edge inward,
+/// then those on the left. A surface two items open has the first for its
+/// way in.
+fn ways_in(model: &WorkspaceModel, items: Vec<BarItem>) -> Vec<WayIn> {
+    let mut doors: Vec<Door> = model
+        .bar_doors()
+        .into_iter()
+        .map(|slot| {
+            let (hit, lit) = match slot.is_drawer() {
+                true => (
+                    WorkspaceHit::ToggleDrawer(slot.id),
+                    model.open_drawer() == Some(slot.id),
+                ),
+                false => (
+                    WorkspaceHit::OpenDeclared(slot.id),
+                    model.open_slot == Some(slot.id),
+                ),
+            };
+            Door {
+                hit,
+                label: door_label(&slot.surface.title),
+                lit,
+            }
+        })
+        .collect();
+    let (right, left): (Vec<_>, Vec<_>) = items.into_iter().partition(|item| item.right);
+    let opening: Vec<WayIn> = right
+        .into_iter()
+        .rev()
+        .chain(left)
+        .map(|item| WayIn {
+            door: doors
+                .iter()
+                .position(|door| Some(door.hit) == item.target)
+                .map(|at| doors.remove(at)),
+            item: Some(item),
+        })
+        .collect();
+    doors
+        .into_iter()
+        .map(|door| WayIn {
+            door: Some(door),
+            item: None,
+        })
+        .chain(opening)
+        .collect()
+}
+
+/// The items that draw something here, each drawn on a row of its own like
+/// `row`. One that is told nothing is none: why is the same sentence for
+/// every extension, and the bar's warning counts it instead.
+fn drawn_items(frame: &mut ratatui::Frame<'_>, row: Rect, model: &WorkspaceModel) -> Vec<BarItem> {
+    let Some(ground) = frame.buffer_mut().cell((row.x, row.y)).cloned() else {
+        return Vec::new();
+    };
     model
         .bar_items()
         .into_iter()
@@ -248,84 +437,71 @@ fn drawable_items(model: &WorkspaceModel) -> Vec<BarItem<'_>> {
             let view = model
                 .bar_item_view(slot)
                 .filter(|view| !is_withheld(view))?;
-            let uze_extensions::view::Content::Tree { root, .. } = &view.content else {
-                return None;
-            };
-            let width = crate::ui::extension_view::tree::tree_width(root)
-                .saturating_add(PROSE_INSET * 2)
-                .clamp(1, ITEM_MAX);
-            Some(BarItem {
-                slot,
-                // One line: a text is cut where the item ends, never wrapped.
-                view: folded(view),
-                target: model.bar_target(slot),
-                width,
-                right: matches!(slot.surface.slot, SurfaceSlot::Bar { right: true }),
-            })
+            draw_item(frame, (row.x, row.y), &ground, model, slot, view)
         })
         .collect()
 }
 
-/// The doors of what no item in `items` opens, as many as `room` columns
-/// hold, lowercase whatever a manifest titles them: every button UZE draws
-/// is, and a plugin's is drawn by UZE.
-fn fitting_doors(model: &WorkspaceModel, items: &[BarItem<'_>], room: u16) -> Vec<GroupButton> {
-    let mut doors: Vec<GroupButton> = Vec::new();
-    for slot in model.bar_doors() {
-        let (hit, lit) = match slot.is_drawer() {
-            true => (
-                WorkspaceHit::ToggleDrawer(slot.id),
-                model.open_drawer() == Some(slot.id),
-            ),
-            false => (
-                WorkspaceHit::OpenDeclared(slot.id),
-                model.open_slot == Some(slot.id),
-            ),
-        };
-        if items.iter().any(|item| item.target == Some(hit)) {
-            continue;
-        }
-        let whole = door_label(&slot.surface.title);
-        let left = usize::from(room.saturating_sub(group_width(&doors) + group_member_width("")));
-        let cut = text::columns(&whole) > left;
-        if cut && left < DOOR_LABEL_LEAST {
-            break;
-        }
-        doors.push(GroupButton {
-            hit,
-            label: text::elide(&whole, left),
-            hue: theme::color(Token::TextSecondary),
-            strong: false,
-            lit,
-            switch: true,
-        });
-        if cut {
-            break;
-        }
-    }
-    doors
+/// `slot`'s item drawn from `at` on a row of `ground` cells instead of the
+/// frame, cut to what it drew; `None` when that is nothing.
+fn draw_item(
+    frame: &mut ratatui::Frame<'_>,
+    at: (u16, u16),
+    ground: &Cell,
+    model: &WorkspaceModel,
+    slot: &HostedSlot,
+    view: View,
+) -> Option<BarItem> {
+    let uze_extensions::view::Content::Tree { root, .. } = &view.content else {
+        return None;
+    };
+    let width = crate::ui::extension_view::tree::tree_width(root)
+        .saturating_add(PROSE_INSET * 2)
+        .clamp(1, ITEM_MAX);
+    let rect = Rect::new(at.0, at.1, width, 1);
+    // A tree taller than the row draws its scrollbar right past it, where
+    // the bar has no place for one.
+    let mut row = Buffer::filled(
+        Rect {
+            width: width + widget::Scrollbar::width(),
+            ..rect
+        },
+        ground.clone(),
+    );
+    std::mem::swap(frame.buffer_mut(), &mut row);
+    let mut hits = Vec::new();
+    // One line: a text is cut where the item ends, never wrapped.
+    let animates = render_docked_slot(frame, rect, model, slot.id, &folded(view), &mut hits);
+    std::mem::swap(frame.buffer_mut(), &mut row);
+
+    let cells = &row.content[..usize::from(width)];
+    let first = cells.iter().position(|cell| shows(cell, ground))?;
+    let last = cells.iter().rposition(|cell| shows(cell, ground))?;
+    // A wide glyph reaches past the cell it is written in.
+    let end = (last + usize::from(width_of(cells[last].symbol())).max(1)).min(cells.len());
+    let drawn = Rect::new(at.0 + first as u16, at.1, (end - first) as u16, 1);
+    Some(BarItem {
+        target: model.bar_target(slot),
+        right: matches!(slot.surface.slot, SurfaceSlot::Bar { right: true }),
+        cells: cells[first..end].to_vec(),
+        hits: hits
+            .into_iter()
+            .map(|(hit, answers)| (hit.intersection(drawn), answers))
+            .filter(|(hit, _)| !hit.is_empty())
+            .map(|(hit, answers)| (Rect::new(hit.x - drawn.x, 0, hit.width, 1), answers))
+            .collect(),
+        animates,
+    })
 }
 
-/// The first of `items`, in the order they are laid down, that does not fit
-/// between `left` and `right`. Each is counted as [`render_bar`] places it:
-/// it needs the room it asks for, and the next one starts from what it
-/// draws, inside its inset.
-fn first_without_room(items: &[BarItem<'_>], mut left: u16, mut right: u16) -> Option<usize> {
-    let numbered = || items.iter().enumerate();
-    for (at, item) in numbered().filter(|(_, item)| item.right).rev() {
-        if left.saturating_add(item.width) > right {
-            return Some(at);
-        }
-        let drawn = item.width.saturating_sub(PROSE_INSET * 2);
-        right = right.saturating_sub(drawn + ITEM_GAP);
-    }
-    for (at, item) in numbered().filter(|(_, item)| !item.right) {
-        if left.saturating_add(item.width) > right {
-            return Some(at);
-        }
-        left = left.saturating_add(item.width.saturating_sub(PROSE_INSET) + ITEM_GAP);
-    }
-    None
+/// Whether `cell` shows anything on a row of `ground`: a glyph, a ground of
+/// its own, or a mark a blank wears too.
+fn shows(cell: &Cell, ground: &Cell) -> bool {
+    cell.symbol().trim() != ""
+        || cell.bg != ground.bg
+        || cell
+            .modifier
+            .intersects(Modifier::REVERSED | Modifier::UNDERLINED)
 }
 
 /// The faint dot between two items, in the middle of the air `from..to`
@@ -348,84 +524,35 @@ fn part_items(frame: &mut ratatui::Frame<'_>, y: u16, from: u16, to: u16) {
     );
 }
 
-/// The first and last columns of `rect` an item drew something in.
-fn drawn_columns(frame: &mut ratatui::Frame<'_>, rect: Rect) -> Option<(u16, u16)> {
-    let buffer = frame.buffer_mut();
-    let drawn = |x: u16| {
-        buffer
-            .cell((x, rect.y))
-            .is_some_and(|cell| cell.symbol() != " ")
-    };
-    let first = (rect.x..rect.right()).find(|&x| drawn(x))?;
-    let last = (rect.x..rect.right()).rev().find(|&x| drawn(x))?;
-    Some((first, last))
-}
-
-/// One item: its view, then a target under it for what it opens, so a
-/// button it draws answers first and the rest of it opens its surface.
-fn render_item(
+/// `item` laid from `at`, and a target under its own for what it opens, so
+/// a button it draws answers first and the rest of it opens its surface.
+fn lay_item(
     frame: &mut ratatui::Frame<'_>,
-    rect: Rect,
+    at: (u16, u16),
     model: &WorkspaceModel,
-    item: &BarItem<'_>,
+    item: &BarItem,
     hits: &mut Vec<(Rect, WorkspaceHit)>,
-) -> bool {
-    let drawn_from = hits.len();
-    let animates = render_docked_slot(frame, rect, model, item.slot.id, &item.view, hits);
-    if item.right {
-        flush_right(frame, rect, &mut hits[drawn_from..]);
+) {
+    let buffer = frame.buffer_mut();
+    for (x, cell) in (at.0..).zip(&item.cells) {
+        if let Some(drawn) = buffer.cell_mut((x, at.1)) {
+            *drawn = cell.clone();
+        }
     }
+    hits.extend(
+        item.hits
+            .iter()
+            .map(|(rect, hit)| (Rect::new(at.0 + rect.x, at.1, rect.width, 1), *hit)),
+    );
     if let Some(target) = item.target {
-        // The target is what the item drew, not the room it asked for: the
-        // next item stands in that room's margin, and must answer there.
-        let drawn = drawn_columns(frame, rect).map_or(rect, |(first, last)| {
-            Rect::new(first, rect.y, last + 1 - first, 1)
-        });
+        let rect = Rect::new(at.0, at.1, item.width(), 1);
         // A door like the bar's own: held back at rest, lifted in its
         // own hues under the pointer.
         match model.hovered.as_ref() == Some(&target) {
-            true => widget::lift(frame, drawn),
-            false => widget::hold_back(frame, drawn),
+            true => widget::lift(frame, rect),
+            false => widget::hold_back(frame, rect),
         }
-        hits.push((drawn, target));
-    }
-    animates
-}
-
-/// Moves what an item on the right drew against the bar's right end. Its
-/// width is what it asks for, and a field that can grow (an `Elapsed`
-/// keeping room for `1h04m`) asks for more than it draws now: the room it
-/// keeps then stood at the end, a gap between the item and the edge. Kept
-/// on the inside instead, the item never moves while its text grows into
-/// it. Its targets move with it.
-fn flush_right(frame: &mut ratatui::Frame<'_>, rect: Rect, hits: &mut [(Rect, WorkspaceHit)]) {
-    let buffer = frame.buffer_mut();
-    let row = rect.y;
-    let last = (rect.x..rect.right()).rev().find(|&x| {
-        buffer
-            .cell((x, row))
-            .is_some_and(|cell| cell.symbol() != " ")
-    });
-    let Some(last) = last else {
-        return;
-    };
-    let shift = rect.right().saturating_sub(1).saturating_sub(last);
-    if shift == 0 {
-        return;
-    }
-    let blank = buffer[(rect.right() - 1, row)].clone();
-    for x in (rect.x..=last).rev() {
-        let cell = buffer[(x, row)].clone();
-        buffer[(x + shift, row)] = cell;
-    }
-    for x in rect.x..rect.x + shift {
-        buffer[(x, row)] = blank.clone();
-    }
-    for (hit, _) in hits {
-        hit.x = hit
-            .x
-            .saturating_add(shift)
-            .min(rect.right().saturating_sub(hit.width));
+        hits.push((rect, target));
     }
 }
 

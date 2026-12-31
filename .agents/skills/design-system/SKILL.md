@@ -475,13 +475,16 @@ on "cancel" must not save first.
   adds fills it, and a bundled item with nothing to say (the review's
   comments) still draws nothing in it, never an empty cell. An item is
   the door of what it opens only while it is drawn: withheld, empty or
-  with no room, it gives the surface its door back. UZE's own parts (the
-  door, the warning, the restart) take their room before any extension's,
-  at any width, the warning ahead of the restart, each saying less
-  (`<attention mark> N`, `↑ restart`) before it is cut. Extensions share what is left:
-  an item gives way to its door, then the last door is cut, then dropped. A bundled
+  with no room, it gives the surface its door back. UZE's own parts take
+  their room before any extension's: the door, then the warning, then the
+  restart. The two notices say less where the row is short
+  (`<attention mark> N`, `↑ restart`) and are left out, never cut, where
+  even that does not fit. Extensions share what is left, and a surface
+  never loses its way in to another's width: narrowing turns the last
+  items into doors, then cuts the doors from the last one to four columns
+  of name, and only then leaves surfaces out, one at a time from the end. A bundled
   drawer has no door; its item opens it. Items
-  stand two columns apart, counted from what each draws, never from the
+  stand three columns apart, counted from what each draws, never from the
   room it asked for (its inset doubled the air).
 - The workspace has two layouts, and no form between them: the sidebar,
   and the focused layout, which keeps to the agent. The sidebar's header

@@ -7,13 +7,13 @@ use super::{
     ExtensionAnswer, Hosted, HostedExtensions, LoadedExtension, WorkspaceHit, WorkspaceModel,
 };
 use crossterm::event::{MouseButton, MouseEventKind};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use uze_application::{CompiledExtension, ExtensionIdentity, InstalledExtension};
 use uze_extensions::contract::{Extension, Outcome, SurfaceInfo};
 use uze_extensions::view::{
-    Command, Content, Layout, Node, NodeAct, NodeKind, Role, ScrollDirection, ScrollTarget,
-    Section, Size, Span, View, ViewHit,
+    BoxLayout, Command, Content, Ground, Layout, Node, NodeAct, NodeKind, Role, ScrollDirection,
+    ScrollTarget, Section, Size, Span, View, ViewHit,
 };
 use uze_extensions::{Answer, ExtensionHit, Question};
 
@@ -23,6 +23,38 @@ use uze_extensions::{Answer, ExtensionHit, Question};
 struct Probe {
     text: String,
     withheld: Option<String>,
+    /// A node its item draws instead of a text: `ground`, `unstarted`,
+    /// `running` or `bare list`.
+    shape: Option<String>,
+}
+
+fn shaped(shape: &str) -> Node {
+    let elapsed = |since_ms| NodeKind::Elapsed {
+        since_ms,
+        until_ms: None,
+        role: Role::Default,
+    };
+    Node::new(
+        0,
+        match shape {
+            "ground" => NodeKind::Box(BoxLayout {
+                ground: Some(Ground {
+                    role: Role::Accent,
+                    soft: false,
+                }),
+                height: Some(1),
+                pad_x: 2,
+                ..BoxLayout::default()
+            }),
+            "unstarted" => elapsed(None),
+            "running" => elapsed(Some(0)),
+            "bare list" => NodeKind::List {
+                selected: None,
+                empty: None,
+            },
+            other => panic!("no shape {other}"),
+        },
+    )
 }
 
 const COPY: usize = 2;
@@ -54,6 +86,9 @@ impl Extension for Probe {
         }
         if let Some(why) = &self.withheld {
             root = Node::new(0, NodeKind::Withheld { text: why.clone() });
+        }
+        if let Some(shape) = self.shape.as_deref().filter(|_| surface == "today") {
+            root = shaped(shape);
         }
         if surface == "picker" {
             root.children.push(Node::new(
@@ -122,6 +157,7 @@ impl Hosted for Probe {
         if let Ok(data) = data {
             self.text = data["text"].as_str().unwrap_or_default().to_owned();
             self.withheld = data["withheld"].as_str().map(str::to_owned);
+            self.shape = data["shape"].as_str().map(str::to_owned);
         }
     }
 
@@ -137,6 +173,7 @@ fn probe(_compiled: CompiledExtension, _locale: &str) -> Box<dyn Hosted> {
     Box::new(Probe {
         text: String::new(),
         withheld: None,
+        shape: None,
     })
 }
 
@@ -252,6 +289,11 @@ fn hosting_notes() -> WorkspaceModel {
 /// What `id`'s source answers now: `said`, or nothing when it is empty.
 fn answers(model: &mut WorkspaceModel, id: &str, said: &str) {
     told(model, id, serde_json::json!({ "text": said }));
+}
+
+/// `id`'s item draws `shape` rather than a text.
+fn draws(model: &mut WorkspaceModel, id: &str, shape: &str) {
+    told(model, id, serde_json::json!({ "shape": shape }));
 }
 
 /// `id`'s source is told nothing, as while its new grants wait for consent.
@@ -1139,84 +1181,326 @@ fn hosting_many(count: usize) -> WorkspaceModel {
     )
 }
 
-/// Whatever extensions put in the bar and however narrow the terminal,
-/// UZE's own parts are drawn whole and answer, and nothing of a plugin's
-/// is drawn over them, over the sidebar or over one another.
-#[test]
-fn the_bars_own_parts_stand_at_every_width_whatever_extensions_do() {
-    let door = format!(
-        " {} uze",
-        crate::ui::theme::glyph(crate::ui::theme::Symbol::Manage)
+/// The bar's row on a terminal `width` columns wide.
+struct BarAt {
+    /// What it draws, and the columns it has for it.
+    row: String,
+    room: u16,
+    /// What answers in it that is the bar's own to place, from the left.
+    answers: Vec<(ratatui::layout::Rect, WorkspaceHit)>,
+}
+
+impl BarAt {
+    /// The surfaces with a way in, an item or a door.
+    fn reached(&self) -> BTreeSet<u32> {
+        self.answers
+            .iter()
+            .filter_map(|(_, hit)| match hit {
+                WorkspaceHit::OpenDeclared(slot) | WorkspaceHit::ToggleDrawer(slot) => Some(*slot),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn answers(&self, wanted: WorkspaceHit) -> bool {
+        self.answers.iter().any(|(_, hit)| *hit == wanted)
+    }
+}
+
+fn bar_at(model: &mut WorkspaceModel, width: u16) -> BarAt {
+    let area = ratatui::layout::Rect::new(0, 0, width, 12);
+    let bar = super::compute_layout(area, model.sidebar_width, model.reserved())
+        .bar
+        .expect("the bar stands");
+    let (buffer, hits) = frame_and_hits_at(model, area);
+    let mut answers: Vec<_> = hits
+        .into_iter()
+        .filter(|(rect, hit)| {
+            rect.y == bar.y + 1
+                && matches!(
+                    hit,
+                    WorkspaceHit::OpenManage
+                        | WorkspaceHit::ReviewAttention
+                        | WorkspaceHit::RestartIntoRelease
+                        | WorkspaceHit::OpenDeclared(_)
+                        | WorkspaceHit::ToggleDrawer(_)
+                )
+        })
+        .collect();
+    answers.sort_by_key(|(rect, _)| rect.x);
+    let at = BarAt {
+        row: (bar.x..bar.right())
+            .map(|x| buffer[(x, bar.y + 1)].symbol())
+            .collect(),
+        room: bar.width - 1,
+        answers,
+    };
+    let said = format!("{width} wide: {:?} {:?}", at.row, at.answers);
+    assert!(at.answers.iter().all(|(rect, _)| rect.x >= bar.x), "{said}");
+    assert!(
+        at.answers
+            .iter()
+            .all(|(rect, _)| rect.right() < bar.right() && rect.width > 0),
+        "{said}"
     );
-    let warning = crate::ui::theme::glyph(crate::ui::theme::Symbol::MarkAttention);
-    let home = uze_application::UzeHome::at(uze_testkit::temp::scratch("bar-widths"));
-    for count in [1, 2, 6, 12] {
-        for held in [0, 1, count] {
-            for (focus, release) in [(false, false), (true, false), (true, true)] {
-                let mut model = hosting_many(count);
-                model.focus = focus;
-                model.release = release.then(|| crate::self_update::Notice {
-                    waiting: Some("9.0.1".to_owned()),
-                    arrived: None,
-                });
-                for at in 0..count {
-                    let id = format!("notes-{at}");
-                    match at < held {
-                        true => withheld(&mut model, &id),
-                        false => answers(&mut model, &id, "6h12 today, and more to say"),
-                    }
+    for pair in at.answers.windows(2) {
+        assert!(pair[0].0.right() <= pair[1].0.x, "{said}");
+    }
+    at
+}
+
+fn release_waiting(model: &mut WorkspaceModel) {
+    model.release = Some(crate::self_update::Notice {
+        waiting: Some("9.0.1".to_owned()),
+        arrived: None,
+    });
+}
+
+fn cells(said: &str) -> u16 {
+    u16::try_from(ratatui::text::Span::raw(said).width()).unwrap()
+}
+
+/// Whatever extensions put in the bar and however narrow the terminal,
+/// UZE's own parts are drawn wherever the row holds them, the button ahead
+/// of the warning and the warning ahead of the restart, each whole and
+/// answering, and nothing of a plugin's stands over them, over the sidebar
+/// or over one another.
+#[test]
+fn the_bars_own_parts_stand_wherever_the_row_holds_them_whatever_extensions_do() {
+    let glyph = crate::ui::theme::glyph;
+    let door = format!(" {} uze", glyph(crate::ui::theme::Symbol::Manage));
+    let mark = glyph(crate::ui::theme::Symbol::MarkAttention);
+    let up = glyph(crate::ui::theme::Symbol::ArrowUp);
+    // The first form that fits in `room`.
+    let fitting = |forms: [String; 2], room: u16| {
+        forms
+            .into_iter()
+            .find(|form| cells(form) <= room)
+            .unwrap_or_default()
+    };
+    for (count, held) in [(1, 0), (1, 1), (6, 1), (6, 6), (12, 0), (12, 12)] {
+        for (focus, release) in [(false, false), (true, false), (true, true)] {
+            let mut model = hosting_many(count);
+            model.focus = focus;
+            if release {
+                release_waiting(&mut model);
+            }
+            for at in 0..count {
+                let id = format!("notes-{at}");
+                match at < held {
+                    true => withheld(&mut model, &id),
+                    false => answers(&mut model, &id, "6h12 today, and more to say"),
                 }
-                let mut driven = driven(model, &home);
-                for width in (24..=200).step_by(4) {
-                    driven.area = ratatui::layout::Rect::new(0, 0, width, 24);
-                    driven.frame();
-                    let model = &mut driven.attach.model;
-                    let bar =
-                        super::compute_layout(driven.area, model.sidebar_width, model.reserved())
-                            .bar
-                            .expect("the bar stands");
-                    if bar.width < 16 {
-                        continue;
-                    }
-                    let buffer = frame_buffer_at(model, driven.area);
-                    let row: String = (bar.x..bar.right())
-                        .map(|x| buffer[(x, bar.y + 1)].symbol())
-                        .collect();
-                    let at = format!("{count} hosted, {held} held, {width} wide: {row:?}");
-                    assert!(row.trim_end().ends_with(&door), "{at}");
-                    assert_eq!(row.contains(&warning), held > 0, "{at}");
-                    let mut taken: Vec<_> = driven
-                        .attach
-                        .model
-                        .hits
-                        .iter()
-                        .filter(|(rect, hit)| {
-                            rect.y == bar.y + 1
-                                && matches!(
-                                    hit,
-                                    WorkspaceHit::OpenManage
-                                        | WorkspaceHit::ReviewAttention
-                                        | WorkspaceHit::RestartIntoRelease
-                                        | WorkspaceHit::OpenDeclared(_)
-                                        | WorkspaceHit::ToggleDrawer(_)
-                                )
-                        })
-                        .map(|(rect, _)| *rect)
-                        .collect();
-                    taken.sort_by_key(|rect| rect.x);
-                    assert!(taken[0].x >= bar.x, "{at}: {taken:?}");
-                    assert!(taken.last().unwrap().right() <= bar.right(), "{at}");
-                    for pair in taken.windows(2) {
-                        assert!(pair[0].right() <= pair[1].x, "{at}: {taken:?}");
-                    }
+            }
+            for width in 10..=160 {
+                let bar = bar_at(&mut model, width);
+                let said = format!("{count} hosted, {held} held, {width} wide: {:?}", bar.row);
+                let whole = cells(&door) + 1;
+                if bar.room < whole {
+                    continue;
                 }
+                assert!(bar.row.trim_end().ends_with(&door), "{said}");
+                assert!(bar.answers(WorkspaceHit::OpenManage), "{said}");
+                let mut room = bar.room - whole;
+                room = room.saturating_sub(1);
+                let noun = if held == 1 { "issue" } else { "issues" };
+                let warning = match held {
+                    0 => String::new(),
+                    _ => fitting(
+                        [format!("{mark} {held} {noun}"), format!("{mark} {held}")],
+                        room,
+                    ),
+                };
+                assert!(bar.row.contains(&warning), "{warning:?} at {said}");
+                assert_eq!(
+                    bar.answers(WorkspaceHit::ReviewAttention),
+                    !warning.is_empty(),
+                    "{said}"
+                );
+                if !warning.is_empty() {
+                    room = room.saturating_sub(cells(&warning) + 1);
+                }
+                let restart = match release {
+                    true => fitting(
+                        [format!("{up} v9.0.1 · restart"), format!("{up} restart")],
+                        room,
+                    ),
+                    false => String::new(),
+                };
+                assert!(bar.row.contains(&restart), "{restart:?} at {said}");
+                assert_eq!(
+                    bar.answers(WorkspaceHit::RestartIntoRelease),
+                    !restart.is_empty(),
+                    "{said}"
+                );
             }
         }
     }
 }
 
+/// The restart drops its version where only the word fits, and is left out
+/// rather than cut where even that does not.
+#[test]
+fn the_restart_says_less_before_it_is_left_out() {
+    let mut model = no_bar();
+    model.focus = true;
+    release_waiting(&mut model);
+    let up = crate::ui::theme::glyph(crate::ui::theme::Symbol::ArrowUp);
+    let long = format!("{up} v9.0.1 · restart");
+    let short = format!("{up} restart");
+    let beside_the_door = |label: &str| cells(label) + 1 + 7;
+    let mut row_of = |room: u16| {
+        let bar = bar_at(&mut model, room + 1);
+        assert_eq!(bar.room, room);
+        (bar.answers(WorkspaceHit::RestartIntoRelease), bar.row)
+    };
+    let (answers, row) = row_of(beside_the_door(&long));
+    assert!(answers && row.contains(&long), "{row}");
+    for room in beside_the_door(&short)..beside_the_door(&long) {
+        let (answers, row) = row_of(room);
+        assert!(answers && row.contains(&short), "{room}: {row}");
+        assert!(!row.contains("9.0.1"), "{room}: {row}");
+    }
+    let (answers, row) = row_of(beside_the_door(&short) - 1);
+    assert!(!answers && !row.contains("resta"), "{row}");
+}
+
+/// Every surface of a plugin keeps a way in, its item or its door, for as
+/// long as the row holds one: a column less costs at most the last of them,
+/// whatever the items draw.
+#[test]
+fn a_column_less_costs_at_most_one_surface_its_way_in() {
+    let many = |said: &'static str| {
+        move |model: &mut WorkspaceModel, id: &str, _: usize| answers(model, id, said)
+    };
+    type Say = Box<dyn Fn(&mut WorkspaceModel, &str, usize)>;
+    // The columns the narrowest way in of an item's drawer takes, where
+    // every item is alike.
+    let worlds: Vec<(&str, usize, Option<u16>, Say)> = vec![
+        ("one figure", 6, Some(1 + 3), Box::new(many("3"))),
+        ("a short line", 4, Some(4 + 2), Box::new(many("6h12 today"))),
+        (
+            "a long line",
+            3,
+            Some(4 + 2),
+            Box::new(many("6h12 today, and more to say")),
+        ),
+        (
+            "grounds among lines",
+            4,
+            None,
+            Box::new(|model, id, at| match at % 2 {
+                0 => draws(model, id, "ground"),
+                _ => answers(model, id, "6h12 today"),
+            }),
+        ),
+        (
+            "every width",
+            6,
+            None,
+            Box::new(|model, id, at| match at % 3 {
+                0 => answers(model, id, "3"),
+                1 => draws(model, id, "running"),
+                _ => answers(model, id, "6h12 today, and more to say"),
+            }),
+        ),
+    ];
+    for (world, count, narrowest, say) in worlds {
+        let mut model = hosting_many(count);
+        model.focus = true;
+        for at in 0..count {
+            say(&mut model, &format!("notes-{at}"), at);
+        }
+        let surfaces = 2 * count;
+        let mut wider = bar_at(&mut model, 300);
+        assert_eq!(wider.reached().len(), surfaces, "{world}: {}", wider.row);
+        for width in (10..300).rev() {
+            let bar = bar_at(&mut model, width);
+            let said = format!("{world}, {width} wide: {:?} after {:?}", bar.row, wider.row);
+            let (now, before) = (bar.reached(), wider.reached());
+            assert!(now.is_subset(&before), "narrowing gives none back: {said}");
+            assert!(now.len() + 1 >= before.len(), "one at a time: {said}");
+            if let Some(narrowest) = narrowest {
+                let room = bar.room.saturating_sub(7 + 1);
+                let held = (0..surfaces)
+                    .scan(0, |taken, at| {
+                        *taken += if at < count { 4 + 2 } else { narrowest };
+                        Some(*taken)
+                    })
+                    .take_while(|taken| *taken <= room)
+                    .count();
+                assert_eq!(now.len(), held, "as many as the row could hold: {said}");
+            }
+            wider = bar;
+        }
+    }
+}
+
+/// An item with no room gives its place to its door and costs no other
+/// item its own.
+#[test]
+fn an_item_with_no_room_leaves_the_others_theirs() {
+    let mut model = hosting_many(4);
+    model.focus = true;
+    for at in 0..4 {
+        answers(&mut model, &format!("notes-{at}"), "6h12 today");
+    }
+    let items = |bar: &BarAt| bar.row.matches("6h12 today").count();
+    let last_whole = (10..300)
+        .rev()
+        .take_while(|width| items(&bar_at(&mut model, *width)) == 4)
+        .last()
+        .expect("all stand on a wide one");
+    let bar = bar_at(&mut model, last_whole - 1);
+    assert_eq!(items(&bar), 3, "{}", bar.row);
+    assert_eq!(bar.reached().len(), 8, "{}", bar.row);
+}
+
+/// Neighbours keep three columns between them, counted from what each
+/// draws, whatever room it asked for.
+#[test]
+fn items_stand_three_columns_apart_whatever_room_they_ask_for() {
+    let mut model = hosting_many(6);
+    for at in 0..6 {
+        draws(&mut model, &format!("notes-{at}"), "running");
+    }
+    let bar = bar_at(&mut model, 200);
+    let drawers: Vec<_> = bar
+        .answers
+        .iter()
+        .filter(|(_, hit)| matches!(hit, WorkspaceHit::ToggleDrawer(_)))
+        .map(|(rect, _)| *rect)
+        .collect();
+    assert_eq!(drawers.len(), 6, "{}", bar.row);
+    for side in drawers.chunks(3) {
+        for pair in side.windows(2) {
+            assert_eq!(pair[1].x - pair[0].right(), 3, "{}: {drawers:?}", bar.row);
+        }
+    }
+}
+
+/// An item that draws no cell is no way in, whatever its tree is made of.
+#[test]
+fn an_item_that_draws_no_cell_gives_its_door_back() {
+    let mut model = hosting_a_bar(uze_contract::BarAlign::Right);
+    for shape in ["unstarted", "bare list"] {
+        draws(&mut model, "notes", shape);
+        let bar = bar_at(&mut model, 120);
+        assert!(bar.row.contains(" timesheet "), "{shape}: {}", bar.row);
+        assert_eq!(bar.reached().len(), 2, "{shape}: {}", bar.row);
+    }
+    draws(&mut model, "notes", "ground");
+    let bar = bar_at(&mut model, 120);
+    assert!(
+        !bar.row.contains("timesheet"),
+        "a ground shows: {}",
+        bar.row
+    );
+    assert_eq!(bar.reached().len(), 2, "{}", bar.row);
+}
+
 /// What does not fit goes in one order: an item gives way to its door,
-/// then the last door is cut, then dropped.
+/// then the last door is cut, then left out.
 #[test]
 fn a_narrowing_bar_drops_the_items_before_it_cuts_the_doors() {
     let mut model = hosting_a_bar(uze_contract::BarAlign::Left);
