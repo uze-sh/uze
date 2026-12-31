@@ -197,6 +197,130 @@ It is a withheld state beside "needs consent": counted in the bar's
 warning, listed on the Extensions screen with its action. It is not the
 "does not apply here" of `extension-anywhere`.
 
+## Decisions after review
+
+An independent design review read this change against the code and the
+protocol's sources on 2026-12-31. What it changed is recorded here; where
+a decision above says otherwise, these stand.
+
+### D14 — The confirmation says where the credential goes (amends D6, D7)
+
+Discovery is driven by the server, so a server could name a real vendor's
+authorization server and receive what it issues. Three things close that:
+the protected-resource metadata is read only from the server's own origin
+and refused unless its `resource` is the server's URL (RFC 9728 §3.3);
+nothing is asked of the authorization server, registration included,
+before the operator confirms; and the confirmation states the direction
+("`<issuer>` will issue a credential UZE sends to `<server URL>`"), the
+scopes and the client id, with the difference called out when the two
+hosts differ. A registered client's name carries the server's host, so
+the vendor's own page shows it too.
+
+Rejected: refusing an authorization server on another host. Atlassian's
+is; the operator is told instead.
+
+### D15 — Every endpoint is `https` at a named host (amends D7)
+
+The claim that discovery avoids "private" names is dropped: `curl`
+resolves names, UZE cannot know where one points, and a self-managed
+GitLab on an intranet is a private host that must work. What is enforced
+is checkable: every endpoint of a sign-in (metadata, authorization, token,
+registration, revocation) passes the same URL rule as the server, and the
+authorization URL handed to the browser opener is `https` only.
+
+### D16 — A server's URL is a name and a path (amends 1.2 as built)
+
+The reader refuses an address in any notation (a host whose last label is
+numeric), a query, a fragment, a `..` segment, non-ASCII, and an entry
+naming both `command` and `url`. These are rules of the MCP entry, not of
+the shared URL rule: `fetch` keeps queries, which it needs.
+
+### D17 — The redirect path is fixed, the port is not (amends D7)
+
+The listener answers `/callback` on a port the system picks. RFC 8252
+exempts only the port from exact matching, and GitLab matches the rest
+exactly. Without a declared client id UZE registers a client per sign-in
+with that sign-in's redirect; a declared `oauth.client_id` must have been
+registered by its owner with `http://127.0.0.1/callback`, and is shown at
+consent and in the confirmation. The listener takes `GET` only, checks
+`Host`, answers a fixed page that reflects nothing, and requires `iss`
+where the metadata says the server sends it. Where the browser is on
+another machine the operator pastes the redirected URL back, as `gh` and
+`gcloud` allow.
+
+### D18 — Consent compares servers always, and use checks again (amends D11, D4)
+
+`judge` compares reads only when the extension's own directory changed,
+and `mcp.json` is outside it. Servers are compared on every judgment, as
+grants are: kind, URL and `oauth.*`, for every server an `mcp` node names,
+in whichever plugin declares it. An accepted record with no server
+recorded is held when the entry is remote. A connection belongs to the
+plugin that declares the server; an extension of another plugin that names
+it says so in its grant ("signed in through `<plugin>`"). Deletion on
+change is not relied on: the transport refuses a credential whose recorded
+URL or issuer differs from the entry it is about to call.
+
+### D19 — Headers are read from a file, and nothing enters the config unchecked (amends D2)
+
+`%header{}` needs curl 7.84 and Ubuntu 22.04 ships 7.81. Response headers
+are written with `--dump-header` into the run's scratch directory and the
+last block is read. A value that goes into curl's config is validated
+first: a session id is visible ASCII (0x21 to 0x7E), a token is `token68`.
+The session id, the code, the verifier, the tokens and a client secret go
+on stdin only.
+
+### D20 — Protocol `2025-06-18`, and a stream ends at its answer (amends D2, D1)
+
+The session keeps the version `initialize` negotiated and sends it as
+`MCP-Protocol-Version`; the transport seam carries it. UZE asks for
+`2025-06-18`, which both vendors speak and under which a server does not
+close a stream before answering. Reading stops at the event that answers;
+a stream that ends first is a failure, never an empty result. The 1 MiB
+bound is on the result. A remote call's default time stays 30 s.
+
+### D21 — A `401` in use renews once (amends D9)
+
+Discovery happens only inside a sign-in the operator started. A `401` on a
+call renews once and repeats; a second one ends in "needs sign-in".
+`resource` is sent on renewal. The token and revocation endpoints are
+recorded at sign-in and are the only places a refresh token goes.
+
+### D22 — The operator's proxy and certificate settings apply
+
+A token-bearing run keeps `HTTPS_PROXY` and the CA variables `curl` reads,
+as `fetch` does. A corporate proxy is the common case, and TLS to the
+server still ends at the server unless the operator's own trust store says
+otherwise. Whoever can set that environment can already read the token at
+rest. `SECURITY.md` states it.
+
+Rejected: clearing them for these runs. Sign-in would fail on the
+networks most likely to use this, with nothing gained against a party who
+controls the operator's session.
+
+### D23 — Storage says what it can hold (amends D5)
+
+A value longer than the store takes is split across numbered entries and
+joined on read, so a long token works under the Credential Manager's
+limit. The requirement reads "is handed", not "sees": a program running
+as the operator can read the operator's own secret store, and the
+reference says so.
+
+### D24 — The scrub reads strings, and a result is the account's data (amends D10)
+
+The scrub runs over each decoded string of a result and over error text,
+not over raw bytes, so an escaped or split echo is caught. A pasted token
+is at least 16 characters. D10 stands, and its cost is written down: what
+a tool answers is the operator's data at that vendor, and an extension may
+keep it in its store, notify with it or hand it to an agent under the
+grants it has. The consent for a remote tool says the extension reads that
+account.
+
+### D25 — Consent comes first
+
+A server can be signed in to only for an extension whose grants the
+operator accepted. Where a server lists several authorization servers the
+first is taken and shown; the operator's confirmation is the choice.
+
 ## Candidate ADRs
 
 - UZE holds credentials for remote services and signs in on the operator's
@@ -208,10 +332,8 @@ warning, listed on the Extensions screen with its action. It is not the
 ## Risks / Trade-offs
 
 - A plugin declares a URL that imitates a vendor → The host is shown at
-  consent and again, with the authorization server's, before the browser
-  opens; the sign-in itself happens on the vendor's page.
-- A malicious server names an authorization server to phish with → Same
-  two-host confirmation; the issuer is validated against its metadata.
+  consent and again in the confirmation, which says where the credential
+  goes (D14); the server's metadata must name the server itself.
 - A token at rest on Linux is a file → It is the store the product already
   uses for a secret preference, `0600` in `0700` directories; the reference
   says so plainly.
