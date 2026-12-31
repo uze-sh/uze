@@ -775,7 +775,8 @@ fn a_list_repeats_its_rows_and_holds_its_selection() {
         list.kind,
         NodeKind::List {
             selected: None,
-            empty: Some("nothing".into())
+            empty: Some("nothing".into()),
+            gap: 0,
         }
     );
     extension.hit(VIEW, act(list.id, NodeAct::Row(1)), SPACE);

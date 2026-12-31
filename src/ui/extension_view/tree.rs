@@ -672,14 +672,16 @@ fn height(node: &Node, width: u16) -> usize {
             Some(_) => digits::ROWS,
             None => digits::height(text),
         },
-        NodeKind::List { empty, .. } => match node.children.is_empty() {
+        NodeKind::List { empty, gap, .. } => match node.children.is_empty() {
             true => usize::from(empty.is_some()),
             false => {
                 let inner = list_inner(width);
-                node.children
+                let rows: usize = node
+                    .children
                     .iter()
                     .map(|child| height(child, inner).max(1))
-                    .sum()
+                    .sum();
+                rows + usize::from(*gap) * (node.children.len() - 1)
             }
         },
         NodeKind::Table { columns, empty } => match node.children.is_empty() {
@@ -1428,6 +1430,12 @@ impl Painter<'_, '_> {
         (end > start).then(|| (start, end - start))
     }
 
+    /// Whether nothing from row `y` on is drawn: a fold still walks on, to
+    /// count what it leaves out.
+    fn past_the_window(&self, y: usize) -> bool {
+        y >= self.scroll + self.rows && !self.held.fold
+    }
+
     fn fits(&self, y: usize, rows: usize) -> bool {
         y + rows <= self.scroll + self.rows
     }
@@ -1527,7 +1535,7 @@ impl Painter<'_, '_> {
     /// Draws `node` at row `y`, `width` cells from `x`. Answers `false`
     /// once a fold has ended the tree, so nothing after it is drawn.
     fn node(&mut self, node: &Node, x: u16, width: u16, y: usize) -> bool {
-        if y >= self.scroll + self.rows && !self.held.fold {
+        if self.past_the_window(y) {
             return true;
         }
         match &node.kind {
@@ -1602,8 +1610,12 @@ impl Painter<'_, '_> {
                 };
                 self.line(y, x, width, drawn);
             }
-            NodeKind::List { selected, empty } => {
-                return self.list(node, *selected, empty.as_deref(), (x, width), y);
+            NodeKind::List {
+                selected,
+                empty,
+                gap,
+            } => {
+                return self.list(node, *selected, *gap, empty.as_deref(), (x, width), y);
             }
             NodeKind::Table { columns, empty } => {
                 return self.table(node, columns, empty.as_deref(), (x, width), y);
@@ -2054,6 +2066,9 @@ impl Painter<'_, '_> {
             if draws_nothing(child) {
                 continue;
             }
+            if self.past_the_window(at) {
+                break;
+            }
             let rows = height(child, width);
             if self.held.fold && !self.fits(at, rows) {
                 return self.fold_at(at, drawn(&children[index..]));
@@ -2287,11 +2302,13 @@ impl Painter<'_, '_> {
     }
 
     /// The rows of a list, each on the ground a row of every other list
-    /// takes when it is chosen or pointed at, and each a click target.
+    /// takes when it is chosen or pointed at, and each a click target. The
+    /// `gap` between two is nobody's: no ground, and no target.
     fn list(
         &mut self,
         node: &Node,
         selected: Option<usize>,
+        gap: u16,
         empty: Option<&str>,
         (x, width): (u16, u16),
         y: usize,
@@ -2302,11 +2319,16 @@ impl Painter<'_, '_> {
         }
         let inner = list_inner(width);
         let inset = (width - inner) / 2;
+        let gap = usize::from(gap);
         let mut at = y;
         for (index, child) in node.children.iter().enumerate() {
+            if self.past_the_window(at) {
+                break;
+            }
             let rows = height(child, inner).max(1);
             if self.held.fold && !self.fits(at, rows) {
-                return self.fold_at(at, node.children.len() - index);
+                let gap_over_it = if index > 0 { gap } else { 0 };
+                return self.fold_at(at - gap_over_it, node.children.len() - index);
             }
             let hit = ViewHit::Node {
                 node: node.id,
@@ -2342,7 +2364,7 @@ impl Painter<'_, '_> {
                 }
             }
             self.hit(at, rows, x, width, hit);
-            at += rows;
+            at += rows + gap;
         }
         true
     }

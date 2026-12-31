@@ -1209,6 +1209,7 @@ fn list<'a>(
     NodeKind::List {
         selected,
         empty: builder.text_prop(node, scopes, "empty"),
+        gap: builder.count_prop(node, scopes, "gap"),
     }
 }
 

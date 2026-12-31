@@ -37,6 +37,7 @@ fn shaped(shape: &str) -> Node {
     let list = NodeKind::List {
         selected: None,
         empty: None,
+        gap: 0,
     };
     let elapsed = |since_ms| NodeKind::Elapsed {
         since_ms,

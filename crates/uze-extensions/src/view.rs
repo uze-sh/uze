@@ -721,6 +721,8 @@ pub enum NodeKind {
         selected: Option<usize>,
         /// Said when there are no rows, instead of an empty space.
         empty: Option<String>,
+        /// The blank rows between two of them, which belong to neither.
+        gap: u16,
     },
     /// Its children are rows whose children are the cells under these
     /// headings.

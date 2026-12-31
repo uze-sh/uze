@@ -454,6 +454,7 @@ fn a_list_marks_its_selected_row_and_answers_a_click_on_each() {
                 NodeKind::List {
                     selected: Some(1),
                     empty: None,
+                    gap: 0,
                 },
             ),
             vec![
@@ -500,6 +501,7 @@ fn a_row_under_the_pointer_takes_the_hover_ground() {
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         ),
         vec![
@@ -517,6 +519,175 @@ fn a_row_under_the_pointer_takes_the_hover_ground() {
     let drawn = draw(&list, 12, 2, 0, held);
     assert_eq!(drawn.bg(3, 1), theme::color(Token::SurfaceHover));
     assert_ne!(drawn.bg(3, 0), theme::color(Token::SurfaceHover));
+}
+
+fn list_of(id: usize, selected: Option<usize>, gap: u16, items: Vec<Node>) -> Node {
+    let kind = NodeKind::List {
+        selected,
+        empty: None,
+        gap,
+    };
+    holding(node(id, kind), items)
+}
+
+/// An item two lines tall, its second line shorter.
+fn two_lines(id: usize, said: &str) -> Node {
+    stack(
+        id,
+        0,
+        vec![
+            words(id + 1, &format!("{said} title"), Role::Default),
+            words(id + 2, said, Role::Muted),
+        ],
+    )
+}
+
+fn on_row(list: usize, index: usize) -> ViewHit {
+    ViewHit::Node {
+        node: list,
+        act: NodeAct::Row(index),
+    }
+}
+
+#[test]
+fn a_lists_gap_stands_between_items_and_belongs_to_none() {
+    let items = || {
+        vec![
+            two_lines(10, "one"),
+            two_lines(20, "two"),
+            two_lines(30, "six"),
+        ]
+    };
+    let list = list_of(7, Some(1), 1, items());
+    assert_eq!(tree_height(&list, 12), 8);
+    assert_eq!(tree_height(&list_of(7, None, 0, items()), 12), 6);
+    let held = TreeFrame {
+        hovered: Some(on_row(7, 0)),
+        ..at(0)
+    };
+    let drawn = draw(&list, 12, 10, 0, held);
+    let (hover, selected) = (
+        theme::color(Token::SurfaceHover),
+        theme::color(Token::SurfaceSelected),
+    );
+    let expected = [
+        Some((0, hover)),
+        Some((0, hover)),
+        None,
+        Some((1, selected)),
+        Some((1, selected)),
+        None,
+        Some((2, Color::Reset)),
+        Some((2, Color::Reset)),
+        None,
+        None,
+    ];
+    for (y, expected) in (0u16..).zip(expected) {
+        for x in 0..12 {
+            assert_eq!(
+                drawn.hit_at(x, y),
+                expected.map(|(index, _)| on_row(7, index)),
+                "({x}, {y})"
+            );
+            let ground = expected.map_or(Color::Reset, |(_, ground)| ground);
+            assert_eq!(drawn.bg(x, y), ground, "({x}, {y})");
+        }
+    }
+    let scrolled = draw(&list, 12, 3, 2, at(0));
+    assert_eq!(scrolled.rows(), ["", " two title", " two"]);
+}
+
+#[test]
+fn a_section_folds_a_list_counting_its_gaps() {
+    let list = list_of(
+        7,
+        None,
+        1,
+        vec![
+            two_lines(10, "one"),
+            two_lines(20, "two"),
+            two_lines(30, "six"),
+        ],
+    );
+    let held = TreeFrame {
+        fold: true,
+        ..at(0)
+    };
+    let more = theme::glyph(Symbol::MarkMore);
+    let folded = draw(&list, 12, 5, 0, held).rows();
+    let mark = format!("{more} 2 more");
+    assert_eq!(folded, [" one title", " one", &mark, "", ""]);
+    assert_eq!(draw(&list, 12, 8, 0, held).rows()[7], " six");
+}
+
+#[test]
+fn a_pointed_item_is_one_block_from_edge_to_edge() {
+    let boxed_ground = |id| {
+        let ground = NodeKind::Box(BoxLayout {
+            ground: Some(Ground {
+                role: Role::Success,
+                soft: false,
+            }),
+            ..BoxLayout::default()
+        });
+        holding(node(id, ground), vec![words(id + 1, "ok", Role::Default)])
+    };
+    let tall = |id: usize| {
+        stack(
+            id,
+            1,
+            vec![
+                words(id + 1, "a line long enough to be cut", Role::Default),
+                words(id + 2, "short", Role::Default),
+                boxed_ground(id + 3),
+            ],
+        )
+    };
+    let list = |selected| list_of(7, selected, 1, vec![tall(10), tall(20), tall(30)]);
+    // Each item is five rows, two of them blank, and stands six apart.
+    let block = 6..11u16;
+    in_both(|theme| {
+        let hover = theme::color(Token::SurfaceHover);
+        let selected = theme::color(Token::SurfaceSelected);
+        let success = color(Role::Success);
+        let on_the_cut_line = ViewHit::Node {
+            node: 21,
+            act: NodeAct::Read,
+        };
+        let pointed = |hit| TreeFrame {
+            hovered: Some(hit),
+            rested: 20,
+            ..at(0)
+        };
+        for (chosen, held, ground) in [
+            (None, pointed(on_row(7, 1)), hover),
+            (None, pointed(on_the_cut_line), hover),
+            (Some(1), at(0), selected),
+        ] {
+            let whole = draw(&list(chosen), 16, 17, 0, held);
+            for y in 0..17 {
+                for x in 0..16 {
+                    let in_box = (x, y % 6) == (x, 4) && (1..15).contains(&x);
+                    let expected = match (block.contains(&y), in_box) {
+                        (_, true) => success,
+                        (true, false) => ground,
+                        (false, false) => Color::Reset,
+                    };
+                    assert_eq!(whole.bg(x, y), expected, "{theme} ({x}, {y})");
+                }
+            }
+            let cut_above = draw(&list(chosen), 16, 3, 9, held);
+            let cut_below = draw(&list(chosen), 16, 3, 5, held);
+            for x in [0, 15] {
+                assert_eq!(cut_above.bg(x, 0), ground, "{theme}: its last two rows");
+                assert_eq!(cut_above.bg(x, 1), ground, "{theme}");
+                assert_eq!(cut_above.bg(x, 2), Color::Reset, "{theme}: the gap");
+                assert_eq!(cut_below.bg(x, 0), Color::Reset, "{theme}: the gap");
+                assert_eq!(cut_below.bg(x, 1), ground, "{theme}");
+                assert_eq!(cut_below.bg(x, 2), ground, "{theme}");
+            }
+        }
+    });
 }
 
 /// Two rows of a list, each two rows tall with a button on its first.
@@ -551,6 +722,7 @@ fn rows_with_buttons() -> Node {
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         ),
         vec![tall(10, "alpha"), tall(20, "beta")],
@@ -609,6 +781,7 @@ fn an_empty_list_or_table_says_so_quietly() {
             NodeKind::List {
                 selected: None,
                 empty: Some("no phases yet".into()),
+                gap: 0,
             },
         );
         let drawn = draw(&list, 20, 2, 0, at(0));
@@ -1063,6 +1236,7 @@ fn a_sections_list_rows_take_no_ground_and_light_under_the_pointer() {
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         ),
         vec![
@@ -1104,6 +1278,7 @@ fn scrolling_skips_rows_from_the_top_and_hits_follow_what_is_drawn() {
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         ),
         (0..10)
@@ -1498,6 +1673,7 @@ fn seeking(
         NodeKind::List {
             selected: chosen,
             empty: None,
+            gap: 0,
         },
     );
     list.children = (0..8).map(row).collect();
@@ -2355,6 +2531,7 @@ fn a_cut_line_in_a_row_leaves_the_click_to_the_row() {
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         ),
         vec![node(

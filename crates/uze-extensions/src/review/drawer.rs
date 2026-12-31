@@ -131,6 +131,7 @@ pub(crate) fn drawer(record: &ReviewRecord, agent: bool, notice: Option<&Span>) 
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         );
         for comment in comments {

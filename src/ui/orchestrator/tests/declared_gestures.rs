@@ -1267,3 +1267,29 @@ fn the_wheel_under_a_question_moves_nothing_behind_it() {
     }
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn the_arrows_pass_over_a_gap_and_bring_only_the_item_into_sight() {
+    for gap in [1, 3] {
+        let root = uze_testkit::temp::scratch("gestures-gap");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let parted = MAIL.replace("each=\"mail\"", &format!("each=\"mail\" gap={gap}"));
+        let model = hosting(&root, &home, &parted, &mail(20));
+        let mut drawer = Drawer::open(model, &home, 20);
+        let (x, y) = drawer.at("Subject 1");
+        drawer.driven.press(x, y - 1);
+        drawer.driven.frame();
+        assert!(drawer.recorded().is_empty(), "the gap is no row");
+        for _ in 0..12 {
+            drawer.key("down");
+        }
+        let shown = drawer.rows();
+        let last = shown.iter().rev().find(|row| !row.is_empty());
+        assert!(last.unwrap().contains("sender-11@"), "{shown:#?}");
+        let under = shown.iter().rev().take_while(|row| row.is_empty()).count();
+        assert_eq!(under, 1, "the view's own air, and none of the gap");
+        drawer.key("enter");
+        assert_eq!(drawer.recorded(), [("read".to_owned(), "m11".to_owned())]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}

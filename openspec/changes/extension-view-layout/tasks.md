@@ -11,10 +11,10 @@ passes: it is proved by the mutation beside it, which must turn it red. -->
 
 ## 2. A list's gap and an item's ground
 
-- [ ] 2.1 RED `tree/tests.rs::a_lists_gap_stands_between_items_and_belongs_to_none` (total rows, no hit and no ground in a gap, none before the first or after the last). Carry `gap` from the binder to `NodeKind::List`; draw it, count it in `height`, step over it and leave it out of the chosen rows
-- [ ] 2.2 RED `tree/tests.rs::a_section_folds_a_list_counting_its_gaps`: the mark stands where the gap would start, with no blank row over it
-- [ ] 2.3 `tree/tests.rs::a_pointed_item_is_one_block_from_edge_to_edge`, for hover and for selection, in both themes. Expected RED: the items on both sides of a gap, which take no ground, since there is no gap yet. Expected GUARD, by dropping `rows` for 1 in the ground's rectangle: a blank row of the item's own gap, a short line, a cut line, a `Box` with a ground, an item cut at each edge
-- [ ] 2.4 RED `declared_gestures.rs::the_arrows_pass_over_a_gap_and_bring_only_the_item_into_sight`, in a drawer with a gap of 1 and of 3
+- [x] 2.1 RED `tree/tests.rs::a_lists_gap_stands_between_items_and_belongs_to_none` (total rows, no hit and no ground in a gap, none before the first or after the last). Carry `gap` from the binder to `NodeKind::List`; draw it, count it in `height`, step over it and leave it out of the chosen rows
+- [x] 2.2 RED `tree/tests.rs::a_section_folds_a_list_counting_its_gaps`: the mark stands where the gap would start, with no blank row over it
+- [x] 2.3 `tree/tests.rs::a_pointed_item_is_one_block_from_edge_to_edge`, for hover and for selection, in both themes. Expected RED: the items on both sides of a gap, which take no ground, since there is no gap yet. Expected GUARD, by dropping `rows` for 1 in the ground's rectangle: a blank row of the item's own gap, a short line, a cut line, a `Box` with a ground, an item cut at each edge
+- [x] 2.4 RED `declared_gestures.rs::the_arrows_pass_over_a_gap_and_bring_only_the_item_into_sight`, in a drawer with a gap of 1 and of 3
 
 ## 3. A table's rows
 

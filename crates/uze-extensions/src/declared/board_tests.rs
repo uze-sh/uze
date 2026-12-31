@@ -253,7 +253,8 @@ fn the_board_is_drawn_from_its_fixture() {
         list.kind,
         NodeKind::List {
             selected: None,
-            empty: Some("Nenhuma fase em andamento".into())
+            empty: Some("Nenhuma fase em andamento".into()),
+            gap: 0,
         }
     );
     assert_eq!(list.children.len(), 3);
