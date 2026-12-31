@@ -135,6 +135,85 @@ A surface or a source naming `applies-when` is judged against the
 checkout's files; with no checkout it does not apply, which is what it
 does today for a checkout without the marker.
 
+## Decisions after review
+
+An independent design review read this change against the code on
+2026-12-31. Where a decision above says otherwise, these stand.
+
+### D10 — A cached answer is keyed by the directory and the checkout (amends D6)
+
+A project's place is its primary checkout for every slot under
+`.worktrees/`, so keying a cached answer by the place would hand one
+slot's file-fed answer to another, and `context.directory` is an input the
+key must hold. `Asked` keys by the agent's canonical directory and the
+checkout's root, or none. The store, consent and enabling take the place.
+
+### D11 — The place is never a root the checkout rules refuse (amends D1)
+
+The project anchor climbs to an enclosing repository. Where that
+repository is one `extension_checkout` refuses (the home directory, a
+volume root, UZE's own directory, a temporary directory) and no
+`agents.yaml` anchors the directory, the place is the agent's canonical
+directory itself. Otherwise a repository in the home directory would make
+every folder under it one place, with one store and one enabling by name.
+
+### D12 — The workspace's own reads pass the same rule (replaces D9)
+
+`applies-when`, `paths.changed` and `checkout.changed` are answered by the
+workspace from the agent's directory, and nothing vetted it because the
+runner refused the run afterwards. They are answered only for a directory
+`extension_checkout` accepts: elsewhere `applies-when` is unmet, and the
+change signals neither fire nor walk anything. This lands before the gate
+is lifted.
+
+### D13 — A script that needs a checkout says so by type, and an action fails (amends D4)
+
+The refusal reaches the runner as text today. `uze-script` gains a typed
+refusal, raised only when the script does not catch it, and the runner
+maps that alone to "does not apply here". An action is never "does not
+apply": it may already have sent a request, so it fails where the operator
+sees it. A source that does not apply is a data state of its own, silent
+in the bar's count, and is remembered per source and directory so it is
+not asked again on every frame.
+
+### D14 — An MCP server without a checkout starts in the package (replaces D7)
+
+The working directory is an input to a server UZE does not confine: it
+decides which local executables and `.env` a launcher picks up. With a
+checkout it is the checkout's root, as today. Without one it is the
+plugin's delivered package root, never the agent's directory.
+
+### D15 — Residents follow the same rule
+
+A resident's reach is built with the optional root, its `context` carries
+`directory` and `checkout` as a source's does, and a call to a running
+resident is judged against the place as its start was.
+
+### D16 — What the Extensions screen can say
+
+The CLI and the screen say statically what needs a checkout: a program,
+`applies-when`, a `read:checkout` grant. Whether a script actually read is
+known only to the running workspace, which lists what did not apply. The
+refusal's own sentence is kept under the label, so the home directory
+still reads as the home directory.
+
+### D17 — Records grow with the folders visited
+
+A store record and an enabling entry now exist per folder that is no
+project. They are small, belong to the same tier as a project's, and are
+removed with the extension's consent. No collection is added.
+
+### D18 — A nested project does not hand over the checkout around it
+
+A project declared by an `agents.yaml` below a repository's root is its
+own place. Enabling an extension there by name does not let it read the
+repository around it: the checkout counts as absent unless the extension
+is also enabled in the project that owns the checkout's root. The reverse
+holds too: enabled by name at the root only, it needs enabling in the
+nested project. An `agents.yaml` in the home directory makes the home
+directory a place, because the operator declared it; it is still never a
+checkout.
+
 ## Risks / Trade-offs
 
 - An extension consented as "every project" starts running in folders
