@@ -1845,12 +1845,16 @@ pub(super) struct ExtensionAnswer {
 /// Finding the declared extensions, compiling each and reading its
 /// fixtures: a walk of every installed plugin, a parse of a third party's
 /// KDL behind its bounds, and file reads — none of it the drawing thread's.
+/// A discovery also ends the MCP servers of what it found gone, changed or
+/// no longer allowed.
 pub(super) fn spawn_extension_job(
     home: &UzeHome,
     job: ExtensionJob,
+    runner: &std::sync::Arc<uze_application::ExtensionRunner>,
     sender: mpsc::Sender<ExtensionAnswer>,
 ) {
     let home = home.clone();
+    let runner = std::sync::Arc::clone(runner);
     let parent = tracing::Span::current();
     thread::spawn(move || {
         let _pass = crate::telemetry::background_pass!("tui.declared_extensions", parent: &parent);
@@ -1886,6 +1890,7 @@ pub(super) fn spawn_extension_job(
                 let (discovered, asked) = match job {
                     ExtensionJob::Discover(known) => {
                         let found = extensions.installed();
+                        runner.review_servers(&extensions, &found);
                         let changed = found
                             .iter()
                             .filter(|installed| {

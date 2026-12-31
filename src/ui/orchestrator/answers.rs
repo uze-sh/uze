@@ -89,7 +89,12 @@ impl WorkspaceModel {
             declared.discovered_at = Some(now);
             declared.plugins_seen = plugins;
             declared.discovery_pending = true;
-            spawn_extension_job(home, ExtensionJob::Discover(declared.known()), jobs.clone());
+            spawn_extension_job(
+                home,
+                ExtensionJob::Discover(declared.known()),
+                &declared.runner,
+                jobs.clone(),
+            );
             return;
         }
         if declared.discovery_pending {
@@ -100,7 +105,12 @@ impl WorkspaceModel {
             declared
                 .recompiling
                 .extend(settled.iter().map(|installed| installed.identity.clone()));
-            spawn_extension_job(home, ExtensionJob::Recompile(settled), jobs.clone());
+            spawn_extension_job(
+                home,
+                ExtensionJob::Recompile(settled),
+                &declared.runner,
+                jobs.clone(),
+            );
         }
         let due = declared
             .polled_at

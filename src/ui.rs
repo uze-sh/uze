@@ -193,6 +193,7 @@ pub fn run(home: UzeHome, resumed: bool) -> Result<Ended> {
             Err(error) => break Err(error),
         }
     };
+    workspace_memory.close();
     // The attach writes its shape as it changes, on a thread it has
     // joined by now, and hands back the last one; one synchronous write
     // on the way out is what makes the last drag or fold survive the
