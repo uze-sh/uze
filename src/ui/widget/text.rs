@@ -11,7 +11,10 @@
 //! exports is a primitive in the wrong place: nothing about cutting a line
 //! belongs to the screen that happened to need it first.
 
-use ratatui::text::Line;
+use ratatui::{
+    style::Style,
+    text::{Line, Span},
+};
 use unicode_width::UnicodeWidthChar;
 
 use crate::ui::theme::{self, Symbol};
@@ -68,6 +71,31 @@ pub(crate) fn elide(text: &str, width: usize) -> String {
         return String::new();
     };
     let mut kept = head_within(text, room).to_owned();
+    kept.push_str(&theme::glyph(Symbol::Ellipsis));
+    kept
+}
+
+/// [`elide`], measured by grapheme as a line lays its text out rather than
+/// by character: a symbol its variation selector widens (`⚙️`) counts the
+/// two cells it is drawn in. For a label something else is placed right
+/// after.
+pub(crate) fn elide_laid_out(text: &str, width: usize) -> String {
+    let whole = Span::raw(text);
+    if whole.width() <= width {
+        return text.to_owned();
+    }
+    let Some(room) = width.checked_sub(theme::width(Symbol::Ellipsis) as usize) else {
+        return String::new();
+    };
+    let mut used = 0;
+    let mut kept: String = whole
+        .styled_graphemes(Style::default())
+        .map(|grapheme| grapheme.symbol)
+        .take_while(|symbol| {
+            used += Span::raw(*symbol).width();
+            used <= room
+        })
+        .collect();
     kept.push_str(&theme::glyph(Symbol::Ellipsis));
     kept
 }

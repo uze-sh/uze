@@ -1499,6 +1499,21 @@ fn an_item_that_draws_no_cell_gives_its_door_back() {
     assert_eq!(bar.reached().len(), 2, "{}", bar.row);
 }
 
+/// A door is measured and cut as the line lays it out: symbols a variation
+/// selector widens take the cells they are drawn in.
+#[test]
+fn a_door_named_in_wide_symbols_stays_off_the_bars_own_button() {
+    let mut panel = surface("panel", uze_contract::Slot::Drawer);
+    panel.title = Some("⚙️❤️✉️☂️ tools here".to_owned());
+    let mut model = hosting(vec![compiled("notes", vec![panel])]);
+    model.focus = true;
+    for width in 10..=60 {
+        let bar = bar_at(&mut model, width);
+        assert!(bar.row.contains(" uze"), "{width}: {:?}", bar.row);
+    }
+    assert_eq!(bar_at(&mut model, 60).reached().len(), 1);
+}
+
 /// What does not fit goes in one order: an item gives way to its door,
 /// then the last door is cut, then left out.
 #[test]

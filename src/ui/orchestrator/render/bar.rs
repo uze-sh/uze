@@ -278,7 +278,7 @@ fn arrange(ways: Vec<WayIn>, left: u16, right: u16) -> Arranged {
             (Some(door), Form::Door(label)) => {
                 forms[at] = least.clone();
                 let spare = room - extent(&ways, &forms);
-                Form::Door(text::elide(
+                Form::Door(text::elide_laid_out(
                     &door.label,
                     usize::from(width_of(label) + spare),
                 ))
@@ -296,7 +296,7 @@ fn narrowest(way: &WayIn) -> Form {
     let Some(door) = &way.door else {
         return Form::Out;
     };
-    let label = text::elide(&door.label, DOOR_LABEL_LEAST);
+    let label = text::elide_laid_out(&door.label, DOOR_LABEL_LEAST);
     match &way.item {
         Some(item) if item.width() + ITEM_GAP <= group_member_width(&label) => Form::Item,
         _ => Form::Door(label),
@@ -558,5 +558,5 @@ fn lay_item(
 
 /// A door's label: its surface's title in lowercase, cut to fit.
 fn door_label(title: &str) -> String {
-    text::elide(&title.to_lowercase(), DOOR_LABEL)
+    text::elide_laid_out(&title.to_lowercase(), DOOR_LABEL)
 }
