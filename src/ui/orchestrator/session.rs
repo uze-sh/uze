@@ -132,6 +132,7 @@ impl Attach<'_> {
             }
         )
         .entered();
+        self.settle_drawer_keys(&event);
         if let Event::Mouse(mouse) = event
             && let Some(flow) = self.toast_gesture(mouse, viewport)
         {

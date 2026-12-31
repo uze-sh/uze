@@ -519,6 +519,88 @@ fn a_row_under_the_pointer_takes_the_hover_ground() {
     assert_ne!(drawn.bg(3, 0), theme::color(Token::SurfaceHover));
 }
 
+/// Two rows of a list, each two rows tall with a button on its first.
+fn rows_with_buttons() -> Node {
+    let button = |id| {
+        node(
+            id,
+            NodeKind::Button {
+                label: "go".to_owned(),
+                primary: false,
+            },
+        )
+    };
+    let tall = |id: usize, said: &str| {
+        stack(
+            id,
+            0,
+            vec![
+                row(
+                    id + 1,
+                    1,
+                    Align::Start,
+                    vec![growing(words(id + 2, said, Role::Default)), button(id + 3)],
+                ),
+                words(id + 4, "under it", Role::Default),
+            ],
+        )
+    };
+    holding(
+        node(
+            99,
+            NodeKind::List {
+                selected: None,
+                empty: None,
+            },
+        ),
+        vec![tall(10, "alpha"), tall(20, "beta")],
+    )
+}
+
+/// The button in the second of [`rows_with_buttons`], under the pointer.
+const ON_THE_BUTTON: ViewHit = ViewHit::Node {
+    node: 23,
+    act: NodeAct::Press,
+};
+
+#[test]
+fn a_row_is_hovered_whole_while_the_pointer_is_on_what_it_holds() {
+    let held = TreeFrame {
+        hovered: Some(ON_THE_BUTTON),
+        ..at(0)
+    };
+    let drawn = draw(&rows_with_buttons(), 20, 4, 0, held);
+    let hover = theme::color(Token::SurfaceHover);
+    let button = drawn.column_of(2, "go").expect("the button is drawn") - 2;
+    for y in 0..4 {
+        for x in 0..20 {
+            let on_the_button = y == 2 && (button..button + 6).contains(&x);
+            let lit = drawn.bg(x, y) == hover;
+            assert_eq!(lit, y >= 2 && !on_the_button, "({x}, {y})");
+        }
+    }
+}
+
+/// In a section the row's text lights, and the button under the pointer
+/// keeps the hover it drew itself: lifted with the row, its dark ink went
+/// toward its own fill.
+#[test]
+fn a_sections_row_lights_around_the_button_under_the_pointer() {
+    let held = TreeFrame {
+        fold: true,
+        hovered: Some(ON_THE_BUTTON),
+        ..at(0)
+    };
+    let drawn = draw(&rows_with_buttons(), 20, 4, 0, held);
+    let bright = theme::color(Token::TextBright);
+    assert_eq!(drawn.fg(2, 0), theme::color(Token::TextSecondary));
+    assert_eq!(drawn.fg(2, 2), bright, "beside the button");
+    assert_eq!(drawn.fg(2, 3), bright, "and under it");
+    let label = drawn.column_of(2, "go").expect("the button is drawn");
+    assert_eq!(drawn.bg(label, 2), theme::color(Token::TextSecondary));
+    assert_eq!(drawn.fg(label, 2), theme::color(Token::SurfaceBackground));
+}
+
 #[test]
 fn an_empty_list_or_table_says_so_quietly() {
     in_both(|theme| {
@@ -1379,6 +1461,108 @@ fn a_gsd_band_board_draws_every_part_and_answers_every_control() {
     });
 }
 
+/// The first row a ten-row room shows from `scroll` once the chosen row of
+/// the list is brought into sight, and what it then draws. The list stands
+/// under a line, in a bordered box; its rows are three tall, but `tall`.
+fn sighted(chosen: Option<usize>, scroll: usize, tall: usize) -> (usize, Vec<String>) {
+    let (drawn, rows) = seeking(chosen, scroll, tall, true);
+    assert!(!drawn.chosen_hidden || chosen.is_none(), "{rows:#?}");
+    (drawn.bar.expect("it overflows").1, rows)
+}
+
+fn seeking(
+    chosen: Option<usize>,
+    scroll: usize,
+    tall: usize,
+    bring: bool,
+) -> (TreeDrawn, Vec<String>) {
+    let row = |index: usize| {
+        let first = 100 * (index + 1);
+        let lines = if index == tall { 14 } else { 3 };
+        stack(
+            first,
+            0,
+            (0..lines)
+                .map(|line| {
+                    words(
+                        first + line + 1,
+                        &format!("row {index} line {line}"),
+                        Role::Default,
+                    )
+                })
+                .collect(),
+        )
+    };
+    let mut list = node(
+        2,
+        NodeKind::List {
+            selected: chosen,
+            empty: None,
+        },
+    );
+    list.children = (0..8).map(row).collect();
+    let mut framed = node(
+        3,
+        NodeKind::Box(BoxLayout {
+            border: Some(Border {
+                style: BorderStyle::Line,
+                role: Role::Muted,
+            }),
+            ..BoxLayout::default()
+        }),
+    );
+    framed.children = vec![list];
+    let root = stack(0, 0, vec![words(1, "above", Role::Default), framed]);
+    let mut terminal = Terminal::new(TestBackend::new(30, 12)).unwrap();
+    let mut drawn = TreeDrawn::default();
+    terminal
+        .draw(|frame| {
+            drawn = render_tree_content(
+                frame,
+                Rect::new(0, 0, 29, 12),
+                ("", scroll, Some(Sight { list: 2, bring }), &root),
+                &[],
+                at(0),
+                &mut Vec::new(),
+            );
+        })
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let rows = (0..12)
+        .map(|y| (0..29).map(|x| buffer[(x, y)].symbol()).collect())
+        .collect();
+    (drawn, rows)
+}
+
+/// Two rows stand over the list: the line, and the box's border.
+#[test]
+fn the_chosen_row_of_a_list_is_brought_into_sight_by_the_least_scroll() {
+    const NONE: usize = usize::MAX;
+    let (first, rows) = sighted(Some(5), 0, NONE);
+    assert_eq!(first, 2 + 6 * 3 - 10, "its last line is the last shown");
+    assert!(rows[10].contains("row 5 line 2"), "{rows:#?}");
+    let (first, rows) = sighted(Some(1), 20, NONE);
+    assert_eq!(first, 2 + 3, "its first line is the first shown");
+    assert!(rows[1].contains("row 1 line 0"), "{rows:#?}");
+    assert_eq!(sighted(Some(3), 7, NONE).0, 7, "in sight already");
+    assert_eq!(sighted(None, 7, NONE).0, 7, "none chosen");
+    let (first, rows) = sighted(Some(2), 0, 2);
+    assert_eq!(first, 2 + 2 * 3, "taller than the room, from its top");
+    assert!(rows[1].contains("row 2 line 0"), "{rows:#?}");
+}
+
+#[test]
+fn a_chosen_row_cut_at_an_edge_or_past_it_is_hidden() {
+    const NONE: usize = usize::MAX;
+    let hidden = |chosen, scroll| seeking(chosen, scroll, NONE, false).0.chosen_hidden;
+    // The third row stands on the tree's ninth to eleventh.
+    assert!(hidden(Some(2), 0), "its last line under the edge");
+    assert!(!hidden(Some(2), 1), "whole at the end");
+    assert!(!hidden(Some(2), 8), "whole at the start");
+    assert!(hidden(Some(2), 9), "its first line over the edge");
+    assert!(hidden(Some(7), 0), "past the end");
+}
+
 #[test]
 fn a_tree_view_wears_the_standard_scrollbar_when_it_overflows() {
     let root = stack(
@@ -1396,7 +1580,7 @@ fn a_tree_view_wears_the_standard_scrollbar_when_it_overflows() {
             drawn = render_tree_content(
                 frame,
                 Rect::new(0, 0, 29, 10),
-                ("board", 0, &root),
+                ("board", 0, None, &root),
                 &[],
                 at(0),
                 &mut hits,

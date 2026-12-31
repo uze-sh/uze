@@ -14,7 +14,7 @@ use uze_contract::Clean;
 use super::DeclaredExtension;
 use super::bind::{Act, EDITING, FOCUS};
 use crate::contract::Outcome;
-use crate::view::{Command, Role, Size, Span};
+use crate::view::{Command, NodeAct, Role, Size, Span};
 
 /// The most characters a field holds: a line typed by hand, never a file.
 pub const FIELD_MAX: usize = 1_024;
@@ -64,6 +64,13 @@ impl DeclaredExtension {
         }
     }
 
+    /// Focus on no input.
+    pub(super) fn leave_inputs(&mut self, surface: &str) {
+        if let Some(ui) = self.ui.get_mut(surface) {
+            ui.remove(FOCUS);
+        }
+    }
+
     /// Focus on the next input after the focused one, around to the first;
     /// a field reached while typing is typed into in turn.
     pub(super) fn focus_next(&mut self, surface: &str, space: Size) {
@@ -85,7 +92,8 @@ impl DeclaredExtension {
     }
 
     /// Enter on the focused input: a select steps on, a field is typed
-    /// into, a form is sent. Nothing with no input focused.
+    /// into, a form is sent. With no input focused, Enter on the row chosen
+    /// in the list the keys act on is a press on it, once it is in sight.
     pub(super) fn activate(&mut self, surface: &str, space: Size) -> Outcome {
         match self.focused(surface, space) {
             Some(act @ Act::Select { .. }) => {
@@ -97,8 +105,28 @@ impl DeclaredExtension {
                 Outcome::Stay
             }
             Some(act @ Act::Form { .. }) => self.submit(surface, act),
-            _ => Outcome::Stay,
+            _ => self.press_selected_row(surface, space),
         }
+    }
+
+    fn press_selected_row(&mut self, surface: &str, space: Size) -> Outcome {
+        let Some(
+            list @ Act::List {
+                selected: Some(row),
+                ..
+            },
+        ) = self.list_of_the_keys(surface, space)
+        else {
+            return Outcome::Stay;
+        };
+        if self.just_laid_out(surface) {
+            return Outcome::Stay;
+        }
+        if self.rows_drawn(surface).chosen_hidden {
+            self.bring_chosen_into_sight(surface);
+            return Outcome::Stay;
+        }
+        self.perform(surface, list, NodeAct::Row(row))
     }
 
     /// A select's next choice, or its previous, around at either end.

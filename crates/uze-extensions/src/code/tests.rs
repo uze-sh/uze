@@ -265,6 +265,7 @@ fn renaming_a_directory_keeps_it_open_under_its_new_name() {
     pick_from_menu(&mut view, 2);
     assert!(view.typing(), "letters are text while the name is typed");
     let asked = super::view(&view, space()).confirm.expect("the dialog");
+    assert!(view.asks(), "the host is told it stands");
     assert_eq!(asked.field.as_deref(), Some("ui"));
     press(&mut view, Command::EraseBack);
     press(&mut view, Command::EraseBack);
@@ -1233,6 +1234,7 @@ fn deleting_is_asked_in_the_confirm_dialog() {
         !confirm.on_confirm,
         "the way out is where the keyboard starts"
     );
+    assert!(view.asks(), "and the host is told it stands");
 
     handle_mouse(&mut view, Some(ViewHit::SelectItem(0)), space());
     assert!(

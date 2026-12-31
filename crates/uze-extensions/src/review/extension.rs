@@ -979,6 +979,10 @@ impl Extension for ReviewExtension {
         surface == SURFACE && self.open.as_ref().is_some_and(ReviewView::typing)
     }
 
+    fn asks(&self, surface: &str) -> bool {
+        surface == SURFACE && self.open.as_ref().is_some_and(ReviewView::asks)
+    }
+
     fn paste(&mut self, surface: &str, text: &str, _space: Size) {
         if let Some(composer) = self
             .view_mut(surface)

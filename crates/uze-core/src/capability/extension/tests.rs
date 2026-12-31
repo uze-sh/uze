@@ -804,6 +804,8 @@ const A_TEST: &str = r##"test "the next step is offered" {
     click "Activity"
     press "down"
     press-button "▶ next"
+    scroll "down"
+    scroll "up" 12
     expect-action "next" command="/gsd 43" count=2
     expect-absent "Button" because="next"
     expect-no-text "Deploy"
@@ -835,6 +837,14 @@ fn a_test_file_decodes_its_world_and_steps_in_order() {
             Click("Activity".into()),
             Press("down".into()),
             PressButton("▶ next".into()),
+            Scroll {
+                down: true,
+                notches: 1,
+            },
+            Scroll {
+                down: false,
+                notches: 12,
+            },
             ExpectAction {
                 action: "next".into(),
                 args: vec![
@@ -850,6 +860,30 @@ fn a_test_file_decodes_its_world_and_steps_in_order() {
             Snapshot("panel".into()),
         ]
     );
+}
+
+#[test]
+fn a_scroll_says_which_way_and_a_count_a_wheel_could_turn() {
+    for wrong in [
+        "scroll",
+        "scroll \"left\"",
+        "scroll 3",
+        "scroll \"down\" 0",
+        "scroll \"down\" 10001",
+        "scroll \"down\" \"3\"",
+    ] {
+        let refused = super::decode_test(
+            "tests/a.test.kdl",
+            &format!("test \"a\" {{\n    surface \"x\"\n    {wrong}\n}}\n"),
+        )
+        .expect_err(wrong);
+        assert_eq!(refused.len(), 1, "{wrong}: {refused:?}");
+        let said = refused[0].to_string();
+        assert!(
+            said.starts_with("tests/a.test.kdl:3:5: `scroll` takes `\"down\"` or `\"up\"`"),
+            "{wrong}: {said}"
+        );
+    }
 }
 
 #[test]

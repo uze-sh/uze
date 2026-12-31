@@ -86,6 +86,7 @@ impl Extension for Board {
             content: Content::Tree {
                 heading: "Board".to_owned(),
                 scroll: 0,
+                sight: None,
                 root,
             },
             footer: vec![Command::Close],
@@ -717,36 +718,9 @@ fn the_inspector_stands_beside_the_view_and_esc_puts_it_away_first() {
 /// The `gsd` fixture plugin installed from a marketplace linked to its
 /// working tree under `root`, answering with the view file an author edits.
 fn the_gsd_band_installed(root: &std::path::Path, home: &uze_application::UzeHome) -> PathBuf {
-    let market = root.join("market");
-    let manifest = serde_json::json!({
-        "name": "studio",
-        "plugins": [{ "name": "gsd", "source": "./plugins/gsd", "description": "GSD band." }],
-    });
-    uze_testkit::marketplace::stage(
-        &market,
-        &manifest.to_string(),
-        &[("gsd".to_owned(), uze_testkit::fixtures::canonical("gsd"))],
-    );
-    let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
-    app.marketplace()
-        .add(&market.display().to_string())
-        .unwrap();
-    app.marketplace().link("studio", &market).unwrap();
-    app.marketplace()
-        .install_plugin("gsd@studio", &uze_application::AlwaysTrust)
-        .unwrap();
-    market.join("plugins/gsd/extensions/gsd-band/board.uze")
-}
-
-/// What the real job answers, waited for: the read runs on its own
-/// thread, as the attach loop runs it, and is absorbed once it answers.
-fn answered(model: &mut WorkspaceModel, home: &uze_application::UzeHome, job: super::ExtensionJob) {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    super::spawn_extension_job(home, job, sender);
-    let answer = receiver
-        .recv_timeout(std::time::Duration::from_secs(60))
-        .expect("the extension job answers");
-    assert!(model.absorb_extension_answer(answer));
+    let working = uze_testkit::fixtures::canonical("gsd");
+    installed_from_a_market(root, home, "gsd", working)
+        .join("plugins/gsd/extensions/gsd-band/board.uze")
 }
 
 fn shown(rows: &[String], wanted: &str) -> bool {

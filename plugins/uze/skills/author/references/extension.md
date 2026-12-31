@@ -86,6 +86,11 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
   checkout) or `open "<surface>"`. A `Button` whose `action` is the
   action's id runs it wherever it is drawn; `key` runs it while its `on`
   surface is in front, on the row selected in that surface's first `List`.
+  A `List` with an `action` runs it on the row clicked, and on Enter for
+  its selected row. The arrows and Enter act on the `List` a row was last
+  chosen from while it has rows, else the first that has; the host scrolls
+  to show the row an arrow chose, and Enter on one scrolled away only brings
+  it back.
 - **Templates** (`input`, `confirm`, `clipboard`, `open-path`) read the
   item acted on: `{text}` and `{item.text}` are the same field, beside
   `ui.*` and `context.{checkout,slot,locale}`.
@@ -165,7 +170,8 @@ Form action="comment" submit="Comment" item="{.}" {
   steps on when they do not fit. `show="ui.sort=old"` names a `value` it
   declares.
 - `Field` is a line of text held as `ui.<id>`: a click (or Enter on it)
-  types into it, Esc stops typing, Tab moves to the next input. A list's
+  types into it, Esc stops typing, Tab moves to the next input. Choosing a
+  row of a list takes the keyboard back from the input. A list's
   `filter="ui.<id>"` keeps the rows whose fields hold what was typed.
 - `Form` draws its fields and a button; Enter in one of its fields or a
   click on the button runs `action` with `form.<id>` of each field, cleaned
@@ -759,7 +765,9 @@ test "the notes tab shows the notes" {
     now 1761570125000                     // ms since the epoch an Elapsed counts to; default: 0
     click "Notes"                         // a tab, a row: what draws this text
     press "down"                          // a key, as the keymap spells it
+    press "pagedown"                      // the page keys, Enter and the arrows among them
     press-button "refresh"
+    scroll "down" 12                      // the wheel, a row each; one when unsaid
     expect-text "A fixture is a sample"
     expect-no-text "Nothing to do"
     expect-absent "List" because="ui.tab=tasks"  // or a field a `when` missed
@@ -767,6 +775,10 @@ test "the notes tab shows the notes" {
     snapshot "board"                      // the cells, as text and colour roles
 }
 ```
+
+A `scroll` stops at the first and last rows, as the workspace's does, so
+`scroll "down" 100` is the end of a long drawer; a slot that never scrolls
+(a section, a band) fails the step.
 
 A failing step is said at its line with what was drawn. A snapshot lives
 at `tests/snapshots/<name>.<slot>.<width>x<height>.<theme>.snap`; after a

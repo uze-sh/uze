@@ -48,6 +48,9 @@ impl Attach<'_> {
         if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
             self.model.menu_following_until = None;
         }
+        if self.under_the_views_question(mouse) {
+            return Flow::Continue;
+        }
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => self.press(mouse, viewport),
             MouseEventKind::Drag(MouseButton::Left) => self.drag(mouse, viewport),
@@ -125,6 +128,32 @@ impl Attach<'_> {
         true
     }
 
+    /// Whether `mouse` lands under the scrim of the question the view in
+    /// the pane asks, where nothing answers it: only the question's own
+    /// answers do, and whatever the host draws over it.
+    fn under_the_views_question(&mut self, mouse: MouseEvent) -> bool {
+        let model = &mut self.model;
+        if !model.view_asks()
+            || model.open_overlay.is_some()
+            || model.something_is_over_the_workspace()
+            || matches!(mouse.kind, MouseEventKind::Drag(_) | MouseEventKind::Up(_))
+        {
+            return false;
+        }
+        let answers = matches!(
+            model.hit_at(mouse.column, mouse.row),
+            Some(WorkspaceHit::DismissToast(_) | WorkspaceHit::ToastAction(_))
+                | Some(WorkspaceHit::Extension(ExtensionHit {
+                    hit: ViewHit::Answer(_),
+                    ..
+                }))
+        );
+        if !answers && model.hovered.take().is_some() {
+            model.dirty = true;
+        }
+        !answers
+    }
+
     /// A left button going down.
     ///
     /// Guards first, in the same modal-precedence order the keyboard has:
@@ -146,10 +175,6 @@ impl Attach<'_> {
         // A key a hint names is the host's wherever it is drawn: what it
         // performs is an action, which the surface beneath never sees.
         let over = self.model.hit_at(mouse.column, mouse.row);
-        // A press anywhere but the drawer gives its keys back to the pane.
-        if !self.on_drawer(over) {
-            self.model.dock_focused = false;
-        }
         // A click anywhere outside the overview's form leaves what is
         // being typed there; the form's own targets leave it themselves,
         // knowing which row they land on, and so does a hint: it is a key
@@ -1227,6 +1252,84 @@ impl Attach<'_> {
             _ if self.model.extension_offer.is_some() => {
                 self.extension_offer_wheel(mouse.kind == MouseEventKind::ScrollDown);
             }
+            _ if self.model.commit_detail.is_some() => {
+                if let Some(popup) = self.model.commit_detail.as_mut() {
+                    let limit = render::commit_detail_layout(
+                        Rect::new(0, 0, size.width, size.height),
+                        popup,
+                    )
+                    .scroll_limit();
+                    popup.scroll = if mouse.kind == MouseEventKind::ScrollUp {
+                        popup.scroll.saturating_sub(1)
+                    } else {
+                        popup.scroll.saturating_add(1).min(limit)
+                    };
+                    self.model.dirty = true;
+                }
+            }
+            // The wheel over the overrides list scrolls it, and leaves
+            // what is marked alone.
+            _ if self.model.directory_step.is_some()
+                && matches!(
+                    hit_at(&self.model, mouse.column, mouse.row),
+                    Some(WorkspaceHit::OverrideRow(_) | WorkspaceHit::OverridesScroll)
+                ) =>
+            {
+                if let Some(over) = self
+                    .model
+                    .directory_step
+                    .as_mut()
+                    .and_then(|step| step.overrides.as_mut())
+                {
+                    let top = over.top.get();
+                    over.marked = None;
+                    over.top.set(if mouse.kind == MouseEventKind::ScrollUp {
+                        top.saturating_sub(1)
+                    } else {
+                        top + 1
+                    });
+                    self.model.dirty = true;
+                }
+            }
+            // The wheel over the directory step walks the directories it
+            // offers — the same move the arrow keys make, and what keeps a
+            // listing taller than the popup reachable by pointer.
+            _ if self.model.directory_step.is_some()
+                && matches!(
+                    hit_at(&self.model, mouse.column, mouse.row),
+                    Some(WorkspaceHit::PickDirectory(_))
+                ) =>
+            {
+                if let Some(picker) = self
+                    .model
+                    .directory_step
+                    .as_mut()
+                    .map(|step| &mut step.picker)
+                {
+                    picker.scroll(if mouse.kind == MouseEventKind::ScrollUp {
+                        -1
+                    } else {
+                        1
+                    });
+                    self.model.dirty = true;
+                }
+            }
+            // Whatever else stands over the workspace has nothing to scroll,
+            // and nothing behind it answers for it.
+            _ if self.model.something_is_over_the_workspace() => {}
+            // An overlay is modal: over its card the wheel is its, with
+            // somewhere to scroll or not, and beside it nobody's.
+            _ if self.model.overlay_slot().is_some() => {
+                let card = render::overlay_card(Rect::new(0, 0, size.width, size.height));
+                if card.contains(Position::new(mouse.column, mouse.row)) {
+                    self.model
+                        .scroll_overlay(if mouse.kind == MouseEventKind::ScrollUp {
+                            ScrollDirection::Up
+                        } else {
+                            ScrollDirection::Down
+                        });
+                }
+            }
             // Recent has the column while it is open, so the wheel over it
             // scrolls its list, and the selection stays where the keys
             // left it.
@@ -1341,68 +1444,6 @@ impl Attach<'_> {
                         self.scroll_surface_content(direction);
                     }
                     None => {}
-                }
-            }
-            _ if self.model.commit_detail.is_some() => {
-                if let Some(popup) = self.model.commit_detail.as_mut() {
-                    let limit = render::commit_detail_layout(
-                        Rect::new(0, 0, size.width, size.height),
-                        popup,
-                    )
-                    .scroll_limit();
-                    popup.scroll = if mouse.kind == MouseEventKind::ScrollUp {
-                        popup.scroll.saturating_sub(1)
-                    } else {
-                        popup.scroll.saturating_add(1).min(limit)
-                    };
-                    self.model.dirty = true;
-                }
-            }
-            // The wheel over the overrides list scrolls it, and leaves
-            // what is marked alone.
-            _ if self.model.directory_step.is_some()
-                && matches!(
-                    hit_at(&self.model, mouse.column, mouse.row),
-                    Some(WorkspaceHit::OverrideRow(_) | WorkspaceHit::OverridesScroll)
-                ) =>
-            {
-                if let Some(over) = self
-                    .model
-                    .directory_step
-                    .as_mut()
-                    .and_then(|step| step.overrides.as_mut())
-                {
-                    let top = over.top.get();
-                    over.marked = None;
-                    over.top.set(if mouse.kind == MouseEventKind::ScrollUp {
-                        top.saturating_sub(1)
-                    } else {
-                        top + 1
-                    });
-                    self.model.dirty = true;
-                }
-            }
-            // The wheel over the directory step walks the directories it
-            // offers — the same move the arrow keys make, and what keeps a
-            // listing taller than the popup reachable by pointer.
-            _ if self.model.directory_step.is_some()
-                && matches!(
-                    hit_at(&self.model, mouse.column, mouse.row),
-                    Some(WorkspaceHit::PickDirectory(_))
-                ) =>
-            {
-                if let Some(picker) = self
-                    .model
-                    .directory_step
-                    .as_mut()
-                    .map(|step| &mut step.picker)
-                {
-                    picker.scroll(if mouse.kind == MouseEventKind::ScrollUp {
-                        -1
-                    } else {
-                        1
-                    });
-                    self.model.dirty = true;
                 }
             }
             _ if self.model.chrome_answers()
@@ -1793,7 +1834,6 @@ impl Attach<'_> {
                 self.model.dirty = true;
             }
             WorkspaceHit::DockBody => {
-                self.model.dock_focused = true;
                 self.model.dirty = true;
             }
             WorkspaceHit::CloseDrawer => self.model.close_drawer(),
@@ -1943,14 +1983,12 @@ impl Attach<'_> {
                 slot,
                 hit: ViewHit::DragContentScrollbar,
             }) if self.model.open_drawer() == Some(slot) => {
-                self.model.dock_focused = true;
                 self.model.dragging_dock_content = true;
                 self.model.scroll_drawer_to(mouse.row);
             }
             WorkspaceHit::Extension(ExtensionHit { slot, hit })
                 if self.model.open_drawer() == Some(slot) =>
             {
-                self.model.dock_focused = true;
                 let space = self.model.dock_space.get();
                 self.model.hit_surface(slot, hit, space);
             }

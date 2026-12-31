@@ -377,7 +377,7 @@ impl Attach<'_> {
 
     /// The same for the content, whose scroll is the extension's own.
     pub(super) fn scroll_content_to(&mut self, row: u16) {
-        let Some(bar) = self.model.surface_frame.content_bar else {
+        let Some((bar, _)) = self.model.surface_frame.content_bar else {
             return;
         };
         let space = self.surface_space();

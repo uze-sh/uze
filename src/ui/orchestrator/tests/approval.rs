@@ -10,7 +10,7 @@ use uze_core::UzeHome;
 /// A project whose `agents.yaml` declares commands, with an escape
 /// sequence hidden in one of them, and the question about it as the
 /// application would ask it.
-fn project_awaiting_approval(
+pub(super) fn project_awaiting_approval(
     label: &str,
 ) -> (UzeHome, PathBuf, uze_application::CommandsAwaitingApproval) {
     let home = UzeHome::at(uze_testkit::temp::scratch(&format!("{label}-home")));

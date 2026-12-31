@@ -1313,6 +1313,26 @@ fn every_fixture_plugins_extensions_check_clean() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// A `scroll` in a test is the workspace's wheel, which a section does not
+/// answer: it folds what does not fit.
+#[test]
+fn a_test_that_scrolls_a_section_fails_saying_why() {
+    let root = uze_testkit::temp::scratch("check-scrolled-section");
+    let plugin = root.join("gsd");
+    uze_testkit::fixtures::copy_tree(&uze_testkit::fixtures::canonical("gsd"), &plugin);
+    let test = plugin.join("extensions/gsd-band/tests/board.test.kdl");
+    fs::write(
+        &test,
+        "test \"the section scrolls\" {\n    surface \"summary\"\n    scroll \"down\"\n}\n",
+    )
+    .unwrap();
+    let (passed, output) = check(&root, &plugin);
+    assert!(!passed, "{output}");
+    assert!(output.contains("a section does not scroll"), "{output}");
+    assert!(output.contains("board.test.kdl:3:5"), "{output}");
+    let _ = fs::remove_dir_all(root);
+}
+
 /// Every plugin this repository's own marketplace lists checks clean, the
 /// examples' extension tests and snapshots included: the catalog a person
 /// browses never offers one that a catalog change broke.

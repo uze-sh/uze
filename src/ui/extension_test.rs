@@ -19,12 +19,12 @@ use uze_application::{CheckedExtension, ExtensionDiagnostic, UzeApplication};
 use uze_contract::{GivenData, Slot, StepKind, TestDecl, ThemeName};
 use uze_extensions::contract::Extension as _;
 use uze_extensions::declared::{Absence, DeclaredExtension, TraceEntry, TraceNode};
-use uze_extensions::view::{Size, ViewHit};
+use uze_extensions::view::{ContentRows, ScrollDirection, ScrollTarget, Size, ViewHit};
 use uze_keys::{Action, Front, Resolution, Scope};
 
 use crate::ui::extension_view::{
-    FooterKeys, NavigatorFrame, SectionState, command_for, render, render_docked, render_section,
-    tree::render_title,
+    FooterKeys, NavigatorFrame, SectionState, command_for, measured_rows, render, render_docked,
+    render_section, tree::render_title,
 };
 use uze_theme::Token;
 
@@ -214,6 +214,23 @@ fn run_one(
                 })?;
                 stage.engine.command(&stage.surface, command, stage.size());
             }
+            StepKind::Scroll { down, notches } => {
+                if !scrolls(stage.slot) {
+                    return Err(fail(at, format!("a {} does not scroll", stage.slot.name())));
+                }
+                let direction = match down {
+                    true => ScrollDirection::Down,
+                    false => ScrollDirection::Up,
+                };
+                for _ in 0..*notches {
+                    stage.engine.scroll(
+                        &stage.surface,
+                        ScrollTarget::Content,
+                        direction,
+                        stage.size(),
+                    );
+                }
+            }
             StepKind::ExpectAbsent { node, because } => {
                 let Some(trace) = stage.engine.trace(&stage.surface) else {
                     return Err(fail(at, "the surface draws nothing yet".to_owned()));
@@ -304,6 +321,12 @@ fn run_one(
         }
     }
     Ok(())
+}
+
+/// Whether the workspace scrolls what is drawn in `slot`: a section folds
+/// what does not fit, and the slots of a fixed few rows cut it.
+fn scrolls(slot: Slot) -> bool {
+    matches!(slot, Slot::View | Slot::Drawer | Slot::Overlay)
 }
 
 /// `relative` under the extension's `dir`, refused when it, or a directory
@@ -408,6 +431,7 @@ impl Stage {
             let mut terminal =
                 Terminal::new(TestBackend::new(self.width, self.height)).expect("a test backend");
             let mut hits = Vec::new();
+            let mut rows = ContentRows::default();
             let said = self.title();
             terminal
                 .draw(|frame| {
@@ -442,7 +466,8 @@ impl Stage {
                                 height: content.height,
                             };
                             if let Some(view) = self.engine.view(&self.surface, space) {
-                                render_docked(frame, &view, content, None, &mut hits);
+                                let docked = render_docked(frame, &view, content, None, &mut hits);
+                                rows = measured_rows(docked.bar, docked.chosen_hidden);
                             }
                         }
                         // A row of the header, an item of the bar or a band
@@ -465,7 +490,7 @@ impl Stage {
                                 height: content.height,
                             };
                             if let Some(view) = self.engine.view(&self.surface, space) {
-                                render(
+                                let rendered = render(
                                     frame,
                                     &view,
                                     content,
@@ -478,11 +503,13 @@ impl Stage {
                                     None,
                                     &mut hits,
                                 );
+                                rows = measured_rows(rendered.content_bar, rendered.chosen_hidden);
                             }
                         }
                     }
                 })
                 .expect("a test backend draws");
+            self.engine.measured(&self.surface, rows);
             Drawn {
                 buffer: terminal.backend().buffer().clone(),
                 hits,
