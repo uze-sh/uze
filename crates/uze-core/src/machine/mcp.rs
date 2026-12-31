@@ -13,10 +13,10 @@
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -36,6 +36,14 @@ pub const RESULT_MAX: usize = 1 << 20;
 
 /// What is kept of the server's standard error, its last bytes.
 pub const STDERR_KEPT: usize = 64 << 10;
+
+/// How many messages wait in memory, each way. Past them a server that
+/// writes more than is read is held at its own pipe.
+const WAITING: usize = 4;
+
+/// How long to let a server that is behind read before offering it a
+/// message again.
+const BEHIND: Duration = Duration::from_millis(1);
 
 /// How much of standard error an error quotes.
 const STDERR_QUOTED: usize = 512;
@@ -104,20 +112,43 @@ struct Wire {
     writer: Box<dyn Write + Send>,
     lines: Receiver<Line>,
     next_id: u64,
+    end: McpEnd,
 }
 
 impl Wire {
-    fn send(&mut self, message: &Value) -> Result<(), McpError> {
-        let mut bytes = serde_json::to_vec(message).expect("a JSON value serializes");
-        bytes.push(b'\n');
-        self.writer
-            .write_all(&bytes)
-            .and_then(|()| self.writer.flush())
-            .map_err(|_| McpError::Closed(String::new()))
+    /// What is left until `deadline`, or why there is no more waiting. Asked
+    /// before each message, so a server that never stops writing is held to
+    /// it as a silent one is.
+    fn left(&self, deadline: Instant) -> Result<Duration, McpError> {
+        if self.end.asked() {
+            return Err(McpError::Closed(String::new()));
+        }
+        match deadline.saturating_duration_since(Instant::now()) {
+            Duration::ZERO => Err(McpError::TimedOut(Duration::ZERO)),
+            left => Ok(left),
+        }
     }
 
-    fn notify(&mut self, method: &str) -> Result<(), McpError> {
-        self.send(&json!({ "jsonrpc": "2.0", "method": method }))
+    fn send(&mut self, message: &Value, deadline: Instant) -> Result<(), McpError> {
+        let mut bytes = serde_json::to_vec(message).expect("a JSON value serializes");
+        bytes.push(b'\n');
+        loop {
+            match self
+                .writer
+                .write_all(&bytes)
+                .and_then(|()| self.writer.flush())
+            {
+                Ok(()) => return Ok(()),
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    thread::sleep(self.left(deadline)?.min(BEHIND));
+                }
+                Err(_) => return Err(McpError::Closed(String::new())),
+            }
+        }
+    }
+
+    fn notify(&mut self, method: &str, deadline: Instant) -> Result<(), McpError> {
+        self.send(&json!({ "jsonrpc": "2.0", "method": method }), deadline)
     }
 
     /// Sends `method` and waits until `deadline` for its answer.
@@ -129,9 +160,12 @@ impl Wire {
     ) -> Result<Value, McpError> {
         self.next_id += 1;
         let id = self.next_id;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
+        self.send(
+            &json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
+            deadline,
+        )?;
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
+            let left = self.left(deadline)?;
             let line = match self.lines.recv_timeout(left) {
                 Ok(Line::Message(line)) => line,
                 Ok(Line::TooLong) => {
@@ -159,7 +193,7 @@ impl Wire {
                         "jsonrpc": "2.0",
                         "id": their_id,
                         "error": { "code": -32601, "message": format!("{asked} is not served here") },
-                    }))?;
+                    }), deadline)?;
                 }
                 continue;
             }
@@ -190,7 +224,7 @@ impl Wire {
             }),
             deadline,
         )?;
-        self.notify("notifications/initialized")
+        self.notify("notifications/initialized", deadline)
     }
 
     fn call(&mut self, tool: &str, arguments: Value, deadline: Instant) -> Result<Value, McpError> {
@@ -244,7 +278,7 @@ struct Ending {
     asked: bool,
     /// Where the session reads its lines from. Told too, since a process
     /// that left the server's group may hold its standard output open.
-    lines: Option<Sender<Line>>,
+    lines: Option<SyncSender<Line>>,
     /// The server's processes, for as long as the server is unreaped.
     tree: Option<Tree>,
 }
@@ -257,7 +291,9 @@ impl McpEnd {
             tree.end();
         }
         if let Some(lines) = &ending.lines {
-            let _ = lines.send(Line::Closed);
+            // One with messages waiting is not asleep, and looks at `asked`
+            // before the next.
+            let _ = lines.try_send(Line::Closed);
         }
     }
 
@@ -272,12 +308,11 @@ impl McpEnd {
     }
 
     /// Takes the processes just started and where their lines are read
-    /// from, ending both if that was asked.
-    fn started(&self, tree: Tree, lines: Sender<Line>) {
+    /// from, ending them if that was asked.
+    fn started(&self, tree: Tree, lines: SyncSender<Line>) {
         let mut ending = self.lock();
         if ending.asked {
             tree.end();
-            let _ = lines.send(Line::Closed);
         }
         ending.tree = Some(tree);
         ending.lines = Some(lines);
@@ -322,7 +357,7 @@ impl McpSession {
         let (mut child, tree) = spawn_tree(&mut command, Seat::NoTerminal).map_err(|error| {
             McpError::NotStarted(format!("{}: {error}", launch.command.display()))
         })?;
-        let (sender, lines) = mpsc::channel();
+        let (sender, lines) = mpsc::sync_channel(WAITING);
         end.started(tree, sender.clone());
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
@@ -334,6 +369,7 @@ impl McpSession {
                 writer: Box::new(Unblocked::over(stdin, sender.clone())),
                 lines,
                 next_id: 0,
+                end: end.clone(),
             },
             child,
             end,
@@ -395,14 +431,14 @@ impl Drop for McpSession {
 }
 
 /// A server's standard input, written on a thread of its own: a server that
-/// stops reading holds that thread and never the call, whose wait for the
-/// answer is what its time bounds.
-struct Unblocked(Sender<Vec<u8>>);
+/// stops reading holds that thread and never the call. Takes a message
+/// whole, or none of it as `WouldBlock` while [`WAITING`] are unread.
+struct Unblocked(SyncSender<Vec<u8>>);
 
 impl Unblocked {
     /// Over `input`; `closed` is told when the server takes no more.
-    fn over(mut input: impl Write + Send + 'static, closed: Sender<Line>) -> Self {
-        let (sender, messages) = mpsc::channel::<Vec<u8>>();
+    fn over(mut input: impl Write + Send + 'static, closed: SyncSender<Line>) -> Self {
+        let (sender, messages) = mpsc::sync_channel::<Vec<u8>>(WAITING);
         thread::spawn(move || {
             for message in messages {
                 if input
@@ -422,9 +458,12 @@ impl Unblocked {
 impl Write for Unblocked {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.0
-            .send(bytes.to_vec())
+            .try_send(bytes.to_vec())
             .map(|()| bytes.len())
-            .map_err(|_| std::io::ErrorKind::BrokenPipe.into())
+            .map_err(|refused| match refused {
+                TrySendError::Full(_) => ErrorKind::WouldBlock.into(),
+                TrySendError::Disconnected(_) => ErrorKind::BrokenPipe.into(),
+            })
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -433,8 +472,8 @@ impl Write for Unblocked {
 }
 
 /// Reads `stdout` line by line into `sender` on a thread of its own, each
-/// bounded.
-fn read_lines(stdout: impl Read + Send + 'static, sender: Sender<Line>) {
+/// bounded, and no further ahead than `sender` holds.
+fn read_lines(stdout: impl Read + Send + 'static, sender: SyncSender<Line>) {
     thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
         loop {
@@ -500,6 +539,7 @@ mod tests {
             writer: Box::new(to_server),
             lines,
             next_id: 0,
+            end: McpEnd::default(),
         }
     }
 
@@ -704,7 +744,7 @@ mod tests {
         let at_bound = format!("{}\n", "x".repeat(LINE_MAX - 1));
         let over = format!("{}\n", "y".repeat(LINE_MAX));
         let stream = format!("short\n{at_bound}{over}");
-        let (sender, lines) = mpsc::channel();
+        let (sender, lines) = mpsc::sync_channel(WAITING);
         read_lines(std::io::Cursor::new(stream.into_bytes()), sender);
         let next = || lines.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(next(), Line::Message(line) if line == "short\n"));
@@ -848,5 +888,125 @@ mod tests {
         let answered = session.call("t", json!({ "all": "x".repeat(4 << 20) }), within);
 
         assert_eq!(answered, Err(McpError::TimedOut(within)));
+    }
+
+    /// A server that never stops writing, asked and answering nothing.
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    fn flooding(end: &McpEnd) -> McpSession {
+        let script = format!(
+            "read l; echo '{}'; while :; do echo '{}'; done",
+            json!({ "jsonrpc": "2.0", "id": 1, "result": {} }),
+            json!({ "jsonrpc": "2.0", "method": "notifications/progress" }),
+        );
+        let launch = McpLaunch {
+            command: PathBuf::from("/bin/sh"),
+            args: vec!["-c".into(), script],
+            environment: vec![("PATH".into(), std::env::var_os("PATH").unwrap())],
+            cwd: std::env::temp_dir(),
+        };
+        McpSession::start(&launch, Duration::from_secs(10), end.clone()).unwrap()
+    }
+
+    /// A wire whose server wrote ahead of being read: notifications, then
+    /// the answer to the first request.
+    fn written_ahead() -> Wire {
+        let (sender, lines) = mpsc::sync_channel(WAITING);
+        let notification = json!({ "jsonrpc": "2.0", "method": "notifications/progress" });
+        for _ in 1..WAITING {
+            let _ = sender.send(Line::Message(notification.to_string()));
+        }
+        let _ = sender.send(Line::Message(answer(&json!({ "id": 1 }), json!({}))));
+        Wire {
+            writer: Box::new(std::io::sink()),
+            lines,
+            next_id: 0,
+            end: McpEnd::default(),
+        }
+    }
+
+    #[test]
+    fn what_a_server_wrote_ahead_is_read_neither_past_the_time_nor_past_its_end() {
+        let mut late = written_ahead();
+        assert_eq!(
+            late.request("t", json!({}), Instant::now()),
+            Err(McpError::TimedOut(Duration::ZERO))
+        );
+        let mut ended = written_ahead();
+        ended.end.end();
+        assert_eq!(
+            ended.request("t", json!({}), soon()),
+            Err(McpError::Closed(String::new()))
+        );
+        assert_eq!(
+            written_ahead().request("t", json!({}), soon()),
+            Ok(json!({}))
+        );
+    }
+
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    #[test]
+    fn ending_a_server_that_never_stops_writing_ends_the_call_waiting_on_it() {
+        let end = McpEnd::default();
+        let mut session = flooding(&end);
+        let calling = thread::spawn(move || session.call("t", json!({}), Duration::from_secs(20)));
+        end.end();
+        let answered = calling.join().unwrap();
+        assert!(matches!(answered, Err(McpError::Closed(_))), "{answered:?}");
+    }
+
+    /// Endless lines, counting those taken.
+    struct Endless(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl Read for Endless {
+        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+            into.fill(b'\n');
+            self.0
+                .fetch_add(into.len(), std::sync::atomic::Ordering::Relaxed);
+            Ok(into.len())
+        }
+    }
+
+    #[test]
+    fn no_more_is_read_of_a_server_than_a_call_takes() {
+        let taken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (sender, lines) = mpsc::sync_channel(WAITING);
+        read_lines(Endless(Arc::clone(&taken)), sender);
+        let read = || taken.load(std::sync::atomic::Ordering::Relaxed);
+        // One fill of the reader's buffer is all it needs to have
+        // `WAITING` lines ahead.
+        let most = 64 << 10;
+        let settled = Instant::now() + Duration::from_millis(200);
+        while read() <= most && Instant::now() < settled {
+            thread::yield_now();
+        }
+        assert!(read() <= most, "{} lines ahead", read());
+        assert!(matches!(lines.recv(), Ok(Line::Message(_))));
+    }
+
+    /// Requests of its own a server sends without reading what it is told.
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_asks_and_never_reads_holds_a_call_no_longer_than_its_time() {
+        let script = format!(
+            "read l; echo '{}'; while :; do echo '{}'; done",
+            json!({ "jsonrpc": "2.0", "id": 1, "result": {} }),
+            json!({ "jsonrpc": "2.0", "id": "s", "method": "roots/list" }),
+        );
+        let launch = McpLaunch {
+            command: PathBuf::from("/bin/sh"),
+            args: vec!["-c".into(), script],
+            environment: vec![("PATH".into(), std::env::var_os("PATH").unwrap())],
+            cwd: std::env::temp_dir(),
+        };
+        let mut session =
+            McpSession::start(&launch, Duration::from_secs(10), McpEnd::default()).unwrap();
+        let within = Duration::from_millis(500);
+        assert_eq!(
+            session.call("t", json!({}), within),
+            Err(McpError::TimedOut(within))
+        );
     }
 }
