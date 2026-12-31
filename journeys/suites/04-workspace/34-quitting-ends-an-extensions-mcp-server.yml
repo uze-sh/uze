@@ -1,5 +1,10 @@
 journey: quitting the workspace ends an MCP server an extension is waiting on
 tags: [gate, tui, workspace]
+unsupported:
+  windows: |
+    Its MCP server is a packaged `sh` script, and Windows has no `sh` on the
+    search path (Git for Windows adds only `Git\cmd`): the server never
+    starts, so nothing this journey asserts can run.
 about: |
   An extension calls a tool of its plugin's MCP server, and the tool does
   not answer. The operator quits the workspace in the middle of the call,
