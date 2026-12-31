@@ -93,9 +93,10 @@ impl Surface {
     }
 
     /// The hairline in the accent, for a surface whose edge is held by
-    /// the pointer: the light every dragged handle wears.
-    pub(crate) fn held(mut self, held: bool) -> Self {
-        if held {
+    /// the pointer, the light every dragged handle wears, or that holds
+    /// the keys beside another that could.
+    pub(crate) fn lit(mut self, lit: bool) -> Self {
+        if lit {
             self.tone = Token::Accent;
         }
         self

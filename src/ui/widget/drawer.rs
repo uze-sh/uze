@@ -118,7 +118,7 @@ pub(crate) const FIT_WIDTH: u16 = 46;
 
 /// Draws a drawer's card over `area`, a gap of `gap` cells along the
 /// `facing` edge (the one toward the pane) left as air: a raised card
-/// whose edge lights while `held`, with `note` along its foot. Answers
+/// whose edge lights while `lit`, held by the pointer or holding the keys, with `note` along its foot. Answers
 /// with the rect inside the card and the drag handle — the gap and the
 /// card's facing edge, the line the pointer reaches for.
 pub(crate) fn render_docked(
@@ -126,7 +126,7 @@ pub(crate) fn render_docked(
     area: Rect,
     facing: Edge,
     gap: u16,
-    held: bool,
+    lit: bool,
     note: Option<Line<'static>>,
 ) -> (Rect, Rect) {
     frame.render_widget(Clear, area);
@@ -177,7 +177,7 @@ pub(crate) fn render_docked(
             )
         }
     };
-    let mut surface = Surface::raised().held(held);
+    let mut surface = Surface::raised().lit(lit);
     if let Some(note) = note {
         surface = surface.hint(note);
     }

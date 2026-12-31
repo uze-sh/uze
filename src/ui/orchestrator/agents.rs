@@ -311,16 +311,6 @@ impl WorkspaceModel {
         }
     }
 
-    /// Whether something the operator typed into `pane` is known to wait on
-    /// its line. One no longer vouched for but with nothing seen typed does
-    /// not count: an Esc that interrupted a turn leaves it so.
-    pub(super) fn holds_unsent_text(&self, pane: PaneId) -> bool {
-        self.remembered
-            .prompt_buffers
-            .get(&pane)
-            .is_some_and(|buffer| buffer.over_text || !buffer.characters.is_empty())
-    }
-
     /// The pane of the tab launched for agent `id` — where a message for
     /// that agent goes, and what makes its task "in front of someone".
     /// By the launch's stamp, never by directory: a shell standing in the

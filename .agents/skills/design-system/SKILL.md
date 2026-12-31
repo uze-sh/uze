@@ -262,11 +262,12 @@ on "cancel" must not save first.
   last row, so the first notch back always moves.
 - Enter on the chosen row of a list does what a click on that row does, and
   only while that row is on screen whole: out of sight, Enter brings it back
-  and the next one acts.
+  and the next one acts. A row chosen since the last frame acts at once, so
+  keys pressed faster than the screen is drawn are never lost.
 - An arrow scrolls just far enough to show the row it chose, in a view, a
   drawer and an overlay alike.
 - With more than one list, the arrows and Enter act on the one a row was
-  last chosen from, the first until then.
+  last chosen from while it has rows, and otherwise on the first that has.
 
 **Scrollbars:**
 - Every list that can overflow has the standard `Scrollbar`, which can be
@@ -427,11 +428,14 @@ on "cancel" must not save first.
   keys are, and a docked one closes on Esc while it holds them. Only
   beside a docked drawer the pane holds the keys of is Esc the agent's,
   which interrupts its turn with it.
-- A docked drawer has the navigation keys and Enter only while the
-  operator's last gesture was in it and they stand where they made it: a key
-  it does not answer, a paste, a click elsewhere, another agent, view or
-  question in front gives them back. Enter is still the pane's while it
-  holds a prompt not sent.
+- A click in a drawer moves the focus to it: the navigation keys and Enter
+  are the drawer's from then on, whatever the pane was typed before, since
+  the client cannot know what its program did with it. A key the drawer does
+  not answer, a paste, a click elsewhere (a toast included), or another
+  agent, view or question in front gives them back.
+- Whichever holds the keys is visible: a drawer's hairline is the accent
+  while it does, and at rest while the pane does. One the terminal has no
+  room to draw holds none, not even a floating one's Esc.
 
 **Shortcuts:**
 - Keep them few: group actions behind a context menu (`alt+.`) rather than

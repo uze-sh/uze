@@ -817,26 +817,171 @@ fn a_surface_opened_by_its_key_takes_back_the_keys_a_drawer_was_lent() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// A click in the drawer moves the focus there whatever the pane was typed
+/// before it: a prompt left unsent, or one key its program took at once,
+/// after which Enter would answer the question that program asks next.
 #[test]
-fn enter_sends_a_prompt_left_unsent_whatever_was_pressed_in_the_drawer() {
-    for on in ["Subject 1", "Inbox", "sender-2@"] {
-        let root = uze_testkit::temp::scratch("gestures-lent-unsent");
+fn enter_after_a_click_in_the_drawer_never_reaches_the_pane() {
+    for (typed_first, pressed) in [("hi", "Inbox"), ("1", "Subject 1"), ("q", "Subject 1")] {
+        let root = uze_testkit::temp::scratch("gestures-lent-typed");
         let home = uze_application::UzeHome::at(root.join("uze"));
         let mut drawer = lent(&root, &home);
-        for key in ["h", "i"] {
-            drawer.key(key);
+        for letter in typed_first.chars() {
+            drawer.key(&letter.to_string());
         }
-        let (x, y) = drawer.at(on);
+        assert_eq!(typed(&mut drawer.driven), typed_first);
+        let (x, y) = drawer.at(pressed);
         drawer.driven.press(x, y);
         drawer.driven.frame();
-        let fired = drawer.recorded().len();
-        // The arrows are still the drawer's: only Enter would lose words.
         drawer.key("down");
         drawer.key("enter");
-        assert_eq!(typed(&mut drawer.driven), "hi\r", "pressed on {on}");
-        assert_eq!(drawer.recorded().len(), fired, "pressed on {on}");
+        assert_eq!(typed(&mut drawer.driven), "", "after {typed_first}");
+        assert_eq!(
+            drawer.recorded().last(),
+            Some(&("read".to_owned(), "m2".to_owned())),
+            "after {typed_first}"
+        );
         let _ = std::fs::remove_dir_all(root);
     }
+}
+
+/// The colour of the hairline around the drawer's card, the same all along
+/// its top.
+fn hairline(drawer: &mut Drawer<'_>) -> ratatui::style::Color {
+    let room = drawer.room();
+    let buffer = drawer.buffer();
+    let color = buffer[(room.x - 1, room.y - 1)].fg;
+    assert_eq!(buffer[(room.x - 1, room.bottom())].fg, color, "its foot");
+    color
+}
+
+#[test]
+fn a_drawer_holding_the_keys_is_lit_and_one_beside_the_pane_is_not() {
+    let root = uze_testkit::temp::scratch("gestures-lent-lit");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = lent(&root, &home);
+    let lit = crate::ui::theme::color(Token::Accent);
+    assert_eq!(hairline(&mut drawer), lit, "it holds them");
+
+    drawer.driven.attach.model.dirty = false;
+    drawer
+        .driven
+        .press_key(key_event(uze_keys::Chord::parse("h").unwrap()));
+    assert!(drawer.driven.attach.model.dirty, "drawn again");
+    assert_ne!(hairline(&mut drawer), lit, "typed: the pane's");
+
+    drawer.driven.attach.model.dirty = false;
+    let (x, y) = drawer.at("Inbox");
+    drawer.driven.press(x, y);
+    assert!(drawer.driven.attach.model.dirty, "drawn again");
+    assert_eq!(hairline(&mut drawer), lit, "clicked: its own again");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A terminal made too small for the open drawer: no longer drawn, it takes
+/// neither the keys it was lent nor the Esc a floating one always takes.
+#[test]
+fn a_drawer_the_terminal_has_no_room_for_holds_no_key() {
+    for place in ["", " side=\"bottom\" float=#true"] {
+        let root = uze_testkit::temp::scratch("gestures-no-room");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let declared = MANIFEST.replace("slot=\"drawer\"", &format!("slot=\"drawer\"{place}"));
+        let mut model = hosting_declared(&root, &home, &declared, &[("inbox.uze", MAIL)], &mail(3));
+        let pane = model.focused_pane();
+        model
+            .panes
+            .insert(pane, super::render::blank_pane(pane, 80, 24));
+        let mut drawer = Drawer::open(model, &home, 40);
+        let (x, y) = drawer.at("Subject 1");
+        drawer.driven.press(x, y);
+        drawer.driven.frame();
+        assert!(drawer.driven.attach.model.drawer_focused(), "lent{place}");
+        let fired = drawer.recorded().len();
+        let _ = drawer.driven.sent();
+
+        drawer.driven.area = match place {
+            "" => Rect::new(0, 0, 90, 40),
+            _ => Rect::new(0, 0, 200, 10),
+        };
+        drawer.driven.frame();
+        assert!(drawer.driven.attach.model.dock_drawn.get().is_none());
+        for key in ["down", "enter", "esc"] {
+            drawer.key(key);
+        }
+        assert!(typed(&mut drawer.driven).ends_with("\r\u{1b}"), "{place}");
+        assert_eq!(drawer.recorded().len(), fired, "{place}");
+        assert!(drawer.driven.attach.model.open_drawer().is_some());
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// A press on a toast is a click outside the drawer, over it or not.
+#[test]
+fn a_press_on_a_toast_takes_back_the_keys_a_drawer_was_lent() {
+    let root = uze_testkit::temp::scratch("gestures-toast");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = lent(&root, &home);
+    drawer.driven.attach.model.raise_toast(
+        crate::ui::widget::ToastKind::Done,
+        "synced",
+        "to main",
+        None,
+    );
+    drawer.driven.frame();
+    let (toast, _) = *drawer
+        .driven
+        .attach
+        .model
+        .hits
+        .iter()
+        .find(|(_, hit)| matches!(hit, WorkspaceHit::DismissToast(_)))
+        .expect("the toast is drawn");
+    drawer.driven.press(toast.x, toast.y);
+    drawer.driven.frame();
+    drawer.key("enter");
+    assert_eq!(typed(&mut drawer.driven), "\r", "the pane's again");
+    assert_eq!(drawer.recorded().len(), 1, "the row did not fire");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Two events handled with no frame between: Enter acts on the row just
+/// chosen, by an arrow or a click, whatever the last frame hid; and never
+/// on a row it hid that nothing has chosen since.
+#[test]
+fn enter_in_one_burst_with_the_gesture_before_it_acts_on_the_row_that_chose() {
+    let root = uze_testkit::temp::scratch("gestures-burst");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let model = hosting(&root, &home, MAIL, &mail(30));
+    let mut drawer = Drawer::open(model, &home, 20);
+    let press = |drawer: &mut Drawer<'_>, name: &str| {
+        let chord = uze_keys::Chord::parse(name).unwrap();
+        drawer.driven.press_key(key_event(chord));
+    };
+    let read = |item: &str| ("read".to_owned(), item.to_owned());
+    let (x, y) = drawer.at("Inbox");
+    drawer.driven.press(x, y);
+    drawer.key("down");
+    press(&mut drawer, "down");
+    press(&mut drawer, "enter");
+    assert_eq!(drawer.recorded(), [read("m1")], "the arrow's row");
+
+    drawer.driven.frame();
+    drawer.wheel(MouseEventKind::ScrollDown, 12);
+    press(&mut drawer, "enter");
+    press(&mut drawer, "enter");
+    assert_eq!(drawer.recorded().len(), 1, "no frame showed it yet");
+    drawer.driven.frame();
+
+    drawer.wheel(MouseEventKind::ScrollDown, 12);
+    let (x, y) = drawer.at("Subject 8");
+    drawer.driven.press(x, y);
+    press(&mut drawer, "enter");
+    assert_eq!(
+        drawer.recorded()[1..],
+        [read("m8"), read("m8")],
+        "the click, then Enter on the row it chose"
+    );
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]

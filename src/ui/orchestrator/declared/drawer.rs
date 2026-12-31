@@ -95,10 +95,12 @@ impl WorkspaceModel {
         crate::ui::orchestrator::render::Dock { place, width, rows }
     }
 
-    /// Where the operator stands now, while a drawer is open and nothing
-    /// is over it.
+    /// Where the operator stands now, while a drawer is open, the last
+    /// frame had room to draw it and nothing is over it.
     pub(in crate::ui::orchestrator) fn drawer_stand(&self) -> Option<DrawerStand> {
-        let drawer = self.open_drawer().filter(|_| self.chrome_answers())?;
+        let drawer = self
+            .open_drawer()
+            .filter(|_| self.dock_drawn.get().is_some() && self.chrome_answers())?;
         Some(DrawerStand {
             drawer,
             space: self.space_in_front(),
@@ -113,14 +115,9 @@ impl WorkspaceModel {
         self.dock_lent.is_some() && self.dock_lent == self.drawer_stand()
     }
 
-    /// Whether the open drawer answers `action` now. Enter is the pane's
-    /// while it holds a prompt not sent: words are never lost to a row.
+    /// Whether the open drawer answers `action` now.
     pub(in crate::ui::orchestrator) fn drawer_takes(&self, action: Action) -> bool {
-        let sends_a_prompt = action == Action::Activate
-            && self.no_modal_open()
-            && self.space_overview.is_none()
-            && self.holds_unsent_text(self.focused_pane());
-        self.drawer_focused() && drawer_answers(action) && !sends_a_prompt
+        self.drawer_focused() && drawer_answers(action)
     }
 
     /// Opens `id`'s drawer in the space in front, closing whichever stood

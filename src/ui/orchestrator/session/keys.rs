@@ -713,7 +713,10 @@ impl Attach<'_> {
             Event::Paste(_) => false,
             _ => self.model.drawer_focused(),
         };
-        self.model.dock_lent = self.model.drawer_stand().filter(|_| held);
+        let lent = self.model.drawer_stand().filter(|_| held);
+        // The drawer's hairline says who holds them.
+        self.model.dirty |= lent != self.model.dock_lent;
+        self.model.dock_lent = lent;
     }
 
     /// A key the open drawer answers before anything else: Esc, which
@@ -723,9 +726,7 @@ impl Attach<'_> {
     /// pane holds the keys of is the agent's, which interrupts its turn with
     /// it.
     fn drawer_key(&mut self, chord: Chord) -> Option<Flow> {
-        if !self.model.chrome_answers() || self.model.open_drawer().is_none() {
-            return None;
-        }
+        self.model.drawer_stand()?;
         let meaning = drawer_meaning(chord)?;
         if meaning == Action::Dismiss && (self.model.drawer_floats() || self.model.drawer_focused())
         {

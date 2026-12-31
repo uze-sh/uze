@@ -100,7 +100,7 @@ pub(super) fn render_declared_drawer(
         area,
         super::facing(place.side),
         gap,
-        model.dragging_dock,
+        model.dragging_dock || model.drawer_focused(),
         note,
     );
     let close_rect = render_close_mark(frame, inner, model, WorkspaceHit::CloseDrawer);

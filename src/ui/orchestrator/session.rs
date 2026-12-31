@@ -132,12 +132,12 @@ impl Attach<'_> {
             }
         )
         .entered();
+        self.settle_drawer_keys(&event);
         if let Event::Mouse(mouse) = event
             && let Some(flow) = self.toast_gesture(mouse, viewport)
         {
             return flow;
         }
-        self.settle_drawer_keys(&event);
         // The modal seals the client: while it is open every key and every
         // click is its own, resolved against its own scopes and its own
         // hit list, and the workspace behind it answers nothing. One
