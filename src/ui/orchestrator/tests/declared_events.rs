@@ -656,3 +656,43 @@ fn a_plugins_prompt_over_an_unknown_line_is_refused_without_asking() {
         "{said}"
     );
 }
+
+/// Nothing is read of a directory no extension may read: a home directory
+/// that is a Git worktree, or one in no repository. A checkout is watched
+/// as before, and so is an agent's journal wherever it stands.
+#[test]
+fn nothing_is_watched_where_no_extension_may_read() {
+    let repository = |label: &str| -> PathBuf {
+        let root = uze_testkit::temp::TempDir::outside_the_temporary_directory(label)
+            .keep()
+            .path()
+            .to_path_buf();
+        uze_testkit::git::isolated_git_in(&root, &["init", "-q"]);
+        root
+    };
+    let checkout = repository("orchestrator-watch-checkout");
+    let home = repository("orchestrator-watch-home");
+    let plain = uze_testkit::temp::scratch("orchestrator-watch-plain");
+    let directories = [checkout.clone(), home.clone(), plain.clone()];
+
+    let mut environment = uze_testkit::env::scope();
+    environment.home(&home);
+    let watched = super::answerable(
+        &UzeHome::at(plain.join("uze")),
+        ExtensionWatch {
+            checkouts: directories.to_vec(),
+            paths: directories
+                .iter()
+                .map(|root| (root.clone(), ".planning".to_owned()))
+                .collect(),
+            journals: vec![("agent".to_owned(), None)],
+        },
+    );
+    drop(environment);
+    assert_eq!(watched.checkouts, std::slice::from_ref(&checkout));
+    assert_eq!(watched.paths, [(checkout.clone(), ".planning".to_owned())]);
+    assert_eq!(watched.journals.len(), 1);
+    for root in directories {
+        let _ = std::fs::remove_dir_all(root);
+    }
+}

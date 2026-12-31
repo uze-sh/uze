@@ -36,3 +36,15 @@
 
 - [ ] 6.1 `cargo test --workspace --no-fail-fast`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`
 - [ ] 6.2 `openspec validate --all --strict` and `uze agent rules check`
+
+## 7. After the design review
+
+- [ ] 7.1 Key `Asked` by the agent's canonical directory and the checkout root (D10, replaces the cache part of 1.3); test two slots of one project
+- [ ] 7.2 The place is the agent's directory where the enclosing repository is refused as a checkout (D11); canonicalise before any lexical key; test `~/notes` and `~/other` under a home repository
+- [x] 7.3 Answer `applies-when`, `paths.changed` and `checkout.changed` only for a directory `extension_checkout` accepts (D12), before the gate is lifted; test in the home directory
+- [ ] 7.4 Start an MCP server in the package root without a checkout (D14, replaces 4.2)
+- [ ] 7.5 A typed refusal in `uze-script`, raised only uncaught; the runner maps it alone to "does not apply here", remembered per source and directory; an action fails visibly (D13)
+- [ ] 7.6 Residents: optional root, `context.directory`/`context.checkout`, calls judged against the place (D15)
+- [ ] 7.7 The old gate's consumers: `report.rs` `checkout_refused` and the offer, `Extensions::project_here`, "runs nothing here" in `src/cli/extensions.rs` and `view/extensions.rs`, `withheld_because`, the refusals in `declared/action.rs`, and "Needs a project" in the design-system skill
+- [ ] 7.8 Static "needs a checkout" in `uze status` / `uze inspect` and the screen, with the refusal's sentence kept (D16)
+

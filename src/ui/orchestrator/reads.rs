@@ -729,6 +729,36 @@ pub(super) struct StampResolution {
     pub(super) extensions: super::declared::ExtensionWatchRead,
 }
 
+/// `watch` without the checkouts and paths of a directory no extension may
+/// read: what is not read never changes. The journals are the bridge's,
+/// and stand on its own grant.
+pub(super) fn answerable(
+    home: &UzeHome,
+    mut watch: super::declared::ExtensionWatch,
+) -> super::declared::ExtensionWatch {
+    let asked: BTreeSet<&PathBuf> = watch
+        .checkouts
+        .iter()
+        .chain(watch.paths.iter().map(|(root, _)| root))
+        .collect();
+    if asked.is_empty() {
+        return watch;
+    }
+    let answered: BTreeSet<PathBuf> = tui_application(home.clone())
+        .map(|app| {
+            let extensions = app.extensions();
+            asked
+                .into_iter()
+                .filter(|root| extensions.answers_about_files(root))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    watch.checkouts.retain(|root| answered.contains(root));
+    watch.paths.retain(|(root, _)| answered.contains(root));
+    watch
+}
+
 /// Reads the change stamp of every checkout on screen, and what the
 /// hosted extensions watch: the stamps of their checkouts and a bounded
 /// digest of each path they declared (`uze_application::paths_digest`).
@@ -745,6 +775,10 @@ pub(super) fn spawn_checkout_watch(
 ) {
     let home = home.clone();
     thread::spawn(move || {
+        let extensions = answered_or(
+            || answerable(&home, extensions),
+            super::declared::ExtensionWatch::default(),
+        );
         let paths = answered_or(
             || {
                 extensions

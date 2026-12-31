@@ -11,6 +11,21 @@ use std::path::{Component, Path, PathBuf};
 use uze_core::digest::fnv1a64;
 
 use super::compiled::push_field;
+use crate::application::services::Extensions;
+
+impl Extensions<'_> {
+    /// Whether the host may answer a declared extension about the files at
+    /// `directory` without a script having asked: whether an
+    /// `applies-when` path is there, and whether anything there changed.
+    /// Only in a checkout an extension may read; elsewhere the path is
+    /// absent and nothing changes, and nothing is looked at.
+    pub fn answers_about_files(&self, directory: &Path) -> bool {
+        // Asked every second: outside every repository, where Git's "no"
+        // is not remembered, the markers alone say so.
+        uze_core::project_root::repository_root_of(directory).is_some()
+            && self.checkout(directory).is_ok()
+    }
+}
 
 /// The most entries read beneath one watched path. Past it, a change is
 /// not seen: a path that large is a checkout's, not a plan's.
