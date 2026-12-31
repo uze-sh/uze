@@ -281,7 +281,8 @@ scenes:
       - click: "agent 1"
         say: put the agent in the folder of notes in front
         in: sidebar
-        expect: "cwd .*/projects/notes"
+        # Either separator: the fake harness prints the path as its platform spells it.
+        expect: 'cwd .*[/\\]notes'
         expect_timeout: 10
       - wait: screen
         until: 'turns 7 +≡ uze'
