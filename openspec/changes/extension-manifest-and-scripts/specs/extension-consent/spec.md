@@ -26,16 +26,25 @@ consent.
 - **THEN** the second shows as needing consent and shares no record, cache or keys
 
 ### Requirement: Enabling is per project
-A consented extension SHALL run only in the projects it is enabled in, or
-in every project once the operator enables it there, which an extension
-wanting an `agent:*` grant never is. Opening a project that declares a
-plugin with an extension not enabled there SHALL offer enabling through a
-toast and one dialog listing them all, as a project's commands are
-offered; putting the dialog away SHALL record nothing.
+A consented extension SHALL run only in the places it is enabled in, or
+everywhere once the operator enables it so, which an extension wanting an
+`agent:*` grant never is. A place SHALL be a project, or a directory that
+belongs to none. Opening a project that declares a plugin with an extension
+not enabled there SHALL offer enabling through a toast and one dialog
+listing them all, as a project's commands are offered; putting the dialog
+away SHALL record nothing.
 
 #### Scenario: Enabling does not cross projects
 - **WHEN** `gsd-band` is enabled in project A and the operator opens project B, which declares the same plugin
 - **THEN** B shows the extension as needing enabling and nothing of it runs in B
+
+#### Scenario: Everywhere covers a folder that is no project
+- **WHEN** an extension is enabled everywhere and an agent is launched in a folder with no repository, `agents.yaml` or `AGENTS.md`
+- **THEN** the extension runs for that agent
+
+#### Scenario: An extension that reaches agents is enabled by name
+- **WHEN** the operator enables everywhere an extension wanting `agent:observe`
+- **THEN** it is enabled in the place in front alone, and the answer says so
 
 ### Requirement: An update that widens grants waits for consent
 An update SHALL be compared by grant set: a widening SHALL hold the
@@ -65,11 +74,11 @@ directory or a bare repository. The runner SHALL check it on every answer.
 
 #### Scenario: A home directory is not a checkout
 - **WHEN** the workspace is opened on a repository whose root is `$HOME`
-- **THEN** no extension source runs there and the Extensions screen says why
+- **THEN** no extension reads a file there, what needs a checkout does not apply, and the Extensions screen says why
 
 ### Requirement: The operator can see each extension's state
 The Extensions screen, `uze status` and `uze inspect <plugin>` SHALL say
-of each declared extension whether it is enabled and in which projects,
+of each declared extension whether it is enabled and in which places,
 needs consent, needs enabling here, or is held by a widened update, with
 its grants.
 
