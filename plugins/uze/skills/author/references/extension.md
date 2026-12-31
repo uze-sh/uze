@@ -630,7 +630,8 @@ let month = mcp("rtc", "rtc_timesheet", #{ month: "2026-10" });
 - Disabling and enabling an extension is no way to restart its server: it
   ends only if the workspace looked, every few seconds, while the
   extension was disabled.
-- Each checkout an agent calls from has a server of its own, running in it.
+- Each project, and each checkout of it an agent calls from, has a server of
+  its own.
 - Its environment is the whole environment the workspace was opened with,
   the operator's tokens included; nothing is added or taken out. It has no
   terminal, so it cannot ask for a password.
