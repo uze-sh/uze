@@ -36,6 +36,8 @@ Owner: `crates/uze-contract` (`src/docs.rs`). A change to the contract changes t
 
 A source also takes `input name="<template>"…`, `every "<n>s|m|h"` (at least 5s), `refresh-on "<event>" <paths…>`, `output`, `deliver`, `store`, `preferences` and `applies-when "<path>"`: a source whose path the checkout lacks is never asked. A surface takes the same as a property, `applies-when="<path>"`, and is then offered only in a checkout that has it.
 
+An extension runs wherever an agent stands, a checkout or not. A script's `context` carries `directory`, where the agent stands, and `checkout`, the checkout's root or `""` where there is none. Reading the checkout, running a program, `open-path`, `applies-when` and the two checkout events need one: a source that needs it is absent where there is none, and an action fails saying so.
+
 ### `output`
 
 | output | how standard output is read |
@@ -55,10 +57,10 @@ A source also takes `input name="<template>"…`, `every "<n>s|m|h"` (at least 5
 
 | grant | reaches |
 |---|---|
-| `read:checkout` | `read_checkout(path)` and `list_checkout(path)`, beneath the checkout root. |
+| `read:checkout` | `read_checkout(path)` and `list_checkout(path)`, beneath the checkout root; needs a checkout. |
 | `clipboard` | A `clipboard` action. |
-| `open-path` | An `open-path` action. |
-| `store` | The extension's store, one per project. |
+| `open-path` | An `open-path` action; needs a checkout. |
+| `store` | The extension's store, one per place: a project, or a folder in none. |
 | `store:global` | The extension's store, one for the machine, consented to on its own. |
 | `notify` | A notification and a sound an answer asks for, rate-limited. |
 | `agent:observe` | The `agents` source, `agent.*` events and `focus-agent`. |
@@ -66,7 +68,7 @@ A source also takes `input name="<template>"…`, `every "<n>s|m|h"` (at least 5
 | `agent:prompt:auto` | `agent-prompt … when=`: fixed text sent on an agent's event, allowed per agent for a day. |
 | `agent:restart` | `agent-restart`, always asked. |
 | `resident` | A `resident` source: its script kept running while shown, `timer`, and raw keys and pointer while focused. |
-| `exec:<program>` | Running that program, resolved once on the search path, pinned and confined. |
+| `exec:<program>` | Running that program, resolved once on the search path, pinned and confined; needs a checkout. |
 | `net:<host>` | `fetch` to that one host, over HTTPS, and `secret` preferences sent to it. |
 | `mcp:<server>/<tool>` | `mcp(server, tool, args)` for that one tool of the MCP server the plugin delivers, or the one an `mcp` node names; the server runs as a harness runs it. |
 
