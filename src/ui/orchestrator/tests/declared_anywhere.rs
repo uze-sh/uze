@@ -242,6 +242,17 @@ fn an_agents_place_is_a_guess_for_the_frame_and_never_for_a_grant() {
     rows_until(&mut driven, |rows| shown(rows, "turns 7"));
     let model = &mut driven.attach.model;
     let now = Instant::now();
+    // Answered by hand: the look the loop started may still be out.
+    model.absorb_extension_place(
+        super::ExtensionPlaceRead {
+            directory: world.folder.clone(),
+            place: Some(uze_application::ExtensionPlace {
+                root: world.folder.clone(),
+                no_checkout: Some("not inside a Git checkout".to_owned()),
+            }),
+        },
+        now,
+    );
     assert_eq!(
         model.found_place(&world.folder),
         Some(world.folder.as_path())
