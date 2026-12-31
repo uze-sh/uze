@@ -812,7 +812,8 @@ pub fn reference() -> String {
     line(
         "An MCP server an extension calls is started on its first call, unconfined, with the \
          environment the workspace was opened with, whole, and no terminal to ask on. That \
-         environment is fixed when the workspace opens. The server is kept between calls and \
+         environment is fixed when the workspace opens. Each checkout it is called from has a \
+         server of its own, kept between calls and \
          ended after five idle minutes, when a call times out, when the plugin it comes from \
          changes or is removed, when the extension is disabled or loses the grant, and when \
          the workspace closes. The next allowed call starts another, which reads its files \

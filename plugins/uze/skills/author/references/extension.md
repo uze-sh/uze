@@ -357,7 +357,9 @@ fn answer(input, context) {
   `print` and `debug` go to the trace the inspector shows.
 - What a source's script answered is remembered for the session by its
   input, directory and checkout; `every`, `refresh-on` and a `refresh` action ask
-  past it. An action's script runs on every gesture.
+  past it. An action's script runs on every gesture. A source with none of
+  them keeps its answer until it is refreshed, even after an update that
+  changed its MCP server and not the extension's own files.
 
 ## Where an extension runs
 
@@ -625,14 +627,18 @@ let month = mcp("rtc", "rtc_timesheet", #{ month: "2026-10" });
   when its reason does: its plugin is updated or removed, the extension is
   disabled or loses the grant, or the workspace closes. After an update the
   next call is answered by the new code; nobody reopens the workspace.
+- Disabling and enabling an extension is no way to restart its server: it
+  ends only if the workspace looked, every few seconds, while the
+  extension was disabled.
+- Each checkout an agent calls from has a server of its own, running in it.
 - Its environment is the whole environment the workspace was opened with,
   the operator's tokens included; nothing is added or taken out. It has no
   terminal, so it cannot ask for a password.
 - That environment is fixed when the workspace opens. A server started
-  again (after an update, or once the extension was disabled and enabled
-  again) reads its files anew, a CLI's stored login among them, but sees
-  the same variables. A token exported or replaced since reaches it only
-  when the workspace is closed and opened from a shell that has it. So
+  again, as after an update, reads its files anew, a CLI's stored login
+  among them, but sees the same variables. A token exported or replaced
+  since reaches it only when the workspace is closed and opened from a
+  shell that has it. So
   prefer a login the CLI keeps in its own files to a token in a variable,
   and have a tool say which it used when it is refused with a 401.
 - `mcp(server, tool, args)` answers the tool's structured content, or its
