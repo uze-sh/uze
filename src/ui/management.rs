@@ -114,13 +114,12 @@ impl ManagementMemory {
     pub(crate) fn warming(home: &UzeHome) -> Self {
         let memory = Self::unresolved();
         // The launch directory, because the workspace has not attached
-        // yet and there is no space to be standing in. What the modal is
-        // actually about is decided at its first opening, which asks
-        // again when the two differ (see [`Self::open`]).
-        let root = context_root();
+        // yet and there is no space to be standing in, nor an agent. What
+        // the modal is actually about is decided at its first opening,
+        // which asks again when the two differ (see [`Self::open`]).
         let context = Context {
-            agent_at: Some(root.clone()),
-            root,
+            agent_at: None,
+            root: context_root(),
         };
         spawn_startup(home.clone(), memory.sender.clone(), context.clone());
         Self {
@@ -176,9 +175,9 @@ impl ManagementMemory {
             keyboard,
             ..TuiModel::recall(self.remembered.take(), layout)
         };
-        // Over no agent there is nowhere to enable an extension in, whatever
+        // An extension is enabled in the place in front, never in the one
         // the last opening stood over.
-        if context.agent_at.is_none() {
+        if model.remembered.extensions_read_for.as_ref() != Some(&context) {
             model.extension_project = None;
         }
         // A resolution is an answer about one place, so a different one

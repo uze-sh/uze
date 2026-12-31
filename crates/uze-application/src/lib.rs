@@ -48,9 +48,10 @@ pub use application::{
     ExtensionCheckout, ExtensionCondition, ExtensionConsent, ExtensionCost, ExtensionLoad,
     ExtensionOverlay, ExtensionPlace, ExtensionReport, ExtensionRun, ExtensionRunner,
     ExtensionStanding, ExtensionState, FIXTURE_LIMIT, InstalledExtension, MEMORY_TARGET,
-    MeasuredCost, MeasuredCosts, NotACheckout, P95_TARGET, PreferenceRow, ProgramPin, RunOutcome,
-    SourceData, Switched, WATCH_DEPTH, WATCH_ENTRIES, bytes_text, confinement, consent_key,
-    enabled_per_project, extension_stamp, grant_meaning, paths_digest, secrets_kept_in,
+    MeasuredCost, MeasuredCosts, NEEDS_A_CHECKOUT, NotACheckout, P95_TARGET, PreferenceRow,
+    ProgramPin, RunOutcome, SourceData, Switched, WATCH_DEPTH, WATCH_ENTRIES, bytes_text,
+    confinement, consent_key, enabled_per_project, extension_stamp, grant_meaning,
+    needs_a_checkout, paths_digest, secrets_kept_in,
 };
 pub use uze_contract::{CompiledExtension, Identity as ExtensionIdentity};
 pub use uze_core::capability::extension::Diagnostic as ExtensionDiagnostic;

@@ -59,7 +59,7 @@ pub(crate) fn render_extension_standings(
         if !report.needs_checkout.is_empty() {
             rows.push(below(format!(
                 "{} {}",
-                progress::label("needs a checkout:"),
+                progress::label(format!("{}:", uze_application::NEEDS_A_CHECKOUT)),
                 report.needs_checkout.join(", ")
             )));
         }
@@ -157,7 +157,7 @@ pub(crate) fn ask_about_extensions(app: &UzeApplication, plugins: &[String]) {
     };
     let waiting: Vec<ExtensionReport> = app
         .extensions()
-        .reports(Some(&here.root))
+        .reports(Some(&here))
         .into_iter()
         .filter(|report| {
             // An install of what the project declares names each plugin

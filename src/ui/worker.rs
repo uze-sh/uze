@@ -753,11 +753,12 @@ fn install(
 
 /// What the screens are about: the directory the machine is read for, and
 /// where the agent they were opened over stands.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Context {
     pub(crate) root: PathBuf,
-    /// `None` over no agent, where there is no place to enable an
-    /// extension in.
+    /// Its own directory, since two agents of one place may stand in
+    /// different checkouts. `None` over no agent, where there is no place
+    /// to enable an extension in.
     pub(crate) agent_at: Option<PathBuf>,
 }
 
@@ -863,25 +864,25 @@ fn builtin_declarations(id: &str) -> Vec<uze_contract::PreferenceDecl> {
 fn load_refresh_data(home: UzeHome, context: &Context) -> Result<RefreshData> {
     let app = tui_application(home)?;
     let snapshot = app.machine_snapshot(&context.root)?;
-    let extension_project = context
+    let here = context
         .agent_at
         .as_deref()
-        .and_then(|directory| app.extensions().place_here(directory))
-        .map(|here| here.root);
+        .and_then(|directory| app.extensions().place_here(directory));
     let mut plugins = snapshot.plugins;
     // Official plugins always lead the list — a stable sort keeps every
     // other ordering (whatever `list_plugins` returns) untouched within
     // each of the two groups.
     plugins.sort_by_key(|plugin| !plugin.source.starts_with("embedded:"));
     Ok(RefreshData {
+        read_for: context.clone(),
         plugins_revision: 0,
         plugins,
         doctor: Some(snapshot.doctor),
         marketplace_plugins: snapshot.marketplace_plugins,
         marketplaces: snapshot.marketplaces,
         declared_extensions: app.extensions().summaries(),
-        extension_standings: app.extensions().reports(extension_project.as_deref()),
-        extension_project,
+        extension_standings: app.extensions().reports(here.as_ref()),
+        extension_project: here.map(|here| here.root),
         builtin_preferences: uze_extensions::registry::ExtensionRegistry::builtin()
             .all()
             .iter()
@@ -1118,8 +1119,10 @@ pub(crate) fn drain_worker_results(
                     .as_ref()
                     .map(|doctor| doctor.maintenance.repaired_count())
                     .unwrap_or_default();
+                // The answer about this opening is still to come when this
+                // one is about another place.
+                model.maintenance_in_flight &= data.read_for != model.context();
                 model.refreshed(data);
-                model.maintenance_in_flight = false;
                 if repaired > 0 {
                     model.status = Status::Success(format!(
                         "Synchronized {repaired} attachment{}",
@@ -1788,8 +1791,9 @@ mod tests {
         );
     }
 
-    fn refreshed_with_repair() -> RefreshData {
+    fn refreshed_with_repair(read_for: Context) -> RefreshData {
         RefreshData {
+            read_for,
             doctor: Some(DoctorReport {
                 program_confinement: Default::default(),
                 extension_costs: None,
@@ -1824,13 +1828,15 @@ mod tests {
     #[test]
     fn repaired_maintenance_is_a_success_notification_not_a_problem() {
         let (sender, receiver) = mpsc::channel();
-        sender
-            .send(WorkerResult::Refreshed(Ok(refreshed_with_repair())))
-            .unwrap();
         let mut model = TuiModel {
             maintenance_in_flight: true,
             ..TuiModel::default()
         };
+        sender
+            .send(WorkerResult::Refreshed(Ok(refreshed_with_repair(
+                model.context(),
+            ))))
+            .unwrap();
 
         drain_worker_results(&mut model, &receiver);
 

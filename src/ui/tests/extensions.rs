@@ -984,6 +984,7 @@ fn a_refresh_that_moves_the_selection_puts_the_preferences_away() {
     let mut standing = model.extension_standings[0].clone();
     standing.id = "gpu-meter".to_owned();
     model.refreshed(crate::ui::model::RefreshData {
+        read_for: model.context(),
         declared_extensions: vec![other],
         extension_standings: vec![standing],
         extension_project: model.extension_project.clone(),
@@ -1232,6 +1233,7 @@ fn a_refresh_that_keeps_the_selection_keeps_the_preferences() {
     let mut model = focus_preferences();
     model.apply_key(key(KeyCode::Down));
     model.refreshed(crate::ui::model::RefreshData {
+        read_for: model.context(),
         declared_extensions: model.declared_extensions.clone(),
         extension_standings: model.extension_standings.clone(),
         extension_project: model.extension_project.clone(),
@@ -1546,6 +1548,7 @@ fn a_reopened_extensions_screen_still_lists_the_plugins_extensions() {
     let layout = uze_application::ManagementLayout::default();
     let mut first = TuiModel::recall(None, &layout);
     first.refreshed(crate::ui::model::RefreshData {
+        read_for: first.context(),
         declared_extensions: vec![declared(&[])],
         ..Default::default()
     });

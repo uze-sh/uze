@@ -755,14 +755,15 @@ impl Attach<'_> {
         }
     }
 
-    /// A project whose gates this machine cannot run: said once a session,
-    /// before a delivery from it is refused for that.
+    /// Where the agents stand, as extensions are enabled there.
     pub(super) fn absorb_extension_places(&mut self) {
         while let Ok(read) = self.channels.extension_places.receiver.try_recv() {
             self.model.absorb_extension_place(read, Instant::now());
         }
     }
 
+    /// A project whose gates this machine cannot run: said once a session,
+    /// before a delivery from it is refused for that.
     pub(super) fn absorb_unspelled_gates(&mut self) {
         while let Ok(answer) = self.channels.unspelled_gates.receiver.try_recv() {
             if !self

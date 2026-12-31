@@ -60,6 +60,9 @@ pub enum Outcome {
     /// ends and the checkout begins. `project` is what the path was
     /// written relative to.
     OpenPath {
+        /// The action that asked, as its button says it; `None` for a
+        /// bundled surface's own gesture.
+        label: Option<String>,
         project: PathBuf,
         target: PathBuf,
         /// The line to show, counted from one, when the path was written

@@ -4,18 +4,17 @@
 //! What does not apply draws nothing and is nobody's to answer; only a view
 //! already open says why, where its data would be.
 //!
-//! Whether a checkout holds the path is one bit the engine asks the host
-//! for ([`crate::Host::checkout_has`]), off the drawing thread, and keeps
-//! per checkout and path, asking again once [`RECHECK`] has passed so a
-//! marker an agent creates is seen without a restart. Until the bit is
-//! known the surface or source does not apply: a band that showed and then
+//! Whether a directory holds the path, and whether there is a checkout
+//! there, is one bit the engine asks the host for ([`crate::Host::checkout_has`],
+//! [`crate::Host::has_checkout`]), off the drawing thread, and keeps per
+//! directory and question, asking again once [`RECHECK`] has passed so what
+//! an agent makes is seen without a restart. Until a path's bit is known
+//! the surface or source does not apply: a band that showed and then
 //! vanished would resize the agent's pane twice for nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-
-use uze_contract::Slot;
 
 use super::DeclaredExtension;
 use crate::contract::{Job, Opaque};
@@ -24,9 +23,15 @@ use crate::contract::{Job, Opaque};
 /// again.
 pub const RECHECK: Duration = Duration::from_secs(10);
 
-/// What a directory holds once it became a repository: the same bit, asked
-/// for a source that found none there.
-const REPOSITORY: &str = ".git";
+/// What is asked of a directory.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Marker {
+    /// Whether it holds this path.
+    Path(String),
+    /// Whether the extension has a checkout there: what a source that found
+    /// none waits for.
+    Checkout,
+}
 
 /// The sources that needed a checkout where there was none.
 #[derive(Default)]
@@ -75,12 +80,12 @@ impl Absent {
     }
 }
 
-/// What the engine knows of each (checkout, path).
+/// What the engine knows of each directory it asked about.
 #[derive(Default)]
 pub(super) struct Markers {
-    known: BTreeMap<(PathBuf, String), Known>,
+    known: BTreeMap<(PathBuf, Marker), Known>,
     /// Asked and not yet answered.
-    out: BTreeSet<(PathBuf, String)>,
+    out: BTreeSet<(PathBuf, Marker)>,
 }
 
 struct Known {
@@ -90,10 +95,10 @@ struct Known {
     at: Option<Instant>,
 }
 
-/// A host's answer about one (checkout, path).
+/// A host's answer about one directory.
 pub(super) struct MarkerAnswer {
-    checkout: PathBuf,
-    marker: String,
+    directory: PathBuf,
+    marker: Marker,
     present: bool,
 }
 
@@ -103,10 +108,15 @@ fn reason(marker: &str) -> String {
 }
 
 impl Markers {
-    fn present(&self, checkout: &Path, marker: &str) -> Option<bool> {
+    fn present(&self, directory: &Path, marker: &Marker) -> Option<bool> {
         self.known
-            .get(&(checkout.to_path_buf(), marker.to_owned()))
+            .get(&(directory.to_path_buf(), marker.clone()))
             .map(|known| known.present)
+    }
+
+    /// Whether `directory` is known to hold `path`.
+    fn holds(&self, directory: &Path, path: &str) -> Option<bool> {
+        self.present(directory, &Marker::Path(path.to_owned()))
     }
 }
 
@@ -115,30 +125,32 @@ impl DeclaredExtension {
     /// path it names, if it names one, and its source is not known to be
     /// for elsewhere.
     pub(super) fn surface_applies(&self, surface: &str) -> bool {
+        self.not_here_on(surface).is_none() && self.path_there(surface)
+    }
+
+    /// Whether `surface` stands where the path it names is, if it names one.
+    pub(super) fn path_there(&self, surface: &str) -> bool {
         let Some(decl) = self.compiled.manifest.surface(surface) else {
             return false;
         };
-        if self.not_here_on(surface).is_some() {
-            return false;
-        }
         let Some(marker) = &decl.applies_when else {
             return true;
         };
         if self.every_path_there {
             return true;
         }
-        self.checkout_of_surface(surface)
-            .is_some_and(|checkout| self.markers.present(&checkout, marker) == Some(true))
+        self.directory_of(surface)
+            .is_some_and(|directory| self.markers.holds(&directory, marker) == Some(true))
     }
 
     /// Why `surface`'s source does not apply where the surface stands, once
     /// that is known.
     pub(super) fn not_here_on(&self, surface: &str) -> Option<String> {
         let source = &self.compiled.manifest.surface(surface)?.source;
-        let directory = self.checkout_of_surface(surface)?;
+        let directory = self.directory_of(surface)?;
         let marker = self.compiled.manifest.source(source)?.applies_when.as_ref();
         if let Some(marker) = marker.filter(|_| !self.every_path_there)
-            && self.markers.present(&directory, marker) == Some(false)
+            && self.markers.holds(&directory, marker) == Some(false)
         {
             return Some(reason(marker));
         }
@@ -174,9 +186,9 @@ impl DeclaredExtension {
             .insert((source, directory), Missed { reason, input, at });
     }
 
-    /// Whether `source` may be asked about `checkout`: not before it is
+    /// Whether `source` may be asked for `directory`: not before it is
     /// known to hold the path the source names.
-    pub(super) fn source_applies(&mut self, source: &str, checkout: &Path) -> bool {
+    pub(super) fn source_applies(&mut self, source: &str, directory: &Path) -> bool {
         let Some(marker) = self
             .compiled
             .manifest
@@ -188,52 +200,44 @@ impl DeclaredExtension {
         if self.every_path_there {
             return true;
         }
-        let present = self.markers.present(checkout, &marker);
+        let present = self.markers.holds(directory, &marker);
         if present == Some(false) {
             self.asked.remove(source);
         }
         present == Some(true)
     }
 
-    fn checkout_of_surface(&self, surface: &str) -> Option<PathBuf> {
-        let decl = self.compiled.manifest.surface(surface)?;
-        match decl.slot {
-            Slot::View => self.opened.get(surface).or(self.in_front.as_ref()).cloned(),
-            _ => self.in_front.clone(),
-        }
-    }
-
-    /// Every (checkout, path) the surfaces and the shown sources need now.
-    fn markers_wanted(&self) -> BTreeSet<(PathBuf, String)> {
+    /// What the surfaces and the shown sources need to know now.
+    fn markers_wanted(&self) -> BTreeSet<(PathBuf, Marker)> {
         let surfaces = self.compiled.manifest.surfaces.iter().filter_map(|decl| {
             let marker = decl.applies_when.clone()?;
-            Some((self.checkout_of_surface(&decl.id)?, marker))
+            Some((self.directory_of(&decl.id)?, Marker::Path(marker)))
         });
         let sources = self
             .shown_sources()
             .into_iter()
-            .filter_map(|(source, checkout, _)| {
+            .filter_map(|(source, directory, _)| {
                 let marker = self
                     .compiled
                     .manifest
                     .source(&source)?
                     .applies_when
                     .clone()?;
-                Some((checkout, marker))
+                Some((directory, Marker::Path(marker)))
             });
         let missed = self
             .shown_sources()
             .into_iter()
             .filter(|(source, directory, _)| self.not_here.reason(source, directory).is_some())
-            .map(|(_, directory, _)| (directory, REPOSITORY.to_owned()));
+            .map(|(_, directory, _)| (directory, Marker::Checkout));
         surfaces.chain(sources).chain(missed).collect()
     }
 
-    /// A question to the host for each wanted (checkout, path) not known,
-    /// or known for longer than [`RECHECK`], and not already out.
+    /// A question to the host for each thing wanted and not known, or known
+    /// for longer than [`RECHECK`], and not already out.
     pub(super) fn marker_jobs(&mut self) -> Vec<Job> {
         let now = self.now;
-        let due: Vec<(PathBuf, String)> = self
+        let due: Vec<(PathBuf, Marker)> = self
             .markers_wanted()
             .into_iter()
             .filter(|wanted| !self.markers.out.contains(wanted))
@@ -246,21 +250,27 @@ impl DeclaredExtension {
             })
             .collect();
         due.into_iter()
-            .map(|(checkout, marker)| {
-                self.markers.out.insert((checkout.clone(), marker.clone()));
-                let (stopped_checkout, stopped_marker) = (checkout.clone(), marker.clone());
+            .map(|(directory, marker)| {
+                self.markers.out.insert((directory.clone(), marker.clone()));
+                let identity = self.compiled.identity.clone();
+                let (stopped_directory, stopped_marker) = (directory.clone(), marker.clone());
                 Job {
                     run: Box::new(move |host| {
-                        let present = host.checkout_has(&checkout, std::path::Path::new(&marker));
+                        let present = match &marker {
+                            Marker::Path(path) => {
+                                host.checkout_has(&identity, &directory, Path::new(path))
+                            }
+                            Marker::Checkout => host.has_checkout(&identity, &directory),
+                        };
                         Opaque::new(MarkerAnswer {
-                            checkout,
+                            directory,
                             marker,
                             present,
                         })
                     }),
                     fallback: Box::new(move || {
                         Opaque::new(MarkerAnswer {
-                            checkout: stopped_checkout,
+                            directory: stopped_directory,
                             marker: stopped_marker,
                             present: false,
                         })
@@ -270,8 +280,8 @@ impl DeclaredExtension {
             .collect()
     }
 
-    /// `directory` is a repository now: what found none there is asked
-    /// again.
+    /// There is a checkout in `directory` now: what found none there is
+    /// asked again.
     fn ask_again_in(&mut self, directory: &Path) {
         let missed: Vec<String> = self
             .not_here
@@ -288,10 +298,10 @@ impl DeclaredExtension {
     }
 
     pub(super) fn absorb_marker(&mut self, found: MarkerAnswer) {
-        let key = (found.checkout, found.marker);
+        let key = (found.directory, found.marker);
         self.markers.out.remove(&key);
         let changed = self.markers.present(&key.0, &key.1) != Some(found.present);
-        if changed && found.present && key.1 == REPOSITORY {
+        if changed && found.present && key.1 == Marker::Checkout {
             self.ask_again_in(&key.0);
         }
         self.markers.known.insert(

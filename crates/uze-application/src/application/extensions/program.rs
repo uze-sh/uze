@@ -26,7 +26,7 @@ use uze_core::machine::extension_program::{
 };
 use uze_platform::confine::{Confinement, Limits};
 
-use super::{ExtensionCheckout, ExtensionConsent, NotACheckout};
+use super::{ExtensionCheckout, ExtensionConsent};
 
 /// What the objects a confinement makes for itself are named under (on
 /// Windows, each run's container and the capability a grant writes).
@@ -160,13 +160,6 @@ pub(super) struct Asked<'a> {
     /// Where the pictures the run leaves in its scratch are kept, when its
     /// views may show them; a check keeps none.
     pub pictures: Option<&'a Path>,
-}
-
-/// Why an action's program is not started where the agent stands in no
-/// checkout: it is the tree a program reads and the directory it starts in
-/// (`extension-anywhere` D3).
-pub(super) fn needs_checkout(refused: &NotACheckout) -> String {
-    format!("needs a checkout: {}", refused.reason())
 }
 
 /// Runs what `asked` declares and reads its answer as its output mode

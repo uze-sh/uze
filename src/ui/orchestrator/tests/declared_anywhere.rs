@@ -6,6 +6,7 @@
 use super::WorkspaceModel;
 use super::modal::manage_chord;
 use super::support::*;
+use crate::ui::orchestrator::declared::place::RELOOK;
 use ratatui::layout::Rect;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -22,6 +23,9 @@ wants "store" "read:checkout"
 
 surface "turns" slot="bar" view="turns.uze" source="turns" opens="board"
 surface "plan" slot="bar" view="plan.uze" source="plan"
+surface "strip" slot="band" rows=1 place="top" view="strip.uze" source="plan"
+surface "next" slot="status" view="next.uze" source="plan"
+surface "sheet" slot="drawer" side="bottom" view="sheet.uze" source="plan" title="Sheet"
 surface "board" slot="view" view="board.uze" source="turns" title="Pulse"
 
 source "turns" {
@@ -61,6 +65,21 @@ fn answer(input, context) {
 </script>
 "#;
 
+const STRIP: &str = r#"<view>
+Text "strip {name}"
+</view>
+"#;
+
+const NEXT: &str = r#"<view>
+Text "next {name}"
+</view>
+"#;
+
+const SHEET: &str = r#"<view>
+Text "sheet {name}"
+</view>
+"#;
+
 const BOARD: &str = r#"<view>
 Stack gap=1 {
     Text "{count} turns on this machine"
@@ -98,6 +117,9 @@ impl World {
             ("extension.kdl", MANIFEST),
             ("turns.uze", TURNS),
             ("plan.uze", PLAN),
+            ("strip.uze", STRIP),
+            ("next.uze", NEXT),
+            ("sheet.uze", SHEET),
             ("board.uze", BOARD),
         ] {
             std::fs::write(extension.join(file), text).unwrap();
@@ -172,6 +194,15 @@ fn rows_until(driven: &mut Driven<'_>, until: impl Fn(&[String]) -> bool) -> Vec
     }
 }
 
+fn wait_until(driven: &mut Driven<'_>, until: impl Fn(&Driven<'_>) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !until(driven) {
+        assert!(Instant::now() < deadline, "it never came");
+        driven.pump();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn shown(rows: &[String], wanted: &str) -> bool {
     rows.iter().any(|row| row.contains(wanted))
 }
@@ -189,118 +220,263 @@ fn plan_is_absent(driven: &Driven<'_>) -> bool {
         .any(|engine| engine.not_here("plan").is_some())
 }
 
-/// Printed for whoever reads the run with `--nocapture`: what is drawn is
-/// looked at, not only searched.
-fn print(title: &str, rows: &[String]) {
-    println!("== {title}");
-    for row in rows {
-        println!("{}", row.trim_end());
-    }
+/// Opens the drawer `sheet`, as its door in the bar does.
+fn open_the_sheet(driven: &mut Driven<'_>) {
+    let slot = driven
+        .attach
+        .model
+        .remembered
+        .declared
+        .slots
+        .iter()
+        .find(|slot| slot.surface.id == "sheet")
+        .expect("hosted")
+        .id;
+    driven.attach.model.toggle_drawer(slot, driven.area);
 }
+
+/// The pane of the agent in front, as the next frame lays it out.
+fn pane_of(driven: &Driven<'_>) -> Rect {
+    let model = &driven.attach.model;
+    super::compute_layout(driven.area, model.sidebar_width, model.reserved()).pane
+}
+
+const WIDE: Rect = Rect::new(0, 0, 120, 40);
+const NARROW: Rect = Rect::new(0, 0, 80, 24);
+
+/// What needs the plan: a bar item, a band, a status row and a drawer.
+const OF_THE_PLAN: [&str; 4] = ["plan auth", "strip auth", "next auth", "sheet auth"];
 
 #[test]
 fn outside_a_checkout_the_part_that_needs_one_is_absent_and_the_rest_is_drawn() {
     let world = World::new("anywhere-outside");
-    let mut driven = driven(world.standing_in(&world.folder), &world.home).on_a_roomy_terminal();
+    let mut driven = driven(world.standing_in(&world.folder), &world.home);
+    driven.area = WIDE;
     rows_until(&mut driven, |rows| shown(rows, "turns 7"));
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !plan_is_absent(&driven) && Instant::now() < deadline {
-        driven.pump();
-        std::thread::sleep(Duration::from_millis(10));
+    let sized = pane_of(&driven);
+    wait_until(&mut driven, plan_is_absent);
+    assert_eq!(pane_of(&driven), sized, "the band keeps the rows it took");
+    open_the_sheet(&mut driven);
+    for area in [WIDE, NARROW] {
+        driven.area = area;
+        let rows = frame_rows_at(&mut driven.attach.model, area);
+        assert!(shown(&rows, "turns 7"), "{rows:#?}");
+        for absent in ["plan", "strip", "next", "sheet"] {
+            assert!(!shown(&rows, absent), "{absent}: {rows:#?}");
+        }
+        assert!(
+            !shown(
+                &rows,
+                &crate::ui::theme::glyph(uze_theme::Symbol::IconWarning)
+            ),
+            "no warning chip is drawn: {rows:#?}"
+        );
     }
-    assert!(plan_is_absent(&driven), "the plan was asked, and is absent");
-    let rows = frame_rows_at(&mut driven.attach.model, driven.area);
-    print("(a) outside a checkout, 120 columns", &rows);
-    assert!(shown(&rows, "turns 7"), "{rows:#?}");
-    assert!(!shown(&rows, "plan"), "{rows:#?}");
     assert!(
         driven.attach.model.needing_attention().is_empty(),
         "an absent part is no warning"
     );
-    assert!(
-        !shown(
-            &rows,
-            &crate::ui::theme::glyph(uze_theme::Symbol::IconWarning)
-        ),
-        "no warning chip is drawn: {rows:#?}"
-    );
-
-    driven.area = Rect::new(0, 0, 80, 24);
-    let rows = frame_rows_at(&mut driven.attach.model, driven.area);
-    print("(a) outside a checkout, 80 columns", &rows);
-    assert!(shown(&rows, "turns 7"), "{rows:#?}");
     driven.settle();
 }
 
-/// What an extension may be told waits for the place to be found; what is
-/// laid out goes by the session's own project until then. A folder with no
-/// checkout is looked at again, since it may become one.
 #[test]
-fn an_agents_place_is_a_guess_for_the_frame_and_never_for_a_grant() {
-    let world = World::new("anywhere-place");
-    let mut driven = driven(world.standing_in(&world.folder), &world.home).on_a_roomy_terminal();
-    rows_until(&mut driven, |rows| shown(rows, "turns 7"));
-    let model = &mut driven.attach.model;
-    let now = Instant::now();
-    // Answered by hand: the look the loop started may still be out.
-    model.absorb_extension_place(
-        super::ExtensionPlaceRead {
-            directory: world.folder.clone(),
-            place: Some(uze_application::ExtensionPlace {
-                root: world.folder.clone(),
-                no_checkout: Some("not inside a Git checkout".to_owned()),
-            }),
-        },
-        now,
+fn inside_a_checkout_every_part_is_drawn() {
+    let world = World::new("anywhere-inside");
+    let mut driven = driven(world.standing_in(&world.checkout), &world.home);
+    driven.area = WIDE;
+    rows_until(&mut driven, |rows| shown(rows, "plan auth"));
+    open_the_sheet(&mut driven);
+    for area in [WIDE, NARROW] {
+        driven.area = area;
+        let rows = frame_rows_at(&mut driven.attach.model, area);
+        for wanted in std::iter::once("turns 7").chain(OF_THE_PLAN) {
+            assert!(shown(&rows, wanted), "{wanted}: {rows:#?}");
+        }
+    }
+    driven.settle();
+}
+
+/// A folder that becomes a repository gets what needs a checkout without
+/// its agent moving, and one that stops being one loses it.
+#[test]
+fn a_folder_that_becomes_a_checkout_or_stops_being_one_is_seen() {
+    use uze_application::NotACheckout;
+    let world = World::new("anywhere-becomes");
+    let mut model = world.standing_in(&world.folder);
+    host_something(&world.home, &mut model);
+    let mut now = Instant::now();
+    let mut look = |model: &mut WorkspaceModel| {
+        now += RELOOK;
+        let due = model.directories_to_place(now);
+        assert_eq!(due, std::slice::from_ref(&world.folder), "looked at again");
+        assert!(model.directories_to_place(now).is_empty(), "once at a time");
+        look_at(&world.home, model, due, now);
+        model.no_checkout_for(&owner(), &world.folder)
+    };
+    assert_eq!(
+        look(&mut model),
+        Some(NotACheckout::OutsideGit(world.folder.clone()))
     );
+    uze_testkit::git::isolated_git_in(&world.folder, &["init", "-q"]);
+    assert_eq!(look(&mut model), None);
+    assert_eq!(look(&mut model), None);
+    std::fs::remove_dir_all(world.folder.join(".git")).unwrap();
+    assert_eq!(
+        look(&mut model),
+        Some(NotACheckout::OutsideGit(world.folder.clone()))
+    );
+
+    // An `agents.yaml` above makes it part of that project, and gone,
+    // gives it back.
+    let above = world.folder.parent().unwrap().to_path_buf();
+    let about = model.checkout_at(world.folder.clone());
+    let asks = |model: &mut WorkspaceModel| {
+        let engine = model.remembered.declared.engines.get_mut(&owner()).unwrap();
+        engine.focus(Some(&about));
+        engine.jobs().len()
+    };
+    assert!(asks(&mut model) > 0);
+    assert_eq!(asks(&mut model), 0, "each is out");
+    look(&mut model);
+    assert_eq!(asks(&mut model), 0, "nothing moved");
+    std::fs::write(above.join("agents.yaml"), "plugins: {}\n").unwrap();
+    look(&mut model);
+    assert_eq!(model.found_place(&world.folder), Some(above.as_path()));
+    assert!(
+        asks(&mut model) > 0,
+        "the other place has a store of its own"
+    );
+    std::fs::remove_file(above.join("agents.yaml")).unwrap();
+    look(&mut model);
     assert_eq!(
         model.found_place(&world.folder),
         Some(world.folder.as_path())
     );
-    assert!(model.directories_to_place(now).is_empty(), "just looked at");
-    let later = now + crate::ui::orchestrator::declared::place::RELOOK;
-    assert_eq!(
-        model.directories_to_place(later),
-        vec![world.folder.clone()]
-    );
+}
 
-    // A folder the session files under the repository around it.
-    let around = PathBuf::from("/home/somebody");
-    let below = around.join("notes");
-    model.projects.insert(below.clone(), around.clone());
-    assert_eq!(model.place_of_directory(&below), Some(around));
-    assert_eq!(model.found_place(&below), None, "told nothing yet");
-    model.absorb_extension_place(
-        super::ExtensionPlaceRead {
-            directory: below.clone(),
-            place: Some(uze_application::ExtensionPlace {
-                root: below.clone(),
-                no_checkout: Some("your home directory is not a checkout".to_owned()),
-            }),
-        },
-        now,
+/// What a view is about is still looked at after its agent moved, open or
+/// put away.
+#[test]
+fn the_directory_of_an_open_view_stays_known_after_its_agent_leaves_it() {
+    let world = World::new("anywhere-open");
+    let mut driven = driven(world.standing_in(&world.checkout), &world.home);
+    driven.area = WIDE;
+    rows_until(&mut driven, |rows| shown(rows, "plan auth"));
+    wait_until(&mut driven, |driven| {
+        let model = &driven.attach.model;
+        model.no_checkout_for(&owner(), &world.checkout).is_none()
+    });
+    let model = &mut driven.attach.model;
+    let view = model.declared_views().next().expect("the view").id;
+    super::open_surface(model, view);
+    let moved_to = world.folder.clone();
+    model.projects.clear();
+    model.projects.insert(moved_to.clone(), moved_to.clone());
+    first_tab_mut(model).pane.cwd = moved_to;
+    let later = Instant::now() + RELOOK;
+    assert!(
+        model.directories_to_place(later).contains(&world.checkout),
+        "the view is still about it"
     );
-    assert_eq!(model.place_of_directory(&below), Some(below.clone()));
-    assert_eq!(model.found_place(&below), Some(below.as_path()));
+    assert_eq!(model.no_checkout_for(&owner(), &world.checkout), None);
+
+    model.suspend_surface();
+    assert_eq!(model.open_slot, None);
+    assert_eq!(model.remembered.declared.standing.len(), 1, "put away");
+    model.remembered.declared.agent_places = Default::default();
+    for engine in model.remembered.declared.engines.values_mut() {
+        engine.focus(None);
+    }
+    assert!(
+        model.directories_to_place(later).contains(&world.checkout),
+        "and so is one put away"
+    );
     driven.settle();
 }
 
+/// A look that failed says nothing of the directory: what was known
+/// stands, what was not stays unknown, and it is looked at again.
 #[test]
-fn inside_a_checkout_both_parts_are_drawn() {
-    let world = World::new("anywhere-inside");
-    let mut driven = driven(world.standing_in(&world.checkout), &world.home).on_a_roomy_terminal();
-    let rows = rows_until(&mut driven, |rows| {
-        shown(rows, "turns 7") && shown(rows, "plan auth")
-    });
-    print("(b) inside a checkout, 120 columns", &rows);
-    assert!(shown(&rows, "turns 7"), "{rows:#?}");
-    assert!(shown(&rows, "plan auth"), "{rows:#?}");
+fn a_look_that_failed_answers_nothing_and_is_made_again() {
+    use uze_application::NotACheckout;
+    let world = World::new("anywhere-failed");
+    let mut model = world.standing_in(&world.checkout);
+    host_something(&world.home, &mut model);
+    let now = Instant::now();
+    let unread = |model: &mut WorkspaceModel, now| {
+        assert_eq!(
+            model.directories_to_place(now),
+            std::slice::from_ref(&world.checkout)
+        );
+        model.absorb_extension_place(
+            super::ExtensionPlaceRead {
+                directory: world.checkout.clone(),
+                found: super::PlaceFound::Unread,
+            },
+            now,
+        );
+    };
+    unread(&mut model, now);
+    assert_eq!(
+        model.no_checkout_for(&owner(), &world.checkout),
+        Some(NotACheckout::NotLookedAtYet(world.checkout.clone()))
+    );
+    assert!(
+        model.directories_to_place(now).is_empty(),
+        "not on every pass"
+    );
+    let due = model.directories_to_place(now + RELOOK);
+    look_at(&world.home, &mut model, due, now + RELOOK);
+    assert_eq!(model.no_checkout_for(&owner(), &world.checkout), None);
+    unread(&mut model, now + RELOOK * 2);
+    assert_eq!(model.no_checkout_for(&owner(), &world.checkout), None);
 
-    driven.area = Rect::new(0, 0, 80, 24);
-    let rows = frame_rows_at(&mut driven.attach.model, driven.area);
-    print("(b) inside a checkout, 80 columns", &rows);
-    assert!(shown(&rows, "turns 7"), "{rows:#?}");
-    assert!(shown(&rows, "plan auth"), "{rows:#?}");
+    // Every directory asked about is answered, whatever stopped the look.
+    let not_a_home = world.folder.join("file");
+    std::fs::write(&not_a_home, "").unwrap();
+    let (sender, looks) = std::sync::mpsc::channel();
+    let asked = vec![world.checkout.clone(), world.folder.join("gone")];
+    super::spawn_extension_places(&UzeHome::at(&not_a_home), asked.clone(), sender);
+    let answered: Vec<PathBuf> = looks.into_iter().map(|look| look.directory).collect();
+    assert_eq!(answered, asked);
+}
+
+/// What is laid out goes by the session's own project until the place is
+/// found; what an extension may be told waits for it.
+#[test]
+fn an_agents_place_is_a_guess_for_the_frame_and_never_for_a_grant() {
+    let world = World::new("anywhere-place");
+    let around = world.folder.parent().unwrap().join("somebody");
+    let below = around.join("notes");
+    std::fs::create_dir_all(&below).unwrap();
+    uze_testkit::git::isolated_git_in(&around, &["init", "-q"]);
+    let mut environment = uze_testkit::env::scope();
+    environment.home(&around);
+    let mut model = world.standing_in(&below);
+    host_something(&world.home, &mut model);
+    // The session files a folder under the repository around it.
+    model.projects.insert(below.clone(), around.clone());
+    let mut driven = driven(model, &world.home);
+    driven.area = WIDE;
+    assert_eq!(
+        driven.attach.model.place_of_directory(&below),
+        Some(around.clone())
+    );
+    assert_eq!(driven.attach.model.found_place(&below), None);
+    // The look answers on the channel the loop drains, and is waited for
+    // there: nothing is polled.
+    let due = driven.attach.model.directories_to_place(Instant::now());
+    assert_eq!(due, std::slice::from_ref(&below));
+    let (sender, looks) = std::sync::mpsc::channel();
+    super::spawn_extension_places(&world.home, due, sender);
+    let look = looks.recv().expect("the look answers");
+    let places = &driven.attach.channels.extension_places;
+    places.sender.send(look).unwrap();
+    driven.pump();
+    let model = &driven.attach.model;
+    assert_eq!(model.found_place(&below), Some(below.as_path()));
+    assert_eq!(model.place_of_directory(&below), Some(below.clone()));
+    drop(environment);
     driven.settle();
 }
 
@@ -314,22 +490,14 @@ fn the_extensions_screen_names_what_needs_a_checkout_and_why_there_is_none() {
     let modal = driven.attach.model.manage.as_mut().expect("the modal");
     modal.route = crate::ui::model::Route::Extensions;
     let folder = world.folder.clone();
-    let selected = |driven: &mut Driven<'_>| {
-        let modal = driven.attach.model.manage.as_mut().expect("the modal");
-        let last = modal.extension_entries().len().saturating_sub(1);
-        modal.remembered.extension_screen.selected = last;
-        modal.extension_project == Some(folder.clone())
-    };
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !selected(&mut driven) && Instant::now() < deadline {
-        driven.pump();
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_until(&mut driven, |driven| {
+        let modal = driven.attach.model.manage.as_ref().expect("the modal");
+        modal.extension_project.as_ref() == Some(&folder)
+    });
+    let modal = driven.attach.model.manage.as_mut().expect("the modal");
+    let last = modal.extension_entries().len().saturating_sub(1);
+    modal.remembered.extension_screen.selected = last;
     let rows = rows_until(&mut driven, |rows| shown(rows, "absent here"));
-    print(
-        "(c) the Extensions screen outside a checkout, 160 columns",
-        &rows,
-    );
     for wanted in [
         "Pulse",
         "needs a checkout",
@@ -340,17 +508,22 @@ fn the_extensions_screen_names_what_needs_a_checkout_and_why_there_is_none() {
         assert!(shown(&rows, wanted), "{wanted}: {rows:#?}");
     }
     assert!(!shown(&rows, "Runs nothing here"), "{rows:#?}");
+    let said = rows.iter().filter(|row| row.contains("absent here"));
+    assert_eq!(said.count(), 1, "said once: {rows:#?}");
 
     driven.area = Rect::new(0, 0, 80, 40);
     let rows = frame_rows_at(&mut driven.attach.model, driven.area);
-    print("(c) the Extensions screen, 80 columns", &rows);
+    for wanted in ["Pulse", "Enabled everywhere"] {
+        assert!(shown(&rows, wanted), "{wanted}: {rows:#?}");
+    }
     driven.settle();
 }
 
 #[test]
 fn an_action_that_needs_a_checkout_says_why_it_failed_outside_one() {
     let world = World::new("anywhere-action");
-    let mut driven = driven(world.standing_in(&world.folder), &world.home).on_a_roomy_terminal();
+    let mut driven = driven(world.standing_in(&world.folder), &world.home);
+    driven.area = WIDE;
     rows_until(&mut driven, |rows| shown(rows, "turns 7"));
     let slot = driven
         .attach
@@ -368,14 +541,53 @@ fn an_action_that_needs_a_checkout_says_why_it_failed_outside_one() {
         crossterm::event::KeyCode::Char('s'),
         crossterm::event::KeyModifiers::CONTROL,
     ));
-    let rows = rows_until(&mut driven, |rows| shown(rows, "Sync the plan failed"));
-    print("(d) an action outside a checkout, 120 columns", &rows);
-    assert!(shown(&rows, "Sync the plan failed"), "{rows:#?}");
-    assert!(shown(&rows, "needs a checkout"), "{rows:#?}");
-
-    driven.area = Rect::new(0, 0, 80, 24);
-    let rows = frame_rows_at(&mut driven.attach.model, driven.area);
-    print("(d) an action outside a checkout, 80 columns", &rows);
-    assert!(shown(&rows, "Sync the plan failed"), "{rows:#?}");
+    rows_until(&mut driven, |rows| shown(rows, "Sync the plan failed"));
+    for area in [WIDE, NARROW] {
+        let rows = frame_rows_at(&mut driven.attach.model, area);
+        for said in ["Sync the plan failed", "this folder is not a Git checkout"] {
+            assert!(shown(&rows, said), "{said}: {rows:#?}");
+        }
+    }
     driven.settle();
+}
+
+fn owner() -> super::Owner {
+    super::Owner::Declared(ExtensionIdentity {
+        marketplace: "studio".to_owned(),
+        plugin: "pulse".to_owned(),
+        id: "pulse".to_owned(),
+    })
+}
+
+/// Hosts the installed extension at once, without which no place is looked
+/// for.
+fn host_something(home: &UzeHome, model: &mut WorkspaceModel) {
+    let app = UzeApplication::new(home.clone(), Vec::new());
+    let installed = app.extensions().installed();
+    let loaded = installed
+        .iter()
+        .map(|installed| super::LoadedExtension {
+            installed: installed.clone(),
+            stamp: 1,
+            compiled: app.extensions().compile(installed),
+            data: Default::default(),
+        })
+        .collect();
+    model.absorb_extension_answer(super::ExtensionAnswer {
+        preferences: Default::default(),
+        discovery: true,
+        discovered: Some(installed),
+        recompiled: Vec::new(),
+        records: Default::default(),
+        loaded,
+    });
+}
+
+/// Makes the looks `due` as the loop does, and takes each answer.
+fn look_at(home: &UzeHome, model: &mut WorkspaceModel, due: Vec<PathBuf>, now: Instant) {
+    let (sender, looks) = std::sync::mpsc::channel();
+    super::spawn_extension_places(home, due, sender);
+    for look in looks {
+        model.absorb_extension_place(look, now);
+    }
 }

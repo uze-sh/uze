@@ -116,6 +116,7 @@ impl Extension for Board {
             }
             Command::Activate => Outcome::Copy(format!("tab {}", self.tab)),
             Command::Back => Outcome::OpenPath {
+                label: Some("Open the plan".to_owned()),
                 project: PathBuf::from("/project"),
                 target: PathBuf::from("src/lib.rs"),
                 line: None,
@@ -480,23 +481,26 @@ fn a_view_that_asks_for_a_copy_or_a_path_gets_the_clipboard_or_the_code_surface(
     // there is none or where that is not known yet.
     model.tell_surface(Command::Back, space);
     assert_eq!(model.open_slot, Some(slot), "not known yet: nothing opens");
-    let place = |no_checkout: Option<&str>| super::ExtensionPlaceRead {
-        directory: PathBuf::from("/project"),
-        place: Some(uze_application::ExtensionPlace {
-            root: PathBuf::from("/project"),
-            no_checkout: no_checkout.map(str::to_owned),
-        }),
-    };
-    let now = std::time::Instant::now();
-    model.absorb_extension_place(place(Some("/project is not inside a Git checkout")), now);
+    let project = PathBuf::from("/project");
+    let nowhere = uze_application::NotACheckout::OutsideGit(project.clone());
+    place_found(&mut model, &project, &project, Err(nowhere));
     model.tell_surface(Command::Back, space);
     assert_eq!(model.open_slot, Some(slot), "no checkout: nothing opens");
-    assert!(
-        format!("{:?}", model.toast_stack()).contains("not inside a Git checkout"),
-        "and it says why"
-    );
+    for width in [80, 120] {
+        let area = ratatui::layout::Rect::new(0, 0, width, 24);
+        let rows = frame_rows_at(&mut model, area);
+        for said in [
+            "Open the plan did not run",
+            "this folder is not a Git checkout",
+        ] {
+            assert!(
+                rows.iter().any(|row| row.contains(said)),
+                "{said}: {rows:#?}"
+            );
+        }
+    }
 
-    model.absorb_extension_place(place(None), now);
+    place_found(&mut model, &project, &project, Ok(()));
     model.tell_surface(Command::Back, space);
     assert_ne!(model.open_slot, Some(slot), "the view gave way");
     let code = code_view(&model).expect("the code surface opened");

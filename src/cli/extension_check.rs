@@ -131,17 +131,20 @@ pub(crate) fn rehearse_scripts(
                     extension.warnings.push(failed(reason));
                     false
                 }
-                // Nor is the check running where there is no checkout.
+                // Nor is where the check runs, for a program: it never ran,
+                // and its recorded answers stand in as they do above.
                 Answer::NotHere { reason } if program => {
                     extension
                         .warnings
-                        .push(failed(format!("needs a checkout: {reason}")));
+                        .push(failed(uze_application::needs_a_checkout(&reason)));
                     false
                 }
+                // A script was asked to be run here, and nothing stands in
+                // for its answer: passing would be a check that ran nothing.
                 Answer::NotHere { reason } => {
                     extension
                         .errors
-                        .push(failed(format!("needs a checkout: {reason}")));
+                        .push(failed(uze_application::needs_a_checkout(&reason)));
                     false
                 }
                 Answer::Withheld { reason } => {

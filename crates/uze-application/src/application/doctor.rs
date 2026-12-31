@@ -371,10 +371,13 @@ impl Health<'_> {
             commands_awaiting_approval: workspace.commands_awaiting_approval(&report.root),
             extensions: {
                 let extensions = self.0.extensions();
-                let place = extensions.place_here(project_root);
-                let place =
-                    place.map_or_else(|| crate::project_root_of(&report.root), |at| at.root);
-                extensions.reports(Some(&place))
+                let here = extensions.place_here(project_root).unwrap_or_else(|| {
+                    super::ExtensionPlace::without_checkout(
+                        crate::project_root_of(&report.root),
+                        super::NotACheckout::Gone(project_root.to_path_buf()),
+                    )
+                });
+                extensions.reports(Some(&here))
             },
             report,
         })

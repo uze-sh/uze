@@ -150,6 +150,12 @@ pub(super) trait Hosted: Extension {
         false
     }
 
+    /// The directories its surfaces are about now, whose place the host
+    /// keeps known while they are.
+    fn directories(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
     /// The declared engine it is, for the inspector's account of it and
     /// its author's tools. None by default: a built-in is not inspected.
     fn declared(&self) -> Option<&DeclaredExtension> {
@@ -191,6 +197,12 @@ impl Hosted for DeclaredExtension {
 
     fn press(&mut self, surface: &str, action: &str) -> Outcome {
         DeclaredExtension::press(self, surface, action)
+    }
+
+    fn directories(&self) -> Vec<PathBuf> {
+        DeclaredExtension::directories(self)
+            .map(Path::to_path_buf)
+            .collect()
     }
 
     fn may_notify(&self) -> bool {
@@ -1239,10 +1251,11 @@ impl WorkspaceModel {
                 self.open_notice = Some(span);
             }
             Outcome::OpenPath {
+                label,
                 project,
                 target,
                 line,
-            } => self.open_path_for(self.open_slot, &project, &target, line),
+            } => self.open_path_for(self.open_slot, label, &project, &target, line),
             Outcome::Copy(text) => self.copy_answered_by(text, self.open_slot),
             Outcome::Toast(text) => {
                 if let Some(owner) = self.slot_in_pane().map(|slot| slot.owner.clone()) {
@@ -1286,10 +1299,11 @@ impl WorkspaceModel {
                 }
             }
             Outcome::OpenPath {
+                label,
                 project,
                 target,
                 line,
-            } => self.open_path_for(Some(id), &project, &target, line),
+            } => self.open_path_for(Some(id), label, &project, &target, line),
             Outcome::Copy(text) => self.copy_answered_by(text, Some(id)),
             Outcome::Toast(text) => {
                 if let Some(owner) = self

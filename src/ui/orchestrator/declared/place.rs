@@ -5,25 +5,40 @@
 //! asks Git whether there is a checkout.
 
 use super::*;
-use crate::ui::orchestrator::reads::ExtensionPlaceRead;
-use uze_application::ExtensionPlace;
+use crate::ui::orchestrator::reads::{ExtensionPlaceRead, PlaceFound};
+use uze_application::{ExtensionPlace, NotACheckout};
 
-/// How long a folder with no checkout is taken to have none before it is
-/// looked at again: one becomes a repository while an agent works in it.
+/// How long a place stands before it is looked at again: a folder becomes a
+/// repository or stops being one, and an `agents.yaml` appears or goes,
+/// while an agent works there.
 pub(in crate::ui::orchestrator) const RELOOK: Duration = Duration::from_secs(10);
 
 /// What is known of each directory, by how the session spells it.
 #[derive(Debug, Default)]
 pub(in crate::ui::orchestrator) struct Places {
-    known: BTreeMap<PathBuf, (ExtensionPlace, Instant)>,
+    known: BTreeMap<PathBuf, Looked>,
     /// Asked and not yet answered.
     out: BTreeSet<PathBuf>,
 }
 
+/// One look at a directory: its place, `None` where no look has found one
+/// yet, and when the last answered.
+#[derive(Debug)]
+struct Looked {
+    place: Option<ExtensionPlace>,
+    at: Instant,
+}
+
+impl Places {
+    fn of(&self, directory: &Path) -> Option<&ExtensionPlace> {
+        self.known.get(directory)?.place.as_ref()
+    }
+}
+
 impl WorkspaceModel {
-    /// The directories whose place is to be found now: where an agent
-    /// stands and what is in front, not known yet or due another look.
-    /// None while no plugin declares an extension.
+    /// The directories whose place is to be found now: each one wanted that
+    /// is not known yet or is due another look. None while no plugin
+    /// declares an extension.
     pub(in crate::ui::orchestrator) fn directories_to_place(
         &mut self,
         now: Instant,
@@ -31,12 +46,7 @@ impl WorkspaceModel {
         if self.remembered.declared.extensions.is_empty() {
             return Vec::new();
         }
-        let wanted: BTreeSet<PathBuf> = self
-            .projects
-            .keys()
-            .cloned()
-            .chain(self.focused_cwd().map(|cwd| named_checkout(&cwd)))
-            .collect();
+        let wanted = self.directories_wanted();
         let places = &mut self.remembered.declared.agent_places;
         places
             .known
@@ -44,35 +54,83 @@ impl WorkspaceModel {
         let due: Vec<PathBuf> = wanted
             .into_iter()
             .filter(|directory| !places.out.contains(directory))
-            .filter(|directory| match places.known.get(directory) {
-                None => true,
-                Some((place, at)) => {
-                    place.no_checkout.is_some() && now.saturating_duration_since(*at) >= RELOOK
-                }
+            .filter(|directory| {
+                places
+                    .known
+                    .get(directory)
+                    .is_none_or(|looked| now.saturating_duration_since(looked.at) >= RELOOK)
             })
             .collect();
         places.out.extend(due.iter().cloned());
         due
     }
 
+    /// Where an agent stands, what is in front, and what an open surface or
+    /// one put away is still about after its agent moved on.
+    fn directories_wanted(&self) -> BTreeSet<PathBuf> {
+        let declared = &self.remembered.declared;
+        self.projects
+            .keys()
+            .cloned()
+            .chain(self.focused_cwd())
+            .chain(
+                declared
+                    .standing
+                    .values()
+                    .map(|standing| standing.root.clone()),
+            )
+            .chain(
+                declared
+                    .engines
+                    .values()
+                    .flat_map(|engine| engine.directories()),
+            )
+            .map(|directory| named_checkout(&directory))
+            .collect()
+    }
+
+    /// Takes one look. A place that is not what it was has every extension
+    /// about that directory ask again: what it shows was answered from the
+    /// other place's store.
     pub(in crate::ui::orchestrator) fn absorb_extension_place(
         &mut self,
         read: ExtensionPlaceRead,
         now: Instant,
     ) {
+        let ExtensionPlaceRead { directory, found } = read;
         let places = &mut self.remembered.declared.agent_places;
-        places.out.remove(&read.directory);
-        // A directory that is gone keeps the place its agent was in.
-        let place = read.place.unwrap_or_else(|| ExtensionPlace {
-            root: self
-                .projects
-                .get(&read.directory)
-                .cloned()
-                .unwrap_or_else(|| read.directory.clone()),
-            no_checkout: Some(format!("{} is not there", read.directory.display())),
-        });
-        let known = places.known.insert(read.directory, (place.clone(), now));
-        self.dirty |= known.is_none_or(|(before, _)| before != place);
+        places.out.remove(&directory);
+        let before = places.known.remove(&directory).and_then(|was| was.place);
+        let place = match found {
+            PlaceFound::At(place) => Some(place),
+            // A directory that is gone keeps the place its agent was in.
+            PlaceFound::Gone => Some(ExtensionPlace::without_checkout(
+                self.projects
+                    .get(&directory)
+                    .cloned()
+                    .unwrap_or_else(|| directory.clone()),
+                NotACheckout::Gone(directory.clone()),
+            )),
+            PlaceFound::Unread => before.clone(),
+        };
+        let moved = before != place;
+        self.dirty |= moved;
+        if moved && before.is_some() {
+            for engine in self.remembered.declared.engines.values_mut() {
+                if engine
+                    .directories()
+                    .iter()
+                    .any(|about| named_checkout(about) == directory)
+                {
+                    engine.reconsider();
+                }
+            }
+        }
+        self.remembered
+            .declared
+            .agent_places
+            .known
+            .insert(directory, Looked { place, at: now });
     }
 
     /// The place `directory` belongs to, for what is drawn: the project the
@@ -91,8 +149,8 @@ impl WorkspaceModel {
     /// is told or may do: nothing while it is still being found, save for a
     /// project's own root, which is its place either way.
     pub(in crate::ui::orchestrator) fn found_place(&self, directory: &Path) -> Option<&Path> {
-        match self.remembered.declared.agent_places.known.get(directory) {
-            Some((place, _)) => Some(&place.root),
+        match self.remembered.declared.agent_places.of(directory) {
+            Some(place) => Some(&place.root),
             None => self
                 .projects
                 .get(directory)
@@ -108,34 +166,47 @@ impl WorkspaceModel {
         self.place_of_directory(&directory)
     }
 
-    /// Opens `target` for what the extension in slot `from` answered. A
-    /// plugin's opens a file of a checkout it may read and nothing where
-    /// there is none, as its scripts read none there.
+    /// Opens `target` for what the extension in slot `from` answered, the
+    /// action called `label` having asked. A plugin's opens a file of the
+    /// checkout it may use there and nothing where it has none, as its
+    /// scripts read none there.
     pub(in crate::ui::orchestrator) fn open_path_for(
         &mut self,
         from: Option<SlotId>,
+        label: Option<String>,
         project: &Path,
         target: &Path,
         line: Option<u32>,
     ) {
-        let declared = from
+        let refused = from
             .and_then(|id| self.remembered.declared.slot(id))
-            .is_some_and(|slot| slot.owner.declared().is_some());
-        if declared && let Some(reason) = self.no_checkout_at(project) {
-            let detail = self.attributed(from, format!("needs a checkout: {reason}"));
-            self.say_failed("not opened", detail);
+            .and_then(|slot| self.no_checkout_for(&slot.owner, project));
+        if let Some(refused) = refused {
+            let what = label.unwrap_or_else(|| "Opening the file".to_owned());
+            self.say_failed(
+                &format!("{what} did not run"),
+                refused.in_short().to_owned(),
+            );
             return;
         }
         open_code_at(self, project, target, line);
     }
 
-    /// Why `directory` is no checkout an extension may read, when it is not
-    /// known to be one.
-    fn no_checkout_at(&self, directory: &Path) -> Option<String> {
+    /// Why the extension `owner` has no checkout at `directory`, when it is
+    /// not known to have one. A bundled extension is the workspace's own
+    /// and is never refused.
+    pub(in crate::ui::orchestrator) fn no_checkout_for(
+        &self,
+        owner: &Owner,
+        directory: &Path,
+    ) -> Option<NotACheckout> {
+        owner.declared()?;
         let directory = named_checkout(directory);
-        match self.remembered.declared.agent_places.known.get(&directory) {
-            Some((place, _)) => place.no_checkout.clone(),
-            None => Some(format!("{} is still being looked at", directory.display())),
+        match self.remembered.declared.agent_places.of(&directory) {
+            Some(place) => place
+                .checkout_for(|project| self.enabled_in(owner, project))
+                .err(),
+            None => Some(NotACheckout::NotLookedAtYet(directory)),
         }
     }
 }

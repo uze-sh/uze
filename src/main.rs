@@ -677,10 +677,10 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             harness,
             format,
         } => {
-            let place = app.extensions().place_here(&cwd()?).map(|here| here.root);
+            let place = app.extensions().place_here(&cwd()?);
             let report = app
                 .plugins()
-                .inspect_in(&plugin, harness.as_deref(), place.as_deref())?;
+                .inspect_in(&plugin, harness.as_deref(), place.as_ref())?;
             emit(format, &report, |report| render_inspection(report, verbose));
         }
         Command::Status {

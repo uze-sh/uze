@@ -369,7 +369,9 @@ fn render_extension_drawer(
         if let Some(status) = enabled
             .then(|| {
                 standing.and_then(|standing| {
-                    standing_status(standing, model.extension_project.is_some())
+                    let over_an_agent =
+                        model.agent_at.is_some() || model.extension_project.is_some();
+                    standing_status(standing, over_an_agent)
                 })
             })
             .flatten()
@@ -720,7 +722,8 @@ fn standing_lines(
 
     if !standing.needs_checkout.is_empty() {
         grid.gap();
-        grid.lines.push(super::section_label("needs a checkout"));
+        grid.lines
+            .push(super::section_label(uze_application::NEEDS_A_CHECKOUT));
         grid.prose(&standing.needs_checkout.join(", "), Token::TextCode);
         // Nothing to answer for: the rest of it runs, and this part is
         // back wherever there is a checkout.
@@ -775,11 +778,6 @@ fn standing_status(
     over_an_agent: bool,
 ) -> Option<DrawerStatus<'static>> {
     let warning = theme::color(Token::StateWarning);
-    let absent = if standing.checkout_refused.is_some() {
-        "What needs a checkout is absent here"
-    } else {
-        ""
-    };
     Some(match standing.condition {
         Condition::NeedsConsent | Condition::NeedsEnabling | Condition::Held if !over_an_agent => {
             DrawerStatus {
@@ -806,12 +804,12 @@ fn standing_status(
         Condition::Enabled if standing.enabled_everywhere => DrawerStatus {
             color: theme::color(Token::StateSuccess),
             headline: "Enabled everywhere",
-            subtitle: absent,
+            subtitle: "",
         },
         Condition::Enabled => DrawerStatus {
             color: theme::color(Token::StateSuccess),
             headline: "Enabled here",
-            subtitle: absent,
+            subtitle: "",
         },
         Condition::Consented | Condition::FixturesOnly | Condition::Broken => return None,
     })

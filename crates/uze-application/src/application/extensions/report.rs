@@ -11,7 +11,7 @@ use serde::Serialize;
 use uze_contract::{Clean, Identity};
 use uze_workspace::extensions::consent;
 
-use super::{ExtensionCheckout, ExtensionState, NotACheckout, ProgramPin, consent_key};
+use super::{ExtensionPlace, ExtensionState, ProgramPin, consent_key};
 use crate::application::services::Extensions;
 
 /// Where an extension stands, as one word a report prints.
@@ -344,8 +344,8 @@ pub fn grant_meaning(grant: &str) -> &'static str {
         Some(uze_contract::Grant::ReadCheckout) => "reads the checkout's files",
         Some(uze_contract::Grant::Clipboard) => "copies what you choose",
         Some(uze_contract::Grant::OpenPath) => "opens a checkout's file in its program",
-        Some(uze_contract::Grant::Store) => "keeps state for this place",
-        Some(uze_contract::Grant::StoreGlobal) => "keeps state shared everywhere",
+        Some(uze_contract::Grant::Store) => "keeps state for this project or folder",
+        Some(uze_contract::Grant::StoreGlobal) => "keeps state for this machine",
         Some(uze_contract::Grant::Exec(_)) => "runs this program on your machine",
         Some(uze_contract::Grant::Net(_)) => "HTTPS to this host, and no other",
         Some(uze_contract::Grant::Resident) => "stays running while open, reads your keys",
@@ -381,21 +381,12 @@ fn utc_day(seconds: u64) -> String {
 
 impl Extensions<'_> {
     /// Every declared extension the installed plugins carry, reported for
-    /// the project rooted at `project`, or for the machine with `None`.
-    /// Applies an update that wants no new grant as it finds one, as
-    /// [`Self::standings`] does.
+    /// where an agent stands (`here`, from [`Self::place_here`]), or for the
+    /// machine with `None`. Applies an update that wants no new grant as it
+    /// finds one, as [`Self::standings`] does.
     #[tracing::instrument(name = "extensions.reports", skip_all)]
-    pub fn reports(&self, project: Option<&Path>) -> Vec<ExtensionReport> {
-        self.reports_over(project, |path| self.checkout(path))
-    }
-
-    /// [`Self::reports`], with the checkout resolved by `checkout`.
-    pub(crate) fn reports_over(
-        &self,
-        project: Option<&Path>,
-        checkout: impl FnOnce(&Path) -> Result<ExtensionCheckout, NotACheckout>,
-    ) -> Vec<ExtensionReport> {
-        let checkout = project.map(checkout);
+    pub fn reports(&self, here: Option<&ExtensionPlace>) -> Vec<ExtensionReport> {
+        let project = here.map(|here| here.root.as_path());
         self.installed()
             .into_iter()
             .map(|installed| {
@@ -506,48 +497,31 @@ impl Extensions<'_> {
                     report.updated_at = recorded.updated_at;
                 }
                 report.needs_checkout = needs_checkout(manifest);
-                if let (Some(place), Some(checkout), false) =
-                    (project, &checkout, report.needs_checkout.is_empty())
-                {
-                    report.checkout_refused = match checkout.clone() {
-                        // Only once it runs here is what lies around a
-                        // nested project the question.
-                        Ok(checkout) if report.condition == ExtensionCondition::Enabled => {
-                            super::runner::read_from(self, &load, place, checkout).err()
-                        }
-                        Ok(_) => None,
-                        Err(refused) => Some(refused),
-                    }
-                    .map(|refused| refused.reason().to_owned());
+                if let Some(here) = here.filter(|_| !report.needs_checkout.is_empty()) {
+                    report.checkout_refused = here
+                        .checkout_for(|owner| self.runs_in(&load, owner))
+                        .err()
+                        .map(|refused| refused.reason());
                 }
                 report
             })
             .collect()
     }
 
-    /// What the workspace offers to enable where the project rooted at
-    /// `project` opens: each extension of a plugin the project declares
+    /// What the workspace offers to enable where a project opens, `here`
+    /// being where an agent stands in it: each extension of a plugin the project declares
     /// that runs code and is not enabled there, unless the operator put
     /// the offer away there before.
     #[tracing::instrument(name = "extensions.offers", skip_all)]
-    pub fn offers(&self, project: &Path) -> Vec<ExtensionReport> {
-        self.offers_over(project, |path| self.checkout(path))
-    }
-
-    /// [`Self::offers`], with the checkout resolved by `checkout`.
-    pub(crate) fn offers_over(
-        &self,
-        project: &Path,
-        checkout: impl FnOnce(&Path) -> Result<ExtensionCheckout, NotACheckout>,
-    ) -> Vec<ExtensionReport> {
-        let Ok(Some(manifest)) = uze_core::manifest::load(project) else {
+    pub fn offers(&self, here: &ExtensionPlace) -> Vec<ExtensionReport> {
+        let Ok(Some(manifest)) = uze_core::manifest::load(&here.root) else {
             return Vec::new();
         };
         let declared: BTreeSet<(String, String)> = manifest
             .declared_plugins()
             .map(|(plugin, marketplace)| (plugin.to_owned(), marketplace.to_owned()))
             .collect();
-        self.reports_over(Some(project), checkout)
+        self.reports(Some(here))
             .into_iter()
             .filter(|report| {
                 declared.contains(&(report.plugin.clone(), report.marketplace.clone()))
@@ -572,14 +546,14 @@ mod tests {
 
     use super::*;
     use crate::Asker;
-    use crate::application::extensions::checkout::extension_checkout;
-    use crate::application::extensions::runner::tests::World;
+    use crate::application::extensions::runner::World;
 
-    fn report_of(world: &World, project: Option<&Path>) -> ExtensionReport {
+    fn report_of(world: &World, directory: Option<&Path>) -> ExtensionReport {
+        let here = directory.map(|directory| world.stands(directory));
         world
             .app
             .extensions()
-            .reports_over(project, |path| extension_checkout(path, &world.around))
+            .reports(here.as_ref())
             .into_iter()
             .find(|report| report.id == "gsd-band")
             .unwrap()
@@ -589,9 +563,7 @@ mod tests {
         world
             .app
             .extensions()
-            .offers_over(&world.checkout, |path| {
-                extension_checkout(path, &world.around)
-            })
+            .offers(&world.stands(&world.checkout))
             .iter()
             .map(ExtensionReport::attribution)
             .collect()
@@ -693,21 +665,46 @@ mod tests {
     fn a_home_directory_is_no_checkout_and_the_report_says_so() {
         let world = World::new("report-home");
         world.enabled();
-        let mut around = world.around.clone();
-        around.home = Some(world.checkout.clone());
-        let report = world
-            .app
-            .extensions()
-            .reports_over(Some(&world.checkout), |path| {
-                extension_checkout(path, &around)
-            })
-            .into_iter()
-            .find(|report| report.id == "gsd-band")
-            .unwrap();
+        let mut world = world;
+        world.around.home = Some(world.checkout.clone());
+        let report = report_of(&world, Some(&world.checkout));
         assert_eq!(
             report.checkout_refused.as_deref(),
             Some("your home directory is not a checkout")
         );
+    }
+
+    /// The report judges the directory an agent stands in, as the runner
+    /// does, never the root of the place it belongs to: under an
+    /// `agents.yaml` in the home directory, a repository is still read.
+    #[test]
+    fn the_report_says_of_a_directory_what_the_runner_does_there() {
+        let world = World::new("report-as-runner");
+        let home = world.folder("");
+        fs::write(home.join("agents.yaml"), "plugins: {}\n").unwrap();
+        let api = world.folder("src/api");
+        fs::create_dir_all(api.join(".planning")).unwrap();
+        fs::write(api.join(".planning/STATE.md"), "one").unwrap();
+        uze_testkit::git::isolated_git_in(&api, &["init", "-q"]);
+        let (docs, nested) = (world.folder("docs"), world.nested());
+        world.enabled_in(&home);
+        world.enabled_in(&nested);
+
+        let runner = crate::ExtensionRunner::new();
+        for directory in [&api, &docs, &nested] {
+            let refused = match world.ask(&runner, &world.state_from(directory)) {
+                uze_contract::Answer::Answered { .. } => None,
+                uze_contract::Answer::NotHere { reason } => Some(reason),
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(refused.is_none(), directory == &api, "{refused:?}");
+            assert_eq!(
+                report_of(&world, Some(directory)).checkout_refused,
+                refused,
+                "{}",
+                directory.display()
+            );
+        }
     }
 
     /// The sentence is said only of an extension with a part that needs a
@@ -971,19 +968,20 @@ mod tests {
         let world = World::new("report-place-here");
         let extensions = world.app.extensions();
         let here = |path: &Path| {
-            extensions.place_here_over(path, |path| extension_checkout(path, &world.around))
+            extensions.place_here_over(path, |path| {
+                crate::application::extensions::checkout::extension_checkout(path, &world.around)
+            })
         };
         let inside = here(&world.checkout.join(".planning")).unwrap();
         assert_eq!(inside.root, world.checkout);
-        assert_eq!(inside.no_checkout, None);
+        assert_eq!(inside.checkout_for(|_| false).unwrap().root, world.checkout);
         let folder = world.scratch.join("folder");
         fs::create_dir_all(&folder).unwrap();
         let outside = here(&folder).unwrap();
         assert_eq!(outside.root, folder);
-        assert!(
-            outside
-                .no_checkout
-                .is_some_and(|why| why.contains("not inside a Git checkout"))
+        assert_eq!(
+            outside.checkout_for(|_| true),
+            Err(crate::NotACheckout::OutsideGit(folder.clone()))
         );
         assert_eq!(here(&folder.join("absent")), None);
     }
@@ -997,7 +995,7 @@ mod tests {
         let offered: Vec<String> = world
             .app
             .extensions()
-            .offers(&world.checkout)
+            .offers(&world.app.extensions().place_here(&world.checkout).unwrap())
             .iter()
             .map(ExtensionReport::attribution)
             .collect();

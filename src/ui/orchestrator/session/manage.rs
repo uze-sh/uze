@@ -58,14 +58,7 @@ impl Attach<'_> {
                 .model
                 .directory_to_offer()
                 .unwrap_or_else(home_directory),
-            // Its place once found, so two agents of one project are one
-            // opening; until then its own directory, never a guess.
-            agent_at: self.model.agent_directory_to_offer().map(|directory| {
-                self.model
-                    .found_place(directory)
-                    .unwrap_or(directory)
-                    .to_path_buf()
-            }),
+            agent_at: self.model.agent_directory_to_offer().map(Path::to_path_buf),
         };
         self.model.manage = Some(self.manage_memory.open(
             self.home,

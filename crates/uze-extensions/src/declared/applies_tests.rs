@@ -1,13 +1,13 @@
 //! `applies-when`: a surface that is for some checkouts only is neither
 //! offered nor drawn elsewhere, and a source that is not is never asked.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use uze_contract::NodeName;
+use uze_contract::{Identity, NodeName};
 
 use super::source_tests::{Answering, answered, checkout};
 use super::tests::{SECTION, SOURCE, VIEW, compiled_view, extension, n};
@@ -19,6 +19,8 @@ struct Marked {
     answering: Answering,
     paths: RefCell<BTreeSet<PathBuf>>,
     listed: RefCell<Vec<PathBuf>>,
+    /// Whether the directories it is asked about are checkouts.
+    checkouts: Cell<bool>,
 }
 
 impl Marked {
@@ -27,6 +29,7 @@ impl Marked {
             answering: Answering::with(answered(json!({ "count": 1 }))),
             paths: RefCell::new(paths.iter().map(PathBuf::from).collect()),
             listed: RefCell::new(Vec::new()),
+            checkouts: Cell::new(true),
         }
     }
 }
@@ -68,6 +71,9 @@ impl crate::Host for Marked {
     }
     fn answer(&self, question: Question) -> Answer {
         self.answering.answer(question)
+    }
+    fn has_checkout(&self, _asking: &Identity, _directory: &Path) -> bool {
+        self.checkouts.get()
     }
 }
 
@@ -201,6 +207,7 @@ fn the_host_answers_a_path_that_climbs_out_with_nothing() {
     let host = Marked::with(&["/work/secret"]);
     assert!(!crate::Host::checkout_has(
         &host,
+        &extension(compiled_view(Vec::new(), Vec::new(), Vec::new())).identity,
         Path::new("/work/a"),
         Path::new("../secret")
     ));
@@ -243,6 +250,7 @@ const NO_CHECKOUT: &str = "/work/notes is not inside a Git checkout";
 fn outside() -> Marked {
     let mut host = Marked::with(&[]);
     host.answering.answer = uze_contract::Answer::not_here(NO_CHECKOUT);
+    host.checkouts.set(false);
     host
 }
 
@@ -308,7 +316,7 @@ fn an_open_view_says_why_its_source_does_not_apply() {
     );
 }
 
-/// The folder becoming a repository is noticed, and asked about once.
+/// The folder having a checkout now is noticed, and asked about once.
 #[test]
 fn a_folder_that_becomes_a_repository_is_asked_again() {
     let mut engine = marked(None, None);
@@ -325,9 +333,7 @@ fn a_folder_that_becomes_a_repository_is_asked_again() {
     let host = outside();
     ask(&mut engine, &host);
     ask(&mut engine, &host);
-    host.paths
-        .borrow_mut()
-        .insert(PathBuf::from("/work/notes/.git"));
+    host.checkouts.set(true);
     pass(&mut engine, start + APPLIES_RECHECK);
     ask(&mut engine, &host);
     ask(&mut engine, &host);
@@ -336,6 +342,44 @@ fn a_folder_that_becomes_a_repository_is_asked_again() {
     ask(&mut engine, &host);
     ask(&mut engine, &host);
     assert_eq!(questions(&host).len(), 2, "once, however long it stands");
+}
+
+/// Where an `applies-when` is not for a checkout the extension may read,
+/// nothing is listed and the surface does not apply.
+#[test]
+fn a_path_outside_a_checkout_is_never_looked_for() {
+    let mut engine = marked(Some(".planning"), None);
+    engine.focus(Some(&checkout("/work/notes")));
+    let host = Marked::with(&["/work/notes/.planning"]);
+    host.checkouts.set(false);
+    ask(&mut engine, &host);
+    assert!(!engine.applies(SECTION));
+    assert!(host.listed.borrow().is_empty());
+}
+
+/// A band's rows were taken from the agent's pane: that its source does
+/// not apply blanks it, and it still applies.
+#[test]
+fn a_band_whose_source_does_not_apply_keeps_its_rows_and_draws_nothing() {
+    for slot in [
+        uze_contract::Slot::Band,
+        uze_contract::Slot::Status,
+        uze_contract::Slot::Drawer,
+    ] {
+        let mut engine = marked(None, None);
+        engine.compiled.manifest.surfaces[1].slot = slot;
+        engine.focus(Some(&checkout("/work/notes")));
+        ask(&mut engine, &outside());
+        assert!(
+            engine.view(SECTION, super::tests::SPACE).is_none(),
+            "{slot:?}"
+        );
+        assert_eq!(
+            engine.applies(SECTION),
+            slot == uze_contract::Slot::Band,
+            "{slot:?}"
+        );
+    }
 }
 
 /// What the operator allows it changing asks again, wherever it stands.

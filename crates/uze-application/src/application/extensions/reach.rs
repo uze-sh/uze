@@ -114,11 +114,16 @@ impl CheckoutReach {
         self.root.as_deref().ok()
     }
 
+    /// Why there is no checkout, where there is none.
+    pub(super) fn refusal(&self) -> Option<&super::NotACheckout> {
+        self.root.as_ref().err()
+    }
+
     /// The checkout's root, or the refusal of it.
     fn required_root(&self) -> Result<&Path, ReachError> {
         self.root
             .as_deref()
-            .map_err(|refused| ReachError::NeedsCheckout(refused.reason().to_owned()))
+            .map_err(|refused| ReachError::NeedsCheckout(refused.reason()))
     }
 
     /// Where `path` lands once its links are followed, refused when there
@@ -288,7 +293,7 @@ mod tests {
             &crate::application::extensions::checkout::Surroundings::default(),
         )
         .unwrap_err();
-        let why = refused.reason().to_owned();
+        let why = refused.reason();
         let reach = CheckoutReach::without_checkout(refused)
             .with_store(serde_json::json!({ "last": 3 }))
             .with_programs(Arc::new(|_: &str, _: &[String]| {

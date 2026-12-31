@@ -625,13 +625,12 @@ impl uze_extensions::Host for EngineHost {
         }
     }
 
-    /// Only where an extension may read: `applies-when` is a declared
-    /// extension's question, and no script's run stands between it and the
+    /// By the one question the runner asks, since `applies-when` is a
+    /// declared extension's and no run of it stands between it and the
     /// files it asks about.
-    fn checkout_has(&self, root: &Path, relative: &Path) -> bool {
+    fn has_checkout(&self, asking: &uze_contract::Identity, directory: &Path) -> bool {
         super::tui_application(self.home.clone())
-            .is_ok_and(|app| app.extensions().answers_about_files(root))
-            && WorkspaceHost.checkout_has(root, relative)
+            .is_ok_and(|app| app.extensions().answers_about_files(asking, directory))
     }
 
     /// Through the runner alone, which finds the file in the installed
@@ -907,11 +906,16 @@ mod tests {
 
         let mut environment = uze_testkit::env::scope();
         environment.home(&home);
-        assert!(host.checkout_has(&checkout, Path::new("marker")));
+        let asking = uze_contract::Identity {
+            marketplace: "studio".to_owned(),
+            plugin: "pulse".to_owned(),
+            id: "pulse".to_owned(),
+        };
+        assert!(host.checkout_has(&asking, &checkout, Path::new("marker")));
         for refused in [&home, &plain] {
             assert!(refused.join("marker").is_file());
             assert!(
-                !host.checkout_has(refused, Path::new("marker")),
+                !host.checkout_has(&asking, refused, Path::new("marker")),
                 "{}",
                 refused.display()
             );

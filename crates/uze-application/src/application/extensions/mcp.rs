@@ -275,6 +275,10 @@ impl crate::application::Collectable for DeliveredPackages {
     }
 }
 
+// The server it installs is a POSIX `sh` stand-in, which only a Unix runs.
+#[cfg(all(test, unix))]
+pub(super) use tests::tracker_installed;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -463,7 +467,7 @@ done
     /// into `home`.
     // The server is the POSIX `sh` stand-in above.
     #[cfg(unix)]
-    fn tracker_installed(root: &Path, home: &UzeHome) {
+    pub(crate) fn tracker_installed(root: &Path, home: &UzeHome) {
         let source = root.join("tracker");
         std::fs::create_dir_all(&source).unwrap();
         std::fs::write(source.join("plugin.json"), r#"{"name":"tracker"}"#).unwrap();

@@ -50,6 +50,9 @@ fn rendered(text: &str) -> Answer {
 }
 
 impl crate::Host for Session {
+    fn has_checkout(&self, _: &uze_contract::Identity, _: &Path) -> bool {
+        !matches!(self.start, Some(Answer::NotHere { .. }))
+    }
     fn git(&self, _: &Path, _: &[&str], _: &[i32]) -> Result<String, String> {
         Err("no git here".to_owned())
     }

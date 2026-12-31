@@ -265,11 +265,18 @@ pub(super) fn spawn_commands_awaiting(
     });
 }
 
-/// The place a directory an agent stands in belongs to, `None` for one
-/// that is gone.
+/// Where an extension stands for a directory, as one look found it.
 pub(super) struct ExtensionPlaceRead {
     pub(super) directory: PathBuf,
-    pub(super) place: Option<uze_application::ExtensionPlace>,
+    pub(super) found: PlaceFound,
+}
+
+pub(super) enum PlaceFound {
+    At(uze_application::ExtensionPlace),
+    /// The directory is not there.
+    Gone,
+    /// The look itself failed, which says nothing of the directory.
+    Unread,
 }
 
 /// Finds the place each of `directories` belongs to, by the rule the
@@ -284,12 +291,21 @@ pub(super) fn spawn_extension_places(
     }
     let home = home.clone();
     thread::spawn(move || {
-        let app = tui_application(home).ok();
+        let app = answered_or(|| tui_application(home).ok(), None);
         for directory in directories {
-            let place = app
-                .as_ref()
-                .and_then(|app| app.extensions().place_here(&directory));
-            let _ = sender.send(ExtensionPlaceRead { directory, place });
+            // Each is answered whatever happens: one asked and never
+            // answered is never asked again.
+            let found = answered_or(
+                || match &app {
+                    Some(app) => app
+                        .extensions()
+                        .place_here(&directory)
+                        .map_or(PlaceFound::Gone, PlaceFound::At),
+                    None => PlaceFound::Unread,
+                },
+                PlaceFound::Unread,
+            );
+            let _ = sender.send(ExtensionPlaceRead { directory, found });
         }
     });
 }
@@ -323,11 +339,11 @@ pub(super) fn spawn_extension_offers(
             let Some(here) = app.extensions().place_here(&directory) else {
                 continue;
             };
-            let project = here.root;
+            let project = here.root.clone();
             if !asked.insert(project.clone()) {
                 continue;
             }
-            let offers = app.extensions().offers(&project);
+            let offers = app.extensions().offers(&here);
             if !offers.is_empty() {
                 let _ = sender.send(ExtensionOffersRead { project, offers });
             }
@@ -759,36 +775,6 @@ pub(super) struct StampResolution {
     pub(super) extensions: super::declared::ExtensionWatchRead,
 }
 
-/// `watch` without the checkouts and paths of a directory no extension may
-/// read: what is not read never changes. The journals are the bridge's,
-/// and stand on its own grant.
-pub(super) fn answerable(
-    home: &UzeHome,
-    mut watch: super::declared::ExtensionWatch,
-) -> super::declared::ExtensionWatch {
-    let asked: BTreeSet<&PathBuf> = watch
-        .checkouts
-        .iter()
-        .chain(watch.paths.iter().map(|(root, _)| root))
-        .collect();
-    if asked.is_empty() {
-        return watch;
-    }
-    let answered: BTreeSet<PathBuf> = tui_application(home.clone())
-        .map(|app| {
-            let extensions = app.extensions();
-            asked
-                .into_iter()
-                .filter(|root| extensions.answers_about_files(root))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default();
-    watch.checkouts.retain(|root| answered.contains(root));
-    watch.paths.retain(|(root, _)| answered.contains(root));
-    watch
-}
-
 /// Reads the change stamp of every checkout on screen, and what the
 /// hosted extensions watch: the stamps of their checkouts and a bounded
 /// digest of each path they declared (`uze_application::paths_digest`).
@@ -805,10 +791,6 @@ pub(super) fn spawn_checkout_watch(
 ) {
     let home = home.clone();
     thread::spawn(move || {
-        let extensions = answered_or(
-            || answerable(&home, extensions),
-            super::declared::ExtensionWatch::default(),
-        );
         let paths = answered_or(
             || {
                 extensions

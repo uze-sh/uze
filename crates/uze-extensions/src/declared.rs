@@ -55,7 +55,7 @@ mod value;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use uze_contract::{Answer, Asking, Clean, CompiledExtension, CompiledView, Question, SurfaceDecl};
@@ -123,12 +123,13 @@ pub struct DeclaredExtension {
     /// A digest of each source's data, taken once when it arrives rather
     /// than on every frame that asks whether it changed.
     digests: BTreeMap<String, u64>,
-    /// The checkout each source's data was answered about, by source id;
-    /// none for data no checkout answered (a fixture, events, agents).
+    /// The directory each source's data was answered for, by source id;
+    /// none for data asked of no source there (a fixture, events, agents).
     answered_for: BTreeMap<String, PathBuf>,
-    /// The checkout in front, which a section and a drawer are about.
+    /// The directory of the agent in front, which a section and a drawer are
+    /// about.
     in_front: Option<PathBuf>,
-    /// The checkout each open view is about, by surface.
+    /// The directory each open view is about, by surface.
     opened: BTreeMap<String, PathBuf>,
     /// The latest question asked of each source, by source id.
     asked: BTreeMap<String, Asked>,
@@ -212,11 +213,11 @@ pub struct DeclaredExtension {
     authoring: authoring::Authoring,
 }
 
-/// A question asked of a source: about which checkout, with which input,
+/// A question asked of a source: for an agent in which directory, with which input,
 /// and its number, which the answer carries back.
 #[derive(Clone, Debug, PartialEq)]
 struct Asked {
-    checkout: PathBuf,
+    directory: PathBuf,
     input: serde_json::Value,
     number: u64,
     /// When it was asked, on the host's clock: what `every` counts from.
@@ -425,9 +426,18 @@ impl DeclaredExtension {
         self.withheld.get(source).map(String::as_str)
     }
 
-    /// Each source a surface shows now, with the checkout it is about:
-    /// an open view's first, then the sections' and drawers' on the
-    /// checkout in front. A source shown on two checkouts at once is asked
+    /// Every directory a surface of it is about now: what each open one was
+    /// opened on, and the one in front.
+    pub fn directories(&self) -> impl Iterator<Item = &Path> {
+        self.opened
+            .values()
+            .chain(self.in_front.as_ref())
+            .map(PathBuf::as_path)
+    }
+
+    /// Each source a surface shows now, with the directory it is about: an
+    /// open view's first, then the sections' and drawers' for the agent in
+    /// front. A source shown for two directories at once is asked
     /// about the first, so the two never take turns asking.
     fn shown_sources(&self) -> Vec<(String, PathBuf, String)> {
         let surfaces = &self.compiled.manifest.surfaces;
@@ -439,9 +449,9 @@ impl DeclaredExtension {
             .filter(|surface| surface.slot != uze_contract::Slot::View)
             .filter_map(|surface| Some((surface, self.in_front.clone()?)));
         let mut shown: Vec<(String, PathBuf, String)> = Vec::new();
-        for (surface, checkout) in opened.chain(in_front) {
+        for (surface, directory) in opened.chain(in_front) {
             if !shown.iter().any(|(source, ..)| *source == surface.source) {
-                shown.push((surface.source.clone(), checkout, surface.id.clone()));
+                shown.push((surface.source.clone(), directory, surface.id.clone()));
             }
         }
         shown
@@ -490,7 +500,9 @@ impl DeclaredExtension {
             .map(|view| bind::effective_ui(view, self.ui.get(surface)))
             .unwrap_or_default();
         let context = serde_json::json!({
-            "checkout": self.checkout_text(surface),
+            "checkout": self
+                .directory_of(surface)
+                .map(|directory| directory.display().to_string()),
             "slot": self
                 .compiled
                 .manifest
@@ -516,13 +528,6 @@ impl DeclaredExtension {
         value::scalar_text(&self.bind_template(surface, template, scope))
     }
 
-    fn checkout_text(&self, surface: &str) -> Option<String> {
-        self.opened
-            .get(surface)
-            .or(self.in_front.as_ref())
-            .map(|root| root.display().to_string())
-    }
-
     /// The item of the row selected in `surface`'s first list, at its
     /// last build; `null` when nothing is selected.
     fn selected_item(&self, surface: &str) -> serde_json::Value {
@@ -543,9 +548,9 @@ impl DeclaredExtension {
     /// choice) may have put another item under it, since it was last taken;
     /// never because an answer redrew the row under it: a source reading the
     /// selection of its own list would otherwise ask again on each of its
-    /// answers. Rows still answered about another checkout give none.
+    /// answers. Rows still answered for another directory give none.
     fn capture_selection(&mut self, surface: &str) {
-        if self.rows_of_another_checkout(surface) {
+        if self.rows_of_another_directory(surface) {
             self.chosen.remove(surface);
             return;
         }
@@ -608,12 +613,12 @@ impl DeclaredExtension {
         }
     }
 
-    /// The job asking `source` about `checkout`, numbered so its answer is
+    /// The job asking `source` for `directory`, numbered so its answer is
     /// taken only while it is the latest.
     fn ask(
         &mut self,
         source: String,
-        checkout: PathBuf,
+        directory: PathBuf,
         input: serde_json::Value,
         asking: Asking,
         by_answer: bool,
@@ -623,7 +628,7 @@ impl DeclaredExtension {
         self.asked.insert(
             source.clone(),
             Asked {
-                checkout: checkout.clone(),
+                directory: directory.clone(),
                 input: input.clone(),
                 number,
                 at: self.now,
@@ -645,7 +650,7 @@ impl DeclaredExtension {
             declaration: source.clone(),
             asking,
             input,
-            directory: Some(checkout),
+            directory: Some(directory),
         };
         let stopped = source.clone();
         Job {
@@ -691,8 +696,8 @@ impl DeclaredExtension {
         matches!((every, asked), (Some(every), Some(at)) if now.saturating_duration_since(at) >= every)
     }
 
-    /// Gathers each shown source that `happened` is a reason for, on the
-    /// checkout it is shown on.
+    /// Gathers each shown source that `happened` is a reason for, where it
+    /// is shown.
     fn gather(&mut self, happened: &CheckoutEvent, now: Instant) {
         self.gather_value(happened, events::event_value(happened), now);
     }
@@ -701,11 +706,11 @@ impl DeclaredExtension {
     fn gather_value(&mut self, happened: &CheckoutEvent, event: serde_json::Value, now: Instant) {
         self.log.push_front(event.clone());
         self.log.truncate(usize::from(uze_contract::EVENTS_MAX));
-        for (source, checkout, _) in self.shown_sources() {
+        for (source, directory, _) in self.shown_sources() {
             let Some(declared) = self.compiled.manifest.source(&source) else {
                 continue;
             };
-            let reason = checkout == happened.checkout
+            let reason = directory == happened.checkout
                 && declared
                     .refresh_on
                     .iter()
@@ -1465,8 +1470,14 @@ impl Extension for DeclaredExtension {
         self.stop_editing(surface);
     }
 
+    /// A band applies wherever the path it names is: its rows were taken
+    /// from the agent's pane, and nothing its source answers gives them
+    /// back.
     fn applies(&self, surface: &str) -> bool {
-        self.surface_applies(surface)
+        match self.compiled.manifest.surface(surface) {
+            Some(decl) if decl.slot == uze_contract::Slot::Band => self.path_there(surface),
+            _ => self.surface_applies(surface),
+        }
     }
 
     fn raw_input(&mut self, surface: &str, input: crate::contract::RawInput) {
@@ -1479,12 +1490,12 @@ impl Extension for DeclaredExtension {
         let watched = self
             .shown_sources()
             .into_iter()
-            .flat_map(|(source, checkout, _)| {
+            .flat_map(|(source, directory, _)| {
                 let declared = self.compiled.manifest.source(&source);
                 declared
                     .into_iter()
                     .flat_map(|declared| declared.refresh_on.iter().cloned())
-                    .map(move |event| (checkout.clone(), event))
+                    .map(move |event| (directory.clone(), event))
                     .collect::<Vec<_>>()
             });
         events::merged(watched)
@@ -1539,14 +1550,14 @@ impl Extension for DeclaredExtension {
     }
 
     /// The actions' scripts pressed since, then a question for each source
-    /// a surface shows whose latest question was about another checkout or
+    /// a surface shows whose latest question was for another directory or
     /// input, that a refresh asked again, or that was never asked.
     fn jobs(&mut self) -> Vec<Job> {
         let mut jobs = self.action_jobs();
         jobs.extend(self.resident_jobs());
         jobs.extend(self.marker_jobs());
-        for (source, checkout, surface) in self.shown_sources() {
-            if !self.source_applies(&source, &checkout) {
+        for (source, directory, surface) in self.shown_sources() {
+            if !self.source_applies(&source, &directory) {
                 continue;
             }
             let local = self
@@ -1569,10 +1580,10 @@ impl Extension for DeclaredExtension {
             let current = self
                 .asked
                 .get(&source)
-                .is_some_and(|asked| asked.checkout == checkout && asked.input == input);
+                .is_some_and(|asked| asked.directory == directory && asked.input == input);
             if current
                 || (!self.stale.contains(&source)
-                    && self.not_here.stands(&source, &checkout, &input, self.now))
+                    && self.not_here.stands(&source, &directory, &input, self.now))
             {
                 continue;
             }
@@ -1580,7 +1591,7 @@ impl Extension for DeclaredExtension {
                 Some(_) => (Asking::Refresh, self.refreshed_by_answer.remove(&source)),
                 None => (Asking::Source, false),
             };
-            jobs.push(self.ask(source, checkout, input, asking, by_answer));
+            jobs.push(self.ask(source, directory, input, asking, by_answer));
         }
         let wanted = self.pictures_in_view();
         jobs.extend(self.media.next(
@@ -1627,7 +1638,7 @@ impl Extension for DeclaredExtension {
             return Outcome::Stay;
         }
         let by_answer = asked.by_answer;
-        let about = asked.checkout.clone();
+        let about = asked.directory.clone();
         let source = answered.source;
         let input = asked.input.clone();
         self.answered.insert(source.clone(), answered.number);

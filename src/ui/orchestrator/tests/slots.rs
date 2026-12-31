@@ -8,14 +8,14 @@ use super::{
 };
 use crossterm::event::{MouseButton, MouseEventKind};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use uze_application::{CompiledExtension, ExtensionIdentity, InstalledExtension};
-use uze_extensions::ExtensionHit;
 use uze_extensions::contract::{Extension, Outcome, SurfaceInfo};
 use uze_extensions::view::{
     Command, Content, Layout, Node, NodeAct, NodeKind, Role, ScrollDirection, ScrollTarget,
     Section, Size, Span, View, ViewHit,
 };
+use uze_extensions::{Answer, ExtensionHit, Question};
 
 /// An engine that draws, on every surface, the text its source last
 /// answered, and on its overlay a button that copies a note.
@@ -375,6 +375,99 @@ fn a_band_takes_its_rows_before_the_pane_is_sized_and_no_answer_resizes_it() {
     );
     let rows = frame_rows_at(&mut model, ROOMY);
     assert!(!rows.iter().any(|row| row.contains("phase 3")), "{rows:#?}");
+
+    // Nor does its source not applying here, nor being asked again.
+    let mut model = hosting_a_band_of_a_script();
+    let sized = layout(&model).pane;
+    assert_eq!(sized, waiting.pane);
+    let elsewhere = uze_extensions::contract::Checkout {
+        root: PathBuf::from("/notes"),
+        display: "/notes".to_owned(),
+        target: None,
+        agent: None,
+    };
+    for asked in ["first", "again"] {
+        let engine = model
+            .remembered
+            .declared
+            .engines
+            .get_mut(&super::Owner::Declared(identity("notes")))
+            .expect("hosted");
+        engine.reconsider();
+        engine.focus(Some(&elsewhere));
+        for job in engine.jobs() {
+            engine.absorb((job.run)(&Elsewhere));
+        }
+        let absent = engine
+            .declared()
+            .and_then(|engine| engine.not_here("notes"));
+        assert!(absent.is_some(), "{asked}: it does not apply");
+        assert_eq!(layout(&model).pane, sized, "{asked}");
+    }
+}
+
+/// `notes` as the real engine runs it: a two-row band over a script.
+fn hosting_a_band_of_a_script() -> WorkspaceModel {
+    let mut band = compiled("notes", vec![surface("strip", uze_contract::Slot::Band)]);
+    band.manifest.sources[0].kind = uze_contract::SourceKind::Script("strip.uze".to_owned());
+    band.views.insert(
+        "strip.kdl".to_owned(),
+        uze_contract::CompiledView {
+            file: "strip.kdl".to_owned(),
+            items: Vec::new(),
+            templates: BTreeMap::new(),
+            lookups: Vec::new(),
+        },
+    );
+    let mut model = hosting(vec![band.clone()]);
+    model.remembered.declared.engines.insert(
+        super::Owner::Declared(identity("notes")),
+        Box::new(uze_extensions::declared::DeclaredExtension::new(band, "en")),
+    );
+    model
+        .remembered
+        .declared
+        .extensions
+        .get_mut(&identity("notes"))
+        .expect("hosted")
+        .record = Some(Some(uze_application::ExtensionConsent {
+        enabled_everywhere: true,
+        ..Default::default()
+    }));
+    model
+}
+
+/// A machine where no extension has a checkout.
+struct Elsewhere;
+
+impl uze_extensions::Host for Elsewhere {
+    fn answer(&self, _: Question) -> Answer {
+        Answer::not_here("/notes is not inside a Git checkout")
+    }
+    fn git(&self, _: &Path, _: &[&str], _: &[i32]) -> Result<String, String> {
+        Err("no git here".to_owned())
+    }
+    fn repository_root(&self, _: &Path) -> Result<PathBuf, String> {
+        Err("no git here".to_owned())
+    }
+    fn read_file(&self, _: &Path) -> Result<String, uze_extensions::Unreadable> {
+        Err(uze_extensions::Unreadable::NotText)
+    }
+    fn list_dir(&self, _: &Path) -> Result<Vec<uze_extensions::DirEntry>, String> {
+        Ok(Vec::new())
+    }
+    fn write_file(&self, _: &Path, _: &Path, _: &str) -> Result<(), String> {
+        Err("read only".to_owned())
+    }
+    fn delete_file(&self, _: &Path, _: &Path) -> Result<(), String> {
+        Err("read only".to_owned())
+    }
+    fn restore_to_head(&self, _: &Path, _: &[PathBuf]) -> Result<(), String> {
+        Err("read only".to_owned())
+    }
+    fn syntax_theme(&self) -> String {
+        String::new()
+    }
 }
 
 #[test]

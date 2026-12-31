@@ -31,7 +31,7 @@ mod summary;
 mod watch;
 
 pub use checked::{CheckedExtension, Overlay};
-pub use checkout::{ExtensionCheckout, NotACheckout};
+pub use checkout::{ExtensionCheckout, NEEDS_A_CHECKOUT, NotACheckout, needs_a_checkout};
 pub(crate) use compiled::CompiledViews;
 pub use compiled::{ExtensionLoad, FIXTURE_LIMIT, SourceData, extension_stamp};
 pub use consent::{

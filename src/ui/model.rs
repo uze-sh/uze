@@ -512,6 +512,9 @@ impl ExtensionEntry<'_> {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RefreshData {
+    /// What the reading was about. What it says of a place is shown only
+    /// over that place.
+    pub(crate) read_for: super::worker::Context,
     /// The plugins' revision ([`super::extension_switch::plugins_revision`])
     /// when the reading began: an answer older than one already shown is
     /// not shown over it.
@@ -521,8 +524,8 @@ pub(crate) struct RefreshData {
     pub(crate) marketplace_plugins: Vec<MarketplacePluginSummary>,
     pub(crate) marketplaces: Vec<MarketplaceSummary>,
     pub(crate) declared_extensions: Vec<DeclaredExtensionSummary>,
-    /// Where each declared extension stands, and the project it was judged
-    /// for (`None` outside every project).
+    /// Where each declared extension stands, and the place it was judged
+    /// for (`None` over no agent).
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
     pub(crate) extension_project: Option<PathBuf>,
     /// Each built-in's preferences as its drawer lists them, by id.
@@ -803,6 +806,9 @@ pub(crate) struct Remembered {
     pub(crate) declared_extensions: Vec<DeclaredExtensionSummary>,
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
     pub(crate) extension_project: Option<PathBuf>,
+    /// What those standings were read for: over anything else, their place
+    /// is not where an extension would be enabled.
+    pub(crate) extensions_read_for: Option<super::worker::Context>,
     /// The Overview: what the machine's harnesses carry, as last collected.
     pub(crate) machine: super::machine::MachineScreen,
 }
@@ -2370,6 +2376,8 @@ impl TuiModel {
         if data.plugins_revision < self.remembered.plugins_revision {
             return;
         }
+        let here = data.read_for == self.context();
+        let same_root = data.read_for.root == self.context_root;
         self.remembered.plugins_revision = data.plugins_revision;
         self.remembered.plugins = data.plugins;
         self.remembered.doctor = data.doctor;
@@ -2379,8 +2387,11 @@ impl TuiModel {
         self.remembered.marketplaces = data.marketplaces;
         self.clamp_list_selection(Route::Plugins);
         self.declared_extensions = data.declared_extensions;
-        self.extension_standings = data.extension_standings;
-        self.extension_project = data.extension_project;
+        if here {
+            self.extension_standings = data.extension_standings;
+            self.extension_project = data.extension_project;
+            self.remembered.extensions_read_for = Some(data.read_for);
+        }
         self.builtin_preferences = data.builtin_preferences;
         self.clamp_list_selection(Route::Extensions);
         // The keys stay on preferences only while the drawer still shows
@@ -2397,10 +2408,10 @@ impl TuiModel {
             self.preferences = None;
         }
         self.reveal_pending();
-        if data.context_status.is_some() {
+        if same_root && data.context_status.is_some() {
             self.remembered.context_status = data.context_status;
         }
-        if data.workspace.is_some() {
+        if same_root && data.workspace.is_some() {
             self.remembered.workspace = data.workspace;
         }
         // Additive, never a replacement: only the startup refresh carries
@@ -2414,7 +2425,9 @@ impl TuiModel {
                 });
             }
         }
-        self.status = Status::Idle;
+        if here {
+            self.status = Status::Idle;
+        }
     }
 
     /// The path the workspace-aware read models resolve against: the

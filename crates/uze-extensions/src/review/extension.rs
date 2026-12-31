@@ -354,6 +354,7 @@ impl ReviewExtension {
         };
         match view.selected.clone() {
             Some(target) => Outcome::OpenPath {
+                label: None,
                 project: view.root.clone(),
                 target,
                 line: None,
@@ -385,6 +386,7 @@ impl ReviewExtension {
             })
             .map(|cell| cell.line_no);
         Outcome::OpenPath {
+            label: None,
             project: view.root.clone(),
             target: path,
             line,

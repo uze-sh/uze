@@ -309,15 +309,17 @@ impl WorkspaceModel {
                 .iter()
                 .chain(&resolution.kept_here)
                 .collect();
-            let place = if resolution.everywhere && resolution.kept_here.is_empty() {
+            let place = if !resolution.everywhere {
+                project.clone()
+            } else if resolution.kept_here.is_empty() {
                 "everywhere".to_owned()
-            } else if resolution.everywhere {
+            } else if resolution.enabled.is_empty() {
+                format!("{project} alone, as it reaches agents")
+            } else {
                 format!(
                     "everywhere, {} in {project} alone",
                     listed(&resolution.kept_here)
                 )
-            } else {
-                project.clone()
             };
             let (title, detail) = match names.as_slice() {
                 [one] => ("extension enabled".to_owned(), format!("{one} · {place}")),

@@ -307,6 +307,7 @@ fn a_path_is_opened_only_inside_the_checkout() {
     assert_eq!(
         press(&mut engine, 0),
         Outcome::OpenPath {
+            label: Some("Go".to_owned()),
             project: PathBuf::from("/work/a"),
             target: PathBuf::from("/work/a/src/auth.rs"),
             line: None,
