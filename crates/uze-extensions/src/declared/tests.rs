@@ -804,6 +804,69 @@ fn a_list_repeats_its_rows_and_holds_its_selection() {
 }
 
 #[test]
+fn a_table_with_an_action_hands_it_the_item_of_the_row() {
+    let cells = || n(NodeName::Row).child(n(NodeName::Text).arg("{name}"));
+    let table = |id: Option<&str>, action: Option<&str>| {
+        let mut table = n(NodeName::Table).arg("Name").each("runs").child(cells());
+        for (prop, value) in [("id", id), ("action", action)] {
+            if let Some(value) = value {
+                table = table.prop(prop, value);
+            }
+        }
+        table.item()
+    };
+    let list = n(NodeName::List)
+        .prop("id", "picked")
+        .each("runs")
+        .child(n(NodeName::Text).arg("{name}"))
+        .item();
+    let data = json!({ "runs": [{ "name": "a" }, { "name": "b" }, { "name": "c" }] });
+    let is_table = |kind: &NodeKind| matches!(kind, NodeKind::Table { .. });
+    let chosen = |extension: &DeclaredExtension| match first(&tree(extension), is_table).kind {
+        NodeKind::Table {
+            choosable,
+            selected,
+            ..
+        } => (choosable, selected),
+        other => panic!("{other:?}"),
+    };
+
+    let mut pressed = hosted(vec![table(Some("run"), Some("open"))], data.clone());
+    let drawn = first(&tree(&pressed), is_table);
+    assert_eq!(chosen(&pressed), (true, None));
+    pressed.hit(VIEW, act(drawn.id, NodeAct::Row(2)), SPACE);
+    assert_eq!(chosen(&pressed), (true, Some(2)));
+    pressed.command(VIEW, Command::SelectPrevious, SPACE);
+    pressed.command(VIEW, Command::Activate, SPACE);
+    let recorded: Vec<(&str, &serde_json::Value)> = pressed
+        .recorded()
+        .iter()
+        .map(|recorded| (recorded.action.as_str(), &recorded.item))
+        .collect();
+    assert_eq!(
+        recorded,
+        [
+            ("open", &json!({ "name": "c" })),
+            ("open", &json!({ "name": "b" }))
+        ]
+    );
+    assert_eq!(pressed.ui(VIEW).expect("ui state")["run"], "1");
+
+    // With an `id` alone its rows are chosen and nothing runs.
+    let mut only_named = hosted(vec![table(Some("run"), None)], data.clone());
+    only_named.command(VIEW, Command::SelectNext, SPACE);
+    only_named.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(chosen(&only_named), (true, Some(0)));
+    assert!(only_named.recorded().is_empty());
+
+    // One that names neither takes no key from the list under it.
+    let mut inert = hosted(vec![table(None, None), list], data);
+    inert.command(VIEW, Command::SelectNext, SPACE);
+    assert_eq!(chosen(&inert), (false, None));
+    assert_eq!(inert.ui(VIEW).expect("ui state")["picked"], "0");
+}
+
+#[test]
 fn every_node_kind_reads_its_properties() {
     let items = vec![
         n(NodeName::Row)
@@ -922,7 +985,9 @@ fn every_node_kind_reads_its_properties() {
         table.kind,
         NodeKind::Table {
             columns: vec!["Fase".into(), "Estado".into()],
-            empty: Some("none".into())
+            empty: Some("none".into()),
+            choosable: false,
+            selected: None,
         }
     );
     assert_eq!(table.children.len(), 2);

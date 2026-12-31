@@ -729,6 +729,11 @@ pub enum NodeKind {
     Table {
         columns: Vec<String>,
         empty: Option<String>,
+        /// Whether its rows are chosen and pressed as a [`Self::List`]'s
+        /// are, `selected` the index of the chosen one. One that does not
+        /// answers nothing.
+        choosable: bool,
+        selected: Option<usize>,
     },
     /// A choice of what is shown, one of them active. The choice is the
     /// host's state; the engine reports which tab it holds.
@@ -1030,7 +1035,8 @@ pub enum NodeAct {
     Toggle,
     /// A [`NodeKind::Button`], pressed.
     Press,
-    /// A row of a [`NodeKind::List`], by its index.
+    /// A row of a [`NodeKind::List`] or of a choosable [`NodeKind::Table`],
+    /// by its index.
     Row(usize),
     /// A region of a [`NodeKind::Cells`], by its index.
     Region(usize),

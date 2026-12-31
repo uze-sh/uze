@@ -792,6 +792,8 @@ fn an_empty_list_or_table_says_so_quietly() {
             NodeKind::Table {
                 columns: vec!["phase".into()],
                 empty: Some("nothing planned".into()),
+                choosable: false,
+                selected: None,
             },
         );
         assert_eq!(
@@ -823,6 +825,8 @@ fn a_table_lines_its_cells_up_under_their_headings() {
                 NodeKind::Table {
                     columns: vec!["phase".into(), "plans".into(), "state".into()],
                     empty: None,
+                    choosable: false,
+                    selected: None,
                 },
             ),
             vec![
@@ -845,6 +849,109 @@ fn a_table_lines_its_cells_up_under_their_headings() {
     });
 }
 
+/// Two columns over two rows, the second row three lines tall with a button
+/// in its second cell.
+fn runs(choosable: bool, selected: Option<usize>) -> Node {
+    let button = NodeKind::Button {
+        label: "go".to_owned(),
+        primary: false,
+    };
+    let kind = NodeKind::Table {
+        columns: vec!["branch".into(), "state".into()],
+        empty: None,
+        choosable,
+        selected,
+    };
+    let cells = |id, first, second| row(id, 0, Align::Start, vec![first, second]);
+    holding(
+        node(50, kind),
+        vec![
+            cells(
+                1,
+                words(2, "main", Role::Default),
+                words(3, "ok", Role::Default),
+            ),
+            cells(
+                10,
+                stack(
+                    11,
+                    0,
+                    vec![
+                        words(12, "feature", Role::Default),
+                        words(13, "by ana", Role::Default),
+                        words(14, "today", Role::Default),
+                    ],
+                ),
+                node(15, button),
+            ),
+        ],
+    )
+}
+
+#[test]
+fn a_choosable_table_reads_as_a_list_under_its_headings() {
+    let hover = theme::color(Token::SurfaceHover);
+    let selected = theme::color(Token::SurfaceSelected);
+    let pointed = |hit| TreeFrame {
+        hovered: Some(hit),
+        ..at(0)
+    };
+    let table = runs(true, Some(0));
+    assert_eq!(tree_height(&table, 24), 6);
+    assert_eq!(tree_width(&table), tree_width(&runs(false, None)) + 2);
+    let drawn = draw(&table, 24, 6, 0, pointed(on_row(50, 1)));
+    let rows = drawn.rows();
+    assert_eq!(rows[0], " branch   state");
+    assert_eq!(rows[2], " main     ok");
+    assert!(rows[3].starts_with(" feature "), "{rows:#?}");
+    let button = drawn.column_of(3, "go").expect("the button is drawn") - 2;
+    for x in 0..24 {
+        for y in [0, 1] {
+            assert_eq!(drawn.hit_at(x, y), None, "the headings answer nothing");
+            assert_eq!(drawn.bg(x, y), Color::Reset);
+        }
+        assert_eq!(drawn.hit_at(x, 2), Some(on_row(50, 0)), "{x}");
+        assert_eq!(drawn.bg(x, 2), selected, "{x}");
+        for y in 3..6 {
+            let on_the_button = y == 3 && (button..button + 6).contains(&x);
+            let press = ViewHit::Node {
+                node: 15,
+                act: NodeAct::Press,
+            };
+            let hit = if on_the_button { press } else { on_row(50, 1) };
+            assert_eq!(drawn.hit_at(x, y), Some(hit), "({x}, {y})");
+            assert_eq!(drawn.bg(x, y) == hover, !on_the_button, "({x}, {y})");
+        }
+    }
+
+    let in_section = TreeFrame {
+        fold: true,
+        ..pointed(on_row(50, 1))
+    };
+    let lifted = draw(&table, 24, 6, 0, in_section);
+    assert_eq!(lifted.fg(1, 4), theme::color(Token::TextBright));
+    for x in 0..button {
+        for y in 0..6 {
+            assert_eq!(lifted.bg(x, y), Color::Reset, "no ground at ({x}, {y})");
+        }
+    }
+
+    let inert = draw(&runs(false, None), 24, 6, 0, pointed(on_row(50, 1)));
+    assert_eq!(inert.rows()[0], "branch   state");
+    assert_eq!(inert.rows()[2], "main     ok");
+    assert_eq!(inert.bg(0, 4), Color::Reset);
+    assert!(
+        inert.hits.iter().all(|(_, hit)| !matches!(
+            hit,
+            ViewHit::Node {
+                act: NodeAct::Row(_),
+                ..
+            }
+        )),
+        "a table that names neither answers nothing"
+    );
+}
+
 #[test]
 fn a_table_too_wide_gives_up_cells_from_its_widest_column() {
     let table = holding(
@@ -853,6 +960,8 @@ fn a_table_too_wide_gives_up_cells_from_its_widest_column() {
             NodeKind::Table {
                 columns: vec!["name".into(), "n".into()],
                 empty: None,
+                choosable: false,
+                selected: None,
             },
         ),
         vec![row(
@@ -1543,6 +1652,8 @@ fn a_gsd_band_board_draws_every_part_and_answers_every_control() {
                     NodeKind::Table {
                         columns: vec!["phase".into(), "dpe".into(), "plans".into(), "state".into()],
                         empty: None,
+                        choosable: false,
+                        selected: None,
                     },
                 ),
                 vec![

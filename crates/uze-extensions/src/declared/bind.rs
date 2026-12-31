@@ -56,8 +56,9 @@ pub(super) enum Act {
     /// A click in a region of a `Cells` records its `action` with its
     /// `item`, by the region's index.
     Cells { regions: Vec<(String, Value)> },
-    /// Choosing a row sets `key` to its index.
-    List {
+    /// Rows to choose, a list's or a table's: choosing one sets `key` to
+    /// its index.
+    Rows {
         key: String,
         rows: usize,
         selected: Option<usize>,
@@ -103,7 +104,7 @@ impl Act {
 /// read either back as `ui.`.
 pub(super) const FOCUS: &str = "#focus";
 pub(super) const EDITING: &str = "#editing";
-/// The list a row was last chosen from, kept as the two above are.
+/// The list or table a row was last chosen from, kept as the two above are.
 pub(super) const LAST_LIST: &str = "#list";
 
 /// One build of a surface.
@@ -124,11 +125,11 @@ pub(super) struct Built {
 }
 
 impl Built {
-    /// The list the keys act on, by node id: the one a row was last chosen
+    /// The list or table the keys act on, by node id: the one a row was last chosen
     /// from, kept under `last`, while it has rows, else the first that has.
     pub fn list_of_the_keys(&self, last: Option<&String>) -> Option<(usize, &Act)> {
         let mut lists = self.acts.iter().filter_map(|(node, act)| match act {
-            Act::List { key, rows, .. } if *rows > 0 => Some((*node, act, key)),
+            Act::Rows { key, rows, .. } if *rows > 0 => Some((*node, act, key)),
             _ => None,
         });
         let first = lists.next()?;
@@ -766,11 +767,23 @@ fn make_node<'a>(
         NodeName::List => {
             let items;
             (children, items) = builder.rows(node, scopes, trace);
-            list(builder, node, scopes, id, items)
+            NodeKind::List {
+                selected: rows_to_choose(builder, node, id, items),
+                empty: builder.text_prop(node, scopes, "empty"),
+                gap: builder.count_prop(node, scopes, "gap"),
+            }
         }
         NodeName::Table => {
-            (children, _) = builder.rows(node, scopes, trace);
+            let items;
+            (children, items) = builder.rows(node, scopes, trace);
+            // One that names neither registers nothing: over a list, it
+            // would take that list's keys.
+            let choosable = node.props.contains_key("action") || node.props.contains_key("id");
             NodeKind::Table {
+                selected: choosable
+                    .then(|| rows_to_choose(builder, node, id, items))
+                    .flatten(),
+                choosable,
                 columns: (0..node.args.len())
                     .map(|at| column(builder, node, scopes, at))
                     .collect(),
@@ -1178,13 +1191,14 @@ fn sprite<'a>(
     }
 }
 
-fn list<'a>(
+/// Registers `node`'s rows, each drawn from its item of `items`, as rows to
+/// choose, and answers which one is.
+fn rows_to_choose<'a>(
     builder: &mut Builder<'a>,
     node: &'a Compiled,
-    scopes: &Scopes<'a>,
     id: usize,
     items: Vec<Value>,
-) -> NodeKind {
+) -> Option<usize> {
     let rows = items.len();
     let key = builder.key(node);
     let selected = builder
@@ -1198,7 +1212,7 @@ fn list<'a>(
         .or_else(|| (rows > 0 && builder.env.context["slot"] == "overlay").then_some(0));
     builder.acts.insert(
         id,
-        Act::List {
+        Act::Rows {
             key,
             rows,
             selected,
@@ -1206,11 +1220,7 @@ fn list<'a>(
             items,
         },
     );
-    NodeKind::List {
-        selected,
-        empty: builder.text_prop(node, scopes, "empty"),
-        gap: builder.count_prop(node, scopes, "gap"),
-    }
+    selected
 }
 
 fn column<'a>(builder: &Builder<'a>, node: &'a Compiled, scopes: &Scopes<'a>, at: usize) -> String {

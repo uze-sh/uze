@@ -111,7 +111,7 @@ impl DeclaredExtension {
 
     fn press_selected_row(&mut self, surface: &str, space: Size) -> Outcome {
         let Some(
-            list @ Act::List {
+            list @ Act::Rows {
                 selected: Some(row),
                 ..
             },

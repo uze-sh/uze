@@ -537,13 +537,13 @@ impl DeclaredExtension {
         value::scalar_text(&self.bind_template(surface, template, scope))
     }
 
-    /// The item of the row selected in `surface`'s first list, at its
-    /// last build; `null` when nothing is selected.
+    /// The item of the row selected in `surface`'s first list or table that
+    /// chooses, at its last build; `null` when nothing is selected.
     fn selected_item(&self, surface: &str) -> serde_json::Value {
         let space = self.last_space(surface);
-        let first = self.first_act(surface, space, |act| matches!(act, Act::List { .. }));
+        let first = self.first_act(surface, space, |act| matches!(act, Act::Rows { .. }));
         match first {
-            Some(Act::List {
+            Some(Act::Rows {
                 selected: Some(row),
                 items,
                 ..
@@ -552,7 +552,8 @@ impl DeclaredExtension {
         }
     }
 
-    /// Takes the item of the row selected in `surface`'s first list when
+    /// Takes the item of the row selected in `surface`'s first list or table
+    /// that chooses, when
     /// the selection moved to another row, or a gesture (a filter typed, a
     /// choice) may have put another item under it, since it was last taken;
     /// never because an answer redrew the row under it: a source reading the
@@ -570,9 +571,9 @@ impl DeclaredExtension {
                 match built
                     .acts
                     .values()
-                    .find(|act| matches!(act, Act::List { .. }))
+                    .find(|act| matches!(act, Act::Rows { .. }))
                 {
-                    Some(Act::List {
+                    Some(Act::Rows {
                         selected: Some(row),
                         items,
                         ..
@@ -1143,7 +1144,7 @@ impl DeclaredExtension {
                 None => Outcome::Stay,
             },
             (
-                Act::List {
+                Act::Rows {
                     key,
                     rows,
                     action,
@@ -1202,7 +1203,7 @@ impl DeclaredExtension {
 
     /// The next (or previous) row of the list the keys act on.
     fn move_selection(&mut self, surface: &str, space: Size, forward: bool) {
-        let Some(Act::List {
+        let Some(Act::Rows {
             key,
             rows,
             selected,
@@ -1256,7 +1257,7 @@ impl DeclaredExtension {
         let before = self.list_of_the_keys(surface, self.last_space(surface));
         let unmoved = matches!(
             before,
-            Some(Act::List { key: held, selected, .. }) if held == key && selected == Some(row)
+            Some(Act::Rows { key: held, selected, .. }) if held == key && selected == Some(row)
         );
         if !unmoved && let Some(drawn) = self.rows.get_mut().get_mut(surface) {
             drawn.chosen_hidden = false;

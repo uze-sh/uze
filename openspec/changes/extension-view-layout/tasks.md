@@ -18,9 +18,9 @@ passes: it is proved by the mutation beside it, which must turn it red. -->
 
 ## 3. A table's rows
 
-- [ ] 3.1 RED `declared/tests.rs::a_table_with_an_action_hands_it_the_item_of_the_row`, with a table that names neither over a list in the same view, which takes no key from it (GUARD, by registering every table). Rename the act of a list to rows to choose and register it for a `Table` naming `action` or `id`, with the items the binder already collects
-- [ ] 3.2 RED `tree/tests.rs::a_choosable_table_reads_as_a_list_under_its_headings` (ground and target across the column gaps and every line of a tall row, headings inert, a button in a cell first, a section's rows lifted without a ground), with a table that names neither beside it, its cells as today (GUARD, by insetting every table). One helper for the state, ground and target of a row, used by `list` and `table`; inset a choosable table with its headings through `list_inner` in `natural`, `height` and `table`, and answer its chosen row to `sight`
-- [ ] 3.3 RED `declared_gestures.rs::enter_on_a_tables_chosen_row_does_what_a_click_on_it_does_once`: click, arrows, Enter once, a page of a long table, the arrows stopping at its last row over a list; and `confirm=` with the row's fields, on a `view` and on a drawer whose view is closed
+- [x] 3.1 RED `declared/tests.rs::a_table_with_an_action_hands_it_the_item_of_the_row`, with a table that names neither over a list in the same view, which takes no key from it (GUARD, by registering every table). Rename the act of a list to rows to choose and register it for a `Table` naming `action` or `id`, with the items the binder already collects
+- [x] 3.2 RED `tree/tests.rs::a_choosable_table_reads_as_a_list_under_its_headings` (ground and target across the column gaps and every line of a tall row, headings inert, a button in a cell first, a section's rows lifted without a ground), with a table that names neither beside it, its cells as today (GUARD, by insetting every table). One helper for the state, ground and target of a row, used by `list` and `table`; inset a choosable table with its headings through `list_inner` in `natural`, `height` and `table`, and answer its chosen row to `sight`
+- [x] 3.3 RED `declared_gestures.rs::enter_on_a_tables_chosen_row_does_what_a_click_on_it_does_once`: click, arrows, Enter once, a page of a long table, the arrows stopping at its last row over a list; and `confirm=` with the row's fields, on a `view` and on a drawer whose view is closed
 
 ## 4. The head
 

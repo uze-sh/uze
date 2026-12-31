@@ -1293,3 +1293,127 @@ fn the_arrows_pass_over_a_gap_and_bring_only_the_item_into_sight() {
         let _ = std::fs::remove_dir_all(root);
     }
 }
+
+/// A table of two columns over a list, in one drawer.
+const RUNS: &str = r#"<view>
+Table "Subject" "From" id="runs" each="mail" action="read" {
+    Row { Text "{subject}"; Text "{from}"; }
+}
+List id="under" each="mail" action="archive" { Text "under {id}"; }
+</view>
+"#;
+
+#[test]
+fn enter_on_a_tables_chosen_row_does_what_a_click_on_it_does_once() {
+    let root = uze_testkit::temp::scratch("gestures-table");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let model = hosting(&root, &home, RUNS, &mail(30));
+    let mut drawer = Drawer::open(model, &home, 20);
+    let read = |item: &str| ("read".to_owned(), item.to_owned());
+    let (x, y) = drawer.at("Subject ");
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    assert!(drawer.recorded().is_empty(), "a heading is no row");
+
+    drawer.key("down");
+    drawer.key("down");
+    drawer.key("enter");
+    assert_eq!(drawer.recorded(), [read("m1")]);
+    let (from, y) = drawer.at("sender-4@");
+    drawer.driven.press(from - 1, y);
+    drawer.driven.frame();
+    assert_eq!(
+        drawer.recorded()[1..],
+        [read("m4")],
+        "between two columns is the row too"
+    );
+
+    let shown = |drawer: &mut Drawer<'_>, wanted: &str| {
+        drawer.rows().iter().any(|row| row.contains(wanted))
+    };
+    drawer.key("pagedown");
+    assert!(!shown(&mut drawer, "Subject 4 "), "a page of a long table");
+    drawer.key("down");
+    assert!(shown(&mut drawer, "Subject 5 "), "the arrow brings it back");
+
+    for _ in 0..40 {
+        drawer.key("down");
+    }
+    drawer.key("enter");
+    assert_eq!(
+        drawer.recorded().last(),
+        Some(&read("m29")),
+        "its last row, and never on into the list under it"
+    );
+    drawer.wheel(MouseEventKind::ScrollDown, 4);
+    let (x, y) = drawer.at("under m0");
+    drawer.driven.press(x, y);
+    drawer.key("down");
+    drawer.key("enter");
+    assert_eq!(
+        drawer.recorded().last(),
+        Some(&("archive".to_owned(), "m1".to_owned())),
+        "a click moves the keys there"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_tables_row_asks_first_with_its_own_fields() {
+    let declared = MANIFEST.replace(
+        "on=\"inbox\" { clipboard \"{id}\"; }",
+        "on=\"inbox\" confirm=\"Read {subject}?\" { clipboard \"{id}\"; }",
+    );
+    assert_ne!(declared, MANIFEST);
+    let root = uze_testkit::temp::scratch("gestures-table-asks-view");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let in_a_view = declared.replace("slot=\"drawer\"", "slot=\"view\"");
+    let mut model = hosting_declared(&root, &home, &in_a_view, &[("inbox.uze", RUNS)], &mail(5));
+    let slot = slot_of(&model, "inbox");
+    super::open_surface(&mut model, slot);
+    let mut in_view = driven(model, &home).on_a_roomy_terminal();
+    in_view.frame();
+    asks_about_the_second_row(&mut in_view);
+    let _ = std::fs::remove_dir_all(root);
+
+    let root = uze_testkit::temp::scratch("gestures-table-asks-drawer");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let beside_a_closed_view = declared.replace(
+        "source \"mail\" {",
+        "surface \"note\" slot=\"view\" view=\"note.uze\" source=\"mail\" title=\"Note\"\n\nsource \"mail\" {",
+    );
+    let views = [
+        ("inbox.uze", RUNS),
+        ("note.uze", "<view>\nText \"a note\"\n</view>\n"),
+    ];
+    let model = hosting_declared(&root, &home, &beside_a_closed_view, &views, &mail(5));
+    let mut drawer = Drawer::open(model, &home, 40);
+    let (x, y) = drawer.at("Inbox");
+    drawer.driven.press(x, y);
+    asks_about_the_second_row(&mut drawer.driven);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+fn asks_about_the_second_row(driven: &mut Driven<'_>) {
+    let mut key = |name: &str| {
+        driven.press_key(key_event(uze_keys::Chord::parse(name).unwrap()));
+        driven.frame();
+    };
+    key("down");
+    key("down");
+    key("enter");
+    assert!(on_screen(driven, "Read Subject 1?").is_some());
+    assert_eq!(driven.attach.model.clipboard, None, "nothing ran yet");
+    let yes = driven.hit(|hit| {
+        matches!(
+            hit,
+            WorkspaceHit::Extension(ExtensionHit {
+                hit: ViewHit::Answer(true),
+                ..
+            })
+        )
+    });
+    driven.press(yes.x, yes.y);
+    driven.frame();
+    assert_eq!(driven.attach.model.clipboard.as_deref(), Some("m1"));
+}

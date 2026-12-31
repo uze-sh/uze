@@ -541,12 +541,21 @@ fn natural(node: &Node) -> u16 {
                 .unwrap_or(0)
                 .saturating_add(TRAILING_PAD * 2),
         },
-        NodeKind::Table { columns, empty } => match node.children.is_empty() {
+        NodeKind::Table {
+            columns,
+            empty,
+            choosable,
+            ..
+        } => match node.children.is_empty() {
             true => cells_of(empty.as_deref().map_or(0, text::columns)),
             false => {
                 let widths = column_widths(columns, &node.children);
                 let gaps = TABLE_GAP.saturating_mul(cells_of(widths.len().saturating_sub(1)));
-                sum(widths).saturating_add(gaps)
+                let inset = match choosable {
+                    true => TRAILING_PAD * 2,
+                    false => 0,
+                };
+                sum(widths).saturating_add(gaps).saturating_add(inset)
             }
         },
         NodeKind::Tabs { tabs } => modes_width(&modes_of(tabs)),
@@ -684,10 +693,16 @@ fn height(node: &Node, width: u16) -> usize {
                 rows + usize::from(*gap) * (node.children.len() - 1)
             }
         },
-        NodeKind::Table { columns, empty } => match node.children.is_empty() {
+        NodeKind::Table {
+            columns,
+            empty,
+            choosable,
+            ..
+        } => match node.children.is_empty() {
             true => usize::from(empty.is_some()),
             false => {
-                let widths = fitted_columns(columns, &node.children, width);
+                let widths =
+                    fitted_columns(columns, &node.children, table_inner(*choosable, width));
                 // The headings and the blank row under them, then the rows.
                 2 + node
                     .children
@@ -1143,6 +1158,15 @@ fn list_inner(width: u16) -> u16 {
     }
 }
 
+/// The width a table's columns share: a choosable one keeps the inset a
+/// list does, headings included, so text never touches the ground's edge.
+fn table_inner(choosable: bool, width: u16) -> u16 {
+    match choosable {
+        true => list_inner(width),
+        false => width,
+    }
+}
+
 fn wrapped(spans: &[Span], width: u16) -> Vec<Line<'static>> {
     let line = ContentLine {
         gutter: String::new(),
@@ -1381,6 +1405,15 @@ struct Sought {
     row: Option<Range<usize>>,
 }
 
+/// A row of a list or of a choosable table: the node id of its `chooser`,
+/// its place there, and the nodes it holds.
+struct RowToChoose<'n> {
+    chooser: usize,
+    index: usize,
+    chosen: bool,
+    held: &'n Node,
+}
+
 impl Painter<'_, '_> {
     /// One line cut to `width` at row `y`. Too long for it, and not
     /// `still`, it answers the pointer: resting on it, the line slides
@@ -1617,8 +1650,14 @@ impl Painter<'_, '_> {
             } => {
                 return self.list(node, *selected, *gap, empty.as_deref(), (x, width), y);
             }
-            NodeKind::Table { columns, empty } => {
-                return self.table(node, columns, empty.as_deref(), (x, width), y);
+            NodeKind::Table {
+                columns,
+                empty,
+                choosable,
+                selected,
+            } => {
+                let chooser = choosable.then_some(*selected);
+                return self.table(node, columns, chooser, empty.as_deref(), (x, width), y);
             }
             NodeKind::Tabs { tabs } => self.tabs(node.id, tabs, x, width, y),
             NodeKind::Select {
@@ -2330,42 +2369,65 @@ impl Painter<'_, '_> {
                 let gap_over_it = if index > 0 { gap } else { 0 };
                 return self.fold_at(at - gap_over_it, node.children.len() - index);
             }
-            let hit = ViewHit::Node {
-                node: node.id,
-                act: NodeAct::Row(index),
+            let row = RowToChoose {
+                chooser: node.id,
+                index,
+                chosen: selected == Some(index),
+                held: child,
             };
-            let pointed = self.hovered(hit) || self.pointed_inside(child);
-            if let Some(sought) = &mut self.sought
-                && sought.list == node.id
-                && selected == Some(index)
-            {
-                sought.row = Some(at..at + rows);
-            }
-            let state = RowState::of(selected == Some(index), pointed);
-            // A section's rows read as the sidebar's own: no ground, the
-            // text held back at rest and lit in its own hues under the
-            // pointer or once chosen. A ground there read as a block laid
-            // over the column.
-            let in_section = self.held.fold;
-            if !in_section
-                && let (Some(ground), Some(rect)) =
-                    (state.ground(), self.visible(at, rows, x, width))
-            {
-                widget::fill(self.frame, rect, ground);
-            }
-            let first_hit = self.hits.len();
-            if !self.node(child, x.saturating_add(inset), inner, at) {
+            let drawn = self.row_to_choose(row, (x, width), (at, rows), |painter| {
+                painter.node(child, x.saturating_add(inset), inner, at)
+            });
+            if !drawn {
                 return false;
             }
-            if in_section && let Some(rect) = self.visible(at, rows, x, width) {
-                match state {
-                    RowState::Resting => widget::hold_back(self.frame, rect),
-                    _ => self.lift_row(rect, first_hit),
-                }
-            }
-            self.hit(at, rows, x, width, hit);
             at += rows + gap;
         }
+        true
+    }
+
+    /// One row of a list or of a choosable table, `rows` tall from `at`:
+    /// its ground, what `draw` draws on it, and its target behind the
+    /// targets of what it holds. Answers what `draw` did.
+    fn row_to_choose(
+        &mut self,
+        row: RowToChoose<'_>,
+        (x, width): (u16, u16),
+        (at, rows): (usize, usize),
+        draw: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        let hit = ViewHit::Node {
+            node: row.chooser,
+            act: NodeAct::Row(row.index),
+        };
+        let pointed = self.hovered(hit) || self.pointed_inside(row.held);
+        if let Some(sought) = &mut self.sought
+            && sought.list == row.chooser
+            && row.chosen
+        {
+            sought.row = Some(at..at + rows);
+        }
+        let state = RowState::of(row.chosen, pointed);
+        // A section's rows read as the sidebar's own: no ground, the text
+        // held back at rest and lit in its own hues under the pointer or
+        // once chosen. A ground there read as a block laid over the column.
+        let in_section = self.held.fold;
+        if !in_section
+            && let (Some(ground), Some(rect)) = (state.ground(), self.visible(at, rows, x, width))
+        {
+            widget::fill(self.frame, rect, ground);
+        }
+        let first_hit = self.hits.len();
+        if !draw(self) {
+            return false;
+        }
+        if in_section && let Some(rect) = self.visible(at, rows, x, width) {
+            match state {
+                RowState::Resting => widget::hold_back(self.frame, rect),
+                _ => self.lift_row(rect, first_hit),
+            }
+        }
+        self.hit(at, rows, x, width, hit);
         true
     }
 
@@ -2403,11 +2465,13 @@ impl Painter<'_, '_> {
     }
 
     /// Headings over a blank row, then the rows, every cell in the column
-    /// its heading stands over.
+    /// its heading stands over. A `chooser`, with the row it holds chosen,
+    /// has rows to choose as a list has; its headings answer nothing.
     fn table(
         &mut self,
         node: &Node,
         columns: &[String],
+        chooser: Option<Option<usize>>,
         empty: Option<&str>,
         (x, width): (u16, u16),
         y: usize,
@@ -2416,10 +2480,11 @@ impl Painter<'_, '_> {
             self.empty(empty, x, width, y);
             return true;
         }
-        let widths = fitted_columns(columns, &node.children, width);
+        let inner = table_inner(chooser.is_some(), width);
+        let widths = fitted_columns(columns, &node.children, inner);
         let starts: Vec<u16> = widths
             .iter()
-            .scan(x, |at, width| {
+            .scan(x.saturating_add((width - inner) / 2), |at, width| {
                 let start = *at;
                 *at = at.saturating_add(*width).saturating_add(TABLE_GAP);
                 Some(start)
@@ -2434,14 +2499,34 @@ impl Painter<'_, '_> {
         }
         let mut at = y + 2;
         for (index, row) in node.children.iter().enumerate() {
+            if self.past_the_window(at) {
+                break;
+            }
             let rows = table_row_height(row, &widths);
             if self.held.fold && !self.fits(at, rows) {
                 return self.fold_at(at, node.children.len() - index);
             }
-            for ((cell, start), column) in cells(row).iter().zip(&starts).zip(&widths) {
-                if !self.node(cell, *start, *column, at) {
-                    return false;
+            let draw = |painter: &mut Self| {
+                cells(row)
+                    .iter()
+                    .zip(&starts)
+                    .zip(&widths)
+                    .all(|((cell, start), column)| painter.node(cell, *start, *column, at))
+            };
+            let drawn = match chooser {
+                Some(selected) => {
+                    let row = RowToChoose {
+                        chooser: node.id,
+                        index,
+                        chosen: selected == Some(index),
+                        held: row,
+                    };
+                    self.row_to_choose(row, (x, width), (at, rows), draw)
                 }
+                None => draw(self),
+            };
+            if !drawn {
+                return false;
             }
             at += rows;
         }
