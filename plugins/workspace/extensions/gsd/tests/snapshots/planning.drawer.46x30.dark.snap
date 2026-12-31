@@ -1,7 +1,6 @@
 # uze snapshot · protocol 1 · drawer 46x30 · dark
  ┌───────────────────────────────────────────┐
  │ GSD                                       │
- │                                           │
  │  v1.4 Store checkout                 40%  │
  │  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │
  │  2 of 5 phases · phase 3 next             │
@@ -28,11 +27,11 @@
  │                                           │
  │                                           │
  │                                           │
+ │                                           │
  └───────────────────────────────────────────┘
 ---
  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
  a bbb                                       a
- a                                           a
  a  cccc ddddd dddddddd                 ddd  a
  a  eeeeeeeeeeeeeeeefffffffffffffffffffffff  a
  a  b bb b bbbbbb b bbbbb b bbbb             a
@@ -47,6 +46,7 @@
  a                                           a
  a  f  b   bbbbb bb  ffff         bbbbb b    a
  a  f  b   bbbbbbb   ffff         bbbbb b    a
+ a                                           a
  a                                           a
  a                                           a
  a                                           a

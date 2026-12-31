@@ -1522,6 +1522,7 @@ fn seeking(
                 Rect::new(0, 0, 29, 12),
                 ("", scroll, Some(Sight { list: 2, bring }), &root),
                 &[],
+                TEXT_PADDING,
                 at(0),
                 &mut Vec::new(),
             );
@@ -1582,6 +1583,7 @@ fn a_tree_view_wears_the_standard_scrollbar_when_it_overflows() {
                 Rect::new(0, 0, 29, 10),
                 ("board", 0, None, &root),
                 &[],
+                TEXT_PADDING,
                 at(0),
                 &mut hits,
             );

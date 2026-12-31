@@ -200,11 +200,13 @@ pub(crate) struct Docked {
 /// A view drawn in a drawer docked beside the pane rather than in the
 /// pane's place: its content alone, since a drawer has no navigator, no
 /// footer and no bar of its own. A tree scrolls as it does full-frame,
-/// its groove on the right edge `area` leaves past itself.
+/// its groove on the right edge `area` leaves past itself, with `air` rows
+/// kept blank over it.
 pub(crate) fn render_docked(
     frame: &mut ratatui::Frame<'_>,
     view: &View,
     area: Rect,
+    air: u16,
     hovered: Option<(ViewHit, usize)>,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> Docked {
@@ -220,6 +222,7 @@ pub(crate) fn render_docked(
                 area,
                 (heading, *scroll, *sight, root),
                 &view.modes,
+                air,
                 tree::TreeFrame::resting(hovered),
                 hits,
             );
@@ -239,10 +242,10 @@ pub(crate) fn render_docked(
 
 /// The rows [`render_docked`] needs to draw all of `view` at `width`;
 /// `None` for a view that is not a tree, which takes what it is given.
-pub(crate) fn docked_rows(view: &View, width: u16) -> Option<u16> {
+pub(crate) fn docked_rows(view: &View, width: u16, air: u16) -> Option<u16> {
     match &view.content {
         Content::Tree { heading, root, .. } => {
-            Some(tree::content_rows(heading, &view.modes, root, width))
+            Some(tree::content_rows(heading, &view.modes, root, width, air))
         }
         _ => None,
     }
@@ -331,6 +334,7 @@ fn render_surface(
                 content_area,
                 (heading, *scroll, *sight, root),
                 column_modes,
+                TEXT_PADDING,
                 tree::TreeFrame::resting(held.sliding),
                 hits,
             );
@@ -566,6 +570,7 @@ fn render_board(
                 board,
                 ("", *scroll, *sight, root),
                 &[],
+                TEXT_PADDING,
                 tree::TreeFrame::resting(sliding),
                 hits,
             );

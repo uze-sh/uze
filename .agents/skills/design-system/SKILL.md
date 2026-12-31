@@ -751,7 +751,9 @@ Toasts:
 
 **Spacing.** One cell of air is the norm: nothing cramped ("colado"),
 nothing loose. The settled specifics:
-- No empty line at the top of a surface.
+- No empty line at the top of a surface. A plugin's drawer is headed by
+  one row, its title, and what it draws starts on the next, snapshots
+  included; its foot keeps one row of air.
 - A rule under a section or menu title, then one blank line before its
   items.
 - A blank line between column headers and rows, and above a drawer's

@@ -19,7 +19,9 @@ use uze_application::{CheckedExtension, ExtensionDiagnostic, UzeApplication};
 use uze_contract::{GivenData, Slot, StepKind, TestDecl, ThemeName};
 use uze_extensions::contract::Extension as _;
 use uze_extensions::declared::{Absence, DeclaredExtension, TraceEntry, TraceNode};
-use uze_extensions::view::{ContentRows, ScrollDirection, ScrollTarget, Size, ViewHit};
+use uze_extensions::view::{
+    ContentRows, ScrollDirection, ScrollTarget, Size, TEXT_PADDING, ViewHit,
+};
 use uze_keys::{Action, Front, Resolution, Scope};
 
 use crate::ui::extension_view::{
@@ -466,7 +468,8 @@ impl Stage {
                                 height: content.height,
                             };
                             if let Some(view) = self.engine.view(&self.surface, space) {
-                                let docked = render_docked(frame, &view, content, None, &mut hits);
+                                let docked =
+                                    render_docked(frame, &view, content, 0, None, &mut hits);
                                 rows = measured_rows(docked.bar, docked.chosen_hidden);
                             }
                         }
@@ -480,7 +483,7 @@ impl Stage {
                                 height: area.height,
                             };
                             if let Some(view) = self.engine.view(&self.surface, space) {
-                                render_docked(frame, &view, area, None, &mut hits);
+                                render_docked(frame, &view, area, TEXT_PADDING, None, &mut hits);
                             }
                         }
                         Slot::View | Slot::Overlay => {

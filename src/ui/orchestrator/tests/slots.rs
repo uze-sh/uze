@@ -1032,3 +1032,49 @@ fn items_on_the_bar_are_parted_by_a_dot() {
     let bar = bar_row(&mut model);
     assert!(bar.contains("1 draft · 6h12 today"), "{bar:?}");
 }
+
+/// A drawer's head is its title and nothing else: what the plugin draws
+/// starts on the next row, beside the pane, along its foot, or in a card
+/// cut to what it holds.
+#[test]
+fn a_drawers_content_starts_right_under_its_title() {
+    use uze_contract::{DrawerDecl, DrawerSide};
+    let right = DrawerDecl::default();
+    let bottom = DrawerDecl {
+        side: DrawerSide::Bottom,
+        ..right
+    };
+    let card = DrawerDecl {
+        float: true,
+        fit: true,
+        ..right
+    };
+    for (place, width) in [(right, 160), (right, 124), (bottom, 48), (card, 124)] {
+        let mut panel = surface("panel", uze_contract::Slot::Drawer);
+        panel.title = Some("Timesheet".to_owned());
+        panel.drawer = Some(place);
+        let mut model = hosting(vec![compiled("notes", vec![panel])]);
+        answers(&mut model, "notes", "6h12 today");
+        let drawer = slot_of(&model, "panel");
+        let area = ratatui::layout::Rect::new(0, 0, width, 40);
+        let room =
+            super::compute_layout(area, model.sidebar_width, super::Reserved::default()).pane;
+        model.toggle_drawer(drawer, room);
+        assert_eq!(model.open_drawer(), Some(drawer), "{place:?}");
+        let rows = frame_rows_at(&mut model, area);
+        let title = rows
+            .iter()
+            .position(|row| row.contains("Timesheet"))
+            .unwrap_or_else(|| panic!("titled: {rows:#?}"));
+        assert!(
+            rows[title + 1].contains("6h12 today"),
+            "{place:?} at {width}: {rows:#?}"
+        );
+        if place.fit {
+            assert!(
+                rows[title + 3].contains('┘') || rows[title + 3].contains('╯'),
+                "cut to its line, with one row of air under it: {rows:#?}"
+            );
+        }
+    }
+}

@@ -1,98 +1,98 @@
 # uze snapshot · protocol 1 · drawer 48x44 · light
  ┌─────────────────────────────────────────────┐
  │ GSD                                         │
- │                                             ┃
- │  Fechamento de caixa — Trilho A      v1.7   ┃
- │  ⎇ main  ·  0 de 3 fases  ·  0%             ┃
- │                                             ┃
- │  ■ Código completo — não commitado, não     ┃
- │    validado em staging                      ┃
- │                                             ┃
- │  ───────────── ───────────── ─────────────  ┃
- │                                             ┃
- │  Fases                                 0/3  ┃
- │   ◆ 43 integration_status na sessão agora   ┃
- │        de caixa                             ┃
- │   ○ 44 Serviço de export do fechamento      ┃
- │   ○ 45 Endpoints pull + ack                 ┃
- │                                             ┃
- │  Bloqueios                             74   ┃
- │   ! Herdado do v1.5 (T-26-05, BACKLOG.md    ┃
- │     › ROLLOUT-01): company_id ausente no    ┃
- │     payload de integração                   ┃
- │   ! requirements mark-complete não          ┃
- │     encontrou SCHEMA-01/SCHEMA-05 no        ┃
- │     REQUIREMENTS.md                         ┃
- │   ! VAL-01/VAL-02 dependem de release       ┃
- │     externo do app (EAS build/submit)       ┃
- │  +71 a mais no STATE.md                     ┃
- │                                             ┃
- │  Parou em                                   ┃
- │  Fases 43-45 (CXSRC-01..05) encontradas JÁ  ┃
- │  IMPLEMENTADAS no working tree em           ┃
- │  2026-09-08, antes da discussão formal —    ┃
- │  CashierExportController/Service +          ┃
- │  CashierIntegrationService + migração       ┃
- │  cash_session_integration_status. 200/200   ┃
- │  testes do módulo cashier verdes.           ┃
- │  Endpoints confirmados batendo com o        ┃
- │  consumidor real (nexos.service.ts do       ┃
- │  api-orul, Trilho B). Falta: commit +       ┃
- │  validação live em staging.                 ┃
- │                                             ┃
+ │  Fechamento de caixa — Trilho A      v1.7   │
+ │  ⎇ main  ·  0 de 3 fases  ·  0%             │
+ │                                             │
+ │  ■ Código completo — não commitado, não     │
+ │    validado em staging                      │
+ │                                             │
+ │  ───────────── ───────────── ─────────────  │
+ │                                             │
+ │  Fases                                 0/3  │
+ │   ◆ 43 integration_status na sessão agora   │
+ │        de caixa                             │
+ │   ○ 44 Serviço de export do fechamento      │
+ │   ○ 45 Endpoints pull + ack                 │
+ │                                             │
+ │  Bloqueios                             74   │
+ │   ! Herdado do v1.5 (T-26-05, BACKLOG.md    │
+ │     › ROLLOUT-01): company_id ausente no    │
+ │     payload de integração                   │
+ │   ! requirements mark-complete não          │
+ │     encontrou SCHEMA-01/SCHEMA-05 no        │
+ │     REQUIREMENTS.md                         │
+ │   ! VAL-01/VAL-02 dependem de release       │
+ │     externo do app (EAS build/submit)       │
+ │  +71 a mais no STATE.md                     │
+ │                                             │
+ │  Parou em                                   │
+ │  Fases 43-45 (CXSRC-01..05) encontradas JÁ  │
+ │  IMPLEMENTADAS no working tree em           │
+ │  2026-09-08, antes da discussão formal —    │
+ │  CashierExportController/Service +          │
+ │  CashierIntegrationService + migração       │
+ │  cash_session_integration_status. 200/200   │
+ │  testes do módulo cashier verdes.           │
+ │  Endpoints confirmados batendo com o        │
+ │  consumidor real (nexos.service.ts do       │
+ │  api-orul, Trilho B). Falta: commit +       │
+ │  validação live em staging.                 │
+ │                                             │
  │    ▶ /gsd-discuss-phase 43                  │
+ │    nova conversa                            │
  │                                             │
  └─────────────────────────────────────────────┘
 ---
  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
  a bbb                                         a
- a                                             c
- a  dddddddddd dd ddddd d dddddd d      eeee   c
- a  b bbbb  b  b bb b bbbbb  b  bb             c
- a                                             c
- a  f ffffff ffffffff f fff ffffffffff fff     c
- a    ffffffff ff fffffff                      c
- a                                             c
- a  ccccccccccccc ccccccccccccc ccccccccccccc  c
- a                                             c
- a  ggggg                                 ccc  c
- a   f bb dddddddddddddddddd dd dddddd fffff   c
- a        dd ddddd                             c
- a   d bb ddddddd dd dddddd dd dddddddddd      c
- a   d bb ddddddddd dddd d ddd                 c
- a                                             c
- a  ggggggggg                             ff   c
- a   f ddddddd dd dddd ddddddddd dddddddddd    c
- a     d dddddddddddd dddddddddd ddddddd dd    c
- a     ddddddd dd dddddddddd                   c
- a   f dddddddddddd ddddddddddddd ddd          c
- a     ddddddddd ddddddddddddddddddd dd        c
- a     ddddddddddddddd                         c
- a   f ddddddddddddd dddddddd dd ddddddd       c
- a     ddddddd dd ddd dddd ddddddddddddd       c
- a  ccc c cccc cc cccccccc                     c
- a                                             c
- a  ggggg gg                                   c
- a  ddddd ddddd dddddddddddddd ddddddddddd dd  c
- a  ddddddddddddd dd ddddddd dddd dd           c
- a  ddddddddddd ddddd dd ddddddddd dddddd d    c
- a  ddddddddddddddddddddddddddddddd d          c
- a  ddddddddddddddddddddddddd d dddddddd       c
- a  dddddddddddddddddddddddddddddddd ddddddd   c
- a  dddddd dd dddddd ddddddd ddddddd           c
- a  ddddddddd ddddddddddd ddddddd ddd d        c
- a  dddddddddd dddd ddddddddddddddddd dd       c
- a  ddddddddd dddddd ddd dddddd dddddd d       c
- a  ddddddddd dddd dd dddddddd                 c
- a                                             c
+ a  cccccccccc cc ccccc c cccccc c      dddd   a
+ a  b bbbb  b  b bb b bbbbb  b  bb             a
+ a                                             a
+ a  e eeeeee eeeeeeee e eee eeeeeeeeee eee     a
+ a    eeeeeeee ee eeeeeee                      a
+ a                                             a
+ a  fffffffffffff fffffffffffff fffffffffffff  a
+ a                                             a
+ a  ggggg                                 fff  a
+ a   e bb cccccccccccccccccc cc cccccc eeeee   a
+ a        cc ccccc                             a
+ a   c bb ccccccc cc cccccc cc cccccccccc      a
+ a   c bb ccccccccc cccc c ccc                 a
+ a                                             a
+ a  ggggggggg                             ee   a
+ a   e ccccccc cc cccc ccccccccc cccccccccc    a
+ a     c cccccccccccc cccccccccc ccccccc cc    a
+ a     ccccccc cc cccccccccc                   a
+ a   e cccccccccccc ccccccccccccc ccc          a
+ a     ccccccccc ccccccccccccccccccc cc        a
+ a     ccccccccccccccc                         a
+ a   e ccccccccccccc cccccccc cc ccccccc       a
+ a     ccccccc cc ccc cccc ccccccccccccc       a
+ a  fff f ffff ff ffffffff                     a
+ a                                             a
+ a  ggggg gg                                   a
+ a  ccccc ccccc cccccccccccccc ccccccccccc cc  a
+ a  ccccccccccccc cc ccccccc cccc cc           a
+ a  ccccccccccc ccccc cc ccccccccc cccccc c    a
+ a  ccccccccccccccccccccccccccccccc c          a
+ a  ccccccccccccccccccccccccc c cccccccc       a
+ a  cccccccccccccccccccccccccccccccc ccccccc   a
+ a  cccccc cc cccccc ccccccc ccccccc           a
+ a  ccccccccc ccccccccccc ccccccc ccc c        a
+ a  cccccccccc cccc ccccccccccccccccc cc       a
+ a  ccccccccc cccccc ccc cccccc cccccc c       a
+ a  ccccccccc cccc cc cccccccc                 a
+ a                                             a
  a    g gggggggggggggggggg gg                  a
+ a    gggg gggggggg                            a
  a                                             a
  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ---
 a border.default
 b text.muted
-c text.faint
-d text.bright
-e state.info
-f state.warning
+c text.bright
+d state.info
+e state.warning
+f text.faint
 g text.secondary
