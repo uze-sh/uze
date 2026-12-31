@@ -22,3 +22,11 @@ test "go focuses the agent of its row" {
     press-button "Go"
     expect-action "go" id="a1"
 }
+
+test "enter on a row focuses its agent, as a click on it does" {
+    surface "picker"
+    given "crew" fixture="fixtures/agents.json"
+    press "down"
+    press "enter"
+    expect-action "go" id="a2"
+}

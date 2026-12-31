@@ -624,8 +624,21 @@ pub enum Content {
         heading: String,
         /// First row to show. The host clamps it to what the tree takes.
         scroll: usize,
+        /// The `List` the keys act on, when there is one.
+        sight: Option<Sight>,
         root: Node,
     },
+}
+
+/// The `List` of a tree whose chosen row the host looks for as it draws,
+/// since only the drawing knows where a row stands.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Sight {
+    /// The list, by node id.
+    pub list: usize,
+    /// Whether to show from the row nearest `scroll` that has the chosen one
+    /// on screen, rather than only to say whether it is.
+    pub bring: bool,
 }
 
 /// One node of a [`Content::Tree`].
@@ -1298,6 +1311,35 @@ pub enum ScrollTarget {
 pub enum ScrollDirection {
     Up,
     Down,
+}
+
+/// The rows a frame drew a surface's content in: the first it showed, how
+/// many at once, of how many there are. All nought for content that fits,
+/// which has nowhere to scroll.
+///
+/// The host's to say: how many rows a tree takes is settled by the width
+/// its text wrapped at, which only the drawing knows.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ContentRows {
+    pub first: usize,
+    pub visible: usize,
+    pub total: usize,
+    /// Whether the chosen row of the list the keys act on is out of sight,
+    /// or cut at an edge.
+    pub chosen_hidden: bool,
+}
+
+impl ContentRows {
+    /// The first row shown when the last one is on screen.
+    pub fn furthest(self) -> usize {
+        self.total.saturating_sub(self.visible)
+    }
+
+    /// What a page moves by: the rows shown less one, so the row read last
+    /// is still there to read on from.
+    pub fn page(self) -> usize {
+        self.visible.saturating_sub(1).max(1)
+    }
 }
 
 /// How many cells a tab takes on screen.

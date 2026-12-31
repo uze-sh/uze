@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use crate::Host;
 use crate::view::{
-    Command, Layout, ScrollDirection, ScrollTarget, Section, Size, Span, View, ViewHit,
+    Command, ContentRows, Layout, ScrollDirection, ScrollTarget, Section, Size, Span, View, ViewHit,
 };
 
 /// Where a surface is drawn.
@@ -308,6 +308,11 @@ pub trait Extension: Send {
         space: Size,
     );
 
+    /// The rows the frame just drew `surface`'s content in, told as it is
+    /// drawn: what a scroll counted in rows stops at, what a page is, and
+    /// where the chosen row brought into sight left it.
+    fn measured(&self, _surface: &str, _rows: ContentRows) {}
+
     /// `surface` is opening full-frame on `checkout`, before any place is
     /// handed back to it.
     fn open(&mut self, _surface: &str, _checkout: &Checkout) {}
@@ -360,6 +365,12 @@ pub trait Extension: Send {
     /// Whether a letter pressed on `surface` is text rather than a
     /// shortcut: everything behind it is sealed while it is.
     fn typing(&self, _surface: &str) -> bool {
+        false
+    }
+
+    /// Whether `surface` asks a question (its view's `confirm`): until it
+    /// is answered, nothing else on screen answers a gesture.
+    fn asks(&self, _surface: &str) -> bool {
         false
     }
 

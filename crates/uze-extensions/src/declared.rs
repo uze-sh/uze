@@ -64,15 +64,15 @@ use crate::contract::{
     Checkout, CheckoutEvent, Extension, Job, Opaque, Outcome, Pass, SurfaceInfo, SurfaceSlot,
 };
 use crate::view::{
-    Command, Content, Layout, NodeAct, Role, ScrollDirection, ScrollTarget, Section, Size, Span,
-    View, ViewHit,
+    Command, Content, ContentRows, Layout, NodeAct, Role, ScrollDirection, ScrollTarget, Section,
+    Sight, Size, Span, View, ViewHit,
 };
 use action::{ActionAnswer, Pending, Queued};
 pub use action::{COPY_UNASKED_MAX, RECORDED_MAX};
 pub use applies::RECHECK as APPLIES_RECHECK;
 pub use authoring::fake_agents;
 pub use bind::NODE_CAP;
-use bind::{Act, Built};
+use bind::{Act, Built, LAST_LIST};
 pub use events::COALESCE;
 pub use fixture_check::{MissingField, TAB_COMBINATIONS_MAX, missing_fields};
 pub use input::FIELD_MAX;
@@ -177,8 +177,15 @@ pub struct DeclaredExtension {
     chosen: BTreeMap<String, Chosen>,
     /// `ui.<id>` values, by surface then id.
     ui: BTreeMap<String, BTreeMap<String, String>>,
-    /// The first row shown, by surface.
-    scroll: BTreeMap<String, usize>,
+    /// The first row shown, by surface. Behind a cell because bringing the
+    /// chosen row into sight is settled while drawing, through `&self`.
+    scroll: RefCell<BTreeMap<String, usize>>,
+    /// The surfaces whose chosen row an arrow just moved, which their next
+    /// frame brings into sight.
+    seeking: RefCell<BTreeSet<String>>,
+    /// The rows each surface's content was last drawn in. Behind a cell
+    /// because the host tells it while drawing, through `&self`.
+    rows: RefCell<BTreeMap<String, ContentRows>>,
     locale: String,
     /// The operator's preferences, each admitted against its declaration:
     /// what `{pref.<name>}` reads.
@@ -305,7 +312,9 @@ impl DeclaredExtension {
             questions: 0,
             chosen: BTreeMap::new(),
             ui: BTreeMap::new(),
-            scroll: BTreeMap::new(),
+            scroll: RefCell::default(),
+            seeking: RefCell::default(),
+            rows: RefCell::default(),
             locale: locale.into(),
             preferences: serde_json::Value::Object(serde_json::Map::new()),
             recorded: Vec::new(),
@@ -383,7 +392,7 @@ impl DeclaredExtension {
         self.data.insert(source, data);
     }
 
-    /// Whether a click on `surface` lands within [`RELAYOUT_GUARD`] of its
+    /// Whether a click, or Enter on a row, on `surface` lands within [`RELAYOUT_GUARD`] of its
     /// composed source answering a new tree: what was under the pointer
     /// may not be what the operator aimed at (D15).
     fn just_laid_out(&self, surface: &str) -> bool {
@@ -842,7 +851,7 @@ impl DeclaredExtension {
     /// opened in, since one engine answers for every space.
     pub fn forget(&mut self, surface: &str) {
         self.ui.remove(surface);
-        self.scroll.remove(surface);
+        self.scroll_from(surface, 0);
     }
 
     pub fn locale(&self) -> &str {
@@ -944,12 +953,46 @@ impl DeclaredExtension {
         }
     }
 
-    /// The furthest `surface` scrolls: the tree takes no more rows than it
-    /// has nodes, which bounds a scroll the host would clamp anyway.
-    fn scroll_bound(&self, surface: &str) -> usize {
-        let space = self.last_space(surface);
-        self.with_built(surface, space, |built| built.count)
-            .unwrap_or(0)
+    /// The rows the last frame drew `surface` in; none, so nowhere to
+    /// scroll, before it was drawn.
+    fn rows_drawn(&self, surface: &str) -> ContentRows {
+        self.rows.borrow().get(surface).copied().unwrap_or_default()
+    }
+
+    /// The first row `surface` is asked to show.
+    fn first_row(&self, surface: &str) -> usize {
+        self.scroll.borrow().get(surface).copied().unwrap_or(0)
+    }
+
+    /// Shows `surface` from row `first`, wherever its chosen row stands.
+    fn scroll_from(&mut self, surface: &str, first: usize) {
+        self.seeking.get_mut().remove(surface);
+        self.scroll.get_mut().insert(surface.to_owned(), first);
+    }
+
+    /// Moves what `surface` shows by `rows`, from where the last frame
+    /// showed it: content that got shorter since was drawn at its end,
+    /// whatever row is still held.
+    fn scroll_by(&mut self, surface: &str, rows: isize) {
+        let furthest = self.rows_drawn(surface).furthest();
+        let first = self
+            .first_row(surface)
+            .min(furthest)
+            .saturating_add_signed(rows)
+            .min(furthest);
+        self.scroll_from(surface, first);
+    }
+
+    /// Moves what `surface` shows by a page.
+    fn scroll_page(&mut self, surface: &str, direction: ScrollDirection) {
+        let page = isize::try_from(self.rows_drawn(surface).page()).unwrap_or(isize::MAX);
+        self.scroll_by(
+            surface,
+            match direction {
+                ScrollDirection::Up => -page,
+                ScrollDirection::Down => page,
+            },
+        );
     }
 
     fn last_space(&self, surface: &str) -> Size {
@@ -1088,7 +1131,7 @@ impl DeclaredExtension {
                 },
                 NodeAct::Row(row),
             ) if row < rows => {
-                self.set_ui(surface, key, row.to_string());
+                self.choose_row(surface, key, row);
                 match action {
                     Some(action) => {
                         let item = items.get(row).cloned().unwrap_or(serde_json::Value::Null);
@@ -1136,15 +1179,14 @@ impl DeclaredExtension {
         self.set_ui(surface, key, values[next].clone());
     }
 
-    /// The next (or previous) row of the surface's first `List`.
+    /// The next (or previous) row of the list the keys act on.
     fn move_selection(&mut self, surface: &str, space: Size, forward: bool) {
-        let first = self.first_act(surface, space, |act| matches!(act, Act::List { .. }));
         let Some(Act::List {
             key,
             rows,
             selected,
             ..
-        }) = first
+        }) = self.list_of_the_keys(surface, space)
         else {
             return;
         };
@@ -1156,6 +1198,50 @@ impl DeclaredExtension {
             (Some(row), true) => (row + 1).min(rows - 1),
             (Some(row), false) => row.saturating_sub(1),
         };
+        self.choose_row(surface, key, row);
+        self.bring_chosen_into_sight(surface);
+    }
+
+    fn bring_chosen_into_sight(&mut self, surface: &str) {
+        self.seeking.get_mut().insert(surface.to_owned());
+    }
+
+    fn last_list(&self, surface: &str) -> Option<&String> {
+        self.ui.get(surface)?.get(LAST_LIST)
+    }
+
+    fn list_of_the_keys(&self, surface: &str, space: Size) -> Option<Act> {
+        self.with_built(surface, space, |built| {
+            built
+                .list_of_the_keys(self.last_list(surface))
+                .map(|(_, list)| list.clone())
+        })
+        .flatten()
+    }
+
+    fn sight(&self, surface: &str, built: &Built) -> Option<Sight> {
+        let (list, _) = built.list_of_the_keys(self.last_list(surface))?;
+        Some(Sight {
+            list,
+            bring: self.seeking.borrow().contains(surface),
+        })
+    }
+
+    /// Selects `row` of the list keeping its selection under `key`, and
+    /// takes the focus from any input and the keys from any other list:
+    /// they act on what was chosen last. What the last frame hid is the
+    /// row chosen before, so another one is not out of sight for it.
+    fn choose_row(&mut self, surface: &str, key: String, row: usize) {
+        let before = self.list_of_the_keys(surface, self.last_space(surface));
+        let unmoved = matches!(
+            before,
+            Some(Act::List { key: held, selected, .. }) if held == key && selected == Some(row)
+        );
+        if !unmoved && let Some(drawn) = self.rows.get_mut().get_mut(surface) {
+            drawn.chosen_hidden = false;
+        }
+        self.leave_inputs(surface);
+        self.set_ui(surface, LAST_LIST.to_owned(), key.clone());
         self.set_ui(surface, key, row.to_string());
     }
 }
@@ -1210,8 +1296,9 @@ impl Extension for DeclaredExtension {
             return None;
         }
         let title = self.clean_title(decl);
-        let scroll = self.scroll.get(surface).copied().unwrap_or(0);
-        let root = self.with_built(surface, space, |built| built.root.clone())?;
+        let (root, sight) = self.with_built(surface, space, |built| {
+            (built.root.clone(), self.sight(surface, built))
+        })?;
         self.frames.set(self.frames.get() + 1);
         Some(View {
             tabs: Vec::new(),
@@ -1220,7 +1307,8 @@ impl Extension for DeclaredExtension {
             navigator: None,
             content: Content::Tree {
                 heading: String::new(),
-                scroll,
+                scroll: self.first_row(surface),
+                sight,
                 root,
             },
             footer: vec![Command::Close],
@@ -1268,6 +1356,8 @@ impl Extension for DeclaredExtension {
             Command::PreviousView => self.cycle_tab(surface, space, false),
             Command::SelectNext => self.move_selection(surface, space, true),
             Command::SelectPrevious => self.move_selection(surface, space, false),
+            Command::ScrollPageDown => self.scroll_page(surface, ScrollDirection::Down),
+            Command::ScrollPageUp => self.scroll_page(surface, ScrollDirection::Up),
             _ => {}
         }
         Outcome::Stay
@@ -1316,17 +1406,27 @@ impl Extension for DeclaredExtension {
         if target != ScrollTarget::Content {
             return;
         }
-        let bound = self.scroll_bound(surface);
-        let scroll = self.scroll.entry(surface.to_owned()).or_default();
-        *scroll = match direction {
-            ScrollDirection::Down => (*scroll + 1).min(bound),
-            ScrollDirection::Up => scroll.saturating_sub(1),
-        };
+        self.scroll_by(
+            surface,
+            match direction {
+                ScrollDirection::Up => -1,
+                ScrollDirection::Down => 1,
+            },
+        );
     }
 
     fn scroll_to(&mut self, surface: &str, first: usize, _space: Size) {
-        let bound = self.scroll_bound(surface);
-        self.scroll.insert(surface.to_owned(), first.min(bound));
+        let furthest = self.rows_drawn(surface).furthest();
+        self.scroll_from(surface, first.min(furthest));
+    }
+
+    fn measured(&self, surface: &str, rows: ContentRows) {
+        self.rows.borrow_mut().insert(surface.to_owned(), rows);
+        if self.seeking.borrow_mut().remove(surface) {
+            self.scroll
+                .borrow_mut()
+                .insert(surface.to_owned(), rows.first);
+        }
     }
 
     /// Its source is asked again: what the operator allowed may have
@@ -1438,6 +1538,10 @@ impl Extension for DeclaredExtension {
     /// While a field is typed into, a letter is text.
     fn typing(&self, surface: &str) -> bool {
         self.editing(surface, self.last_space(surface)).is_some()
+    }
+
+    fn asks(&self, surface: &str) -> bool {
+        self.asking(surface).is_some()
     }
 
     fn paste(&mut self, surface: &str, text: &str, space: Size) {
@@ -1646,7 +1750,7 @@ impl Extension for DeclaredExtension {
         self.declaration(surface)?;
         Some(Opaque::new(Place {
             ui: self.ui.get(surface).cloned().unwrap_or_default(),
-            scroll: self.scroll.get(surface).copied().unwrap_or(0),
+            scroll: self.first_row(surface),
         }))
     }
 
@@ -1655,7 +1759,7 @@ impl Extension for DeclaredExtension {
             return;
         };
         self.ui.insert(surface.to_owned(), place.ui);
-        self.scroll.insert(surface.to_owned(), place.scroll);
+        self.scroll_from(surface, place.scroll);
     }
 
     fn memory(&self) -> Option<Opaque> {

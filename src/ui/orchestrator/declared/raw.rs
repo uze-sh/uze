@@ -20,7 +20,7 @@ impl WorkspaceModel {
         let id = match self.open_overlay {
             Some(_) if self.anything_over_the_overlay() => return None,
             Some(id) => id,
-            None if !self.chrome_answers() || self.dock_focused => return None,
+            None if !self.chrome_answers() || self.drawer_focused() => return None,
             None => self.open_slot?,
         };
         let slot = self.remembered.declared.slot(id)?;

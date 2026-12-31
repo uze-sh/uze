@@ -254,7 +254,7 @@ fn the_content_scrollbar_answers_in_the_panes_margin() {
     let track = Rect::new(pane.right(), pane.y + 1, 1, pane.height - 1);
     let bar = crate::ui::widget::Scrollbar::measure(track, usize::from(track.height), 500)
         .expect("five hundred lines in a pane is a scrollbar");
-    driven.attach.model.surface_frame.content_bar = Some(bar);
+    driven.attach.model.surface_frame.content_bar = Some((bar, 0));
     driven.attach.model.hits.insert(
         0,
         (

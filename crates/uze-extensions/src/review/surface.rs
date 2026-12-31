@@ -214,6 +214,11 @@ impl ReviewView {
         self.composer.is_some()
     }
 
+    /// Whether a discard waits on its dialog's answer.
+    pub(crate) fn asks(&self) -> bool {
+        self.discarding.is_some()
+    }
+
     /// Whether a file is marked viewed only by hand here.
     pub fn marks_by_hand_only(&self) -> bool {
         self.marks_by_hand_only

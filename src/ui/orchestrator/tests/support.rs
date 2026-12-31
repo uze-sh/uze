@@ -207,6 +207,51 @@ pub(super) fn two_agents_with_shells() -> (WorkspaceModel, TabId, TabId) {
     (model, first, second)
 }
 
+/// `plugin`'s files in `written` staged as the one plugin of a marketplace
+/// under `root`, linked to its working tree and installed from it; answers
+/// where the marketplace stands.
+pub(super) fn installed_from_a_market(
+    root: &Path,
+    home: &UzeHome,
+    plugin: &str,
+    written: PathBuf,
+) -> PathBuf {
+    let market = root.join("market");
+    let manifest = serde_json::json!({
+        "name": "studio",
+        "plugins": [{
+            "name": plugin,
+            "source": format!("./plugins/{plugin}"),
+            "description": "A plugin.",
+        }],
+    });
+    uze_testkit::marketplace::stage(
+        &market,
+        &manifest.to_string(),
+        &[(plugin.to_owned(), written)],
+    );
+    let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
+    app.marketplace()
+        .add(&market.display().to_string())
+        .unwrap();
+    app.marketplace().link("studio", &market).unwrap();
+    app.marketplace()
+        .install_plugin(&format!("{plugin}@studio"), &uze_application::AlwaysTrust)
+        .unwrap();
+    market
+}
+
+/// What the real job answers, waited for: the read runs on its own
+/// thread, as the attach loop runs it, and is absorbed once it answers.
+pub(super) fn answered(model: &mut WorkspaceModel, home: &UzeHome, job: super::ExtensionJob) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    super::spawn_extension_job(home, job, sender);
+    let answer = receiver
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the extension job answers");
+    assert!(model.absorb_extension_answer(answer));
+}
+
 /// Renders the whole frame (sidebar + tab strip + pane) the way the
 /// real workspace loop does each frame, stores the resulting hits on
 /// `model` — mirroring `model.hits = hits;` in `attach_workspace`'s own
@@ -809,6 +854,15 @@ impl Driven<'_> {
 
     /// One key, and where it leaves the loop.
     pub(super) fn press_key_answering(&mut self, key: crossterm::event::KeyEvent) -> Flow {
+        self.event(crossterm::event::Event::Key(key))
+    }
+
+    /// Text the terminal pasted.
+    pub(super) fn paste(&mut self, text: &str) {
+        let _ = self.event(crossterm::event::Event::Paste(text.to_owned()));
+    }
+
+    fn event(&mut self, event: crossterm::event::Event) -> Flow {
         let area = self.area;
         let layout = compute_layout(
             area,
@@ -821,8 +875,7 @@ impl Driven<'_> {
             rows: layout.pane.height,
             layout,
         };
-        self.attach
-            .handle(crossterm::event::Event::Key(key), &viewport)
+        self.attach.handle(event, &viewport)
     }
 
     /// One turn of everything that is not an event — what absorbs a

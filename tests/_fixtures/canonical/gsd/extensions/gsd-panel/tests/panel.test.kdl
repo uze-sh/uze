@@ -21,3 +21,24 @@ test "the drawer in light" {
     expect-text "Bloqueios"
     snapshot "panel"
 }
+
+test "a short drawer scrolls to its last row and stops there" {
+    surface "panel"
+    size 48 14
+    expect-no-text "new conversation"
+    scroll "down" 100
+    expect-text "new conversation"
+    scroll "up"
+    expect-no-text "new conversation"
+}
+
+test "the page keys read a short drawer through" {
+    surface "panel"
+    size 48 14
+    expect-text "Fechamento de caixa"
+    press "pagedown"
+    expect-no-text "Fechamento de caixa"
+    expect-text "Phases"
+    press "pageup"
+    expect-text "Fechamento de caixa"
+}

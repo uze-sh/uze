@@ -23,6 +23,9 @@ pub const TEST_SUFFIX: &str = ".test.kdl";
 /// The largest size a test may draw a surface at, either way.
 const SIZE_MAX: u16 = 500;
 
+/// The most rows one `scroll` turns the wheel by.
+const SCROLL_MAX: u16 = 10_000;
+
 pub fn decode(document: &KdlDocument, report: &mut Report<'_>) -> TestFile {
     let mut file = TestFile::default();
     let mut names = BTreeSet::new();
@@ -137,6 +140,7 @@ fn test(node: &KdlNode, report: &mut Report<'_>) -> Option<TestDecl> {
                 span,
                 one_string(step, report).map(StepKind::PressButton),
             ),
+            "scroll" => push(&mut steps, span, scroll(step, report)),
             "snapshot" => push(&mut steps, span, snapshot(step, report)),
             other => unknown(step, other, report),
         }
@@ -282,6 +286,34 @@ fn size(node: &KdlNode, report: &mut Report<'_>) -> Option<(u16, u16)> {
             None
         }
     }
+}
+
+fn scroll(node: &KdlNode, report: &mut Report<'_>) -> Option<StepKind> {
+    let parts = entries(node, report);
+    refuse_extra(node, &parts, 2, &[], false, report);
+    let down = match parts.args.first().map(|entry| entry.value()) {
+        Some(KdlValue::String(way)) if way == "down" => Some(true),
+        Some(KdlValue::String(way)) if way == "up" => Some(false),
+        _ => None,
+    };
+    let notches = match parts.args.get(1).map(|entry| entry.value()) {
+        None => Some(1),
+        Some(KdlValue::Integer(n)) => u16::try_from(*n)
+            .ok()
+            .filter(|n| (1..=SCROLL_MAX).contains(n)),
+        Some(_) => None,
+    };
+    if let (Some(down), Some(notches)) = (down, notches) {
+        return Some(StepKind::Scroll { down, notches });
+    }
+    report.on(
+        node,
+        format!(
+            "`scroll` takes `\"down\"` or `\"up\"`, then how many rows, from 1 to {SCROLL_MAX}"
+        ),
+        Some("write `scroll \"down\"` or `scroll \"down\" 12`".to_owned()),
+    );
+    None
 }
 
 fn now(node: &KdlNode, report: &mut Report<'_>) -> Option<u64> {

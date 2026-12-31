@@ -1133,6 +1133,17 @@ impl WorkspaceModel {
         self.remembered.declared.slot(self.open_slot?)
     }
 
+    /// Whether the view in the pane asks a question that takes every
+    /// gesture until it is answered.
+    pub(super) fn view_asks(&self) -> bool {
+        self.slot_in_pane().is_some_and(|slot| {
+            self.remembered
+                .declared
+                .engine(&slot.owner)
+                .is_some_and(|engine| engine.asks(&slot.surface.id))
+        })
+    }
+
     /// Whether `hit` is one the open surface drew — in the pane, or in the
     /// bar's leading slot — rather than one of the sections an extension
     /// keeps in the sidebar, which answer as the sidebar does.
@@ -1478,6 +1489,17 @@ impl WorkspaceModel {
             engine.scroll(&surface, target, direction, space);
         }
         self.dirty = true;
+    }
+
+    /// Tells `id`'s engine the rows its content was just drawn in, which
+    /// its next scroll is bounded and paged by.
+    pub(super) fn tell_rows(&self, id: SlotId, rows: uze_extensions::view::ContentRows) {
+        let declared = &self.remembered.declared;
+        if let Some(slot) = declared.slot(id)
+            && let Some(engine) = declared.engine(&slot.owner)
+        {
+            engine.measured(&slot.surface.id, rows);
+        }
     }
 
     /// What the open view draws this frame: the engine's answer, or, when
