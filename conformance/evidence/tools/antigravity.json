@@ -1,7 +1,7 @@
 {
  "harness": "antigravity",
- "harness_version": "1.6.4",
- "recorded_at": "2026-12-27",
+ "harness_version": "1.6.7",
+ "recorded_at": "2026-12-31",
  "tools": {
   "ask_question": [
    "questions"
