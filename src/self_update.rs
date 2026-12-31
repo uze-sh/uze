@@ -133,7 +133,8 @@ impl Notice {
     pub(crate) const WHATS_NEW: &'static str = "see what's new";
 }
 
-/// The release this binary is.
+/// The release this binary is, as release notes and the updater name it.
+/// What a person reads is [`crate::version::displayed`].
 pub(crate) fn running() -> &'static str {
     RUNNING
 }

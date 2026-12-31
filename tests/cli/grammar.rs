@@ -29,6 +29,23 @@ fn package_fixture() -> PathBuf {
     uze_testkit::fixtures::canonical("skill-plugin")
 }
 
+/// The installers and the updater read this line to tell which release a
+/// binary is, so a build given no label prints the version and nothing else.
+#[test]
+fn the_version_flag_prints_the_name_and_the_plain_version() {
+    let home = temporary_home("version-flag");
+    std::fs::create_dir_all(&home).unwrap();
+    for flag in ["--version", "-V"] {
+        let output = uze(&home).arg(flag).output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            concat!("uze ", env!("CARGO_PKG_VERSION"), "\n")
+        );
+    }
+    let _ = std::fs::remove_dir_all(home);
+}
+
 /// `uze flow@ai` — no marketplace `ai` registered, so this must reach the
 /// shorthand's own resolution logic (and fail there, on the marketplace
 /// lookup) rather than being misparsed as an unrecognized command.
