@@ -1,0 +1,72 @@
+name: Rerun
+
+# Re-runs the jobs GitHub cancelled because no hosted runner was ever
+# acquired, so a run that lost a job to runner capacity does not stay red
+# until someone presses the button. Hosted macOS arm64 capacity has been
+# short since 2026-11 (actions/runner-images#15291): a job waits fifteen
+# minutes, is cancelled with no step run, and `Gate` fails on it.
+#
+# Nothing else is re-run. A job that ran and failed is a result, and a run
+# cancelled by a person or superseded by a push has jobs with no steps too,
+# so the only signal read is the annotation GitHub writes on the job itself.
+#
+# `workflow_run` runs with this repository's token whoever opened the pull
+# request, so nothing here checks code out or executes anything from the run
+# it reads.
+
+on:
+  workflow_run:
+    workflows: [CI, Journeys]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Jobs no runner acquired
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          # The first attempt and three more. Past that the shortage is an
+          # outage, and a red run says so better than a fourth hour of waiting.
+          MAX_ATTEMPTS: 4
+          NEVER_ACQUIRED: was not acquired by Runner
+        run: |
+          set -euo pipefail
+          # `Gate` fails only because of the jobs it reads, so it says nothing
+          # about whether the run has a failure of its own.
+          unfinished="$(gh api --paginate "repos/${GH_REPO}/actions/runs/${RUN_ID}/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[]
+                  | select(.conclusion != "success" and .conclusion != "skipped" and .name != "Gate")
+                  | "\(.id)\t\(.conclusion)\t\(.name)"')"
+          if [ -z "${unfinished}" ]; then
+            echo "no job of this run is unfinished"
+            exit 0
+          fi
+          while IFS="$(printf '\t')" read -r id conclusion name; do
+            if [ "${conclusion}" != cancelled ] ||
+               ! gh api "repos/${GH_REPO}/check-runs/${id}/annotations" --jq '.[].message' | grep -qF "${NEVER_ACQUIRED}"; then
+              echo "${name}: ${conclusion}, and not for want of a runner — leaving the run as it is"
+              exit 0
+            fi
+            echo "${name}: no runner acquired"
+          done <<< "${unfinished}"
+          if [ "${ATTEMPT}" -ge "${MAX_ATTEMPTS}" ]; then
+            echo "::error::attempt ${ATTEMPT} still found no runner — re-run the failed jobs by hand once capacity is back"
+            exit 1
+          fi
+          # Capacity that was missing a minute ago is missing now; each
+          # attempt waits longer than the one before it.
+          sleep "$((ATTEMPT * 300))"
+          gh run rerun "${RUN_ID}" --failed
