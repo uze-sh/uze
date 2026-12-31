@@ -244,7 +244,7 @@ pub(super) fn system_curl() -> PathBuf {
 }
 
 fn refused(reason: String) -> ReachError {
-    ReachError(format!("fetch: {reason}"))
+    ReachError::new(format!("fetch: {reason}"))
 }
 
 impl Fetcher {
@@ -406,12 +406,15 @@ mod tests {
             .fetcher
             .fetch(&request("https://api.github.com/user", true))
             .unwrap_err();
-        assert!(unset.0.contains("is not set"), "{unset}");
+        assert!(unset.to_string().contains("is not set"), "{unset}");
         let elsewhere = world
             .fetcher
             .fetch(&request("https://example.com/", false))
             .unwrap_err();
-        assert!(elsewhere.0.contains("may not reach"), "{elsewhere}");
+        assert!(
+            elsewhere.to_string().contains("may not reach"),
+            "{elsewhere}"
+        );
         assert!(world.read("args").is_empty(), "curl ran");
         let reply = world
             .fetcher

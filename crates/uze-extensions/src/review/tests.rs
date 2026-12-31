@@ -327,6 +327,7 @@ fn open_file_from_the_menu_opens_the_code_at_its_top() {
     assert_eq!(
         opened,
         Outcome::OpenPath {
+            label: None,
             project: PathBuf::from("/w"),
             target: PathBuf::from("/w/naming.rs"),
             line: None,
@@ -1193,6 +1194,7 @@ fn open_in_code_lands_on_a_line_the_new_file_has() {
     assert_eq!(
         asked,
         Outcome::OpenPath {
+            label: None,
             project: PathBuf::from("/w"),
             target: path,
             line: Some(2),

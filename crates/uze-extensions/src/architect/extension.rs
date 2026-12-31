@@ -55,6 +55,7 @@ fn outcome(outcome: ArchitectOutcome) -> Outcome {
         ArchitectOutcome::Stay => Outcome::Stay,
         ArchitectOutcome::Close => Outcome::Close,
         ArchitectOutcome::OpenPath { project, target } => Outcome::OpenPath {
+            label: None,
             project,
             target,
             line: None,

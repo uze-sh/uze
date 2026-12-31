@@ -22,6 +22,8 @@ struct Session {
     redraw: bool,
     timer: Option<u64>,
     render: RefCell<Answer>,
+    /// What a start answers, when not that it redraws.
+    start: Option<Answer>,
 }
 
 impl Session {
@@ -31,6 +33,7 @@ impl Session {
             redraw: true,
             timer: None,
             render: RefCell::new(rendered("frame")),
+            start: None,
         }
     }
 
@@ -47,6 +50,9 @@ fn rendered(text: &str) -> Answer {
 }
 
 impl crate::Host for Session {
+    fn has_checkout(&self, _: &uze_contract::Identity, _: &Path) -> bool {
+        !matches!(self.start, Some(Answer::NotHere { .. }))
+    }
     fn git(&self, _: &Path, _: &[&str], _: &[i32]) -> Result<String, String> {
         Err("no git here".to_owned())
     }
@@ -79,6 +85,7 @@ impl crate::Host for Session {
         self.calls.borrow_mut().push((call, question.input));
         match call {
             ResidentCall::Render => self.render.borrow().clone(),
+            ResidentCall::Start if self.start.is_some() => self.start.clone().unwrap(),
             _ => Answer::Answered {
                 envelope: uze_contract::Envelope {
                     timer: self.timer,
@@ -534,4 +541,27 @@ fn a_session_that_asks_for_no_redraw_is_not_rendered() {
     draw(&engine);
     assert_eq!(run(&mut engine, &host), 0);
     assert_eq!(host.calls(), [ResidentCall::Start]);
+}
+
+/// A session that needs a checkout where there is none is not opened again
+/// while it stands there, and nothing of it is drawn in the sidebar.
+#[test]
+fn a_session_that_does_not_apply_here_is_not_opened_again() {
+    let mut engine = game();
+    let mut host = Session::new();
+    host.start = Some(Answer::not_here("/work/notes is not inside a Git checkout"));
+    let start = Instant::now();
+    engine.focus(Some(&checkout("/work/notes")));
+    for frame in 0..4 {
+        let visible: &[&str] = if engine.applies(SECTION) {
+            &[SECTION]
+        } else {
+            &[]
+        };
+        pass(&mut engine, start + Duration::from_secs(frame), visible);
+        run(&mut engine, &host);
+    }
+    assert_eq!(host.calls(), [ResidentCall::Start, ResidentCall::Stop]);
+    assert!(engine.section(SECTION, false).is_none());
+    assert_eq!(engine.withheld(SOURCE), None);
 }

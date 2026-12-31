@@ -18,7 +18,7 @@ use rhai::packages::{
 };
 use rhai::{Array, Dynamic, Engine, Map, Module};
 
-use crate::primitives::{self, failure};
+use crate::primitives::{self, failure, refusal};
 use crate::reach::{CheckoutPath, Grant, Grants, Reach};
 use crate::trace::{Trace, TraceKind};
 
@@ -272,7 +272,7 @@ fn register_host(
         engine.register_fn(
             "store",
             move || -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-                let store = keeper.store().map_err(|error| failure(error.0))?;
+                let store = keeper.store().map_err(refusal)?;
                 crate::value::to_dynamic(&store)
                     .map_err(|crossing| failure(format!("the store is {crossing}")))
             },
@@ -303,7 +303,7 @@ fn register_host(
                     .collect::<Result<Vec<String>, _>>()?;
                 let reply = clock
                     .host(&LIMITS, || runner.run_program(name, &args))?
-                    .map_err(|error| failure(error.0))?;
+                    .map_err(refusal)?;
                 let mut map = Map::new();
                 map.insert(
                     "code".into(),
@@ -320,12 +320,10 @@ fn register_host(
         let granted = grants.clone();
         let waited = Arc::clone(&clock);
         let fetch = move |url: &str, options: Map| -> Result<Map, Box<rhai::EvalAltResult>> {
-            let request = crate::fetch::FetchRequest::read(url, &options, &granted)
-                .map_err(|error| failure(error.0))?;
+            let request =
+                crate::fetch::FetchRequest::read(url, &options, &granted).map_err(refusal)?;
             let reply = waited.host(&LIMITS, || fetcher.fetch(&request))?;
-            Ok(crate::fetch::reply_map(
-                reply.map_err(|error| failure(error.0))?,
-            ))
+            Ok(crate::fetch::reply_map(reply.map_err(refusal)?))
         };
         let plain = fetch.clone();
         engine.register_fn("fetch", move |url: &str| plain(url, Map::new()));
@@ -353,7 +351,7 @@ fn register_host(
                 .map_err(|crossing| failure(format!("the arguments are {crossing}")))?;
             let answer = waited
                 .host(&LIMITS, || caller.mcp(server, tool, &arguments))?
-                .map_err(|error| failure(error.0))?;
+                .map_err(refusal)?;
             crate::value::to_dynamic(&answer)
                 .map_err(|crossing| failure(format!("the result is {crossing}")))
         };
@@ -368,20 +366,16 @@ fn register_host(
         engine.register_fn(
             "read_checkout",
             move |path: &str| -> Result<String, Box<rhai::EvalAltResult>> {
-                let path = CheckoutPath::parse(path).map_err(|error| failure(error.0))?;
-                reader
-                    .read_checkout(&path)
-                    .map_err(|error| failure(error.0))
+                let path = CheckoutPath::parse(path).map_err(refusal)?;
+                reader.read_checkout(&path).map_err(refusal)
             },
         );
         let lister = Arc::clone(&reach);
         engine.register_fn(
             "list_checkout",
             move |path: &str| -> Result<Array, Box<rhai::EvalAltResult>> {
-                let path = CheckoutPath::parse(path).map_err(|error| failure(error.0))?;
-                let entries = lister
-                    .list_checkout(&path)
-                    .map_err(|error| failure(error.0))?;
+                let path = CheckoutPath::parse(path).map_err(refusal)?;
+                let entries = lister.list_checkout(&path).map_err(refusal)?;
                 Ok(entries
                     .into_iter()
                     .map(|entry| {
@@ -408,7 +402,7 @@ mod tests {
 
     impl Reach for Answering {
         fn read_checkout(&self, _: &CheckoutPath) -> Result<String, ReachError> {
-            Err(ReachError("no checkout".to_owned()))
+            Err(ReachError::new("no checkout"))
         }
 
         fn list_checkout(&self, _: &CheckoutPath) -> Result<Vec<Entry>, ReachError> {

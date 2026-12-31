@@ -314,6 +314,7 @@ fn standing(condition: uze_application::ExtensionCondition) -> uze_application::
         enabled_everywhere: false,
         reaches_agents: false,
         updated_at: None,
+        needs_checkout: vec!["read:checkout".to_owned()],
         checkout_refused: None,
         offer_declined: false,
         errors: Vec::new(),
@@ -335,6 +336,21 @@ fn standing_in_a_project(standing: uze_application::ExtensionReport) -> TuiModel
     model.extension_standings = vec![standing];
     model.extension_project = Some(std::path::PathBuf::from(PROJECT));
     model
+}
+
+/// What a reading over `context` answers with a declared extension that
+/// runs a script enabled in `place`.
+pub(super) fn reading_of_an_enabled_one(
+    context: crate::ui::worker::Context,
+    place: &str,
+) -> crate::ui::model::RefreshData {
+    crate::ui::model::RefreshData {
+        read_for: context,
+        declared_extensions: vec![declared(&[])],
+        extension_standings: vec![standing(uze_application::ExtensionCondition::Enabled)],
+        extension_project: Some(std::path::PathBuf::from(place)),
+        ..Default::default()
+    }
 }
 
 fn screen_of(model: &TuiModel) -> String {
@@ -390,7 +406,7 @@ fn enabling_an_unconsented_extension_asks_with_its_grants_first() {
     assert!(screen.contains("Allow GSD to run?"), "{screen}");
     assert!(screen.contains("gsd@market"), "{screen}");
     assert!(
-        screen.contains("Runs a script in every project"),
+        screen.contains("Runs a script everywhere"),
         "this screen answers for the machine: {screen}"
     );
     assert!(
@@ -530,33 +546,29 @@ fn a_consented_extension_is_enabled_and_disabled_in_this_project_alone() {
     let mut model = standing_in_a_project(enabled);
     let screen = screen_of(&model);
     assert!(screen.contains("Enabled here"), "{screen}");
-    assert!(screen.contains("enabled in 1 other project"), "{screen}");
+    assert!(screen.contains("enabled in 1 other place"), "{screen}");
     assert!(screen.contains("2026-10-26, same grants"), "{screen}");
     assert_eq!(model.apply_key(enter), here(false, false));
 }
 
-/// A home directory is no checkout: the extension says why it runs
-/// nothing, and Enable is not offered.
+/// A home directory is no checkout: the drawer says which part of the
+/// extension needs one and why it is absent, and the rest is still
+/// enabled from here.
 #[test]
-fn a_refused_checkout_is_the_reason_the_extension_runs_nothing() {
+fn a_refused_checkout_is_why_a_part_is_absent_and_enable_still_answers() {
     let mut refused = standing(uze_application::ExtensionCondition::NeedsEnabling);
     refused.checkout_refused = Some("your home directory is not a checkout".to_owned());
     let mut model = standing_in_a_project(refused);
     let screen = screen_of(&model);
+    assert!(screen.contains("needs a checkout"), "{screen}");
     assert!(
-        screen
-            .lines()
-            .any(|row| row.contains("gsd@market/gsd-band") && row.contains("Runs nothing here")),
+        screen.contains("absent here: your home directory is not"),
         "{screen}"
     );
-    assert!(
-        screen.contains("why         your home directory is not"),
-        "{screen}"
-    );
-    assert!(!screen.contains("enter enable"), "{screen}");
+    assert!(!screen.contains("Runs nothing here"), "{screen}");
     assert_eq!(
         model.apply_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
-        Intent::None
+        here(false, true)
     );
 }
 
@@ -574,12 +586,12 @@ fn enabling_one_that_reaches_agents_asks_for_this_project_alone() {
     assert!(screen.contains("since it reaches its"), "{screen}");
 }
 
-/// Seen with no project in front (a shell alone in the space), an
+/// Seen with no agent in front (a shell alone in the space), an
 /// extension that runs code is enabled nowhere, and its machine switch is
 /// already on: Enable must say where it is enabled instead of answering
 /// the click with nothing.
 #[test]
-fn enabling_with_no_project_in_front_says_where_it_is_enabled() {
+fn enabling_with_no_agent_in_front_says_where_it_is_enabled() {
     let mut model =
         standing_in_a_project(standing(uze_application::ExtensionCondition::NeedsConsent));
     model.extension_project = None;
@@ -587,10 +599,10 @@ fn enabling_with_no_project_in_front_says_where_it_is_enabled() {
     assert_eq!(model.apply_key(enter), Intent::None);
     assert!(
         !matches!(model.overlay, crate::ui::model::Overlay::Confirm { .. }),
-        "no dialog for a project there is none of"
+        "no dialog for a place there is none of"
     );
     let screen = screen_of(&model);
-    assert!(screen.contains("Open an agent in a project"), "{screen}");
+    assert!(screen.contains("Open an agent, then enable"), "{screen}");
 }
 
 /// A consented extension's drawer lists its programs where they were
@@ -987,6 +999,7 @@ fn a_refresh_that_moves_the_selection_puts_the_preferences_away() {
     let mut standing = model.extension_standings[0].clone();
     standing.id = "gpu-meter".to_owned();
     model.refreshed(crate::ui::model::RefreshData {
+        read_for: model.context(),
         declared_extensions: vec![other],
         extension_standings: vec![standing],
         extension_project: model.extension_project.clone(),
@@ -1014,6 +1027,7 @@ fn a_drawer_button_acts_while_a_preference_is_typed() {
 fn twenty_preferences() -> TuiModel {
     let mut model = focus_preferences();
     let row = model.extension_standings[0].preferences[0].clone();
+    model.extension_standings[0].needs_checkout = Vec::new();
     model.extension_standings[0].preferences = (0..20)
         .map(|at| uze_application::PreferenceRow {
             name: format!("p{at}"),
@@ -1234,6 +1248,7 @@ fn a_refresh_that_keeps_the_selection_keeps_the_preferences() {
     let mut model = focus_preferences();
     model.apply_key(key(KeyCode::Down));
     model.refreshed(crate::ui::model::RefreshData {
+        read_for: model.context(),
         declared_extensions: model.declared_extensions.clone(),
         extension_standings: model.extension_standings.clone(),
         extension_project: model.extension_project.clone(),
@@ -1548,6 +1563,7 @@ fn a_reopened_extensions_screen_still_lists_the_plugins_extensions() {
     let layout = uze_application::ManagementLayout::default();
     let mut first = TuiModel::recall(None, &layout);
     first.refreshed(crate::ui::model::RefreshData {
+        read_for: first.context(),
         declared_extensions: vec![declared(&[])],
         ..Default::default()
     });

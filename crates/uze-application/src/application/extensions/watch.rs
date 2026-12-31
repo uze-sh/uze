@@ -8,9 +8,33 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use uze_contract::Identity;
 use uze_core::digest::fnv1a64;
 
+use super::ExtensionPlace;
 use super::compiled::push_field;
+use crate::application::services::Extensions;
+
+impl Extensions<'_> {
+    /// Whether the host may answer `identity` about the files at
+    /// `directory` without a script of it having asked: whether an
+    /// `applies-when` path is there, and whether anything there changed.
+    /// Only where it may use the checkout; elsewhere the path is absent and
+    /// nothing changes, and nothing is looked at.
+    pub fn answers_about_files(&self, identity: &Identity, directory: &Path) -> bool {
+        self.reads_files_at(identity, self.place_here(directory).as_ref())
+    }
+
+    fn reads_files_at(&self, identity: &Identity, here: Option<&ExtensionPlace>) -> bool {
+        here.is_some_and(|here| {
+            here.checkout_for(|owner| {
+                self.load_identity(identity)
+                    .is_ok_and(|load| self.runs_in(&load, owner))
+            })
+            .is_ok()
+        })
+    }
+}
 
 /// The most entries read beneath one watched path. Past it, a change is
 /// not seen: a path that large is a checkout's, not a plan's.
@@ -108,6 +132,26 @@ mod tests {
             .unwrap()
             .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
             .unwrap();
+    }
+
+    /// The workspace answers about files where a script of the extension
+    /// could read them, and nowhere else: not in a folder, and not around a
+    /// project nested in a checkout the extension is not enabled in.
+    #[test]
+    fn files_are_answered_about_only_where_the_extension_may_read_them() {
+        let world = crate::application::extensions::runner::World::new("watch-answers");
+        let extensions = world.app.extensions();
+        let answers = |directory: &Path| {
+            extensions.reads_files_at(&world.band(), Some(&world.stands(directory)))
+        };
+        let nested = world.nested();
+        world.enabled_in(&nested);
+        assert!(answers(&world.checkout));
+        assert!(!answers(&world.folder("notes")));
+        assert!(!answers(&nested), "nor around a project it is alone in");
+        assert!(!extensions.reads_files_at(&world.band(), None));
+        world.enabled_in(&world.checkout);
+        assert!(answers(&nested));
     }
 
     #[test]

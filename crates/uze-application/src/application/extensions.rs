@@ -20,6 +20,7 @@ mod costs;
 mod fetch;
 mod installed;
 mod mcp;
+mod place;
 mod preferences;
 mod program;
 mod reach;
@@ -30,7 +31,7 @@ mod summary;
 mod watch;
 
 pub use checked::{CheckedExtension, Overlay};
-pub use checkout::{ExtensionCheckout, NotACheckout};
+pub use checkout::{ExtensionCheckout, NEEDS_A_CHECKOUT, NotACheckout, needs_a_checkout};
 pub(crate) use compiled::CompiledViews;
 pub use compiled::{ExtensionLoad, FIXTURE_LIMIT, SourceData, extension_stamp};
 pub use consent::{
@@ -41,6 +42,7 @@ pub use costs::{MeasuredCost, MeasuredCosts, bytes_text};
 pub use installed::InstalledExtension;
 pub(crate) use installed::declared_in;
 pub(crate) use mcp::DeliveredPackages;
+pub use place::ExtensionPlace;
 pub(crate) use program::{ExtensionPictures, ExtensionScratch};
 use reach::CheckoutReach;
 pub use report::{

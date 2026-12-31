@@ -24,7 +24,7 @@ struct Repository {
 
 impl Reach for Repository {
     fn read_checkout(&self, path: &CheckoutPath) -> Result<String, ReachError> {
-        Err(ReachError(format!("`{}` is not read", path.as_str())))
+        Err(ReachError::new(format!("`{}` is not read", path.as_str())))
     }
 
     fn list_checkout(&self, _: &CheckoutPath) -> Result<Vec<Entry>, ReachError> {

@@ -27,7 +27,7 @@ impl Reach for Checkout {
     fn read_checkout(&self, path: &CheckoutPath) -> Result<String, ReachError> {
         match (path.as_str(), self.plan) {
             ("PLAN.md", Some(plan)) => Ok(plan.to_owned()),
-            (other, _) => Err(ReachError(format!("`{other}` is not in the checkout"))),
+            (other, _) => Err(ReachError::new(format!("`{other}` is not in the checkout"))),
         }
     }
 

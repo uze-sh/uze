@@ -106,8 +106,9 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
   (`applies-when ".planning/STATE.md"` inside its block) for the
   checkouts holding that path only. A surface that does not apply is not
   offered or drawn there; a source that does not apply is never asked, and
-  says so on its surfaces. Checked a while after the checkout changes, so
-  a path an agent creates shows up on its own.
+  what it feeds is absent. Checked a while after the checkout changes, so
+  a path an agent creates shows up on its own. Outside a checkout it is
+  never met.
 
 ### Components
 
@@ -338,8 +339,9 @@ fn answer(input, context) {
 - `input` is the source's declared `input`, templates resolved; an
   action's script is asked with `#{ item: <the item acted on> }`, or a
   null item when none was.
-- `context` holds `checkout` (the root of the checkout the surface is
-  about), `extension`, and `source` or `action`.
+- `context` holds `directory` (where the agent stands, always there),
+  `checkout` (the root of the checkout it stands in, or `""` where it
+  stands in none), `extension`, and `source` or `action`.
 - Every script has `lines`, `glob`, `glob_match`, `regex`, `regex_match`,
   `json_parse`, `json_stringify`, `front_matter` and `clock()`
   (milliseconds since the epoch). Everything else of the machine is a host
@@ -350,8 +352,32 @@ fn answer(input, context) {
   script past a bound is stopped and the surface says which bound.
   `print` and `debug` go to the trace the inspector shows.
 - What a source's script answered is remembered for the session by its
-  input and checkout; `every`, `refresh-on` and a `refresh` action ask
+  input, directory and checkout; `every`, `refresh-on` and a `refresh` action ask
   past it. An action's script runs on every gesture.
+
+## Where an extension runs
+
+Wherever an agent stands, a Git checkout or not, once it is allowed and
+enabled there. Only a part of it may need a checkout:
+
+- `read_checkout` and `list_checkout`, a program (`run`, `run_program`,
+  every `exec:`), an `open-path` action, `applies-when`, and the
+  `paths.changed` and `checkout.changed` events need one. `fetch`, an MCP
+  call, the store, the clipboard, a notification and the agent bridge do
+  not.
+- The home directory, a temporary directory, UZE's own directory and a
+  bare repository are never a checkout, whatever they hold.
+- A source that needs a checkout where there is none is absent: its bar
+  item, band, section and drawer draw nothing, and it is no warning. It is
+  asked again once the folder becomes a repository. An action that needs
+  one fails saying why.
+- A script that can do without catches the refusal
+  (`try { read_checkout("PLAN.md") } catch { … }`) or asks first
+  (`if context.checkout == "" { … }`). Any other failure is still a
+  failure there.
+
+So feed what comes from a host and what comes from a file by two sources,
+and the first stands in a folder of notes while the second is absent.
 
 ## A resident script
 
@@ -414,7 +440,7 @@ fn render(size) {
   surface's view file draws until the first. It is asked only after a call
   answered a redraw, at most once a drawn frame and 30 times a second; a
   render still running keeps the last frame.
-- **`start(context)`** (`slot`, `size`, `locale`, `checkout`),
+- **`start(context)`** (`slot`, `size`, `locale`, `directory`, `checkout`),
   **`event(event)`**, **`input(input)`** and **`stop()`** are optional.
   `start`, `event` and `input` answer `true` or `false` (redraw or not), or
   a map with `redraw` beside the envelope's `store`, `toast`, `notice`,
@@ -458,7 +484,8 @@ action "show" label="Show" on="board" {
 ```
 
 - The host runs the declaration the operator accepted, by its id, once
-  per question, in the checkout's root. A `{field}` becomes one whole
+  per question, in the checkout's root, and never where there is none. A
+  `{field}` becomes one whole
   argument; one that begins an argument goes after `--`, or the check
   refuses it, so a value can never be read as a flag.
 - It gets one JSON document on stdin, `{protocol, context, input}`, and
@@ -509,9 +536,9 @@ machine is.
 
 ## The store
 
-An extension that wants `store` keeps one JSON object per project
-(`store:global`: one for the machine, asked about on its own), at most
-1 MiB, removed with its plugin. Any answer's envelope may carry `store`,
+An extension that wants `store` keeps one JSON object per project, or per
+folder where the agent is in none (`store:global`: one for the machine,
+asked about on its own), at most 1 MiB, removed with its plugin. Any answer's envelope may carry `store`,
 an object whose keys replace the store's (`null` removes one), applied in
 the order answers arrive. A script reads it with `store()`; a program
 source that declares `store` gets it on its input.
@@ -529,9 +556,9 @@ history.push(load);
 |---|---|
 | `read:checkout` | `read_checkout(path)` (a file's text, at most 1 MiB) and `list_checkout(path)` (`#{ name, kind }` with `kind` one of `file`, `dir`, `link`), beneath the checkout root; `..` and a link leading out are refused |
 | `clipboard` | a `clipboard` action |
-| `open-path` | an `open-path` action |
+| `open-path` | an `open-path` action, of a file in the checkout |
 | `exec:<program>` | running that program, pinned and confined as above; `sh`, `python3`, `node`, `git` and the like are named to the operator as able to run anything |
-| `store` · `store:global` | the extension's store, per project or for the machine |
+| `store` · `store:global` | the extension's store, per place (a project, or a folder in none) or for the machine |
 | `notify` | a notification and a sound an answer asks for, rate-limited |
 | `agent:observe` | the `agents` source, `agent.*` events and `focus-agent` |
 | `agent:prompt` | `agent-prompt` on a gesture, shown first |
@@ -635,7 +662,9 @@ manifest suggests one. The rest of the test vocabulary, snapshots and
 `uze agent plugin check --run` executes the scripts in the engine against
 a checkout, and the programs too where this machine confines them, their
 `exec:` names resolved on the spot; elsewhere their recorded answers
-stand in. Then `uze update <plugin> -m` puts the change in the
+stand in. A script that reads nothing of the checkout answers outside one
+too; one that reads it fails the check there, saying it needs a checkout.
+Then `uze update <plugin> -m` puts the change in the
 workspace (`SKILL.md`, *Install and iterate*).
 
 ## What a view can draw
@@ -781,14 +810,14 @@ language, so name one:
 
 A fixture draws with no question asked. An extension that wants a grant,
 has a script source, or an action that runs a script runs nothing until
-the operator has **consented** to its grants and **enabled** it in the
-project; until then its surfaces say `needs consent` or `needs enabling
-in this project` where the data would be. Consent is recorded per
-extension, by `plugin@marketplace/id`, with the grants and the digest of
-the files consented to. The workspace's offer enables in the project, or
-in every project when the operator chooses so; the Extensions screen
-enables and disables for every project. One wanting an `agent:*` grant is
-only ever enabled project by project.
+the operator has **consented** to its grants and **enabled** it where the
+agent stands: its project, or its folder where it is in none. Until then
+its surfaces say `needs consent` or `needs enabling here` where the data
+would be. Consent is recorded per extension, by `plugin@marketplace/id`,
+with the grants and the digest of the files consented to. The workspace's
+offer enables in the project, or everywhere when the operator chooses so;
+the Extensions screen enables and disables everywhere. One wanting an
+`agent:*` grant is only ever enabled by name, one place at a time.
 
 - An update that wants the same grants or fewer is applied without
   asking. One that wants a new grant is **held** (`held: its update wants

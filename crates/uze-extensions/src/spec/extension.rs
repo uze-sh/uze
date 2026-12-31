@@ -142,6 +142,7 @@ fn outcome(outcome: SpecOutcome) -> Outcome {
         SpecOutcome::Stay => Outcome::Stay,
         SpecOutcome::Close => Outcome::Close,
         SpecOutcome::OpenPath { project, target } => Outcome::OpenPath {
+            label: None,
             project,
             target,
             line: None,

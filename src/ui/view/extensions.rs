@@ -101,6 +101,7 @@ pub(crate) fn render_extensions(
             extension,
             model.extension_enabled(&extension.id()),
             declared_standing(model, extension),
+            unread(model, extension),
             state,
         );
         hits.push((rect, Hit::ExtensionRow(position)));
@@ -138,8 +139,14 @@ fn bundled_caption(model: &TuiModel) -> String {
     caption
 }
 
-/// Where a declared extension stands in the project the screen was
-/// opened in; nothing for a built-in.
+/// Whether where `extension` stands has not been read for the place in
+/// front.
+fn unread(model: &TuiModel, extension: ExtensionEntry<'_>) -> bool {
+    model.standings_unread && matches!(extension, ExtensionEntry::Declared(_))
+}
+
+/// Where a declared extension stands for the agent the screen was opened
+/// over; nothing for a built-in.
 fn declared_standing<'a>(
     model: &'a TuiModel,
     extension: ExtensionEntry<'_>,
@@ -154,7 +161,6 @@ fn declared_standing<'a>(
 /// stands, coloured by whether the operator has something to answer.
 fn standing_word(standing: &ExtensionReport) -> Option<Span<'static>> {
     let (word, token) = match standing.condition {
-        _ if standing.checkout_refused.is_some() => ("Runs nothing here", Token::StateWarning),
         Condition::NeedsConsent => ("Needs consent", Token::StateWarning),
         Condition::Held => ("Held", Token::StateWarning),
         Condition::NeedsEnabling => ("Not enabled here", Token::TextDim),
@@ -171,6 +177,7 @@ fn render_extension_card(
     extension: ExtensionEntry<'_>,
     enabled: bool,
     standing: Option<&ExtensionReport>,
+    unread: bool,
     state: RowState,
 ) {
     let enabled_state = || {
@@ -200,6 +207,8 @@ fn render_extension_card(
                     errors_said(summary.errors.len()),
                     theme::fg(Token::StateDanger),
                 )
+            } else if enabled && unread {
+                Span::styled("Reading…", theme::fg(Token::TextDim))
             } else if enabled && let Some(word) = standing.and_then(standing_word) {
                 word
             } else {
@@ -249,6 +258,7 @@ fn render_extension_drawer(
     let enabled = model.extension_enabled(&extension.id());
     let offers = model.extension_offers(extension);
     let standing = declared_standing(model, extension);
+    let unread = unread(model, extension);
     // Preferences are their own controls in the body, a click away: a
     // button for them would only repeat what the rows already offer, so it
     // stays in the action index alone.
@@ -369,8 +379,13 @@ fn render_extension_drawer(
         status,
         if let Some(status) = enabled
             .then(|| {
+                if unread {
+                    return Some(unread_status(model.maintenance_in_flight));
+                }
                 standing.and_then(|standing| {
-                    standing_status(standing, model.extension_project.is_some())
+                    let over_an_agent =
+                        model.agent_at.is_some() || model.extension_project.is_some();
+                    standing_status(standing, over_an_agent)
                 })
             })
             .flatten()
@@ -659,8 +674,9 @@ fn preference_lines(
 }
 
 /// The drawer's account of where a declared extension stands: the grants
-/// it wants with what each lets it do, its programs, its preferences and,
-/// when it runs nothing here or runs elsewhere, why and where.
+/// it wants with what each lets it do, its programs, what of it needs a
+/// checkout and why there is none here, its preferences and where else it
+/// is enabled.
 fn standing_lines(
     grid: &mut Grid,
     standing: &ExtensionReport,
@@ -718,6 +734,18 @@ fn standing_lines(
         }
     }
 
+    if !standing.needs_checkout.is_empty() {
+        grid.gap();
+        grid.lines
+            .push(super::section_label(uze_application::NEEDS_A_CHECKOUT));
+        grid.prose(&standing.needs_checkout.join(", "), Token::TextCode);
+        // Nothing to answer for: the rest of it runs, and this part is
+        // back wherever there is a checkout.
+        if let Some(reason) = &standing.checkout_refused {
+            grid.prose(&format!("absent here: {reason}"), Token::TextMuted);
+        }
+    }
+
     let preference_rows = preference_lines(grid, &standing.preferences, editing, hovered);
 
     let mut notes = Vec::new();
@@ -728,11 +756,7 @@ fn standing_lines(
             Token::StateWarning,
         ));
     }
-    if let Some(reason) = &standing.checkout_refused {
-        // The foot says it runs nothing here; this says why.
-        notes.push(("why", reason.clone(), Token::StateWarning));
-    }
-    // Every project is the foot's to say; only other projects are news.
+    // Everywhere is the foot's to say; only other places are news.
     let elsewhere = standing
         .enabled_in
         .iter()
@@ -742,8 +766,8 @@ fn standing_lines(
         notes.push((
             "elsewhere",
             match elsewhere {
-                1 => "enabled in 1 other project".to_owned(),
-                n => format!("enabled in {n} other projects"),
+                1 => "enabled in 1 other place".to_owned(),
+                n => format!("enabled in {n} other places"),
             },
             Token::TextMuted,
         ));
@@ -760,27 +784,37 @@ fn standing_lines(
     preference_rows
 }
 
+/// The drawer's foot while where the extension stands is not known:
+/// being read, or left unread by a reading that failed.
+fn unread_status(reading: bool) -> DrawerStatus<'static> {
+    let (headline, subtitle) = if reading {
+        ("Reading where it stands", "")
+    } else {
+        ("Not read here", "Open this screen again to read it")
+    };
+    DrawerStatus {
+        color: theme::color(Token::TextDim),
+        headline,
+        subtitle,
+    }
+}
+
 /// The drawer's foot for a declared extension that runs code and waits
-/// for the operator, or runs nothing in this checkout; `None` when the
+/// for the operator, or is enabled where the agent stands; `None` when the
 /// switch's own foot says it.
 fn standing_status(
     standing: &ExtensionReport,
-    in_a_project: bool,
+    over_an_agent: bool,
 ) -> Option<DrawerStatus<'static>> {
     let warning = theme::color(Token::StateWarning);
     Some(match standing.condition {
-        Condition::NeedsConsent | Condition::NeedsEnabling | Condition::Held if !in_a_project => {
+        Condition::NeedsConsent | Condition::NeedsEnabling | Condition::Held if !over_an_agent => {
             DrawerStatus {
                 color: warning,
-                headline: "Needs a project",
-                subtitle: "Open an agent in a project, then enable it from there",
+                headline: "Needs an agent",
+                subtitle: "Open an agent, then enable it from there",
             }
         }
-        _ if standing.checkout_refused.is_some() => DrawerStatus {
-            color: warning,
-            headline: "Runs nothing here",
-            subtitle: "This checkout is not one an extension may read",
-        },
         Condition::NeedsConsent => DrawerStatus {
             color: warning,
             headline: "Needs consent",
@@ -794,7 +828,7 @@ fn standing_status(
         Condition::NeedsEnabling => DrawerStatus {
             color: theme::color(Token::TextDim),
             headline: "Not enabled here",
-            subtitle: "Allowed on this machine, and off in this project",
+            subtitle: "Allowed on this machine, and off where this agent stands",
         },
         Condition::Enabled if standing.enabled_everywhere => DrawerStatus {
             color: theme::color(Token::StateSuccess),

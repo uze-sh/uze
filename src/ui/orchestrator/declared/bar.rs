@@ -29,7 +29,7 @@ impl WorkspaceModel {
     /// extension's while the agent's own pane is in front, since what it
     /// says is about that agent and a view standing in the pane has its own
     /// ways to say it; a plugin's where it is enabled in that pane's
-    /// project.
+    /// place.
     fn runs_in_front(&self, owner: &Owner) -> bool {
         match owner {
             Owner::Builtin(_) => {
@@ -42,7 +42,7 @@ impl WorkspaceModel {
     }
 
     /// The views and drawers the bar has a door for: those of an extension
-    /// enabled in the project in front, as its items are. A door to an
+    /// enabled in the place in front, as its items are. A door to an
     /// extension that runs nothing here was a row of bare titles, one per
     /// surface, with nothing to say what they were; the way to enable it is
     /// the offer and the Extensions screen.
@@ -53,11 +53,11 @@ impl WorkspaceModel {
             .collect()
     }
 
-    /// Whether `owner` runs in the project of the pane in front.
+    /// Whether `owner` runs in the place of the pane in front.
     fn enabled_in_front(&self, owner: &Owner) -> bool {
-        self.project_of_pane(self.focused_pane())
+        self.place_of_pane(self.focused_pane())
             .as_ref()
-            .is_some_and(|project| self.enabled_in(owner, project))
+            .is_some_and(|place| self.enabled_in(owner, place))
     }
 
     /// Whether the bar stands under the agent area: always, since the

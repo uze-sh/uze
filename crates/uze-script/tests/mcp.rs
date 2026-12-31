@@ -16,7 +16,7 @@ struct Tracker {
 
 impl Reach for Tracker {
     fn read_checkout(&self, _: &CheckoutPath) -> Result<String, ReachError> {
-        Err(ReachError("no checkout".to_owned()))
+        Err(ReachError::new("no checkout"))
     }
 
     fn list_checkout(&self, _: &CheckoutPath) -> Result<Vec<Entry>, ReachError> {
@@ -30,7 +30,7 @@ impl Reach for Tracker {
             .push((server.to_owned(), tool.to_owned(), arguments.clone()));
         match tool {
             "rtc_timesheet" => Ok(json!({ "month": arguments["month"], "days": [{ "hours": 8 }] })),
-            _ => Err(ReachError("RTC said 401".to_owned())),
+            _ => Err(ReachError::new("RTC said 401")),
         }
     }
 }

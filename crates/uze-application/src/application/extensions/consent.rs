@@ -40,7 +40,7 @@ pub enum ExtensionState {
     FixturesOnly,
     /// Runs code nobody on this machine accepted; these are what it wants.
     NeedsConsent { grants: BTreeSet<Grant> },
-    /// Consented to, and not switched on in this project.
+    /// Consented to, and not switched on in this place.
     NeedsEnabling,
     /// Consented to and switched on here: its scripts may answer.
     Enabled,
@@ -109,15 +109,15 @@ pub struct Switched {
     pub project: PathBuf,
     /// Whether the record changed: `false` when it already said so.
     pub changed: bool,
-    /// Whether the answer holds for every project rather than `project`
-    /// alone. An extension that reaches agents is enabled in `project`
-    /// even when every project was asked for.
+    /// Whether the answer holds everywhere rather than in `project` alone.
+    /// An extension that reaches agents is enabled in `project` even when
+    /// everywhere was asked for.
     pub everywhere: bool,
 }
 
 /// Whether `manifest` wants a grant that reaches the workspace's agents:
-/// such an extension sees and prompts the agents of the projects it is
-/// enabled in, so it is never enabled in every project
+/// such an extension sees and prompts the agents of the places it is
+/// enabled in, so it is never enabled everywhere
 /// (`extension-agent-bridge` D42).
 pub fn reaches_agents(manifest: &Manifest) -> bool {
     manifest.wants.iter().any(|grant| {
@@ -392,6 +392,22 @@ impl Extensions<'_> {
         consent::consent(&self.0.home, &consent_key(identity))
     }
 
+    /// Whether the extension `load` read is on in `place`, by what its files
+    /// say now: enabled there, or one that waits for no enabling.
+    pub(super) fn runs_in(&self, load: &super::compiled::ExtensionLoad, place: &Path) -> bool {
+        matches!(
+            self.judged(load, place),
+            Ok(ExtensionState::Enabled | ExtensionState::FixturesOnly)
+        )
+    }
+
+    /// Whether `identity` is consented to and enabled in `place`, whatever
+    /// its files say now: what a session already running is held to.
+    pub(super) fn is_enabled_in(&self, identity: &Identity, place: &Path) -> bool {
+        self.consent_record(identity)
+            .is_some_and(|recorded| recorded.enabled_in(place))
+    }
+
     /// Records that the operator accepted what `identity` wants, for the
     /// files whose digest they were shown (`shown`, an
     /// [`ExtensionReport`](super::ExtensionReport)'s `digest`). Refused
@@ -539,8 +555,8 @@ impl Extensions<'_> {
         self.enable_where(identity, project, asker, false)
     }
 
-    /// Switches `identity` on in every project, asked from the one rooted
-    /// at `project`: refused as [`Self::enable`] is, and enabled in
+    /// Switches `identity` on everywhere, asked from the place rooted at
+    /// `project`: refused as [`Self::enable`] is, and enabled in
     /// `project` alone when it reaches agents.
     #[tracing::instrument(name = "extensions.enable_everywhere", skip_all, fields(extension = %identity), err)]
     pub fn enable_everywhere(
@@ -604,7 +620,7 @@ impl Extensions<'_> {
         })
     }
 
-    /// Switches `identity` off in every project, keeping what was accepted:
+    /// Switches `identity` off everywhere, keeping what was accepted:
     /// the Extensions screen's Disable, which answers for the machine.
     #[tracing::instrument(name = "extensions.disable_everywhere", skip_all, fields(extension = %identity), err)]
     pub fn disable_everywhere(&self, identity: &Identity, project: &Path) -> Result<Switched> {
@@ -635,7 +651,7 @@ impl Extensions<'_> {
         secrets.map(|()| forgotten)
     }
 
-    fn load_identity(&self, identity: &Identity) -> Result<ExtensionLoad> {
+    pub(super) fn load_identity(&self, identity: &Identity) -> Result<ExtensionLoad> {
         let installed = self
             .installed()
             .into_iter()
@@ -715,7 +731,7 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::application::extensions::runner::tests::World;
+    use crate::application::extensions::runner::World;
 
     fn accept(world: &World, identity: &Identity) -> Result<Consented> {
         let extensions = world.app.extensions();

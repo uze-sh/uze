@@ -68,9 +68,10 @@ impl World {
     /// an extension may not read, as this one in the temporary directory
     /// is: `extensions::report`'s tests hold that half.)
     fn offers(&self) -> Vec<uze_application::ExtensionReport> {
-        self.app()
-            .extensions()
-            .reports(Some(&self.project))
+        let app = self.app();
+        let here = app.extensions().place_here(&self.project);
+        app.extensions()
+            .reports(here.as_ref())
             .into_iter()
             .filter(|report| report.condition.awaits_the_operator() && !report.offer_declined)
             .collect()
@@ -152,7 +153,19 @@ fn a_project_offers_its_extensions_once_with_their_grants() {
     assert!(screen.contains("read:checkout"), "{screen}");
     assert!(screen.contains("reads the checkout's files"), "{screen}");
     assert!(screen.contains("Enable 1"), "{screen}");
-    assert!(screen.contains("this project"), "where it holds: {screen}");
+    assert_eq!(where_field(&screen), "this project", "{screen}");
+}
+
+/// What the `where` field beside the answers holds: the button beside it
+/// says "everywhere" too.
+fn where_field(screen: &str) -> &str {
+    let (_, field) = screen.split_once("where  ").expect("the field is drawn");
+    field
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .split(|c: char| !(c.is_alphanumeric() || c == ' '))
+        .next()
+        .unwrap_or_default()
+        .trim_end()
 }
 
 /// Putting the dialog away answers nothing: no record is written, and the
@@ -226,10 +239,10 @@ fn wait_for_toast(driven: &mut Driven<'_>, said: &str) {
     }
 }
 
-/// Every project is the field beside the answers, moved with the arrows:
+/// Everywhere is the field beside the answers, moved with the arrows:
 /// the extension then runs in a project it was never named in.
 #[test]
-fn enabling_in_every_project_reaches_a_project_never_named() {
+fn enabling_everywhere_reaches_a_project_never_named() {
     let world = World::new("offer-everywhere");
     let other = world.root.join("other");
     std::fs::create_dir_all(&other).unwrap();
@@ -241,10 +254,10 @@ fn enabling_in_every_project_reaches_a_project_never_named() {
     driven.attach.model.review_extensions();
     driven.press_key(key(crossterm::event::KeyCode::Right));
     let screen = frame_rows_at(&mut driven.attach.model, Rect::new(0, 0, 120, 40)).join("\n");
-    assert!(screen.contains("every project"), "{screen}");
+    assert_eq!(where_field(&screen), "everywhere", "{screen}");
     assert!(screen.contains("Enable 1 everywhere"), "{screen}");
     driven.press_key(key(crossterm::event::KeyCode::Enter));
-    wait_for_toast(&mut driven, "every project");
+    wait_for_toast(&mut driven, "everywhere");
     assert_eq!(
         band_state(&world, &other),
         uze_application::ExtensionState::Enabled
@@ -541,4 +554,34 @@ fn the_review_is_reached_from_the_index_while_something_is_offered() {
     assert!(model.offers_waiting(), "the index lists the review");
     model.review_extensions();
     assert!(model.extension_offer.is_some(), "and it opens the question");
+}
+
+/// One that reaches agents is never enabled everywhere: answered
+/// "everywhere", it is enabled in the project alone, and the toast says so
+/// of it by name, whether it was answered beside others or on its own.
+#[test]
+fn an_extension_kept_to_the_project_is_named_when_everywhere_was_answered() {
+    let project = PathBuf::from("/work/acme");
+    let said = |enabled: &[&str], kept_here: &[&str]| {
+        let mut model = WorkspaceModel::default();
+        let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        model.absorb_extension_offer(ExtensionOfferResolution {
+            project: project.clone(),
+            everywhere: true,
+            enabled: names(enabled),
+            kept_here: names(kept_here),
+            failed: Vec::new(),
+        });
+        frame_rows_at(&mut model, Rect::new(0, 0, 80, 24)).join("\n")
+    };
+    let both = said(&["Pulse"], &["Crew"]);
+    assert!(both.contains("2 extensions enabled"), "{both}");
+    assert!(both.contains("everywhere, Crew in acme alone"), "{both}");
+    let alone = said(&[], &["Crew"]);
+    assert!(alone.contains("extension enabled"), "{alone}");
+    assert!(
+        alone.contains("Crew · acme alone, as it reaches agents"),
+        "{alone}"
+    );
+    assert!(!alone.contains("everywhere"), "it is not: {alone}");
 }

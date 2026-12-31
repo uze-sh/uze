@@ -315,7 +315,7 @@ pub(crate) fn dispatch(
             }
             model.status = Status::Working("Refreshing environment…".to_owned());
             model.maintenance_in_flight = true;
-            spawn_refresh(home.clone(), sender.clone(), model.context_root.clone());
+            spawn_refresh(home.clone(), sender.clone(), model.context());
         }
         Intent::InspectPlugin(id) => inspect_plugin(id, home, sender, model),
         Intent::InspectMarketplacePlugin { name, marketplace } => {
@@ -751,11 +751,22 @@ fn install(
     );
 }
 
-pub(crate) fn spawn_refresh(home: UzeHome, sender: Sender<WorkerResult>, context_root: PathBuf) {
+/// What the screens are about: the directory the machine is read for, and
+/// where the agent they were opened over stands.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Context {
+    pub(crate) root: PathBuf,
+    /// Its own directory, since two agents of one place may stand in
+    /// different checkouts. `None` over no agent, where there is no place
+    /// to enable an extension in.
+    pub(crate) agent_at: Option<PathBuf>,
+}
+
+pub(crate) fn spawn_refresh(home: UzeHome, sender: Sender<WorkerResult>, context: Context) {
     let parent = tracing::Span::current();
     thread::spawn(move || {
         let _span = tracing::info_span!(parent: &parent, "tui.refresh").entered();
-        let result = answered_refresh(home, &context_root);
+        let result = answered_refresh(home, &context);
         let _ = sender.send(WorkerResult::Refreshed(result));
     });
 }
@@ -773,7 +784,7 @@ pub(crate) fn spawn_refresh(home: UzeHome, sender: Sender<WorkerResult>, context
 /// is normally waiting by the time that screen is asked for. Every
 /// subsequent refresh (`Intent::Refresh`) goes through `spawn_refresh` and
 /// is coalesced while a worker is in flight.
-pub(crate) fn spawn_startup(home: UzeHome, sender: Sender<WorkerResult>, context_root: PathBuf) {
+pub(crate) fn spawn_startup(home: UzeHome, sender: Sender<WorkerResult>, context: Context) {
     let parent = tracing::Span::current();
     thread::spawn(move || {
         let _span = tracing::info_span!(parent: &parent, "tui.startup").entered();
@@ -789,7 +800,7 @@ pub(crate) fn spawn_startup(home: UzeHome, sender: Sender<WorkerResult>, context
         // packages up to date reaches a remote, and chaining it ahead of
         // this made every screen wait on the slowest one — which is the
         // opposite of what a background pass is for.
-        let refreshed = answered_refresh(home.clone(), &context_root);
+        let refreshed = answered_refresh(home.clone(), &context);
         let _ = sender.send(WorkerResult::Refreshed(refreshed));
 
         // Opening uze is the explicit, interactive act the CLI's read-only
@@ -819,7 +830,7 @@ pub(crate) fn spawn_startup(home: UzeHome, sender: Sender<WorkerResult>, context
         }
         // Only when something actually moved: a second refresh nothing
         // asked for is a screen that flickers for no reason.
-        let data = answered_refresh(home, &context_root);
+        let data = answered_refresh(home, &context);
         let _ = sender.send(WorkerResult::AutoUpdated { applied, data });
     });
 }
@@ -827,14 +838,11 @@ pub(crate) fn spawn_startup(home: UzeHome, sender: Sender<WorkerResult>, context
 /// A refresh that always answers: a worker that panicked without sending
 /// leaves its screen's spinner up and every later refresh coalesced behind
 /// it for the rest of the session.
-fn answered_refresh(
-    home: UzeHome,
-    context_root: &std::path::Path,
-) -> std::result::Result<RefreshData, String> {
+fn answered_refresh(home: UzeHome, context: &Context) -> std::result::Result<RefreshData, String> {
     let revision = super::extension_switch::plugins_revision();
     answered_or(
         || {
-            load_refresh_data(home, context_root)
+            load_refresh_data(home, context)
                 .map(|data| RefreshData {
                     plugins_revision: revision,
                     ..data
@@ -853,24 +861,28 @@ fn builtin_declarations(id: &str) -> Vec<uze_contract::PreferenceDecl> {
         .unwrap_or_default()
 }
 
-fn load_refresh_data(home: UzeHome, context_root: &std::path::Path) -> Result<RefreshData> {
+fn load_refresh_data(home: UzeHome, context: &Context) -> Result<RefreshData> {
     let app = tui_application(home)?;
-    let snapshot = app.machine_snapshot(context_root)?;
-    let extension_project = app.extensions().project_here(context_root);
+    let snapshot = app.machine_snapshot(&context.root)?;
+    let here = context
+        .agent_at
+        .as_deref()
+        .and_then(|directory| app.extensions().place_here(directory));
     let mut plugins = snapshot.plugins;
     // Official plugins always lead the list — a stable sort keeps every
     // other ordering (whatever `list_plugins` returns) untouched within
     // each of the two groups.
     plugins.sort_by_key(|plugin| !plugin.source.starts_with("embedded:"));
     Ok(RefreshData {
+        read_for: context.clone(),
         plugins_revision: 0,
         plugins,
         doctor: Some(snapshot.doctor),
         marketplace_plugins: snapshot.marketplace_plugins,
         marketplaces: snapshot.marketplaces,
         declared_extensions: app.extensions().summaries(),
-        extension_standings: app.extensions().reports(extension_project.as_deref()),
-        extension_project,
+        extension_standings: app.extensions().reports(here.as_ref()),
+        extension_project: here.map(|here| here.root),
         builtin_preferences: uze_extensions::registry::ExtensionRegistry::builtin()
             .all()
             .iter()
@@ -920,7 +932,7 @@ struct Mutation {
     ticket: MutationTicket,
     home: UzeHome,
     sender: Sender<WorkerResult>,
-    context_root: PathBuf,
+    context: Context,
 }
 
 impl Mutation {
@@ -936,7 +948,7 @@ impl Mutation {
             ticket: model.mutation_asked(doing),
             home: home.clone(),
             sender: sender.clone(),
-            context_root: model.context_root.clone(),
+            context: model.context(),
         }
     }
 }
@@ -946,7 +958,7 @@ fn spawn_mutation(
         ticket,
         home,
         sender,
-        context_root,
+        context,
     }: Mutation,
     operation: impl FnOnce(&UzeApplication) -> Result<String> + Send + 'static,
 ) {
@@ -962,7 +974,7 @@ fn spawn_mutation(
                         // moved the revision: unstamped, what it changed
                         // reads as older than the screen and is dropped.
                         let revision = super::extension_switch::plugins_revision();
-                        let data = load_refresh_data(home, &context_root)?;
+                        let data = load_refresh_data(home, &context)?;
                         Ok((
                             message,
                             RefreshData {
@@ -990,7 +1002,7 @@ fn spawn_trust_sensitive(
         ticket,
         home,
         sender,
-        context_root,
+        context,
     }: Mutation,
     grant: TrustGrant,
     package_hint: String,
@@ -1022,7 +1034,7 @@ fn spawn_trust_sensitive(
             Ok(message) => {
                 let _ = sender.send(WorkerResult::Mutated(
                     ticket,
-                    answered_refresh(home, &context_root).map(|data| (message, data)),
+                    answered_refresh(home, &context).map(|data| (message, data)),
                 ));
             }
             Err(UzeError::TrustRequired { package, detail }) => {
@@ -1107,8 +1119,10 @@ pub(crate) fn drain_worker_results(
                     .as_ref()
                     .map(|doctor| doctor.maintenance.repaired_count())
                     .unwrap_or_default();
+                // The answer about this opening is still to come when this
+                // one is about another place.
+                model.maintenance_in_flight &= data.read_for != model.context();
                 model.refreshed(data);
-                model.maintenance_in_flight = false;
                 if repaired > 0 {
                     model.status = Status::Success(format!(
                         "Synchronized {repaired} attachment{}",
@@ -1543,7 +1557,7 @@ fn switch_extension(home: &UzeHome, id: &str, enabled: bool) -> std::result::Res
 /// The operator's answer about a declared extension, made from this
 /// client, which only the operator's keyboard reaches: for the machine, as
 /// every switch here is, except that one reaching agents is enabled in the
-/// project in front alone.
+/// place in front alone.
 fn extension_here(app: &UzeApplication, here: &super::model::ExtensionHere) -> Result<String> {
     let extensions = app.extensions();
     let asker = crate::asker::asker();
@@ -1563,13 +1577,13 @@ fn extension_here(app: &UzeApplication, here: &super::model::ExtensionHere) -> R
             .enable_everywhere(&here.identity, &here.project, asker)?
             .everywhere
         {
-            format!("{} is enabled in every project", here.name)
+            format!("{} is enabled everywhere", here.name)
         } else {
             format!("{} is enabled in {project}; it reaches agents", here.name)
         }
     } else {
         extensions.disable_everywhere(&here.identity, &here.project)?;
-        format!("{} is disabled in every project", here.name)
+        format!("{} is disabled everywhere", here.name)
     };
     // The workspace asks its sources again once it looks again.
     crate::ui::extension_switch::plugins_changed();
@@ -1777,8 +1791,9 @@ mod tests {
         );
     }
 
-    fn refreshed_with_repair() -> RefreshData {
+    fn refreshed_with_repair(read_for: Context) -> RefreshData {
         RefreshData {
+            read_for,
             doctor: Some(DoctorReport {
                 program_confinement: Default::default(),
                 extension_costs: None,
@@ -1813,13 +1828,15 @@ mod tests {
     #[test]
     fn repaired_maintenance_is_a_success_notification_not_a_problem() {
         let (sender, receiver) = mpsc::channel();
-        sender
-            .send(WorkerResult::Refreshed(Ok(refreshed_with_repair())))
-            .unwrap();
         let mut model = TuiModel {
             maintenance_in_flight: true,
             ..TuiModel::default()
         };
+        sender
+            .send(WorkerResult::Refreshed(Ok(refreshed_with_repair(
+                model.context(),
+            ))))
+            .unwrap();
 
         drain_worker_results(&mut model, &receiver);
 

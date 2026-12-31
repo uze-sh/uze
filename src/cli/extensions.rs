@@ -14,15 +14,16 @@ use crate::*;
 /// Where a report's states are judged.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum StandingScope {
-    /// In the project the command runs in.
+    /// In the place the command runs in: its project, or the folder
+    /// itself where it is in none.
     Here,
-    /// On the machine: enabled in which projects, with no `here`.
+    /// On the machine: enabled in which places, with no `here`.
     Machine,
 }
 
 /// The `Extensions` section of a report: one row per extension, its state
-/// and what it wants, and a row below for each project it is enabled in
-/// (machine scope) or for why this checkout runs nothing. Empty when no
+/// and what it wants, and a row below for each place it is enabled in
+/// (machine scope), and for what of it needs a checkout. Empty when no
 /// installed plugin declares an extension.
 pub(crate) fn render_extension_standings(
     reports: &[ExtensionReport],
@@ -40,7 +41,7 @@ pub(crate) fn render_extension_standings(
         ]);
         let below = |detail: String| vec![String::new(), String::new(), detail];
         if report.enabled_everywhere {
-            rows.push(below(progress::label("enabled in every project")));
+            rows.push(below(progress::label("enabled everywhere")));
         } else if scope == StandingScope::Machine {
             for project in &report.enabled_in {
                 rows.push(below(format!(
@@ -52,15 +53,18 @@ pub(crate) fn render_extension_standings(
         } else if report.condition == ExtensionCondition::Enabled && report.enabled_in.len() > 1 {
             rows.push(below(progress::label(format!(
                 "also enabled in {}",
-                count(report.enabled_in.len() - 1, "other project")
+                count(report.enabled_in.len() - 1, "other place")
             ))));
         }
-        if let Some(reason) = &report.checkout_refused {
+        if !report.needs_checkout.is_empty() {
             rows.push(below(format!(
                 "{} {}",
-                progress::warning_icon(),
-                progress::label(format!("runs nothing here: {reason}"))
+                progress::label(format!("{}:", uze_application::NEEDS_A_CHECKOUT)),
+                report.needs_checkout.join(", ")
             )));
+        }
+        if let Some(reason) = &report.checkout_refused {
+            rows.push(below(progress::label(format!("absent here: {reason}"))));
         }
         for program in &report.programs {
             rows.push(below(match &program.path {
@@ -139,7 +143,7 @@ fn condition_detail(report: &ExtensionReport) -> String {
     }
 }
 
-/// After an install in a project: each extension the installed plugins
+/// After an install: each extension the installed plugins
 /// declare that waits for the operator here. On a terminal of the
 /// operator's own it asks, consent first and then enabling, showing the
 /// grants; anywhere else (a pipe, an agent's pane) it says what waits and
@@ -148,12 +152,12 @@ pub(crate) fn ask_about_extensions(app: &UzeApplication, plugins: &[String]) {
     let Ok(cwd) = std::env::current_dir() else {
         return;
     };
-    let Some(project) = app.extensions().project_here(&cwd) else {
+    let Some(here) = app.extensions().place_here(&cwd) else {
         return;
     };
     let waiting: Vec<ExtensionReport> = app
         .extensions()
-        .reports(Some(&project))
+        .reports(Some(&here))
         .into_iter()
         .filter(|report| {
             // An install of what the project declares names each plugin
@@ -178,7 +182,7 @@ pub(crate) fn ask_about_extensions(app: &UzeApplication, plugins: &[String]) {
             say_what_waits(report);
             continue;
         }
-        if let Err(error) = ask_about(app, report, &project) {
+        if let Err(error) = ask_about(app, report, &here.root) {
             progress::warn(&error.to_string());
         }
     }

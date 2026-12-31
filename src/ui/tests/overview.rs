@@ -176,6 +176,7 @@ fn refreshed_updates_workspace_state() {
     };
     assert!(model.remembered.workspace.is_none());
     model.refreshed(RefreshData {
+        read_for: model.context(),
         workspace: Some(consumer_workspace(
             ProjectEnvironmentState::InstallRequired,
             4,
@@ -188,6 +189,7 @@ fn refreshed_updates_workspace_state() {
     assert_eq!(model.overview_install_path(), Some(root.clone()));
 
     model.refreshed(RefreshData {
+        read_for: model.context(),
         workspace: Some(consumer_workspace(
             ProjectEnvironmentState::Ready,
             4,

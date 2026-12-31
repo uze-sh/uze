@@ -182,7 +182,7 @@ pub(super) struct ExtensionOfferResolution {
     pub(super) everywhere: bool,
     /// The names enabled where the answer said.
     pub(super) enabled: Vec<String>,
-    /// The names enabled in the project alone although every project was
+    /// The names enabled in the project alone although everywhere was
     /// asked for: they reach agents.
     pub(super) kept_here: Vec<String>,
     /// Each one not enabled, by attribution, and why.
@@ -309,15 +309,17 @@ impl WorkspaceModel {
                 .iter()
                 .chain(&resolution.kept_here)
                 .collect();
-            let place = if resolution.everywhere && resolution.kept_here.is_empty() {
-                "every project".to_owned()
-            } else if resolution.everywhere {
+            let place = if !resolution.everywhere {
+                project.clone()
+            } else if resolution.kept_here.is_empty() {
+                "everywhere".to_owned()
+            } else if resolution.enabled.is_empty() {
+                format!("{project} alone, as it reaches agents")
+            } else {
                 format!(
-                    "every project, {} in {project} alone",
+                    "everywhere, {} in {project} alone",
                     listed(&resolution.kept_here)
                 )
-            } else {
-                project.clone()
             };
             let (title, detail) = match names.as_slice() {
                 [one] => ("extension enabled".to_owned(), format!("{one} · {place}")),
@@ -647,7 +649,7 @@ fn render_list(
             "Plugins this project uses bring them. Each runs a script inside the workspace, \
              {}.",
             if open.everywhere {
-                "in every project".to_owned()
+                "everywhere an agent stands".to_owned()
             } else {
                 format!("in {} only", open.named)
             }
@@ -1061,7 +1063,7 @@ fn render_answers(
     hits: &mut Vec<(Rect, WorkspaceHit)>,
 ) {
     let place = if open.everywhere {
-        "every project"
+        "everywhere"
     } else {
         "this project"
     };

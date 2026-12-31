@@ -182,7 +182,8 @@ impl Manifest {
 /// Where an extension's store is kept.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum StoreScope {
-    /// One per project the extension is enabled in.
+    /// One per place the extension is enabled in: a project, or a folder
+    /// that is in none.
     Project,
     /// One for the machine, consented to on its own.
     Global,
@@ -957,7 +958,7 @@ pub enum Grant {
     Clipboard,
     /// Opening a file inside the checkout, on a gesture.
     OpenPath,
-    /// Keeping a store per project.
+    /// Keeping a store per project, or per folder that is in none.
     Store,
     /// Keeping one store for the machine, across projects.
     StoreGlobal,

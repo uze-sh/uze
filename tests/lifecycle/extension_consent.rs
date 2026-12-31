@@ -384,7 +384,7 @@ fn a_packaged_program_is_listed_for_consent_and_an_update_adding_one_is_held() {
 
     let report = app
         .extensions()
-        .reports(Some(&here))
+        .reports(app.extensions().place_here(&here).as_ref())
         .into_iter()
         .find(|report| report.id == "gsd-band")
         .unwrap();

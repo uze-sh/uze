@@ -296,7 +296,7 @@ mod tests {
     /// marketplace's nor its namesake's elsewhere.
     #[test]
     fn a_package_declares_only_its_own_extensions() {
-        let world = crate::application::extensions::runner::tests::World::new("declared-by");
+        let world = crate::application::extensions::runner::World::new("declared-by");
         let extensions = world.app.extensions();
         let ids = |marketplace: &str, plugin: &str| -> Vec<String> {
             extensions

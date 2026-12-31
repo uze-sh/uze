@@ -11,12 +11,31 @@ use rhai::{
 };
 
 use crate::engine::Limits;
+use crate::reach::ReachError;
 use crate::value;
 
 type Answer<T> = Result<T, Box<EvalAltResult>>;
 
 pub(crate) fn failure(message: impl Into<String>) -> Box<EvalAltResult> {
     EvalAltResult::ErrorRuntime(Dynamic::from(message.into()), Position::NONE).into()
+}
+
+/// What marks the thrown sentence of a [`ReachError::NeedsCheckout`]. A
+/// script reads and rethrows it as any other text, and cannot set a tag.
+const NEEDS_CHECKOUT: i16 = 1;
+
+/// `error` as the script sees it thrown.
+pub(crate) fn refusal(error: ReachError) -> Box<EvalAltResult> {
+    let mut thrown = Dynamic::from(error.to_string());
+    if matches!(error, ReachError::NeedsCheckout(_)) {
+        thrown.set_tag(NEEDS_CHECKOUT.into());
+    }
+    EvalAltResult::ErrorRuntime(thrown, Position::NONE).into()
+}
+
+/// Whether `thrown` is the host saying there is no checkout.
+pub(crate) fn wants_checkout(thrown: &Dynamic) -> bool {
+    i64::from(thrown.tag()) == i64::from(NEEDS_CHECKOUT)
 }
 
 /// How many compiled patterns one answer keeps.

@@ -550,11 +550,12 @@ const DELIVERIES: &[(&str, &str)] = &[
 fn grant_doc(grant: &Grant) -> &'static str {
     match grant {
         Grant::ReadCheckout => {
-            "`read_checkout(path)` and `list_checkout(path)`, beneath the checkout root."
+            "`read_checkout(path)` and `list_checkout(path)`, beneath the checkout root; \
+             needs a checkout."
         }
         Grant::Clipboard => "A `clipboard` action.",
-        Grant::OpenPath => "An `open-path` action.",
-        Grant::Store => "The extension's store, one per project.",
+        Grant::OpenPath => "An `open-path` action; needs a checkout.",
+        Grant::Store => "The extension's store, one per place: a project, or a folder in none.",
         Grant::StoreGlobal => {
             "The extension's store, one for the machine, consented to on its own."
         }
@@ -570,7 +571,8 @@ fn grant_doc(grant: &Grant) -> &'static str {
              and pointer while focused."
         }
         Grant::Exec(_) => {
-            "Running that program, resolved once on the search path, pinned and confined."
+            "Running that program, resolved once on the search path, pinned and confined; \
+             needs a checkout."
         }
         Grant::Net(_) => {
             "`fetch` to that one host, over HTTPS, and `secret` preferences sent to it."
@@ -757,6 +759,15 @@ pub fn reference() -> String {
          `preferences` and `applies-when \"<path>\"`: a source whose path the checkout \
          lacks is never asked. A surface takes the same as a property, \
          `applies-when=\"<path>\"`, and is then offered only in a checkout that has it.",
+    );
+    line("");
+    line(
+        "An extension runs wherever an agent stands, a checkout or not. A script's \
+         `context` carries `directory`, where the agent stands, and `checkout`, the \
+         checkout's root or `\"\"` where there is none. Reading the checkout, running a \
+         program, `open-path`, `applies-when` and the two checkout events need one: a \
+         source that needs it is absent where there is none, and an action fails saying \
+         so.",
     );
     line("");
     expect_names("output", Output::NAMES, OUTPUTS.iter().map(|row| row.0));

@@ -238,7 +238,9 @@ impl WorkspaceModel {
             );
         }
         for source in &manifest.sources {
-            if let Some(reason) = engine.withheld(&source.id) {
+            if let Some(reason) = engine.not_here(&source.id) {
+                grants.push(format!("{} absent here: {reason}", source.id));
+            } else if let Some(reason) = engine.withheld(&source.id) {
                 grants.push(format!("{} not asked: {reason}", source.id));
             }
         }
@@ -518,6 +520,7 @@ fn run_lines(run: &uze_application::ExtensionRun) -> [String; 2] {
         RunOutcome::Fixture => "fixture".to_owned(),
         RunOutcome::Failed(reason) => format!("failed: {reason}"),
         RunOutcome::Withheld(reason) => format!("not run: {reason}"),
+        RunOutcome::NotHere(reason) => format!("absent here: {reason}"),
     };
     [
         Clean::label(&format!(

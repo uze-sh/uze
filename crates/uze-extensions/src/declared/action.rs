@@ -31,7 +31,7 @@ pub(super) enum Run {
         action: String,
         label: String,
         input: Value,
-        checkout: Option<PathBuf>,
+        directory: Option<PathBuf>,
         /// Its second step, and the scope its templates read beside the
         /// answer.
         then: Option<(Then, Value)>,
@@ -39,6 +39,7 @@ pub(super) enum Run {
     Refresh(Vec<String>),
     Copy(String),
     OpenPath {
+        label: String,
         project: PathBuf,
         target: PathBuf,
     },
@@ -63,7 +64,7 @@ pub(super) struct Queued {
     pub action: String,
     pub label: String,
     pub input: Value,
-    pub checkout: PathBuf,
+    pub directory: PathBuf,
     pub then: Option<(Then, Value)>,
 }
 
@@ -132,7 +133,7 @@ impl DeclaredExtension {
         if item.is_null() && reads_the_item(declared) {
             return Err(refused(&label, "select a row first"));
         }
-        if !item.is_null() && self.rows_of_another_checkout(surface) {
+        if !item.is_null() && self.rows_of_another_directory(surface) {
             return Err(refused(
                 &label,
                 "the rows are still the previous checkout's",
@@ -143,7 +144,7 @@ impl DeclaredExtension {
                 action: declared.id.clone(),
                 label,
                 input: action_input(item, scope),
-                checkout: self.checkout_of(surface),
+                directory: self.directory_of(surface),
                 then: declared.then.clone().map(|then| (then, scope.clone())),
             },
             Does::Refresh(sources) => Run::Refresh(sources.clone()),
@@ -157,8 +158,8 @@ impl DeclaredExtension {
             }
             Does::OpenPath(template) => {
                 let written = self.resolve_scoped(surface, template, scope);
-                let Some(project) = self.checkout_of(surface) else {
-                    return Err(refused(&label, "no checkout is in front to open it in"));
+                let Some(project) = self.directory_of(surface) else {
+                    return Err(refused(&label, "no agent is in front to open it for"));
                 };
                 let Some(relative) = inside_checkout(&written) else {
                     return Err(refused(
@@ -167,6 +168,7 @@ impl DeclaredExtension {
                     ));
                 };
                 Run::OpenPath {
+                    label,
                     target: project.join(relative),
                     project,
                 }
@@ -298,7 +300,12 @@ impl DeclaredExtension {
             }
             (Run::Refresh(sources), _) => format!("Asks {} again", sources.join(", ")),
             (Run::Copy(text), _) => return Clean::text(text).into_string(),
-            (Run::OpenPath { project, target }, _) => format!(
+            (
+                Run::OpenPath {
+                    project, target, ..
+                },
+                _,
+            ) => format!(
                 "Opens {}",
                 target.strip_prefix(project).unwrap_or(target).display()
             ),
@@ -367,11 +374,11 @@ impl DeclaredExtension {
                 action,
                 label,
                 input,
-                checkout,
+                directory,
                 then,
             } => {
-                let Some(checkout) = checkout else {
-                    return refused(&label, "no checkout is in front to run it in");
+                let Some(directory) = directory else {
+                    return refused(&label, "no agent is in front to run it for");
                 };
                 let said = format!("{label}…");
                 self.queued.push(Queued {
@@ -379,7 +386,7 @@ impl DeclaredExtension {
                     action,
                     label,
                     input,
-                    checkout,
+                    directory,
                     then,
                 });
                 Outcome::Notice(Span::clean(Clean::label(&said), Role::Muted))
@@ -389,7 +396,12 @@ impl DeclaredExtension {
                 Outcome::Stay
             }
             Run::Copy(text) => Outcome::Copy(text),
-            Run::OpenPath { project, target } => Outcome::OpenPath {
+            Run::OpenPath {
+                label,
+                project,
+                target,
+            } => Outcome::OpenPath {
+                label: Some(label),
                 project,
                 target,
                 line: None,
@@ -469,7 +481,7 @@ impl DeclaredExtension {
                     declaration: queued.action,
                     asking: Asking::Action,
                     input: queued.input,
-                    checkout: Some(queued.checkout),
+                    directory: Some(queued.directory),
                 };
                 let (surface, label, then) = (queued.surface, queued.label, queued.then);
                 let (stopped_surface, stopped_label) = (surface.clone(), label.clone());
@@ -525,7 +537,7 @@ impl DeclaredExtension {
                 title: Clean::label(&format!("{label} failed")).into_string(),
                 detail: Clean::label(&reason).into_string(),
             },
-            Answer::Withheld { reason } => Outcome::Failed {
+            Answer::Withheld { reason } | Answer::NotHere { reason } => Outcome::Failed {
                 title: Clean::label(&format!("{label} did not run")).into_string(),
                 detail: Clean::label(&reason).into_string(),
             },
@@ -654,20 +666,20 @@ impl DeclaredExtension {
         }
     }
 
-    /// Whether what `surface` draws was answered about another checkout
-    /// than the one an action on it runs on: the checkout in front changed
-    /// and its own answer has not landed, so an item drawn is the old one's.
-    pub(super) fn rows_of_another_checkout(&self, surface: &str) -> bool {
+    /// Whether what `surface` draws was answered for another directory than
+    /// the one an action on it runs in: the agent in front changed and its
+    /// own answer has not landed, so an item drawn is the old one's.
+    pub(super) fn rows_of_another_directory(&self, surface: &str) -> bool {
         let Some(decl) = self.compiled.manifest.surface(surface) else {
             return false;
         };
         let about = self.answered_for.get(&decl.source);
-        about.is_some_and(|about| self.checkout_of(surface).as_ref() != Some(about))
+        about.is_some_and(|about| self.directory_of(surface).as_ref() != Some(about))
     }
 
-    /// The checkout `surface` is about: the one an open view was opened
-    /// on, or the one in front.
-    fn checkout_of(&self, surface: &str) -> Option<PathBuf> {
+    /// The directory `surface` is about: the one an open view was opened
+    /// for, or that of the agent in front.
+    pub(super) fn directory_of(&self, surface: &str) -> Option<PathBuf> {
         self.opened
             .get(surface)
             .cloned()

@@ -4,6 +4,10 @@
 //! the programs its `exec:` grants cover and the hosts its `net:` grants
 //! name.
 //!
+//! Where the agent stands in no checkout the reach is built all the same
+//! (`extension-anywhere` D2): a read or a listing fails saying why that
+//! place is none, and everything else answers as it does inside one.
+//!
 //! `uze-script` has already refused an absolute path and a `..`. What is
 //! left is the filesystem's half: a link inside the checkout may point
 //! anywhere, so every path is resolved through its links and must still
@@ -11,7 +15,7 @@
 //! reaches the engine.
 
 use std::io::Read as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use uze_script::{
@@ -39,8 +43,9 @@ pub const CHECKOUT_LIST_LIMIT: usize = 10_000;
 /// A checkout's files, as a script under `read:checkout` may reach them.
 #[derive(Clone)]
 pub struct CheckoutReach {
-    /// Canonical, as [`super::ExtensionCheckout`] resolved it.
-    root: PathBuf,
+    /// Canonical, as [`super::ExtensionCheckout`] resolved it, or why the
+    /// place the agent stands in is no checkout.
+    root: Result<PathBuf, super::NotACheckout>,
     store: Option<serde_json::Value>,
     programs: Option<RunsPrograms>,
     fetcher: Option<super::fetch::Fetcher>,
@@ -61,6 +66,16 @@ impl std::fmt::Debug for CheckoutReach {
 
 impl CheckoutReach {
     pub fn new(root: PathBuf) -> Self {
+        Self::over(Ok(root))
+    }
+
+    /// A reach for a place that is no checkout: `refused` is what a read
+    /// or a listing fails with.
+    pub fn without_checkout(refused: super::NotACheckout) -> Self {
+        Self::over(Err(refused))
+    }
+
+    fn over(root: Result<PathBuf, super::NotACheckout>) -> Self {
         Self {
             root,
             store: None,
@@ -94,19 +109,37 @@ impl CheckoutReach {
         self
     }
 
-    /// Where `path` lands once its links are followed, refused when that
-    /// is not beneath the root.
+    /// The checkout's root, where there is one.
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref().ok()
+    }
+
+    /// Why there is no checkout, where there is none.
+    pub(super) fn refusal(&self) -> Option<&super::NotACheckout> {
+        self.root.as_ref().err()
+    }
+
+    /// The checkout's root, or the refusal of it.
+    fn required_root(&self) -> Result<&Path, ReachError> {
+        self.root
+            .as_deref()
+            .map_err(|refused| ReachError::NeedsCheckout(refused.reason()))
+    }
+
+    /// Where `path` lands once its links are followed, refused when there
+    /// is no checkout or that is not beneath its root.
     fn resolve(&self, path: &CheckoutPath) -> Result<PathBuf, ReachError> {
+        let root = self.required_root()?;
         let asked = path.as_str();
         let joined = if asked.is_empty() {
-            self.root.clone()
+            root.to_path_buf()
         } else {
-            self.root.join(asked)
+            root.join(asked)
         };
         let landed = uze_platform::path::canonical(&joined)
-            .map_err(|error| ReachError(format!("`{asked}`: {}", plain(&error))))?;
-        if !uze_platform::path::is_within(&landed, &self.root) {
-            return Err(ReachError(format!(
+            .map_err(|error| ReachError::new(format!("`{asked}`: {}", plain(&error))))?;
+        if !uze_platform::path::is_within(&landed, root) {
+            return Err(ReachError::new(format!(
                 "`{asked}` leads outside the checkout, and is not read"
             )));
         }
@@ -118,20 +151,21 @@ impl Reach for CheckoutReach {
     fn store(&self) -> Result<serde_json::Value, ReachError> {
         self.store
             .clone()
-            .ok_or_else(|| ReachError("this extension keeps no store".to_owned()))
+            .ok_or_else(|| ReachError::new("this extension keeps no store"))
     }
 
     fn run_program(&self, name: &str, args: &[String]) -> Result<ProgramReply, ReachError> {
+        self.required_root()?;
         match &self.programs {
             Some(programs) => programs(name, args),
-            None => Err(ReachError(format!("`{name}` is not run here"))),
+            None => Err(ReachError::new(format!("`{name}` is not run here"))),
         }
     }
 
     fn fetch(&self, request: &FetchRequest) -> Result<FetchReply, ReachError> {
         match &self.fetcher {
             Some(fetcher) => fetcher.fetch(request),
-            None => Err(ReachError(
+            None => Err(ReachError::new(
                 "fetch: a check reaches no host; its recorded answers stand in".to_owned(),
             )),
         }
@@ -145,7 +179,7 @@ impl Reach for CheckoutReach {
     ) -> Result<serde_json::Value, ReachError> {
         match &self.mcp {
             Some(mcp) => mcp(server, tool, arguments),
-            None => Err(ReachError(
+            None => Err(ReachError::new(
                 "mcp: a check starts no server; its recorded answers stand in".to_owned(),
             )),
         }
@@ -155,27 +189,27 @@ impl Reach for CheckoutReach {
         let asked = path.as_str();
         let landed = self.resolve(path)?;
         if !landed.is_file() {
-            return Err(ReachError(format!("`{asked}` is not a file")));
+            return Err(ReachError::new(format!("`{asked}` is not a file")));
         }
         let mut bytes = Vec::new();
         std::fs::File::open(&landed)
             .and_then(|file| file.take(CHECKOUT_READ_LIMIT + 1).read_to_end(&mut bytes))
-            .map_err(|error| ReachError(format!("`{asked}`: {}", plain(&error))))?;
+            .map_err(|error| ReachError::new(format!("`{asked}`: {}", plain(&error))))?;
         if bytes.len() as u64 > CHECKOUT_READ_LIMIT {
-            return Err(ReachError(format!("`{asked}` is larger than 1 MiB")));
+            return Err(ReachError::new(format!("`{asked}` is larger than 1 MiB")));
         }
-        String::from_utf8(bytes).map_err(|_| ReachError(format!("`{asked}` is not text")))
+        String::from_utf8(bytes).map_err(|_| ReachError::new(format!("`{asked}` is not text")))
     }
 
     fn list_checkout(&self, path: &CheckoutPath) -> Result<Vec<Entry>, ReachError> {
         let asked = path.as_str();
         let landed = self.resolve(path)?;
         let entries = std::fs::read_dir(&landed)
-            .map_err(|error| ReachError(format!("`{asked}`: {}", plain(&error))))?;
+            .map_err(|error| ReachError::new(format!("`{asked}`: {}", plain(&error))))?;
         let mut listed = Vec::new();
         for entry in entries.filter_map(Result::ok) {
             if listed.len() == CHECKOUT_LIST_LIMIT {
-                return Err(ReachError(format!(
+                return Err(ReachError::new(format!(
                     "`{asked}` holds more than {CHECKOUT_LIST_LIMIT} entries"
                 )));
             }
@@ -248,18 +282,52 @@ mod tests {
         fs::remove_dir_all(scratch).unwrap();
     }
 
+    /// Without a checkout nothing of the filesystem is reached, a program
+    /// is not run however the reach came by one, and the rest answers.
+    #[test]
+    fn a_reach_without_a_checkout_refuses_what_needs_one_and_answers_the_rest() {
+        let scratch =
+            uze_platform::path::canonical(&uze_testkit::temp::scratch("reach-without")).unwrap();
+        let refused = crate::application::extensions::checkout::extension_checkout(
+            &scratch,
+            &crate::application::extensions::checkout::Surroundings::default(),
+        )
+        .unwrap_err();
+        let why = refused.reason();
+        let reach = CheckoutReach::without_checkout(refused)
+            .with_store(serde_json::json!({ "last": 3 }))
+            .with_programs(Arc::new(|_: &str, _: &[String]| {
+                panic!("a program was started")
+            }));
+        assert_eq!(reach.root(), None);
+        assert_eq!(reach.store().unwrap(), serde_json::json!({ "last": 3 }));
+        let refusal = ReachError::NeedsCheckout(why);
+        assert_eq!(reach.read_checkout(&path("a")).unwrap_err(), refusal);
+        assert_eq!(reach.list_checkout(&path("")).unwrap_err(), refusal);
+        assert_eq!(reach.run_program("sh", &[]).unwrap_err(), refusal);
+        fs::remove_dir_all(scratch).unwrap();
+    }
+
     // Making a symbolic link takes no privilege on Unix; on Windows it
     // needs developer mode, which a test machine may not have.
     #[cfg(unix)]
     #[test]
     fn a_link_out_of_the_root_is_not_followed() {
         let (scratch, reach) = checkout("reach-link");
-        std::os::unix::fs::symlink(scratch.join("secret"), reach.root.join("notes")).unwrap();
-        std::os::unix::fs::symlink(&scratch, reach.root.join("up")).unwrap();
-        std::os::unix::fs::symlink(".planning/STATE.md", reach.root.join("state")).unwrap();
+        std::os::unix::fs::symlink(scratch.join("secret"), reach.root().unwrap().join("notes"))
+            .unwrap();
+        std::os::unix::fs::symlink(&scratch, reach.root().unwrap().join("up")).unwrap();
+        std::os::unix::fs::symlink(".planning/STATE.md", reach.root().unwrap().join("state"))
+            .unwrap();
         let refused = reach.read_checkout(&path("notes")).unwrap_err();
-        assert!(refused.0.contains("outside the checkout"), "{refused}");
-        assert!(!refused.0.contains("outside\""), "nothing of the target");
+        assert!(
+            refused.to_string().contains("outside the checkout"),
+            "{refused}"
+        );
+        assert!(
+            !refused.to_string().contains("outside\""),
+            "nothing of the target"
+        );
         assert!(reach.list_checkout(&path("up")).is_err());
         assert_eq!(reach.read_checkout(&path("state")).unwrap(), "one\ntwo\n");
         let listed = reach.list_checkout(&path("")).unwrap();
@@ -275,23 +343,23 @@ mod tests {
     fn a_file_past_the_bound_or_not_text_is_refused() {
         let (scratch, reach) = checkout("reach-bounds");
         fs::write(
-            reach.root.join("large"),
+            reach.root().unwrap().join("large"),
             vec![b'a'; CHECKOUT_READ_LIMIT as usize + 1],
         )
         .unwrap();
-        fs::write(reach.root.join("binary"), [0xff, 0xfe, 0x00]).unwrap();
+        fs::write(reach.root().unwrap().join("binary"), [0xff, 0xfe, 0x00]).unwrap();
         assert!(
             reach
                 .read_checkout(&path("large"))
                 .unwrap_err()
-                .0
+                .to_string()
                 .contains("larger than 1 MiB")
         );
         assert!(
             reach
                 .read_checkout(&path("binary"))
                 .unwrap_err()
-                .0
+                .to_string()
                 .contains("not text")
         );
         fs::remove_dir_all(scratch).unwrap();
@@ -301,7 +369,11 @@ mod tests {
     #[test]
     fn a_file_of_exactly_the_bound_is_read_whole() {
         let (scratch, reach) = checkout("reach-at-bound");
-        fs::write(reach.root.join("at-bound"), vec![b'a'; 1024 * 1024]).unwrap();
+        fs::write(
+            reach.root().unwrap().join("at-bound"),
+            vec![b'a'; 1024 * 1024],
+        )
+        .unwrap();
         assert_eq!(
             reach.read_checkout(&path("at-bound")).unwrap().len(),
             1024 * 1024
@@ -315,7 +387,7 @@ mod tests {
     fn a_missing_file_is_said_not_found() {
         let (scratch, reach) = checkout("reach-not-found");
         let refused = reach.read_checkout(&path("missing.md")).unwrap_err();
-        assert_eq!(refused.0, "`missing.md`: not found");
+        assert_eq!(refused.to_string(), "`missing.md`: not found");
         fs::remove_dir_all(scratch).unwrap();
     }
 
@@ -361,7 +433,8 @@ mod tests {
         let scratch = uze_testkit::temp::socket_scratch("reach-socket");
         fs::create_dir_all(&scratch).unwrap();
         let reach = CheckoutReach::new(uze_platform::path::canonical(&scratch).unwrap());
-        let _socket = std::os::unix::net::UnixListener::bind(reach.root.join("sock")).unwrap();
+        let _socket =
+            std::os::unix::net::UnixListener::bind(reach.root().unwrap().join("sock")).unwrap();
         let listed = reach.list_checkout(&path("")).unwrap();
         assert!(
             listed
