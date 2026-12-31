@@ -15,3 +15,4 @@ pub mod telemetry;
 /// CLI, so it sits in the library half rather than beside either of them.
 pub mod theme;
 pub mod ui;
+pub mod version;

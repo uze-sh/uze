@@ -5,7 +5,7 @@ use crate::*;
 #[derive(Debug, Parser)]
 #[command(
     name = "uze",
-    version,
+    version = uze::version::displayed(),
     about = env!("CARGO_PKG_DESCRIPTION"),
     after_help = "Scope: a project is the nearest agents.yaml, repository root or AGENTS.md. \
                   Project verbs maintain this project's agents.yaml when one is here, and \
