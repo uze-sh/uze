@@ -38,12 +38,17 @@ source's own fixture, the slot's default size, `dark` and `en`.
 ### Requirement: A test drives a surface by its gestures
 A test SHALL drive a surface only through what the operator can do: press
 a key the surface answers, switch a tab by its label, click a node by the
-text it draws, and press a button by its label. A gesture whose target is
-not drawn SHALL fail the test naming what was drawn instead.
+text it draws, press a button by its label, and turn the wheel. A gesture
+whose target is not drawn SHALL fail the test naming what was drawn
+instead, and so SHALL a wheel over a slot that does not scroll.
 
 #### Scenario: Switching a tab is a gesture
 - **WHEN** a test clicks the tab `Activity` and then expects the text of a log line
 - **THEN** the test passes only if that line is drawn under the `Activity` tab
+
+#### Scenario: The wheel stops where the workspace's does
+- **WHEN** a test turns the wheel far past the end of a long drawer, then one row back
+- **THEN** the last row is drawn after the first turn and not after the second
 
 #### Scenario: A gesture at nothing fails
 - **WHEN** a test presses the button `Deploy` and no such button is drawn
