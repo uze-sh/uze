@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use uze_contract::Identity;
 use uze_core::acquisition::marketplace::{MarketplaceSubpath, repository_of};
 use uze_core::capability::extension;
+use uze_core::state::MarketplaceRecord;
+use uze_core::store::{PackageId, StoredPackage};
 
 use crate::application::services::Extensions;
 
@@ -40,41 +42,36 @@ impl Extensions<'_> {
         let mut subpaths: BTreeMap<String, Option<MarketplaceSubpath>> = BTreeMap::new();
         let mut found = Vec::new();
         for package in self.0.installed_packages() {
-            let marketplace = package.id.marketplace().to_owned();
-            let plugin = package.id.plugin_name().to_owned();
-            let linked_dir = marketplaces
-                .get(&marketplace)
-                .and_then(|record| Some((record.link.clone()?, record)))
-                .and_then(|(checkout, record)| {
-                    let subpath = subpaths
-                        .entry(marketplace.clone())
-                        .or_insert_with(|| {
-                            repository_of(&record.source)
-                                .ok()
-                                .map(|repository| repository.subpath)
-                        })
-                        .clone()?;
-                    subpath.linked_plugin_dir(&checkout, &plugin).ok()
-                })
-                .filter(|dir| dir.is_dir());
-            let (plugin_dir, linked) = match linked_dir {
-                Some(dir) => (dir, true),
-                None => (package.root.clone(), false),
-            };
-            found.extend(extension::discover(&plugin_dir).into_iter().map(|entry| {
-                InstalledExtension {
-                    identity: Identity {
-                        marketplace: marketplace.clone(),
-                        plugin: plugin.clone(),
-                        id: entry.id,
-                    },
-                    dir: entry.dir,
-                    linked,
-                }
-            }));
+            let marketplace = package.id.marketplace();
+            found.extend(carried_by(
+                &package,
+                marketplaces.get(marketplace),
+                |record| {
+                    subpaths
+                        .entry(marketplace.to_owned())
+                        .or_insert_with(|| subpath_of(record))
+                        .clone()
+                },
+            ));
         }
         found.sort_by(|a, b| a.identity.cmp(&b.identity));
         found
+    }
+
+    /// The one of [`Self::installed`] that is `identity`, reading its own
+    /// plugin and marketplace alone.
+    pub(super) fn installed_as(&self, identity: &Identity) -> Option<InstalledExtension> {
+        let home = &self.0.home;
+        let (marketplace, plugin) = (&identity.marketplace, &identity.plugin);
+        let id =
+            PackageId::from_marketplace_plugin(marketplace, plugin, &home.plugins_dir()).ok()?;
+        let package = self.0.store.package(&id).ok()?;
+        let record = uze_core::state::marketplace_get(home, marketplace)
+            .ok()
+            .flatten();
+        carried_by(&package, record.as_ref(), subpath_of)
+            .into_iter()
+            .find(|carried| carried.identity == *identity)
     }
 
     /// The extensions the installed package `marketplace`/`plugin`
@@ -87,6 +84,41 @@ impl Extensions<'_> {
             .filter(|identity| identity.marketplace == marketplace && identity.plugin == plugin)
             .collect()
     }
+}
+
+/// Where in its repository the marketplace `record` is of lies.
+fn subpath_of(record: &MarketplaceRecord) -> Option<MarketplaceSubpath> {
+    repository_of(&record.source)
+        .ok()
+        .map(|repository| repository.subpath)
+}
+
+/// The extensions `package` carries, from its marketplace's linked working
+/// tree when `record` names one that holds the plugin.
+fn carried_by(
+    package: &StoredPackage,
+    record: Option<&MarketplaceRecord>,
+    subpath: impl FnOnce(&MarketplaceRecord) -> Option<MarketplaceSubpath>,
+) -> Vec<InstalledExtension> {
+    let (marketplace, plugin) = (package.id.marketplace(), package.id.plugin_name());
+    let linked_dir = record
+        .and_then(|record| Some((record.link.as_ref()?, record)))
+        .and_then(|(checkout, record)| subpath(record)?.linked_plugin_dir(checkout, plugin).ok())
+        .filter(|dir| dir.is_dir());
+    let linked = linked_dir.is_some();
+    let plugin_dir = linked_dir.unwrap_or_else(|| package.root.clone());
+    extension::discover(&plugin_dir)
+        .into_iter()
+        .map(|entry| InstalledExtension {
+            identity: Identity {
+                marketplace: marketplace.to_owned(),
+                plugin: plugin.to_owned(),
+                id: entry.id,
+            },
+            dir: entry.dir,
+            linked,
+        })
+        .collect()
 }
 
 /// The extensions the package at `plugin_dir` declares, under the identity
@@ -195,6 +227,17 @@ mod tests {
         let installed = app.extensions().installed();
         assert_eq!(installed.len(), 1, "{installed:?}");
         assert!(installed[0].linked);
+        let identity = &installed[0].identity;
+        assert_eq!(
+            app.extensions().installed_as(identity).as_ref(),
+            Some(&installed[0]),
+            "asked for alone, it is read from the same place"
+        );
+        let absent = uze_contract::Identity {
+            id: "absent".into(),
+            ..identity.clone()
+        };
+        assert_eq!(app.extensions().installed_as(&absent), None);
         assert_eq!(
             canonical(&installed[0].dir),
             canonical(&plugin.join("extensions/board")),

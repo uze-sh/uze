@@ -1,6 +1,7 @@
 //! Whether an MCP server may run for an extension, and from what: the one
 //! answer a call and the workspace's review of its servers both go by.
 
+use std::borrow::Borrow;
 use std::path::Path;
 
 use uze_contract::{Grant, Identity, Manifest};
@@ -8,6 +9,7 @@ use uze_core::UzeHome;
 use uze_core::store::{PackageId, StoredPackage, UzeStore};
 use uze_workspace::extensions::consent;
 
+use super::compiled::ExtensionLoad;
 use super::consent::consent_key;
 use super::place::JudgedIn;
 use super::{ExtensionState, InstalledExtension};
@@ -30,6 +32,9 @@ pub(super) struct Served {
 /// Whether an extension may call a server, as the machine says now.
 pub(super) enum Warrant {
     Given(Box<Served>),
+    /// Whether the extension is switched off cannot be read, and why: a
+    /// server it calls already may go on, and none starts.
+    Undecided(Box<Served>, String),
     /// The operator took it away, or the extension stopped asking for it.
     Withdrawn,
     /// Something it rests on is not there or cannot be read, and why. An
@@ -52,20 +57,37 @@ impl Warrant {
     /// What this says of a server started from `from`.
     pub(super) fn verdict(&self, from: &ServedFrom) -> Verdict {
         match self {
-            Self::Given(served) if served.from == *from => Verdict::Keep,
-            Self::Given(_) => Verdict::Outdated,
+            Self::Given(served) | Self::Undecided(served, _) => {
+                if served.from == *from {
+                    Verdict::Keep
+                } else {
+                    Verdict::Outdated
+                }
+            }
             Self::Withdrawn => Verdict::Withdrawn,
             Self::Unseen(_) => Verdict::Unseen,
         }
     }
 }
 
-/// Whether `identity`, one of `installed`, may call `tool` of `server`, or
+/// `found`, compiled, or why nothing can be said of it.
+pub(super) fn read(
+    extensions: &Extensions<'_>,
+    identity: &Identity,
+    found: Option<&InstalledExtension>,
+) -> Result<ExtensionLoad, String> {
+    let found = found.ok_or_else(|| format!("no installed plugin carries {identity}"))?;
+    extensions
+        .load(found)
+        .map_err(|_| format!("{identity} does not compile"))
+}
+
+/// Whether `identity`, which `load` reads, may call `tool` of `server`, or
 /// any tool of it, where it was judged. What the operator recorded is read
 /// first, so nothing missing can stand in for an answer they gave.
-pub(super) fn warrant(
+pub(super) fn warrant<L: Borrow<ExtensionLoad>>(
     extensions: &Extensions<'_>,
-    installed: &[InstalledExtension],
+    load: impl FnOnce() -> Result<L, String>,
     identity: &Identity,
     server: &str,
     tool: Option<&str>,
@@ -86,22 +108,21 @@ pub(super) fn warrant(
                 .filter_map(|name| Grant::parse(name))
                 .any(|grant| calls(&grant))
     });
-    let switched_off = extensions.disabled().unwrap_or_default().contains(&key);
+    let switches = extensions.disabled();
+    let switched_off = switches.as_ref().is_ok_and(|off| off.contains(&key));
     if !accepted || switched_off {
         return Warrant::Withdrawn;
     }
-    let Some(found) = installed.iter().find(|one| one.identity == *identity) else {
-        return Warrant::Unseen(format!("no installed plugin carries {identity}"));
-    };
-    let load = match extensions.load(found) {
+    let load = match load() {
         Ok(load) => load,
-        Err(_) => return Warrant::Unseen(format!("{identity} does not compile")),
+        Err(why) => return Warrant::Unseen(why),
     };
+    let load = load.borrow();
     let manifest = &load.compiled.manifest;
     if !manifest.wants.iter().any(calls) {
         return Warrant::Withdrawn;
     }
-    let judged = |project: &Path| extensions.judged(&load, project);
+    let judged = |project: &Path| extensions.judged(load, project);
     for project in std::iter::once(&judged_in.place).chain(&judged_in.lender) {
         match judged(project) {
             Ok(ExtensionState::Enabled) => {}
@@ -109,8 +130,11 @@ pub(super) fn warrant(
             Err(error) => return Warrant::Unseen(error.to_string()),
         }
     }
-    served_by(home, identity, manifest, server)
-        .map_or_else(Warrant::Unseen, |served| Warrant::Given(Box::new(served)))
+    match (served_by(home, identity, manifest, server), switches) {
+        (Err(why), _) => Warrant::Unseen(why),
+        (Ok(served), Ok(_)) => Warrant::Given(Box::new(served)),
+        (Ok(served), Err(error)) => Warrant::Undecided(Box::new(served), error.to_string()),
+    }
 }
 
 /// The installed package that delivers `server` to `identity`: the plugin

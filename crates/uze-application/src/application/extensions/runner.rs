@@ -35,7 +35,7 @@ use uze_workspace::extensions::store::{self, StoreOf};
 
 use super::place::{JudgedIn, resolved};
 use super::runs::{self, ExtensionCost, ExtensionRun, RunBook};
-use super::warrant::warrant;
+use super::warrant::{read, warrant};
 use super::{CheckoutReach, ExtensionCheckout, ExtensionState, NotACheckout};
 use crate::application::services::Extensions;
 
@@ -213,7 +213,9 @@ impl ExtensionRunner {
             return;
         }
         self.mcp.review(|identity, server, judged_in| {
-            warrant(extensions, installed, identity, server, None, judged_in)
+            let found = installed.iter().find(|one| one.identity == *identity);
+            let load = || read(extensions, identity, found);
+            warrant(extensions, load, identity, server, None, judged_in)
         });
     }
 
@@ -835,7 +837,16 @@ impl ExtensionRunner {
             move |server: &str, tool: &str, arguments: &serde_json::Value| {
                 let app = crate::UzeApplication::new(home.clone(), Vec::new());
                 let extensions = app.extensions();
-                let listing = std::cell::OnceCell::new();
+                let read_once = std::cell::OnceCell::new();
+                let load = || {
+                    read_once
+                        .get_or_init(|| {
+                            let found = extensions.installed_as(&identity);
+                            read(&extensions, &identity, found.as_ref())
+                        })
+                        .as_ref()
+                        .map_err(Clone::clone)
+                };
                 let call = super::mcp::Call {
                     home: &home,
                     identity: &identity,
@@ -847,9 +858,8 @@ impl ExtensionRunner {
                         .unwrap_or(uze_contract::MCP_TIMEOUT),
                     judged_in: &judged_in,
                     checkout: checkout.as_deref(),
-                    warrant: &|tool, judged_in| {
-                        let installed = listing.get_or_init(|| extensions.installed());
-                        warrant(&extensions, installed, &identity, server, tool, judged_in)
+                    warrant: &|tool| {
+                        warrant(&extensions, load, &identity, server, tool, &judged_in)
                     },
                 };
                 sessions.call(&call, arguments)
@@ -3198,6 +3208,102 @@ mod tests {
             assert!(refused.contains("no longer allowed"), "{how}: {refused}");
             assert!(ended(pid), "{how}");
         }
+    }
+
+    /// The plugin that delivers the server is removed while calls follow one
+    /// another with no pause a look could end it in: the call the second
+    /// look finds is answered, and the next is refused.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_whose_plugin_was_removed_answers_no_call_after_the_one_two_looks_found() {
+        use crate::application::extensions::mcp::ended;
+        let world = world_calling("runner-mcp-removed-midway", "hang");
+        let runner = ExtensionRunner::new();
+        let look = || {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let (pid, answer) = while_it_hangs(&world, &runner, || {
+            another_process(&world).plugins().remove("tracker").unwrap();
+            look();
+            look();
+            let_go(&world);
+        });
+        assert_eq!(pid_in(answer, "pid"), pid);
+        assert!(ended(pid), "with no look after the call");
+        let Answer::Failed { reason, .. } = asked_afresh(&world, &runner) else {
+            panic!("answered with its plugin gone");
+        };
+        assert!(
+            reason.contains("tracker@local is not installed"),
+            "{reason}"
+        );
+    }
+
+    /// A project nested in a repository runs its server in the checkout
+    /// around it: taking the extension from the one leaves the other's.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn disabling_in_a_nested_project_leaves_the_server_of_the_project_around_it() {
+        use crate::application::extensions::mcp::ended;
+        let world = world_calling("runner-mcp-nested", "sheet");
+        let nested = world.nested();
+        world.enabled_in(&nested);
+        let runner = ExtensionRunner::new();
+        let pid_from = |directory: &Path| {
+            let question = Question {
+                asking: Asking::Refresh,
+                directory: Some(directory.to_owned()),
+                ..world.question("state")
+            };
+            pid_in(world.ask(&runner, &question), "pid")
+        };
+        let inside = pid_from(&nested);
+        let around = pid_from(&world.checkout);
+        assert_ne!(inside, around);
+
+        let extensions = world.app.extensions();
+        extensions.disable(&world.band(), &nested).unwrap();
+        runner.review_servers(&extensions, &extensions.installed());
+
+        assert!(ended(inside));
+        assert_eq!(pid_from(&world.checkout), around);
+    }
+
+    /// Which extensions are switched off cannot be read: what runs goes on,
+    /// however often it is looked at, and nothing starts.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_switch_starts_no_server_and_ends_none() {
+        use crate::application::extensions::mcp::ended;
+        let world = world_calling("runner-mcp-switch", "sheet");
+        let runner = ExtensionRunner::new();
+        let look = |runner: &ExtensionRunner| {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let pid = pid_in(asked_afresh(&world, &runner), "pid");
+        let config = world.app.home.config_path();
+        let whole = fs::read_to_string(&config).unwrap_or_default();
+        fs::write(&config, "[extensions").unwrap();
+        assert!(world.app.extensions().disabled().is_err());
+        for _ in 0..3 {
+            look(&runner);
+        }
+        assert_eq!(pid_in(asked_afresh(&world, &runner), "pid"), pid);
+        assert!(matches!(
+            asked_afresh(&world, &ExtensionRunner::new()),
+            Answer::Failed { .. }
+        ));
+
+        let extensions = world.app.extensions();
+        extensions.disable(&world.band(), &world.checkout).unwrap();
+        look(&runner);
+        assert!(ended(pid), "what the operator said is still heard");
+        fs::write(&config, whole).unwrap();
     }
 
     /// An update does not cut a call short: the server of the old bytes

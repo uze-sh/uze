@@ -83,7 +83,7 @@ impl ExtensionPlace {
 /// The projects an extension must stay enabled in for what it was started
 /// for to stand: the place it was judged in, and the other project whose
 /// checkout it was handed, when it is another's.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) struct JudgedIn {
     pub place: PathBuf,
     pub lender: Option<PathBuf>,

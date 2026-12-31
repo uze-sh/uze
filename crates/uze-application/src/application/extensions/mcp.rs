@@ -1,5 +1,5 @@
-//! The MCP servers extensions call, one live session per extension, server
-//! and checkout (`extension-mcp` D3, D5, D7).
+//! The MCP servers extensions call, one live session per extension, server,
+//! place and checkout (`extension-mcp` D3, D5, D7).
 //!
 //! A server is the one a harness is handed: the stdio launch the plugin's
 //! `mcp.json` declares, read by `uze-integrations` as delivery reads it,
@@ -45,14 +45,16 @@ struct Live {
     used: Option<Instant>,
 }
 
-/// What the server of a session runs for and from, and what ends it.
+/// What the server of a session runs from, and what ends it.
 #[derive(Clone)]
 struct Running {
     end: McpEnd,
-    judged_in: JudgedIn,
     from: ServedFrom,
     /// Whether the last review could not see what it rests on.
     unseen: bool,
+    /// Whether two reviews running could not: it answers the call it is in
+    /// and no other, whatever is seen after.
+    over: bool,
 }
 
 /// Where the sessions of one [`Key`] live, one at a time.
@@ -101,9 +103,16 @@ impl Slot {
     }
 }
 
-/// Whose a session is, its server, and the checkout it was started for: a
-/// server runs in one, so two checkouts never share it.
-type Key = (Identity, String, Option<PathBuf>);
+/// Whose a session is, its server, and where it was started for. A server
+/// runs in one checkout, and stands while its extension does in one place,
+/// so neither is ever shared.
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct Key {
+    identity: Identity,
+    server: String,
+    judged_in: JudgedIn,
+    checkout: Option<PathBuf>,
+}
 
 #[derive(Default)]
 struct Slots {
@@ -149,10 +158,9 @@ pub(super) struct Call<'a> {
     /// The root of the checkout the call is made from, when there is one:
     /// where a server this call starts runs.
     pub checkout: Option<&'a Path>,
-    /// Whether the extension may call a tool of the server, or any, where
-    /// it was judged. Asked on every call: an answer still running, or a
+    /// Whether the extension may call a tool of the server, or any. Asked on every call: an answer still running, or a
     /// resident one, outlives what it was judged with.
-    pub warrant: &'a dyn Fn(Option<&str>, &JudgedIn) -> Warrant,
+    pub warrant: &'a dyn Fn(Option<&str>) -> Warrant,
 }
 
 impl McpSessions {
@@ -164,20 +172,21 @@ impl McpSessions {
     ) -> Result<serde_json::Value, ReachError> {
         self.sweep_idle_from_now_on();
         let (server, tool) = (call.server, call.tool);
-        let key = (
-            call.identity.clone(),
-            server.to_owned(),
-            call.checkout.map(Path::to_path_buf),
-        );
+        let key = Key {
+            identity: call.identity.clone(),
+            server: server.to_owned(),
+            judged_in: call.judged_in.clone(),
+            checkout: call.checkout.map(Path::to_path_buf),
+        };
         let slot = Arc::clone(lock(&self.slots).by_key.entry(key).or_default());
         let mut live = lock(&slot.live);
         live.used = Some(Instant::now());
-        let warrant = (call.warrant)(Some(tool), call.judged_in);
+        let warrant = (call.warrant)(Some(tool));
         let running = lock(&slot.running).clone();
         if let Some(running) = running {
-            match (call.warrant)(None, &running.judged_in).verdict(&running.from) {
-                Verdict::Keep | Verdict::Unseen => {}
-                Verdict::Outdated | Verdict::Withdrawn => slot.end_session(&mut live),
+            let verdict = (call.warrant)(None).verdict(&running.from);
+            if running.over || matches!(verdict, Verdict::Outdated | Verdict::Withdrawn) {
+                slot.end_session(&mut live);
             }
         }
         match warrant {
@@ -186,15 +195,17 @@ impl McpSessions {
                     "mcp `{server}`: `{tool}` is no longer allowed here"
                 )));
             }
-            Warrant::Unseen(why) if live.session.is_none() => return Err(ReachError::new(why)),
+            Warrant::Unseen(why) | Warrant::Undecided(_, why) if live.session.is_none() => {
+                return Err(ReachError::new(why));
+            }
             Warrant::Given(served) if live.session.is_none() => {
                 let launch = launch_of(call, &served.package, server).map_err(ReachError::new)?;
                 let end = McpEnd::default();
                 let running = Running {
                     end: end.clone(),
-                    judged_in: call.judged_in.clone(),
                     from: served.from,
                     unseen: false,
+                    over: false,
                 };
                 if !self.admit(&slot, running) {
                     return Err(ReachError::new(format!(
@@ -209,14 +220,14 @@ impl McpSessions {
                     }
                 }
             }
-            Warrant::Unseen(_) | Warrant::Given(_) => {}
+            Warrant::Unseen(_) | Warrant::Undecided(..) | Warrant::Given(_) => {}
         }
         let session = live.session.as_mut().expect("started above");
         let answered = session.call(tool, arguments.clone(), call.within);
         live.used = Some(Instant::now());
         let ended = lock(&slot.running)
             .as_ref()
-            .is_some_and(|running| running.end.asked());
+            .is_some_and(|running| running.over || running.end.asked());
         if ended
             || answered
                 .as_ref()
@@ -283,23 +294,24 @@ impl McpSessions {
     /// Asks of each session whether its extension may still call its server
     /// where it was judged, and ends the ones that go. A withdrawn one goes
     /// with the call waiting on it; one outdated, or unseen twice running,
-    /// once no call holds it. Waits on processes to end, so never while
+    /// once no call holds it, and the latter takes no other. Waits on processes to end, so never while
     /// drawing.
     pub(super) fn review(&self, warrant: impl Fn(&Identity, &str, &JudgedIn) -> Warrant) {
-        for ((identity, server, _), slot) in self.held() {
+        for (key, slot) in self.held() {
             let Some(judged) = lock(&slot.running).clone() else {
                 continue;
             };
-            let verdict = warrant(&identity, &server, &judged.judged_in).verdict(&judged.from);
+            let verdict = warrant(&key.identity, &key.server, &key.judged_in).verdict(&judged.from);
+            let over = judged.over || (judged.unseen && verdict == Verdict::Unseen);
             if let Some(running) = lock(&slot.running).as_mut()
                 && running.end.is(&judged.end)
             {
                 running.unseen = verdict == Verdict::Unseen;
+                running.over = over;
             }
             match verdict {
-                Verdict::Keep => continue,
-                Verdict::Unseen if !judged.unseen => continue,
-                Verdict::Unseen | Verdict::Outdated => {}
+                Verdict::Keep | Verdict::Unseen if !over => continue,
+                Verdict::Keep | Verdict::Unseen | Verdict::Outdated => {}
                 Verdict::Withdrawn => judged.end.end(),
             }
             slot.end_if_free(&judged.end);
@@ -630,6 +642,16 @@ done
             server: &str,
             tool: &str,
         ) -> Result<serde_json::Value, ReachError> {
+            self.ask_in(&self.root, checkout, server, tool)
+        }
+
+        fn ask_in(
+            &self,
+            place: &Path,
+            checkout: Option<&Path>,
+            server: &str,
+            tool: &str,
+        ) -> Result<serde_json::Value, ReachError> {
             let call = Call {
                 home: &self.home,
                 identity: &self.identity,
@@ -637,11 +659,11 @@ done
                 tool,
                 within: uze_contract::MCP_TIMEOUT,
                 judged_in: &JudgedIn {
-                    place: self.root.clone(),
+                    place: place.to_owned(),
                     lender: None,
                 },
                 checkout,
-                warrant: &|_, _| self.warrant(server),
+                warrant: &|_| self.warrant(server),
             };
             self.sessions.call(&call, &serde_json::json!({}))
         }
@@ -763,5 +785,52 @@ done
         assert!(ended(first));
         assert!(!ended(second.get()));
         assert_eq!(caller.pid(checkout), second.get());
+    }
+
+    /// Two folders that are no checkout run nothing in common either: each
+    /// has the server the extension's standing there keeps.
+    // The server is the POSIX `sh` stand-in above.
+    #[cfg(unix)]
+    #[test]
+    fn a_session_goes_with_the_place_it_was_started_for_and_no_other() {
+        let caller = Caller::new("mcp-places", "tracker", Vec::new());
+        let [notes, desk] = ["notes", "desk"].map(|name| caller.root.join(name));
+        let pid = |place: &Path| {
+            let answered = caller.ask_in(place, None, "rtc", "rtc_timesheet").unwrap();
+            answered["pid"].as_u64().unwrap() as u32
+        };
+        let (in_notes, in_desk) = (pid(&notes), pid(&desk));
+        assert_ne!(in_notes, in_desk);
+        caller
+            .sessions
+            .review(|_, _, judged_in| match judged_in.place == notes {
+                true => Warrant::Withdrawn,
+                false => caller.warrant("rtc"),
+            });
+        assert!(ended(in_notes));
+        assert_eq!(pid(&desk), in_desk);
+    }
+
+    /// Two reviews running saw nothing of what the server rests on while a
+    /// call held it, and left it to the end of that call. Nothing seen after
+    /// has it answer another.
+    // The server is the POSIX `sh` stand-in above.
+    #[cfg(unix)]
+    #[test]
+    fn a_session_two_reviews_gave_up_on_answers_no_other_call() {
+        let caller = Caller::new("mcp-given-up", "tracker", Vec::new());
+        let checkout = Some(caller.root.as_path());
+        let first = caller.pid(checkout);
+        let (_, slot) = caller.sessions.held().remove(0);
+        let held = lock(&slot.live);
+        for _ in 0..2 {
+            caller
+                .sessions
+                .review(|_, _, _| Warrant::Unseen("not there".into()));
+        }
+        assert!(!ended(first), "a call holds it");
+        drop(held);
+        assert_ne!(caller.pid(checkout), first);
+        assert!(ended(first));
     }
 }
