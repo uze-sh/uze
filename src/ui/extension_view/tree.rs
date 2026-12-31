@@ -409,6 +409,10 @@ fn picture_columns(picture: &Picture, rows: u16) -> u16 {
 /// own air there.
 pub(crate) const TITLE_ROWS: u16 = 1;
 
+/// The blank rows between a plugin's drawer's title and what it draws: the
+/// title is all the head a drawer has.
+pub(crate) const AIR_UNDER_DRAWER_TITLE: u16 = 0;
+
 /// A declared surface's title across the top of `area` — the name its
 /// extension gave it, muted, as UZE's own surfaces head theirs — answering
 /// with the room left under it: the view is drawn there, so no part of it

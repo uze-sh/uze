@@ -57,11 +57,11 @@ pub(super) fn render_declared_overlays(
 /// hairlines and its title.
 const CARD_CHROME_ROWS: u16 = 2 + crate::ui::extension_view::tree::TITLE_ROWS;
 
-/// The blank rows over what a drawer holds: none under a plugin's title,
-/// which is all the head its drawer has.
+/// The blank rows over what a drawer holds: a plugin's stands under its
+/// title, a bundled one's at the top of the card.
 fn air_over(slot: &HostedSlot) -> u16 {
     match slot.owner.declared() {
-        Some(_) => 0,
+        Some(_) => crate::ui::extension_view::tree::AIR_UNDER_DRAWER_TITLE,
         None => TEXT_PADDING,
     }
 }

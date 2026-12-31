@@ -26,7 +26,8 @@ use uze_keys::{Action, Front, Resolution, Scope};
 
 use crate::ui::extension_view::{
     FooterKeys, NavigatorFrame, SectionState, command_for, measured_rows, render, render_docked,
-    render_section, tree::render_title,
+    render_section,
+    tree::{AIR_UNDER_DRAWER_TITLE, render_title},
 };
 use uze_theme::Token;
 
@@ -468,8 +469,14 @@ impl Stage {
                                 height: content.height,
                             };
                             if let Some(view) = self.engine.view(&self.surface, space) {
-                                let docked =
-                                    render_docked(frame, &view, content, 0, None, &mut hits);
+                                let docked = render_docked(
+                                    frame,
+                                    &view,
+                                    content,
+                                    AIR_UNDER_DRAWER_TITLE,
+                                    None,
+                                    &mut hits,
+                                );
                                 rows = measured_rows(docked.bar, docked.chosen_hidden);
                             }
                         }
