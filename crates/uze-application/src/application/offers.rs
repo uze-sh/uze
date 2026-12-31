@@ -197,6 +197,14 @@ pub fn declared_extension_offers(
     offers
 }
 
+/// What a declared extension offers while the screen has not read where it
+/// stands: its switch depends on that, so neither way is.
+pub fn unread_extension_offers() -> Vec<ActionOffer> {
+    [Action::EnableExtension, Action::DisableExtension]
+        .map(|action| ActionOffer::unavailable(action, "reading where it stands"))
+        .to_vec()
+}
+
 /// What switching a declared extension, and finding its programs, offers
 /// where it stands.
 fn switch_offers(

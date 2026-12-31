@@ -101,6 +101,7 @@ pub(crate) fn render_extensions(
             extension,
             model.extension_enabled(&extension.id()),
             declared_standing(model, extension),
+            unread(model, extension),
             state,
         );
         hits.push((rect, Hit::ExtensionRow(position)));
@@ -138,6 +139,12 @@ fn bundled_caption(model: &TuiModel) -> String {
     caption
 }
 
+/// Whether where `extension` stands has not been read for the place in
+/// front.
+fn unread(model: &TuiModel, extension: ExtensionEntry<'_>) -> bool {
+    model.standings_unread && matches!(extension, ExtensionEntry::Declared(_))
+}
+
 /// Where a declared extension stands for the agent the screen was opened
 /// over; nothing for a built-in.
 fn declared_standing<'a>(
@@ -170,6 +177,7 @@ fn render_extension_card(
     extension: ExtensionEntry<'_>,
     enabled: bool,
     standing: Option<&ExtensionReport>,
+    unread: bool,
     state: RowState,
 ) {
     let enabled_state = || {
@@ -199,6 +207,8 @@ fn render_extension_card(
                     errors_said(summary.errors.len()),
                     theme::fg(Token::StateDanger),
                 )
+            } else if enabled && unread {
+                Span::styled("Reading…", theme::fg(Token::TextDim))
             } else if enabled && let Some(word) = standing.and_then(standing_word) {
                 word
             } else {
@@ -248,6 +258,7 @@ fn render_extension_drawer(
     let enabled = model.extension_enabled(&extension.id());
     let offers = model.extension_offers(extension);
     let standing = declared_standing(model, extension);
+    let unread = unread(model, extension);
     // Preferences are their own controls in the body, a click away: a
     // button for them would only repeat what the rows already offer, so it
     // stays in the action index alone.
@@ -368,6 +379,9 @@ fn render_extension_drawer(
         status,
         if let Some(status) = enabled
             .then(|| {
+                if unread {
+                    return Some(unread_status(model.maintenance_in_flight));
+                }
                 standing.and_then(|standing| {
                     let over_an_agent =
                         model.agent_at.is_some() || model.extension_project.is_some();
@@ -768,6 +782,21 @@ fn standing_lines(
         }
     }
     preference_rows
+}
+
+/// The drawer's foot while where the extension stands is not known:
+/// being read, or left unread by a reading that failed.
+fn unread_status(reading: bool) -> DrawerStatus<'static> {
+    let (headline, subtitle) = if reading {
+        ("Reading where it stands", "")
+    } else {
+        ("Not read here", "Open this screen again to read it")
+    };
+    DrawerStatus {
+        color: theme::color(Token::TextDim),
+        headline,
+        subtitle,
+    }
 }
 
 /// The drawer's foot for a declared extension that runs code and waits

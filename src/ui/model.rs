@@ -680,6 +680,9 @@ pub(crate) struct TuiModel {
     /// was opened over, or its folder where it is in none. `None` over no
     /// agent.
     pub(crate) extension_project: Option<PathBuf>,
+    /// The screen stands over a place those were not read for yet: none of
+    /// them is known, so nothing of theirs is switched.
+    pub(crate) standings_unread: bool,
     /// Each built-in's preferences, by id, as the last refresh read them.
     pub(crate) builtin_preferences: BTreeMap<String, Vec<uze_application::PreferenceRow>>,
     /// The ids of those the operator switched off, as last written: a
@@ -918,6 +921,7 @@ impl TuiModel {
             revealing: None,
             extension_standings,
             extension_project,
+            standings_unread: false,
             builtin_preferences: BTreeMap::new(),
             disabled_extensions: super::extension_switch::disabled(),
             context_root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
@@ -1238,6 +1242,9 @@ impl TuiModel {
                     switched_on,
                     !editing && !self.preference_rows(extension).is_empty(),
                 )
+            }
+            ExtensionEntry::Declared(_) if self.standings_unread => {
+                uze_application::application::offers::unread_extension_offers()
             }
             ExtensionEntry::Declared(summary) => {
                 let mut offers = uze_application::application::offers::declared_extension_offers(
@@ -2390,6 +2397,7 @@ impl TuiModel {
         if here {
             self.extension_standings = data.extension_standings;
             self.extension_project = data.extension_project;
+            self.standings_unread = false;
             self.remembered.extensions_read_for = Some(data.read_for);
         }
         self.builtin_preferences = data.builtin_preferences;

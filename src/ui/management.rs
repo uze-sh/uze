@@ -175,16 +175,20 @@ impl ManagementMemory {
             keyboard,
             ..TuiModel::recall(self.remembered.take(), layout)
         };
-        // An extension is enabled in the place in front, never in the one
-        // the last opening stood over.
-        if model.remembered.extensions_read_for.as_ref() != Some(&context) {
+        // Where an extension stands was read over one place: over another it
+        // is not known until it is read there.
+        model.standings_unread = model.remembered.extensions_read_for.as_ref() != Some(&context);
+        if model.standings_unread {
+            model.extension_standings.clear();
             model.extension_project = None;
         }
         // A resolution is an answer about one place, so a different one
         // asks again however recently the last answered — and asks even
         // with one in flight, because that one is about the project this
         // is not.
-        let elsewhere = self.resolved_for.as_ref() != Some(&context);
+        // A reading that failed left nothing about this one either.
+        let elsewhere = self.resolved_for.as_ref() != Some(&context)
+            || (model.standings_unread && !self.in_flight);
         // The workspace changed what is installed or allowed (an offer
         // answered, a plugin added): what the last opening read is no
         // longer the machine, however recent.

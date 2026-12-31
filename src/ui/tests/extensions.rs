@@ -338,6 +338,21 @@ fn standing_in_a_project(standing: uze_application::ExtensionReport) -> TuiModel
     model
 }
 
+/// What a reading over `context` answers with a declared extension that
+/// runs a script enabled in `place`.
+pub(super) fn reading_of_an_enabled_one(
+    context: crate::ui::worker::Context,
+    place: &str,
+) -> crate::ui::model::RefreshData {
+    crate::ui::model::RefreshData {
+        read_for: context,
+        declared_extensions: vec![declared(&[])],
+        extension_standings: vec![standing(uze_application::ExtensionCondition::Enabled)],
+        extension_project: Some(std::path::PathBuf::from(place)),
+        ..Default::default()
+    }
+}
+
 fn screen_of(model: &TuiModel) -> String {
     let (terminal, _) = super::support::drawn_at(model, 220, 44);
     super::support::buffer_rows(&terminal).join("\n")

@@ -237,22 +237,54 @@ fn an_opening_over_another_place_enables_nothing_in_the_last_one() {
     let open = |memory: &mut crate::ui::management::ManagementMemory, context| {
         memory.open(&home, context, &layout, &steps, Default::default())
     };
+    let read = |model: &mut TuiModel, place: &str| {
+        let data = super::extensions::reading_of_an_enabled_one(model.context(), place);
+        model.refreshed(data);
+    };
+    let enter = |model: &mut TuiModel| {
+        model.route = Route::Extensions;
+        model.focus = Focus::Content;
+        model.remembered.extension_screen.selected = model.extension_entries().len() - 1;
+        model.apply_key(crossterm::event::KeyCode::Enter.into())
+    };
     let mut first = open(&mut memory, over(Some("/work/a")));
-    first.refreshed(crate::ui::model::RefreshData {
-        read_for: first.context(),
-        extension_project: Some(std::path::PathBuf::from("/work/a")),
-        ..Default::default()
-    });
+    read(&mut first, "/work/a");
     memory.close(first);
-    let again = open(&mut memory, over(Some("/work/a")));
+    let mut again = open(&mut memory, over(Some("/work/a")));
     assert_eq!(
         again.extension_project,
         Some(std::path::PathBuf::from("/work/a"))
     );
+    assert!(matches!(
+        enter(&mut again),
+        crate::ui::worker::Intent::ExtensionHere(_)
+    ));
     memory.close(again);
     for elsewhere in [Some("/work/b"), None] {
-        let model = open(&mut memory, over(elsewhere));
+        let mut model = open(&mut memory, over(elsewhere));
         assert_eq!(model.extension_project, None, "{elsewhere:?}");
+        assert!(model.extension_standings.is_empty(), "{elsewhere:?}");
+        assert_eq!(enter(&mut model), crate::ui::worker::Intent::None);
+        let (terminal, _) = super::support::drawn_at(&model, 220, 44);
+        let screen = super::support::buffer_rows(&terminal).join("\n");
+        assert!(screen.contains("Reading where it stands"), "{screen}");
+        assert!(!screen.contains("Enabled here"), "{screen}");
+        // A reading that failed says so, and the next opening asks again.
+        model.maintenance_in_flight = false;
+        let (terminal, _) = super::support::drawn_at(&model, 220, 44);
+        let screen = super::support::buffer_rows(&terminal).join("\n");
+        assert!(screen.contains("Not read here"), "{screen}");
+        assert_eq!(enter(&mut model), crate::ui::worker::Intent::None);
+        memory.close(model);
+        let model = open(&mut memory, over(elsewhere));
+        assert!(model.maintenance_in_flight, "{elsewhere:?}: asked again");
         memory.close(model);
     }
+    // Read there, it answers again.
+    let mut model = open(&mut memory, over(Some("/work/b")));
+    read(&mut model, "/work/b");
+    assert!(matches!(
+        enter(&mut model),
+        crate::ui::worker::Intent::ExtensionHere(_)
+    ));
 }
