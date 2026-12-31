@@ -112,38 +112,16 @@ fn hosting_declared(
         std::fs::write(extension.join(name), view).unwrap();
     }
     std::fs::write(extension.join("fixtures/mail.json"), data.to_string()).unwrap();
-    let market = root.join("market");
-    let manifest = serde_json::json!({
-        "name": "studio",
-        "plugins": [{ "name": "post", "source": "./plugins/post", "description": "Mail." }],
-    });
-    uze_testkit::marketplace::stage(
-        &market,
-        &manifest.to_string(),
-        &[("post".to_owned(), written)],
-    );
-    let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
-    app.marketplace()
-        .add(&market.display().to_string())
-        .unwrap();
-    app.marketplace().link("studio", &market).unwrap();
-    app.marketplace()
-        .install_plugin("post@studio", &uze_application::AlwaysTrust)
-        .unwrap();
+    installed_from_a_market(root, home, "post", written);
 
     let (mut model, first, _second) = two_agents_with_shells();
     select_tab(&mut model, first);
     model.remembered.declared.discovered_at = Some(std::time::Instant::now());
-    let (sender, receiver) = std::sync::mpsc::channel();
-    super::spawn_extension_job(
+    answered(
+        &mut model,
         home,
         super::ExtensionJob::Discover(Default::default()),
-        sender,
     );
-    let answer = receiver
-        .recv_timeout(std::time::Duration::from_secs(60))
-        .expect("the discovery answers");
-    assert!(model.absorb_extension_answer(answer));
     model
 }
 
@@ -427,8 +405,8 @@ fn a_row_reads_as_hovered_whole_while_the_pointer_is_on_a_button_in_it() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// A picker opens on its first row, so Enter chooses it at once; its page
-/// keys read it through as a drawer's do.
+/// A picker opens on its first row, so Enter chooses it at once while it is
+/// drawn; its page keys read it through as a drawer's do.
 #[test]
 fn an_overlay_answers_the_page_keys_and_enter() {
     let root = uze_testkit::temp::scratch("gestures-overlay");
@@ -455,6 +433,12 @@ fn an_overlay_answers_the_page_keys_and_enter() {
         key(&mut driven, "pagedown");
     }
     assert!(shows(&mut driven, "sender-29@example.test"));
+    key(&mut driven, "enter");
+    assert_eq!(
+        driven.attach.model.clipboard, None,
+        "never on a row nobody sees"
+    );
+    assert!(shows(&mut driven, "Subject 0 "), "but it is brought back");
     key(&mut driven, "enter");
     assert_eq!(driven.attach.model.clipboard.as_deref(), Some("m0"));
     let _ = std::fs::remove_dir_all(root);
@@ -740,5 +724,72 @@ fn an_overlay_with_nowhere_to_scroll_swallows_the_wheel() {
         driven.frame();
     }
     assert_eq!(over_and_behind(&mut driven), before);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn enter_on_a_row_scrolled_out_of_a_drawer_only_brings_it_back() {
+    let root = uze_testkit::temp::scratch("gestures-hidden-row");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let model = hosting(&root, &home, MAIL, &mail(30));
+    let mut drawer = Drawer::open(model, &home, 20);
+    let (x, y) = drawer.at("Inbox");
+    drawer.driven.press(x, y);
+    drawer.key("down");
+    // One notch leaves its second line alone on screen.
+    for notches in [1, 40] {
+        drawer.wheel(MouseEventKind::ScrollDown, notches);
+        drawer.key("enter");
+        assert!(drawer.recorded().is_empty(), "after {notches} notches");
+        let back = drawer.rows();
+        assert!(
+            back.iter().any(|row| row.contains("Subject 0 ")),
+            "{back:#?}"
+        );
+    }
+    drawer.key("enter");
+    assert_eq!(drawer.recorded(), [("read".to_owned(), "m0".to_owned())]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Two lists on one surface: the keys walk, show and press the one a row
+/// was last chosen from.
+#[test]
+fn the_keys_act_on_the_list_a_row_was_last_chosen_from() {
+    let root = uze_testkit::temp::scratch("gestures-two-lists");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let view = r#"<view>
+List id="first" each="mail" action="read" { Text "first {id}"; }
+List id="second" each="mail" action="archive" { Text "second {id}"; }
+</view>
+"#;
+    let model = hosting(&root, &home, view, &mail(8));
+    let mut drawer = Drawer::open(model, &home, 20);
+    let (x, y) = drawer.at("Inbox");
+    drawer.driven.press(x, y);
+    drawer.key("down");
+    drawer.key("enter");
+    let said = |action: &str, item: &str| (action.to_owned(), item.to_owned());
+    assert_eq!(
+        drawer.recorded(),
+        [said("read", "m0")],
+        "the first, at rest"
+    );
+
+    let (x, y) = drawer.at("second m1");
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    drawer.key("enter");
+    assert_eq!(
+        drawer.recorded()[1..],
+        [said("archive", "m1"), said("archive", "m1")]
+    );
+    for _ in 2..8 {
+        drawer.key("down");
+    }
+    let end = drawer.rows();
+    assert!(end.iter().any(|row| row.contains("second m7")), "{end:#?}");
+    drawer.key("enter");
+    assert_eq!(drawer.recorded().last(), Some(&said("archive", "m7")));
     let _ = std::fs::remove_dir_all(root);
 }
