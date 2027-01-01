@@ -193,6 +193,21 @@ pub(crate) fn scrimmed_by(color: Color, absent: Token, toward_backdrop: u16) -> 
     )
 }
 
+/// `color` leaned `share` percent of the way toward `token`: a drawn
+/// colour taking on some of another's hue, as a creature's body flushes
+/// when it blushes.
+pub(crate) fn leaned(color: Color, token: Token, share: u16) -> Color {
+    let (red, green, blue) = channels(color, token);
+    let toward = uze_theme::active().color(token);
+    let mix =
+        |from: u8, to: u8| ((u16::from(from) * (100 - share) + u16::from(to) * share) / 100) as u8;
+    Color::Rgb(
+        mix(red, toward.0),
+        mix(green, toward.1),
+        mix(blue, toward.2),
+    )
+}
+
 /// A token's colour, softened into the surface a control sits on.
 ///
 /// What a button wears at rest: the hue of its meaning — accent, danger —
@@ -341,6 +356,15 @@ pub(crate) fn tinted(token: Token, into: Token) -> Color {
     let surface = uze_theme::active().color(into);
     let blended = hue.over(surface, HUE);
     Color::Rgb(blended.0, blended.1, blended.2)
+}
+
+/// `color` with `share` percent of `into` mixed in.
+pub(crate) fn faded_into(color: Color, into: Color, share: u16) -> Color {
+    let (red, green, blue) = channels(color, Token::SurfaceBackground);
+    let (to_red, to_green, to_blue) = channels(into, Token::SurfaceBackground);
+    let mix =
+        |from: u8, to: u8| ((u16::from(from) * (100 - share) + u16::from(to) * share) / 100) as u8;
+    Color::Rgb(mix(red, to_red), mix(green, to_green), mix(blue, to_blue))
 }
 
 /// The channels behind a drawn colour — for the one operation that has to

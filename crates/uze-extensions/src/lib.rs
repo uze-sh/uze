@@ -4,13 +4,16 @@
 //! harness registry: one crate, one module per extension, one registry
 //! entry point ([`registry::ExtensionRegistry`]) naming the set.
 //!
-//! Three ship today, one per question a reader brings to a checkout.
+//! Four open a surface, one per question a reader brings to a checkout.
 //! [`spec`] answers what it *intends*: the proposals, designs, tasks and
 //! specs a spec-driven-development tool keeps, read as documents.
 //! [`architect`] answers what somebody *described*, drawing architecture
-//! diagrams in cells. [`code`] answers what it *is*, four ways: what
-//! changed in it, what it contains, its commit timeline, and a map of
-//! where its lines are. Another is a module with its own `CATALOG` entry, one
+//! diagrams in cells. [`code`] answers what it *is*: what it contains, its
+//! commit timeline, and a map of where its lines are. [`review`] answers
+//! what it *changed* against its target. A fifth, [`bits`], opens
+//! nothing: it is how the host draws each agent in the sidebar, the
+//! creature's behaviour as data the host renders, and switched off the
+//! rows are drawn without it. Another is a module with its own `CATALOG` entry, one
 //! registration in `ExtensionRegistry::builtin`, and its surfaces tagged
 //! with the slot the host stands them in ([`ExtensionHit`]), not a new
 //! crate. An extension a plugin declares is none of these: [`declared`]
@@ -52,6 +55,7 @@
 #![forbid(unsafe_code)]
 
 pub mod architect;
+pub mod bits;
 pub mod code;
 pub mod contract;
 pub mod declared;

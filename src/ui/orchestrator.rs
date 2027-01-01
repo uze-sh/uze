@@ -38,6 +38,7 @@ use uze_application::{
     WorkStateView,
 };
 use uze_application::{Result, UzeError, UzeHome};
+use uze_extensions::bits;
 use uze_extensions::{
     ExtensionHit, architect, code, review, spec,
     view::{ScrollDirection, ViewHit},
@@ -1349,6 +1350,22 @@ fn is_incremental_repaint(damage: &PaneDamage) -> bool {
     !damage.changed.is_empty() && damage.changed.len() < grid
 }
 
+/// Whether a creature is still greeting the operator for being selected.
+fn workspace_has_a_greeting(model: &WorkspaceModel) -> bool {
+    model.greeting_under_way().is_some()
+}
+
+/// Whether an agent finished while nobody looked and its creature is
+/// drawn: its eyes open and close until somebody opens it, so the clock
+/// turns for it. Without the creatures the status dot says it, still.
+fn workspace_has_unseen_completion(model: &WorkspaceModel, identities: &[AgentIdentity]) -> bool {
+    model.draws_creatures()
+        && model.tabs().any(|tab| {
+            agent_identity_for_tab(identities, tab).is_some()
+                && model.remembered.completed_panes.contains(&tab.pane.id)
+        })
+}
+
 fn workspace_has_active_agent_operation(
     model: &WorkspaceModel,
     identities: &[AgentIdentity],
@@ -1908,6 +1925,28 @@ struct FootGrab {
     fold: WorkspaceHit,
 }
 
+/// When an agent became the selected one, on the activity clock, and
+/// which selection it was: each greets differently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Greeting {
+    tab: TabId,
+    since: usize,
+    serial: u64,
+}
+
+impl Greeting {
+    /// `tab` noted as the agent in front with its greeting already over:
+    /// what a selection made while the creatures are off leaves, so that
+    /// switching them on later greets nobody for a selection long made.
+    fn over(tab: TabId, tick: usize, serial: u64) -> Self {
+        Self {
+            tab,
+            since: tick.wrapping_sub(bits::GREETING_TICKS),
+            serial,
+        }
+    }
+}
+
 #[derive(Default)]
 struct WorkspaceModel {
     /// What this client resolved on its own and keeps across attaches
@@ -1918,6 +1957,14 @@ struct WorkspaceModel {
     last_size: (u16, u16),
     error: Option<String>,
     tick: usize,
+    /// The agent last made the selected one, and the tick it was: its
+    /// creature greets the operator for as long as that greeting lasts
+    /// (at most `bits::GREETING_TICKS`) from then, and the activity
+    /// clock turns that long for it.
+    greeting: Option<Greeting>,
+    /// Greetings given so far: each one's serial, so no two selections
+    /// greet alike.
+    greetings: u64,
     /// Until when each pane's own repaints are the echo of input we
     /// forwarded to it, rather than the agent working (see
     /// [`AGENT_ECHO_GRACE`] and [`AGENT_PASTE_GRACE`]).
@@ -2818,6 +2865,68 @@ impl WorkspaceModel {
             .map(|session| session.selected_tab().pane.id)
             .unwrap_or(PaneId(1))
     }
+    /// Starts a greeting when the agent in front changes: the one place
+    /// a selection lands, whoever asked for it.
+    ///
+    /// With the creatures off the selection is still noted, its greeting
+    /// spent, so nobody is greeted when they come back on.
+    fn note_greeting(&mut self, identities: &[AgentIdentity]) {
+        let Some(current) = context_agent(self, identities) else {
+            return;
+        };
+        if self
+            .greeting
+            .is_some_and(|greeting| greeting.tab == current)
+        {
+            return;
+        }
+        self.greeting = Some(if self.draws_creatures() {
+            self.greetings = self.greetings.wrapping_add(1);
+            Greeting {
+                tab: current,
+                since: self.tick,
+                serial: self.greetings,
+            }
+        } else {
+            Greeting::over(current, self.tick, self.greetings)
+        });
+    }
+
+    /// Ends the greeting in flight, as the creatures are switched off: it
+    /// must not keep the clock turning, nor resume if they come back.
+    fn end_greeting(&mut self) {
+        if let Some(greeting) = self.greeting {
+            self.greeting = Some(Greeting::over(greeting.tab, self.tick, greeting.serial));
+        }
+    }
+
+    /// Whether the agent rows draw their creatures: the `bits`
+    /// extension is switched on.
+    pub(super) fn draws_creatures(&self) -> bool {
+        self.offers_extension(bits::CATALOG.id)
+    }
+
+    /// The greeting in progress, while it lasts, as its creature is told
+    /// of it. None while the creatures are off: nothing would draw it.
+    fn greeting_under_way(&self) -> Option<(TabId, bits::Greeted)> {
+        let greeting = self.greeting.filter(|_| self.draws_creatures())?;
+        let age = self.tick.wrapping_sub(greeting.since);
+        (age < bits::greeting_ticks(greeting.tab.0, greeting.serial)).then_some((
+            greeting.tab,
+            bits::Greeted {
+                age,
+                serial: greeting.serial,
+            },
+        ))
+    }
+
+    /// [`Self::greeting_under_way`], for `tab`'s creature alone.
+    pub(super) fn greeting_of(&self, tab: TabId) -> Option<bits::Greeted> {
+        self.greeting_under_way()
+            .filter(|(greeted, _)| *greeted == tab)
+            .map(|(_, greeting)| greeting)
+    }
+
     fn selected_tab(&self) -> Option<TabId> {
         self.session
             .as_ref()

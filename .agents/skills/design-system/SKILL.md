@@ -825,6 +825,76 @@ operator rather than assume.
 - The spinner is `Symbol::StatusWorking`, whose frames the theme declares
   (a small star pulsing, in the default theme); the CLI's is
   `progress::spinner`. Never hand-pick frames.
+- The creatures are the `bits` built-in extension, on by default and
+  switched like any built-in (the Extensions screen, `uze config
+  extension bits off`, `[extensions] bits = false`). What a
+  creature does (its poses, stories and greetings, a pure function of
+  seed, mood and tick) is the extension's, in
+  `uze_extensions::bits::story`; how it looks is the host's renderer,
+  `widget::avatar`. Switched off, an agent row is exactly the row before
+  the creatures: the status dot, then the name and the caption in their
+  old columns, padded with `row::pad_to`, and no clock turning for a
+  greeting or an unseen completion, whose status dot says it still. The
+  switch is live: a greeting in flight ends with it, and switching back
+  on greets nobody for a selection already made.
+- An agent in the sidebar's tree is a creature (`widget::avatar`), five
+  columns by two rows, standing between the tree's status dot and the
+  agent's name: the tree's own columns (gutter, branch, dot) are exactly
+  where they were, and the creature only pushes the name along. The first
+  row beside it is the name, the second the project and harness. It is
+  composed from quadrant glyphs (`▘▝▀▖▌▞▛▗▚▐▜▄▙▟█`), each cell two by two
+  pixels, so the item is a ten-by-four picture whose pixels are half a
+  column by half a row: fine enough for rounded corners, ears, claws,
+  legs and arms, where whole-cell half blocks read as coarse rectangles.
+  The silhouette fills the top three pixel rows and the fourth is always
+  air, so a creature never touches the agent below. A cell holds two
+  colours, so the cells the eyes move through (pixel columns 2 to 7 of
+  the top cell row) are whole body in every shape, and the shapes differ
+  in their corner columns and their bottom row; a test holds every pose
+  of every shape to two colours a cell. A cell's ground is its own
+  background and an eye cell's ground is the body, so the row is padded
+  with `row::pad_under`, which keeps a span's own ground; `row::pad_to`
+  would erase the body around every eye. The id picks the hue (the
+  theme's bright ANSI colours) and the shape.
+- The eyes take the ink that shows on the body: cream (`text.primary`)
+  on a dark one, a dark shade of the body's own hue (`DARK_EYES`) on a
+  light one, chosen after the idle veil. Never the sidebar's one bright
+  ink (`text.bright`) and never flat black, which the operator rejected;
+  a test holds the contrast on every body. Brows share the eye colour; a
+  blush flushes the whole body toward a pink (`theme::leaned`).
+- The creature's face has two styles (`bits::Face`). The quadrant face
+  (`Face::Blocks`) is the look and the default. An expressive beat that
+  stays legible in dots (the tantrum's blush, the hop's beam, a wink, a
+  stare, a smiling greeting) may show a braille face (`Face::Dots`): the
+  three middle cells of the top row keep the body as their background and
+  carry braille dots in the eyes' ink, a block six dots by four, with a
+  grin, a smile behind shut eyes, a shy mouth or none. The dots are few
+  on purpose: a scowl with brows and a clenched mouth, and a surprise
+  with a round "o", were an unreadable crowd, so those two stay in
+  quadrants. It is rare so that it stays a surprise: a story asks for it
+  per beat in its data, and a window grants it on one roll in three,
+  never in two stories running. Crouched, the face is hidden and the
+  blocks stay. The first cell of the top row is never a face cell, so a
+  creature's first column always reads as a block glyph.
+- The creature's motion is the working agent's, because only a turning
+  clock can move it: a working creature runs short micro-stories (a
+  sneaky glance, a double take, a tantrum that deflates into a blush, a
+  wink it pretends never happened, a think looking up) at random on the
+  activity clock, a pure function of its id and the tick, with long
+  neutral stretches between so the gags stay rare enough to be funny and
+  no two creatures move in step. The stories are dealt like a shuffled
+  deck, so the same one never runs twice in a row, and a side a story
+  played to is seldom drawn twice running: repetition reads as robotic.
+  One that finished unseen hops and flutters its eyes on the same clock.
+  A resting creature (selected) is still and open-eyed and an idle one
+  asleep with its eyes shut: nothing redraws an agent at rest. The one
+  exception is the greeting when an agent becomes the selected one, and
+  only when the selection changes to it: it greets for a few beats while
+  the clock turns for that greeting alone, then rests open-eyed. Each
+  selection greets differently (a serial on the model, hashed with the
+  id, picks one of many variants, its beat lengths and its side), always
+  within `GREETING_TICKS`, and every variant closes on a neutral
+  open-eyed tick.
 - The animated star is the agents' alone. A shell running a program wears
   `Symbol::StatusRunning` (`▸`, still) in `state.success`, selected or
   not: the runtime knows a shell runs something, not that it is producing
