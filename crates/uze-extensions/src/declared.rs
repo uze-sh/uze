@@ -553,12 +553,12 @@ impl DeclaredExtension {
     }
 
     /// Takes the item of the row selected in `surface`'s first list or table
-    /// that chooses, when
-    /// the selection moved to another row, or a gesture (a filter typed, a
-    /// choice) may have put another item under it, since it was last taken;
-    /// never because an answer redrew the row under it: a source reading the
-    /// selection of its own list would otherwise ask again on each of its
-    /// answers. Rows still answered for another directory give none.
+    /// that chooses, when the selection moved to another row, or a gesture (a
+    /// filter typed, a choice) may have put another item under it, since it
+    /// was last taken; never because an answer redrew the row under it: a
+    /// source reading the selection of its own list would otherwise ask again
+    /// on each of its answers. Rows still answered for another directory give
+    /// none.
     fn capture_selection(&mut self, surface: &str) {
         if self.rows_of_another_directory(surface) {
             self.chosen.remove(surface);

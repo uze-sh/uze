@@ -1513,9 +1513,7 @@ def validate(spec: dict, path: Path | None = None) -> list[str]:
             # A gate is a pattern, and one that cannot compile is found here
             # rather than as a crash mid-run, one gesture into the journey.
             gates = ["expect"] + (["until"] if step.get("wait") == "screen" else [])
-            if step.get("wait") == "agents" and not isinstance(
-                step.get("agents"), dict
-            ):
+            if step.get("wait") == "agents" and not isinstance(step.get("agents"), dict):
                 problems.append(
                     f"{where}: `wait: agents` states no `agents:` — what it waits "
                     "for, as the `agents` check states it"

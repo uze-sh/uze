@@ -1,6 +1,7 @@
-//! What `docs/extensions/` and the author Skill commit is what the contract generates: the
-//! schema and the reference cannot drift from the types and the catalog the
-//! workspace checks extensions against (`extension-platform-closure` 2.1).
+//! What `docs/extensions/` and the author Skill commit is what the contract
+//! generates: the schema and the reference cannot drift from the types and
+//! the catalog the workspace checks extensions against
+//! (`extension-platform-closure` 2.1).
 
 use uze_contract::docs;
 

@@ -7,8 +7,9 @@
 //! - [`reference`]: the exhaustive list, in Markdown: every slot, source
 //!   kind, grant, event, action, envelope member and catalog node.
 //!
-//! Both are written to `docs/extensions/` by [`REGENERATE`], and the root
-//! suite fails when the committed files differ from what this returns.
+//! Both are written to `docs/extensions/`, and the reference again beside
+//! the author Skill, by [`REGENERATE`]; the root suite fails when a
+//! committed file differs from what this returns.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -33,7 +34,7 @@ pub const REFERENCE_PATH: &str = "docs/extensions/reference.md";
 /// The reference again, inside the Skill that teaches authoring: what an
 /// agent reads in a project that is not UZE's repository.
 pub const SKILL_REFERENCE_PATH: &str = "plugins/uze/skills/author/references/reference.md";
-/// The command that writes both.
+/// The command that writes all three.
 pub const REGENERATE: &str =
     "cargo run --quiet -p uze-contract --features schema --example extension-docs";
 

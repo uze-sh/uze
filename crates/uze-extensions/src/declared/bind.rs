@@ -125,8 +125,9 @@ pub(super) struct Built {
 }
 
 impl Built {
-    /// The list or table the keys act on, by node id: the one a row was last chosen
-    /// from, kept under `last`, while it has rows, else the first that has.
+    /// The list or table the keys act on, by node id: the one a row was
+    /// last chosen from, kept under `last`, while it has rows, else the
+    /// first that has.
     pub fn list_of_the_keys(&self, last: Option<&String>) -> Option<(usize, &Act)> {
         let mut lists = self.acts.iter().filter_map(|(node, act)| match act {
             Act::Rows { key, rows, .. } if *rows > 0 => Some((*node, act, key)),

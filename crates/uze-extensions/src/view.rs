@@ -633,8 +633,8 @@ pub enum Content {
     },
 }
 
-/// The `List` or `Table` of a tree whose chosen row the host looks for as it draws,
-/// since only the drawing knows where a row stands.
+/// The `List` or `Table` of a tree whose chosen row the host looks for as it
+/// draws, since only the drawing knows where a row stands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Sight {
     /// The list, by node id.

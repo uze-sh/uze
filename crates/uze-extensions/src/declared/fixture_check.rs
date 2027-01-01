@@ -1,7 +1,7 @@
 //! What a view asks of its fixture and does not get, a field it lacks or an
-//! icon it names that there is none of, found by binding it the way the workspace does: once for every choice of every
-//! `Tabs` it declares, since a field under a second tab is never reached
-//! while the first one shows.
+//! icon it names that there is none of, found by binding it the way the
+//! workspace does: once for every choice of every `Tabs` it declares, since
+//! a field under a second tab is never reached while the first one shows.
 
 use std::collections::{BTreeMap, BTreeSet};
 
