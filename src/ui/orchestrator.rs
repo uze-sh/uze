@@ -1567,6 +1567,14 @@ pub(crate) struct WorkspaceMemory {
     channels: Channels,
 }
 
+impl WorkspaceMemory {
+    /// Ends what the client's extensions still run, as the workspace
+    /// closes: a read under way on a thread would outlast this memory.
+    pub(crate) fn close(&self) {
+        self.remembered.declared.runner.close();
+    }
+}
+
 /// The channels background reads answer on, one per kind of answer.
 ///
 /// Kept with the memory rather than with one attach, so a read still

@@ -33,8 +33,9 @@ use uze_core::capability::extension::Loaded;
 use uze_script::{Grants, Resident, ResidentScript, ScriptCache, ScriptError};
 use uze_workspace::extensions::store::{self, StoreOf};
 
-use super::place::resolved;
+use super::place::{JudgedIn, resolved};
 use super::runs::{self, ExtensionCost, ExtensionRun, RunBook};
+use super::warrant::{read, warrant};
 use super::{CheckoutReach, ExtensionCheckout, ExtensionState, NotACheckout};
 use crate::application::services::Extensions;
 
@@ -118,11 +119,7 @@ type KeepsStore = Box<dyn Fn(Envelope) -> Envelope + Send + Sync>;
 struct Stands {
     /// The directory it was asked for, its links followed.
     directory: PathBuf,
-    /// The place it was judged in.
-    place: PathBuf,
-    /// The other project whose checkout it was handed, when it is
-    /// another's.
-    lender: Option<PathBuf>,
+    judged_in: JudgedIn,
 }
 
 /// What a resident session starts with, beside its question.
@@ -200,6 +197,32 @@ impl ExtensionRunner {
         *lock(&self.listing) = None;
         lock(&self.answered).retain(|asked, _| asked.identity != *identity);
         lock(&self.residents).retain(|(running, _), _| running != identity);
+    }
+
+    /// Ends the MCP servers the extensions among `installed` may no longer
+    /// call where they were started for, and those started from other bytes
+    /// than their plugin holds now. Waits on processes to end, so never
+    /// while drawing.
+    #[tracing::instrument(name = "extensions.review_servers", skip_all)]
+    pub fn review_servers(
+        &self,
+        extensions: &Extensions<'_>,
+        installed: &[super::InstalledExtension],
+    ) {
+        if !self.mcp.any_running() {
+            return;
+        }
+        self.mcp.review(|identity, server, judged_in| {
+            let found = installed.iter().find(|one| one.identity == *identity);
+            let load = || read(extensions, identity, found);
+            warrant(extensions, load, identity, server, None, judged_in)
+        });
+    }
+
+    /// Ends every MCP server, whatever it is doing, and starts none after:
+    /// the workspace is closing.
+    pub fn close(&self) {
+        self.mcp.close();
     }
 
     /// The bytes of the picture `name` an `Image` or a sprite of
@@ -461,6 +484,11 @@ impl ExtensionRunner {
         let checkout = here
             .checkout_for(|owner| extensions.runs_in(&load, owner))
             .cloned();
+        let lender = checkout.is_ok().then(|| here.lender()).flatten();
+        let judged_in = JudgedIn {
+            place: place.clone(),
+            lender: lender.map(Path::to_path_buf),
+        };
         // A source that names its preferences is asked with them, as they
         // are set now: a different setting is a different question.
         let with_preferences = matches!(question.asking, Asking::Source | Asking::Refresh)
@@ -561,23 +589,12 @@ impl ExtensionRunner {
                 .iter()
                 .any(|grant| grant.mcp_tool().is_some())
             {
-                let sessions = Arc::clone(&self.mcp);
-                let (home, identity, manifest, root) = (
-                    home.clone(),
-                    identity.clone(),
-                    manifest.clone(),
+                reach = reach.with_mcp(self.mcp_calls(
+                    home,
+                    identity,
+                    manifest,
+                    &judged_in,
                     root_of(&checkout),
-                );
-                reach = reach.with_mcp(Arc::new(
-                    move |server: &str, tool: &str, arguments: &serde_json::Value| {
-                        let call = super::mcp::Call {
-                            home: &home,
-                            identity: &identity,
-                            manifest: &manifest,
-                            checkout: root.as_deref(),
-                        };
-                        sessions.call(&call, server, tool, arguments)
-                    },
                 ));
             }
             if manifest.programs().next().is_some()
@@ -611,15 +628,13 @@ impl ExtensionRunner {
                     });
                     keep_store(&owned_home, of.as_ref(), envelope)
                 };
-                let lender = checkout.is_ok().then(|| here.lender()).flatten();
                 self.start_resident(
                     question,
                     &files,
                     Opening {
                         stands: Stands {
                             directory: directory.clone(),
-                            place: place.clone(),
-                            lender: lender.map(Path::to_path_buf),
+                            judged_in: judged_in.clone(),
                         },
                         file,
                         grants: &grants,
@@ -799,6 +814,57 @@ impl ExtensionRunner {
     /// How many resident sources are running now.
     pub fn residents(&self) -> usize {
         lock(&self.residents).len()
+    }
+
+    /// What calls the MCP tools a script of `identity` asks for, judged in
+    /// `judged_in` and standing in `checkout`.
+    fn mcp_calls(
+        &self,
+        home: &uze_core::UzeHome,
+        identity: &Identity,
+        manifest: &uze_contract::Manifest,
+        judged_in: &JudgedIn,
+        checkout: Option<PathBuf>,
+    ) -> super::reach::CallsMcp {
+        let sessions = Arc::clone(&self.mcp);
+        let (home, identity, judged_in) = (home.clone(), identity.clone(), judged_in.clone());
+        let timeouts: HashMap<String, std::time::Duration> = manifest
+            .mcp
+            .iter()
+            .filter_map(|decl| Some((decl.server.clone(), decl.timeout?)))
+            .collect();
+        Arc::new(
+            move |server: &str, tool: &str, arguments: &serde_json::Value| {
+                let app = crate::UzeApplication::new(home.clone(), Vec::new());
+                let extensions = app.extensions();
+                let read_once = std::cell::OnceCell::new();
+                let load = || {
+                    read_once
+                        .get_or_init(|| {
+                            let found = extensions.installed_as(&identity);
+                            read(&extensions, &identity, found.as_ref())
+                        })
+                        .as_ref()
+                        .map_err(Clone::clone)
+                };
+                let call = super::mcp::Call {
+                    home: &home,
+                    identity: &identity,
+                    server,
+                    tool,
+                    within: timeouts
+                        .get(server)
+                        .copied()
+                        .unwrap_or(uze_contract::MCP_TIMEOUT),
+                    judged_in: &judged_in,
+                    checkout: checkout.as_deref(),
+                    warrant: &|tool| {
+                        warrant(&extensions, load, &identity, server, tool, &judged_in)
+                    },
+                };
+                sessions.call(&call, arguments)
+            },
+        )
     }
 
     /// What runs the programs a script of `identity` calls `run_program`
@@ -1223,11 +1289,8 @@ impl Stands {
     /// Whether `identity` may still run as it was started: enabled in its
     /// place, and in the project whose checkout it was handed.
     fn still(&self, extensions: &Extensions<'_>, identity: &Identity) -> bool {
-        extensions.is_enabled_in(identity, &self.place)
-            && self
-                .lender
-                .as_deref()
-                .is_none_or(|lender| extensions.is_enabled_in(identity, lender))
+        self.judged_in
+            .holds(|project| extensions.is_enabled_in(identity, project))
     }
 }
 
@@ -2773,6 +2836,543 @@ mod tests {
             world.app.home.delivered_package_dir(&package)
         );
         assert_eq!(started_in(&world.checkout), world.checkout);
+    }
+
+    /// A world whose band calls the tool `tool` of the server `rtc` that the
+    /// plugin `tracker` delivers, enabled in its checkout.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn world_calling(label: &str, tool: &str) -> World {
+        let world = World::new(label);
+        crate::application::extensions::mcp::tracker_installed(&world.scratch, &world.app.home);
+        world.rewritten(
+            &format!("\"store\" \"mcp:rtc/{tool}\""),
+            &format!(
+                "fn answer(input, context) {{ #{{ data: mcp(\"rtc\", \"{tool}\", #{{}}) }} }}"
+            ),
+        );
+        let manifest = world.band.join("extension.kdl");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            &manifest,
+            format!("{text}\nmcp \"rtc\" plugin=\"tracker@local\"\n"),
+        )
+        .unwrap();
+        world.enabled();
+        world
+    }
+
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn asked_afresh(world: &World, runner: &ExtensionRunner) -> Answer {
+        world.ask(
+            runner,
+            &Question {
+                asking: Asking::Refresh,
+                ..world.question("state")
+            },
+        )
+    }
+
+    /// The process id a stand-in answered as `key`.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn pid_in(answer: Answer, key: &str) -> u32 {
+        let data = data(answer);
+        data[key]
+            .as_u64()
+            .unwrap_or_else(|| panic!("no `{key}` in {data}")) as u32
+    }
+
+    /// The world's home as another process, a shell's `uze`, opens it.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn another_process(world: &World) -> UzeApplication {
+        UzeApplication::new(world.app.home.clone(), Vec::new())
+    }
+
+    /// `uze update` in a shell, while the workspace holds the server open:
+    /// the next call is answered by the new bytes and the old server ended.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn an_updated_plugins_server_answers_the_next_call_and_the_old_one_is_ended() {
+        use crate::application::extensions::mcp::{ended, tracker_rewritten};
+        let world = world_calling("runner-mcp-updated", "sheet");
+        let runner = ExtensionRunner::new();
+        let old = pid_in(asked_afresh(&world, &runner), "pid");
+        assert_eq!(pid_in(asked_afresh(&world, &runner), "pid"), old, "kept");
+
+        tracker_rewritten(&world.scratch);
+        another_process(&world)
+            .plugins()
+            .update("tracker", &crate::AlwaysTrust)
+            .unwrap();
+
+        let new = pid_in(asked_afresh(&world, &runner), "updated");
+        assert_ne!(new, old);
+        assert!(ended(old), "the server of the old bytes");
+        assert!(!ended(new));
+    }
+
+    /// Nobody has to call it again for the server to go: the workspace's
+    /// look at what is installed ends one whose plugin's bytes changed, and
+    /// one its extension no longer has a reason to hold. One that has it
+    /// stays.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_look_at_what_is_installed_ends_each_server_whose_reason_went() {
+        use crate::application::extensions::mcp::{ended, tracker_rewritten};
+        type Takes = fn(&World, &UzeApplication);
+        /// What the next question is told, once its server went.
+        const ANSWERED: &str = "";
+        let reasons: [(&str, usize, &str, Takes); 8] = [
+            ("disabled", 1, "needs enabling here", |world, app| {
+                app.extensions()
+                    .disable(&world.band(), &world.checkout)
+                    .unwrap();
+            }),
+            ("switched-off", 1, "no longer allowed here", |world, app| {
+                app.extensions()
+                    .set_enabled(&crate::consent_key(&world.band()), false)
+                    .unwrap();
+            }),
+            ("consent-forgotten", 1, "needs consent", |_, app| {
+                app.extensions().forget_plugin("gsd", "studio").unwrap();
+            }),
+            ("grant-dropped", 1, ANSWERED, |world, _| {
+                fs::write(
+                    world.band.join("state.uze"),
+                    "<script>\nfn answer(input, context) { #{ data: 1 } }\n</script>\n",
+                )
+                .unwrap();
+                let manifest = world.band.join("extension.kdl");
+                let text = fs::read_to_string(&manifest).unwrap();
+                fs::write(
+                    &manifest,
+                    text.replace(" \"mcp:rtc/sheet\"", "")
+                        .replace("mcp \"rtc\" plugin=\"tracker@local\"", ""),
+                )
+                .unwrap();
+            }),
+            ("held", 1, "held", |world, _| {
+                let manifest = world.band.join("extension.kdl");
+                let text = fs::read_to_string(&manifest).unwrap();
+                fs::write(
+                    &manifest,
+                    text.replace("wants \"store\"", "wants \"clipboard\" \"store\""),
+                )
+                .unwrap();
+            }),
+            (
+                "extension-removed",
+                1,
+                "no installed plugin carries",
+                |_, app| {
+                    app.plugins().remove("gsd").unwrap();
+                },
+            ),
+            (
+                "server-removed",
+                2,
+                "tracker@local is not installed",
+                |_, app| {
+                    app.plugins().remove("tracker").unwrap();
+                },
+            ),
+            ("updated", 1, ANSWERED, |world, app| {
+                tracker_rewritten(&world.scratch);
+                app.plugins()
+                    .update("tracker", &crate::AlwaysTrust)
+                    .unwrap();
+            }),
+        ];
+        for (reason, looks, told, take) in reasons {
+            let world = world_calling(&format!("runner-mcp-{reason}"), "sheet");
+            let runner = ExtensionRunner::new();
+            let look = || {
+                let extensions = world.app.extensions();
+                runner.review_servers(&extensions, &extensions.installed());
+            };
+            let pid = pid_in(asked_afresh(&world, &runner), "pid");
+            look();
+            assert!(!ended(pid), "{reason}: ended while it had its reason");
+
+            take(&world, &another_process(&world));
+            for _ in 1..looks {
+                look();
+                assert!(!ended(pid), "{reason}: ended for what one look missed");
+            }
+            look();
+            assert!(ended(pid), "{reason}: still running");
+            runner.forget(&world.band());
+            let said = match asked_afresh(&world, &runner) {
+                Answer::Withheld { reason } | Answer::Failed { reason, .. } => reason,
+                Answer::Answered { .. } => ANSWERED.to_owned(),
+                other => panic!("{reason}: {other:?}"),
+            };
+            assert_eq!(said.is_empty(), told.is_empty(), "{reason}: {said}");
+            assert!(said.contains(told), "{reason}: {said}");
+        }
+    }
+
+    /// Does `meanwhile` while a call of the world's `hang` waits; answers
+    /// the server's process id and what the call answered.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn while_it_hangs(
+        world: &World,
+        runner: &ExtensionRunner,
+        meanwhile: impl FnOnce(),
+    ) -> (u32, Answer) {
+        let hung = world.checkout.join("hung");
+        let answer = std::thread::scope(|scope| {
+            let calling = scope.spawn(|| asked_afresh(world, runner));
+            while !hung.exists() && !calling.is_finished() {
+                std::thread::yield_now();
+            }
+            meanwhile();
+            calling.join().unwrap()
+        });
+        let pid = fs::read_to_string(&hung).unwrap_or_else(|error| panic!("{error}: {answer:?}"));
+        (pid.trim().parse().unwrap(), answer)
+    }
+
+    /// Has the `hang` waiting in the world answer. Opened to read as well,
+    /// which waits for no reader: one that went fails the call instead.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn let_go(world: &World) {
+        use std::io::Write as _;
+        fs::File::options()
+            .read(true)
+            .write(true)
+            .open(world.checkout.join("gate"))
+            .and_then(|mut gate| gate.write_all(b"go\n"))
+            .unwrap();
+    }
+
+    /// Runs updates of `tracker` until `inside` was done while one had it
+    /// uninstalled: between taking the old bytes away and putting the new.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn inside_an_update(world: &World, inside: impl Fn()) {
+        let bulk = world.scratch.join("tracker/bulk");
+        fs::create_dir_all(&bulk).unwrap();
+        for index in 0..2000 {
+            fs::write(bulk.join(index.to_string()), "").unwrap();
+        }
+        let app = another_process(world);
+        let gone = || app.package_by_name("tracker").is_err();
+        for _ in 0..50 {
+            let seen = std::thread::scope(|scope| {
+                let updating = scope.spawn(|| {
+                    another_process(world)
+                        .plugins()
+                        .update("tracker", &crate::AlwaysTrust)
+                        .unwrap();
+                });
+                while !gone() && !updating.is_finished() {
+                    std::thread::yield_now();
+                }
+                if !gone() {
+                    return false;
+                }
+                inside();
+                gone()
+            });
+            if seen {
+                return;
+            }
+        }
+        panic!("no update was ever seen midway");
+    }
+
+    /// An update takes the plugin away before it puts it back. A look in
+    /// between ends nothing: a waiting call is answered, and an idle server
+    /// still answers, then and afterwards when its bytes did not change.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_look_midway_through_an_update_ends_no_server() {
+        let look = |world: &World, runner: &ExtensionRunner| {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let world = world_calling("runner-mcp-midway", "sheet");
+        // The bytes the updates bring are the ones installed.
+        inside_an_update(&world, || {});
+        let runner = ExtensionRunner::new();
+        let pid = pid_in(asked_afresh(&world, &runner), "pid");
+        inside_an_update(&world, || {
+            assert_eq!(pid_in(asked_afresh(&world, &runner), "pid"), pid);
+        });
+        look(&world, &runner);
+        inside_an_update(&world, || look(&world, &runner));
+        look(&world, &runner);
+        assert_eq!(pid_in(asked_afresh(&world, &runner), "pid"), pid);
+
+        let world = world_calling("runner-mcp-midway-call", "hang");
+        let runner = ExtensionRunner::new();
+        let (pid, answer) = while_it_hangs(&world, &runner, || {
+            inside_an_update(&world, || {
+                for _ in 0..3 {
+                    look(&world, &runner);
+                }
+            });
+            let_go(&world);
+        });
+        assert_eq!(pid_in(answer, "pid"), pid);
+    }
+
+    /// An author saves a file half written: the server goes only once two
+    /// looks running found the extension unreadable.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn an_extension_that_does_not_compile_keeps_its_server_for_one_look() {
+        use crate::application::extensions::mcp::ended;
+        let world = world_calling("runner-mcp-halfway", "sheet");
+        let runner = ExtensionRunner::new();
+        let look = || {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let manifest = world.band.join("extension.kdl");
+        let whole = fs::read_to_string(&manifest).unwrap();
+        let pid = pid_in(asked_afresh(&world, &runner), "pid");
+        for _ in 0..2 {
+            fs::write(&manifest, "protocol {").unwrap();
+            look();
+            fs::write(&manifest, &whole).unwrap();
+            look();
+        }
+        assert!(!ended(pid), "never two looks running");
+        fs::write(&manifest, "protocol {").unwrap();
+        look();
+        look();
+        assert!(ended(pid));
+    }
+
+    /// An answer still running holds what it was judged with, so what the
+    /// operator allows is read on every call it makes.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn an_answer_still_running_calls_nothing_once_it_may_not() {
+        use crate::application::extensions::mcp::ended;
+        type Takes = fn(&World);
+        let takes: [(&str, Takes); 3] = [
+            ("disabled", |world| {
+                let extensions = world.app.extensions();
+                extensions.disable(&world.band(), &world.checkout).unwrap();
+            }),
+            ("switched-off", |world| {
+                let key = crate::consent_key(&world.band());
+                world.app.extensions().set_enabled(&key, false).unwrap();
+            }),
+            ("forgotten", |world| {
+                world
+                    .app
+                    .extensions()
+                    .forget_plugin("gsd", "studio")
+                    .unwrap();
+            }),
+        ];
+        for (how, take) in takes {
+            let world = world_calling(&format!("runner-mcp-held-{how}"), "sheet");
+            let runner = ExtensionRunner::new();
+            let load = world.app.extensions().load_identity(&world.band()).unwrap();
+            let judged_in = JudgedIn {
+                place: world.checkout.clone(),
+                lender: None,
+            };
+            let mcp = runner.mcp_calls(
+                &world.app.home,
+                &world.band(),
+                &load.compiled.manifest,
+                &judged_in,
+                Some(world.checkout.clone()),
+            );
+            let nothing = serde_json::json!({});
+            let pid = mcp("rtc", "sheet", &nothing).unwrap()["pid"]
+                .as_u64()
+                .unwrap() as u32;
+            let refused = mcp("rtc", "other", &nothing).unwrap_err().to_string();
+            assert!(refused.contains("no longer allowed"), "{how}: {refused}");
+            assert!(!ended(pid), "{how}: another tool's refusal ends nothing");
+
+            take(&world);
+            let refused = mcp("rtc", "sheet", &nothing).unwrap_err().to_string();
+            assert!(refused.contains("no longer allowed"), "{how}: {refused}");
+            assert!(ended(pid), "{how}");
+        }
+    }
+
+    /// The plugin that delivers the server is removed while calls follow one
+    /// another with no pause a look could end it in: the call the second
+    /// look finds is answered, and the next is refused.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_whose_plugin_was_removed_answers_no_call_after_the_one_two_looks_found() {
+        use crate::application::extensions::mcp::ended;
+        let world = world_calling("runner-mcp-removed-midway", "hang");
+        let runner = ExtensionRunner::new();
+        let look = || {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let (pid, answer) = while_it_hangs(&world, &runner, || {
+            another_process(&world).plugins().remove("tracker").unwrap();
+            look();
+            look();
+            let_go(&world);
+        });
+        assert_eq!(pid_in(answer, "pid"), pid);
+        assert!(ended(pid), "with no look after the call");
+        let Answer::Failed { reason, .. } = asked_afresh(&world, &runner) else {
+            panic!("answered with its plugin gone");
+        };
+        assert!(
+            reason.contains("tracker@local is not installed"),
+            "{reason}"
+        );
+    }
+
+    /// A project nested in a repository runs its server in the checkout
+    /// around it: taking the extension from the one leaves the other's.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn disabling_in_a_nested_project_leaves_the_server_of_the_project_around_it() {
+        use crate::application::extensions::mcp::ended;
+        let world = world_calling("runner-mcp-nested", "sheet");
+        let nested = world.nested();
+        world.enabled_in(&nested);
+        let runner = ExtensionRunner::new();
+        let pid_from = |directory: &Path| {
+            let question = Question {
+                asking: Asking::Refresh,
+                directory: Some(directory.to_owned()),
+                ..world.question("state")
+            };
+            pid_in(world.ask(&runner, &question), "pid")
+        };
+        let inside = pid_from(&nested);
+        let around = pid_from(&world.checkout);
+        assert_ne!(inside, around);
+
+        let extensions = world.app.extensions();
+        extensions.disable(&world.band(), &nested).unwrap();
+        runner.review_servers(&extensions, &extensions.installed());
+
+        assert!(ended(inside));
+        assert_eq!(pid_from(&world.checkout), around);
+    }
+
+    /// Which extensions are switched off cannot be read: what runs goes on,
+    /// however often it is looked at, and nothing starts.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_switch_starts_no_server_and_ends_none() {
+        use crate::application::extensions::mcp::ended;
+        let world = world_calling("runner-mcp-switch", "sheet");
+        let runner = ExtensionRunner::new();
+        let look = |runner: &ExtensionRunner| {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let pid = pid_in(asked_afresh(&world, &runner), "pid");
+        let config = world.app.home.config_path();
+        let whole = fs::read_to_string(&config).unwrap_or_default();
+        fs::write(&config, "[extensions").unwrap();
+        assert!(world.app.extensions().disabled().is_err());
+        for _ in 0..3 {
+            look(&runner);
+        }
+        assert_eq!(pid_in(asked_afresh(&world, &runner), "pid"), pid);
+        assert!(matches!(
+            asked_afresh(&world, &ExtensionRunner::new()),
+            Answer::Failed { .. }
+        ));
+
+        let extensions = world.app.extensions();
+        extensions.disable(&world.band(), &world.checkout).unwrap();
+        look(&runner);
+        assert!(ended(pid), "what the operator said is still heard");
+        fs::write(&config, whole).unwrap();
+    }
+
+    /// An update does not cut a call short: the server of the old bytes
+    /// answers what it was asked, and is ended once it has.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_call_waiting_while_its_plugin_is_updated_is_answered_before_its_server_ends() {
+        use crate::application::extensions::mcp::{ended, tracker_rewritten};
+        let world = world_calling("runner-mcp-updated-midway", "hang");
+        let runner = ExtensionRunner::new();
+        let look = || {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let (pid, answer) = while_it_hangs(&world, &runner, || {
+            tracker_rewritten(&world.scratch);
+            another_process(&world)
+                .plugins()
+                .update("tracker", &crate::AlwaysTrust)
+                .unwrap();
+            look();
+            let_go(&world);
+        });
+        assert_eq!(pid_in(answer, "pid"), pid);
+        look();
+        assert!(ended(pid));
+    }
+
+    /// A call may wait ten minutes: it does not keep a server its extension
+    /// lost, nor one of a workspace that closes, which starts none after.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_in_the_middle_of_a_call_is_ended_with_its_reason_and_with_the_workspace() {
+        use crate::application::extensions::mcp::ended;
+        type Ends = fn(&World, &ExtensionRunner);
+        let ends: [(&str, Ends); 2] = [
+            ("disabled", |world, runner| {
+                let extensions = world.app.extensions();
+                extensions.disable(&world.band(), &world.checkout).unwrap();
+                runner.review_servers(&extensions, &extensions.installed());
+            }),
+            ("closed", |world, runner| {
+                runner.close();
+                let pid = fs::read_to_string(world.checkout.join("hung")).unwrap();
+                assert!(ended(pid.trim().parse().unwrap()), "reaped by then");
+            }),
+        ];
+        for (how, end) in ends {
+            let world = world_calling(&format!("runner-mcp-hung-{how}"), "hang");
+            let runner = ExtensionRunner::new();
+            let (pid, answer) = while_it_hangs(&world, &runner, || end(&world, &runner));
+            let Answer::Failed { reason, .. } = answer else {
+                panic!("{how}: {answer:?}");
+            };
+            assert!(reason.contains("the server ended"), "{how}: {reason}");
+            assert!(ended(pid), "{how}");
+        }
+
+        let world = world_calling("runner-mcp-closed", "sheet");
+        let runner = ExtensionRunner::new();
+        let pid = pid_in(asked_afresh(&world, &runner), "pid");
+        runner.close();
+        assert!(ended(pid), "an idle one too");
+        let Answer::Failed { reason, .. } = asked_afresh(&world, &runner) else {
+            panic!("a closing workspace started a server");
+        };
+        assert!(reason.contains("the workspace is closing"), "{reason}");
     }
 
     // Used only by the tests of the `/bin/sh` stand-in, which only a Unix runs.

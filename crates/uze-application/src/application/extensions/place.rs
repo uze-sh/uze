@@ -80,6 +80,22 @@ impl ExtensionPlace {
     }
 }
 
+/// The projects an extension must stay enabled in for what it was started
+/// for to stand: the place it was judged in, and the other project whose
+/// checkout it was handed, when it is another's.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(super) struct JudgedIn {
+    pub place: PathBuf,
+    pub lender: Option<PathBuf>,
+}
+
+impl JudgedIn {
+    /// Whether `enabled_in` says yes of each of them.
+    pub(super) fn holds(&self, enabled_in: impl Fn(&Path) -> bool) -> bool {
+        enabled_in(&self.place) && self.lender.as_deref().is_none_or(enabled_in)
+    }
+}
+
 impl Extensions<'_> {
     /// Where an extension stands for an agent in `directory`. `None` for a
     /// directory that is gone. Asks Git, so never while drawing.

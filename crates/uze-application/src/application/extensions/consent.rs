@@ -653,9 +653,7 @@ impl Extensions<'_> {
 
     pub(super) fn load_identity(&self, identity: &Identity) -> Result<ExtensionLoad> {
         let installed = self
-            .installed()
-            .into_iter()
-            .find(|installed| installed.identity == *identity)
+            .installed_as(identity)
             .ok_or_else(|| refusal(format!("no installed plugin carries {identity}")))?;
         self.load(&installed).map_err(|diagnostics| {
             let first = diagnostics

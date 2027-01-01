@@ -245,7 +245,7 @@ pub(super) fn installed_from_a_market(
 /// thread, as the attach loop runs it, and is absorbed once it answers.
 pub(super) fn answered(model: &mut WorkspaceModel, home: &UzeHome, job: super::ExtensionJob) {
     let (sender, receiver) = std::sync::mpsc::channel();
-    super::spawn_extension_job(home, job, sender);
+    super::spawn_extension_job(home, job, &model.remembered.declared.runner, sender);
     let answer = receiver
         .recv_timeout(std::time::Duration::from_secs(60))
         .expect("the extension job answers");
