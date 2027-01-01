@@ -140,6 +140,42 @@ fn binding_a_gallery_view_costs_under_a_millisecond_per_surface() {
     assert!(over.is_empty(), "over {BINDING_TARGET:?}: {over:?}");
 }
 
+/// A head over as many items as fit a view, each bound from the data.
+#[test]
+fn binding_a_head_over_a_full_view_costs_what_the_same_view_does_without_one() {
+    let root = uze_testkit::temp::scratch("budget-head");
+    let bind = |name: &str, sticky: &str| {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("extension.kdl"),
+            "protocol 1\nid \"full\"\nname \"Full\"\ndescription \"Full\"\nsurface \"full\" slot=\"drawer\" view=\"full.uze\" source=\"rows\"\nsource \"rows\" { fixture \"rows.json\"; }\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("rows.json"), "[]").unwrap();
+        std::fs::write(
+            dir.join("full.uze"),
+            format!("<view>\nText \"head\"{sticky}\nList each=\".\" gap=65535 {{ Text \"{{n}}\"; }}\n</view>\n"),
+        )
+        .unwrap();
+        let identity = Identity {
+            marketplace: "gallery".to_owned(),
+            plugin: name.to_owned(),
+            id: "full".to_owned(),
+        };
+        let compiled = uze_core::capability::extension::compile(identity, &dir)
+            .unwrap_or_else(|diagnostics| panic!("{diagnostics:?}"));
+        let mut engine = DeclaredExtension::new(compiled, "en");
+        let rows = (0..1_990).map(|n| serde_json::json!({ "n": n })).collect();
+        engine.set_data("rows".to_owned(), Ok(serde_json::Value::Array(rows)));
+        best_build(&engine, "full")
+    };
+    let (kept, loose) = (bind("kept", " sticky=#true"), bind("loose", ""));
+    assert!(kept > Duration::ZERO, "it was built");
+    assert!(kept < loose * 2 + BINDING_TARGET, "{kept:?} over {loose:?}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn a_loaded_gallery_extension_holds_under_a_mebibyte() {
     for dir in gallery() {

@@ -185,6 +185,7 @@ scenes:
 | `open` | launches the app in a tmux-held pty — `{uze}` is the binary under test (`in:` its directory, default the project); `tap: <path>` appends every byte the app writes to its terminal to that file, the witness of what it asked of the terminal itself (a clipboard write) |
 | `click` / `rclick` / `dclick` | an SGR mouse event written into the pty — indistinguishable from a hand |
 | `drag` | the left button pressed on the target, moved across `span:` cells (default the target's width) and released; `shift: true` holds Shift throughout |
+| `wheel` | the wheel turned over the target, `notches:` times (default 1), down unless `up: true` |
 | `type` | one character at a time; `submit: false` to leave Enter out, `clear: all` to empty a field |
 | `key` | one key or a list (`Escape`, `C-g`, `BSpace`) |
 | `shell` | a command in the world (what an agent would do to its own checkout), with a controlling terminal nobody answers and 120s to finish (see stand-ins); `inherit: { from: <pattern>, names: [...] }` runs it with those variables from the newest matching process's environment, as that process |

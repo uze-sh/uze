@@ -156,7 +156,8 @@ on "cancel" must not save first.
   eye misses — in the list and in the file.
 - A list's row is hovered whole, every line of it, also while the pointer
   is on a button or anything else it holds: the row is still the one
-  pointed at, and what it holds lights besides.
+  pointed at, and what it holds lights besides. The gap between two items
+  belongs to neither: it never lights and a click on it does nothing.
 - Hover keeps the word's weight. A word that is bold at rest stays bold; a
   word that is not never turns bold under the pointer or while pressed.
   Manage's version and health are the reference.
@@ -276,6 +277,17 @@ on "cancel" must not save first.
   drawer and an overlay alike.
 - With more than one list, the arrows and Enter act on the one a row was
   last chosen from while it has rows, and otherwise on the first that has.
+  A table whose rows do something is a list in all of this.
+
+**A head over what scrolls:**
+- What steers a list (tabs, a filter) may stay at the top while the rest
+  scrolls (`sticky=#true`); the wheel scrolls the rest from over it too,
+  and the bar stands beside the rest alone.
+- It gives way, and scrolls with everything, where it would take more than
+  half the height or leave fewer than three rows (`tree::Head`). When it
+  grows out of its room because of what was just pressed on it, the view
+  goes to its top, so what was pressed is still in sight.
+- A chosen row is brought under the head, never behind it.
 
 **Scrollbars:**
 - Every list that can overflow has the standard `Scrollbar`, which can be
@@ -794,9 +806,10 @@ operator rather than assume.
   operator tried a stricter set, blanking what the fonts lack, and took it
   back as too large a change for no complaint: a change to a default glyph
   waits for one, and is measured in those fonts when it comes. The one
-  exception is `icon.comment`, blank in the Unicode and ascii sets: the
+  exception is `review.comments`, blank in the Unicode and ascii sets: the
   review's bar count names what it counts (`1 draft`, `2 answered`), and
-  only the Nerd Font set leads it with a mark. A task
+  only the Nerd Font set leads it with a mark. It is UZE's own symbol, so
+  the icons a plugin names (`icon.*`) each draw in every set. A task
   state still gets a `Symbol` of its own (`task.published`,
   `task.delivering`, `task.delivered`, `task.shelved`), so its glyph can
   change without repainting an arrow, the ellipsis or the menu.

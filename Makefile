@@ -71,7 +71,7 @@ test-installer: ## Exercise install.sh offline against a synthetic release (Linu
 harness-matrix: ## Regenerate the docs harness matrix (used by lefthook's --check).
 	$(CARGO) run --quiet --bin uze-harness-matrix
 
-extension-docs: ## Regenerate docs/extensions/ (the extension schema and reference) from uze-contract.
+extension-docs: ## Regenerate the extension schema and reference (docs/extensions/, the author Skill) from uze-contract.
 	$(CARGO) run --quiet -p uze-contract --features schema --example extension-docs
 
 observe: ## Start the local Jaeger (UI on :16686, OTLP on :4318) and print the endpoint to trace against.

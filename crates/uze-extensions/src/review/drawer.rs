@@ -81,7 +81,7 @@ pub(crate) fn item(record: &ReviewRecord) -> Option<View> {
         Node::new(
             QUIET,
             NodeKind::Icon {
-                glyph: IconGlyph::Host("comment".to_owned()),
+                glyph: IconGlyph::Own("review.comments"),
                 role,
             },
         ),
@@ -131,6 +131,7 @@ pub(crate) fn drawer(record: &ReviewRecord, agent: bool, notice: Option<&Span>) 
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         );
         for comment in comments {
@@ -215,6 +216,7 @@ fn tree(heading: String, root: Node) -> View {
         content: Content::Tree {
             heading,
             scroll: 0,
+            head: 0,
             sight: None,
             root,
         },

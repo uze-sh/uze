@@ -454,6 +454,7 @@ fn a_list_marks_its_selected_row_and_answers_a_click_on_each() {
                 NodeKind::List {
                     selected: Some(1),
                     empty: None,
+                    gap: 0,
                 },
             ),
             vec![
@@ -500,6 +501,7 @@ fn a_row_under_the_pointer_takes_the_hover_ground() {
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         ),
         vec![
@@ -517,6 +519,175 @@ fn a_row_under_the_pointer_takes_the_hover_ground() {
     let drawn = draw(&list, 12, 2, 0, held);
     assert_eq!(drawn.bg(3, 1), theme::color(Token::SurfaceHover));
     assert_ne!(drawn.bg(3, 0), theme::color(Token::SurfaceHover));
+}
+
+fn list_of(id: usize, selected: Option<usize>, gap: u16, items: Vec<Node>) -> Node {
+    let kind = NodeKind::List {
+        selected,
+        empty: None,
+        gap,
+    };
+    holding(node(id, kind), items)
+}
+
+/// An item two lines tall, its second line shorter.
+fn two_lines(id: usize, said: &str) -> Node {
+    stack(
+        id,
+        0,
+        vec![
+            words(id + 1, &format!("{said} title"), Role::Default),
+            words(id + 2, said, Role::Muted),
+        ],
+    )
+}
+
+fn on_row(list: usize, index: usize) -> ViewHit {
+    ViewHit::Node {
+        node: list,
+        act: NodeAct::Row(index),
+    }
+}
+
+#[test]
+fn a_lists_gap_stands_between_items_and_belongs_to_none() {
+    let items = || {
+        vec![
+            two_lines(10, "one"),
+            two_lines(20, "two"),
+            two_lines(30, "six"),
+        ]
+    };
+    let list = list_of(7, Some(1), 1, items());
+    assert_eq!(tree_height(&list, 12), 8);
+    assert_eq!(tree_height(&list_of(7, None, 0, items()), 12), 6);
+    let held = TreeFrame {
+        hovered: Some(on_row(7, 0)),
+        ..at(0)
+    };
+    let drawn = draw(&list, 12, 10, 0, held);
+    let (hover, selected) = (
+        theme::color(Token::SurfaceHover),
+        theme::color(Token::SurfaceSelected),
+    );
+    let expected = [
+        Some((0, hover)),
+        Some((0, hover)),
+        None,
+        Some((1, selected)),
+        Some((1, selected)),
+        None,
+        Some((2, Color::Reset)),
+        Some((2, Color::Reset)),
+        None,
+        None,
+    ];
+    for (y, expected) in (0u16..).zip(expected) {
+        for x in 0..12 {
+            assert_eq!(
+                drawn.hit_at(x, y),
+                expected.map(|(index, _)| on_row(7, index)),
+                "({x}, {y})"
+            );
+            let ground = expected.map_or(Color::Reset, |(_, ground)| ground);
+            assert_eq!(drawn.bg(x, y), ground, "({x}, {y})");
+        }
+    }
+    let scrolled = draw(&list, 12, 3, 2, at(0));
+    assert_eq!(scrolled.rows(), ["", " two title", " two"]);
+}
+
+#[test]
+fn a_section_folds_a_list_counting_its_gaps() {
+    let list = list_of(
+        7,
+        None,
+        1,
+        vec![
+            two_lines(10, "one"),
+            two_lines(20, "two"),
+            two_lines(30, "six"),
+        ],
+    );
+    let held = TreeFrame {
+        fold: true,
+        ..at(0)
+    };
+    let more = theme::glyph(Symbol::MarkMore);
+    let folded = draw(&list, 12, 5, 0, held).rows();
+    let mark = format!("{more} 2 more");
+    assert_eq!(folded, [" one title", " one", &mark, "", ""]);
+    assert_eq!(draw(&list, 12, 8, 0, held).rows()[7], " six");
+}
+
+#[test]
+fn a_pointed_item_is_one_block_from_edge_to_edge() {
+    let boxed_ground = |id| {
+        let ground = NodeKind::Box(BoxLayout {
+            ground: Some(Ground {
+                role: Role::Success,
+                soft: false,
+            }),
+            ..BoxLayout::default()
+        });
+        holding(node(id, ground), vec![words(id + 1, "ok", Role::Default)])
+    };
+    let tall = |id: usize| {
+        stack(
+            id,
+            1,
+            vec![
+                words(id + 1, "a line long enough to be cut", Role::Default),
+                words(id + 2, "short", Role::Default),
+                boxed_ground(id + 3),
+            ],
+        )
+    };
+    let list = |selected| list_of(7, selected, 1, vec![tall(10), tall(20), tall(30)]);
+    // Each item is five rows, two of them blank, and stands six apart.
+    let block = 6..11u16;
+    in_both(|theme| {
+        let hover = theme::color(Token::SurfaceHover);
+        let selected = theme::color(Token::SurfaceSelected);
+        let success = color(Role::Success);
+        let on_the_cut_line = ViewHit::Node {
+            node: 21,
+            act: NodeAct::Read,
+        };
+        let pointed = |hit| TreeFrame {
+            hovered: Some(hit),
+            rested: 20,
+            ..at(0)
+        };
+        for (chosen, held, ground) in [
+            (None, pointed(on_row(7, 1)), hover),
+            (None, pointed(on_the_cut_line), hover),
+            (Some(1), at(0), selected),
+        ] {
+            let whole = draw(&list(chosen), 16, 17, 0, held);
+            for y in 0..17 {
+                for x in 0..16 {
+                    let in_box = (x, y % 6) == (x, 4) && (1..15).contains(&x);
+                    let expected = match (block.contains(&y), in_box) {
+                        (_, true) => success,
+                        (true, false) => ground,
+                        (false, false) => Color::Reset,
+                    };
+                    assert_eq!(whole.bg(x, y), expected, "{theme} ({x}, {y})");
+                }
+            }
+            let cut_above = draw(&list(chosen), 16, 3, 9, held);
+            let cut_below = draw(&list(chosen), 16, 3, 5, held);
+            for x in [0, 15] {
+                assert_eq!(cut_above.bg(x, 0), ground, "{theme}: its last two rows");
+                assert_eq!(cut_above.bg(x, 1), ground, "{theme}");
+                assert_eq!(cut_above.bg(x, 2), Color::Reset, "{theme}: the gap");
+                assert_eq!(cut_below.bg(x, 0), Color::Reset, "{theme}: the gap");
+                assert_eq!(cut_below.bg(x, 1), ground, "{theme}");
+                assert_eq!(cut_below.bg(x, 2), ground, "{theme}");
+            }
+        }
+    });
 }
 
 /// Two rows of a list, each two rows tall with a button on its first.
@@ -551,6 +722,7 @@ fn rows_with_buttons() -> Node {
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         ),
         vec![tall(10, "alpha"), tall(20, "beta")],
@@ -609,6 +781,7 @@ fn an_empty_list_or_table_says_so_quietly() {
             NodeKind::List {
                 selected: None,
                 empty: Some("no phases yet".into()),
+                gap: 0,
             },
         );
         let drawn = draw(&list, 20, 2, 0, at(0));
@@ -619,6 +792,8 @@ fn an_empty_list_or_table_says_so_quietly() {
             NodeKind::Table {
                 columns: vec!["phase".into()],
                 empty: Some("nothing planned".into()),
+                choosable: false,
+                selected: None,
             },
         );
         assert_eq!(
@@ -650,6 +825,8 @@ fn a_table_lines_its_cells_up_under_their_headings() {
                 NodeKind::Table {
                     columns: vec!["phase".into(), "plans".into(), "state".into()],
                     empty: None,
+                    choosable: false,
+                    selected: None,
                 },
             ),
             vec![
@@ -672,6 +849,109 @@ fn a_table_lines_its_cells_up_under_their_headings() {
     });
 }
 
+/// Two columns over two rows, the second row three lines tall with a button
+/// in its second cell.
+fn runs(choosable: bool, selected: Option<usize>) -> Node {
+    let button = NodeKind::Button {
+        label: "go".to_owned(),
+        primary: false,
+    };
+    let kind = NodeKind::Table {
+        columns: vec!["branch".into(), "state".into()],
+        empty: None,
+        choosable,
+        selected,
+    };
+    let cells = |id, first, second| row(id, 0, Align::Start, vec![first, second]);
+    holding(
+        node(50, kind),
+        vec![
+            cells(
+                1,
+                words(2, "main", Role::Default),
+                words(3, "ok", Role::Default),
+            ),
+            cells(
+                10,
+                stack(
+                    11,
+                    0,
+                    vec![
+                        words(12, "feature", Role::Default),
+                        words(13, "by ana", Role::Default),
+                        words(14, "today", Role::Default),
+                    ],
+                ),
+                node(15, button),
+            ),
+        ],
+    )
+}
+
+#[test]
+fn a_choosable_table_reads_as_a_list_under_its_headings() {
+    let hover = theme::color(Token::SurfaceHover);
+    let selected = theme::color(Token::SurfaceSelected);
+    let pointed = |hit| TreeFrame {
+        hovered: Some(hit),
+        ..at(0)
+    };
+    let table = runs(true, Some(0));
+    assert_eq!(tree_height(&table, 24), 6);
+    assert_eq!(tree_width(&table), tree_width(&runs(false, None)) + 2);
+    let drawn = draw(&table, 24, 6, 0, pointed(on_row(50, 1)));
+    let rows = drawn.rows();
+    assert_eq!(rows[0], " branch   state");
+    assert_eq!(rows[2], " main     ok");
+    assert!(rows[3].starts_with(" feature "), "{rows:#?}");
+    let button = drawn.column_of(3, "go").expect("the button is drawn") - 2;
+    for x in 0..24 {
+        for y in [0, 1] {
+            assert_eq!(drawn.hit_at(x, y), None, "the headings answer nothing");
+            assert_eq!(drawn.bg(x, y), Color::Reset);
+        }
+        assert_eq!(drawn.hit_at(x, 2), Some(on_row(50, 0)), "{x}");
+        assert_eq!(drawn.bg(x, 2), selected, "{x}");
+        for y in 3..6 {
+            let on_the_button = y == 3 && (button..button + 6).contains(&x);
+            let press = ViewHit::Node {
+                node: 15,
+                act: NodeAct::Press,
+            };
+            let hit = if on_the_button { press } else { on_row(50, 1) };
+            assert_eq!(drawn.hit_at(x, y), Some(hit), "({x}, {y})");
+            assert_eq!(drawn.bg(x, y) == hover, !on_the_button, "({x}, {y})");
+        }
+    }
+
+    let in_section = TreeFrame {
+        fold: true,
+        ..pointed(on_row(50, 1))
+    };
+    let lifted = draw(&table, 24, 6, 0, in_section);
+    assert_eq!(lifted.fg(1, 4), theme::color(Token::TextBright));
+    for x in 0..button {
+        for y in 0..6 {
+            assert_eq!(lifted.bg(x, y), Color::Reset, "no ground at ({x}, {y})");
+        }
+    }
+
+    let inert = draw(&runs(false, None), 24, 6, 0, pointed(on_row(50, 1)));
+    assert_eq!(inert.rows()[0], "branch   state");
+    assert_eq!(inert.rows()[2], "main     ok");
+    assert_eq!(inert.bg(0, 4), Color::Reset);
+    assert!(
+        inert.hits.iter().all(|(_, hit)| !matches!(
+            hit,
+            ViewHit::Node {
+                act: NodeAct::Row(_),
+                ..
+            }
+        )),
+        "a table that names neither answers nothing"
+    );
+}
+
 #[test]
 fn a_table_too_wide_gives_up_cells_from_its_widest_column() {
     let table = holding(
@@ -680,6 +960,8 @@ fn a_table_too_wide_gives_up_cells_from_its_widest_column() {
             NodeKind::Table {
                 columns: vec!["name".into(), "n".into()],
                 empty: None,
+                choosable: false,
+                selected: None,
             },
         ),
         vec![row(
@@ -1063,6 +1345,7 @@ fn a_sections_list_rows_take_no_ground_and_light_under_the_pointer() {
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         ),
         vec![
@@ -1104,6 +1387,7 @@ fn scrolling_skips_rows_from_the_top_and_hits_follow_what_is_drawn() {
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         ),
         (0..10)
@@ -1368,6 +1652,8 @@ fn a_gsd_band_board_draws_every_part_and_answers_every_control() {
                     NodeKind::Table {
                         columns: vec!["phase".into(), "dpe".into(), "plans".into(), "state".into()],
                         empty: None,
+                        choosable: false,
+                        selected: None,
                     },
                 ),
                 vec![
@@ -1498,6 +1784,7 @@ fn seeking(
         NodeKind::List {
             selected: chosen,
             empty: None,
+            gap: 0,
         },
     );
     list.children = (0..8).map(row).collect();
@@ -1520,7 +1807,13 @@ fn seeking(
             drawn = render_tree_content(
                 frame,
                 Rect::new(0, 0, 29, 12),
-                ("", scroll, Some(Sight { list: 2, bring }), &root),
+                TreeContent {
+                    heading: "",
+                    scroll,
+                    head: 0,
+                    sight: Some(Sight { list: 2, bring }),
+                    root: &root,
+                },
                 &[],
                 TEXT_PADDING,
                 at(0),
@@ -1581,7 +1874,13 @@ fn a_tree_view_wears_the_standard_scrollbar_when_it_overflows() {
             drawn = render_tree_content(
                 frame,
                 Rect::new(0, 0, 29, 10),
-                ("board", 0, None, &root),
+                TreeContent {
+                    heading: "board",
+                    scroll: 0,
+                    head: 0,
+                    sight: None,
+                    root: &root,
+                },
                 &[],
                 TEXT_PADDING,
                 at(0),
@@ -2355,6 +2654,7 @@ fn a_cut_line_in_a_row_leaves_the_click_to_the_row() {
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         ),
         vec![node(
@@ -2384,4 +2684,479 @@ fn a_cut_line_in_a_row_leaves_the_click_to_the_row() {
         "{:?}",
         drawn.hits
     );
+}
+
+fn sticky(mut child: Node) -> Node {
+    child.sticky = true;
+    child
+}
+
+/// The list of [`headed`], by node id.
+const UNDER: usize = 1000;
+
+/// `head` sticky rows, then a list of `items` rows, `chosen` one of them.
+fn headed(head: usize, items: usize, chosen: Option<usize>) -> Node {
+    let row_of = |id, said: String| words(id, &said, Role::Default);
+    let mut children: Vec<Node> = (0..head)
+        .map(|nth| sticky(row_of(1 + nth, format!("head {nth}"))))
+        .collect();
+    let items = (0..items)
+        .map(|nth| row_of(UNDER + 1 + nth, format!("item {nth}")))
+        .collect();
+    children.push(list_of(UNDER, chosen, 0, items));
+    stack(0, 0, children)
+}
+
+/// A frame asked of `root`: from row `scroll`, after one that kept `head`
+/// rows, bringing the chosen row of the list `bring` into sight.
+#[derive(Clone, Copy, Default)]
+struct Asked {
+    scroll: usize,
+    head: usize,
+    bring: Option<usize>,
+}
+
+/// `root` as a drawer's content `rows` tall and 20 columns wide, inset by
+/// one each side, its scrollbar in the column past it.
+fn content(root: &Node, rows: u16, asked: Asked, held: TreeFrame) -> Drawn {
+    let mut terminal = Terminal::new(TestBackend::new(21, rows + TEXT_PADDING)).unwrap();
+    let mut hits = Vec::new();
+    let mut tree = TreeDrawn::default();
+    terminal
+        .draw(|frame| {
+            let area = Rect::new(0, 0, 20, rows + TEXT_PADDING);
+            let asked = TreeContent {
+                heading: "",
+                scroll: asked.scroll,
+                head: asked.head,
+                sight: asked.bring.map(|list| Sight { list, bring: true }),
+                root,
+            };
+            tree = render_tree_content(frame, area, asked, &[], 0, held, &mut hits);
+        })
+        .unwrap();
+    Drawn {
+        buffer: terminal.backend().buffer().clone(),
+        hits,
+        tree,
+    }
+}
+
+/// What the content's rows say, its scrollbar left out.
+fn said(drawn: &Drawn) -> Vec<String> {
+    let mut rows: Vec<String> = drawn
+        .rows()
+        .iter()
+        .map(|row| row.chars().take(20).collect::<String>().trim().to_owned())
+        .collect();
+    rows.truncate(rows.len() - usize::from(TEXT_PADDING));
+    rows
+}
+
+fn from(scroll: usize) -> Asked {
+    Asked {
+        scroll,
+        ..Asked::default()
+    }
+}
+
+#[test]
+fn a_head_is_kept_only_while_it_leaves_the_rest_room() {
+    for (head, kept_at) in [
+        (1, &[4, 5, 6, 10, 30][..]),
+        (2, &[5, 6, 10, 30][..]),
+        (6, &[30][..]),
+    ] {
+        for room in [4, 5, 6, 10, 30] {
+            let drawn = content(&headed(head, 60, None), room, from(20), at(0));
+            let kept = kept_at.contains(&room);
+            assert_eq!(drawn.tree.head.rows, head);
+            assert_eq!(drawn.tree.head.kept, kept, "{head} of {room}");
+            assert_eq!(said(&drawn)[0] == "head 0", kept, "{head} of {room}");
+        }
+    }
+
+    let mut parted = headed(2, 60, None);
+    parted.kind = NodeKind::Stack { gap: 1 };
+    let drawn = content(&parted, 10, from(5), at(0));
+    assert_eq!(drawn.tree.head.rows, 4, "with the gap under each");
+    assert_eq!(said(&drawn)[..5], ["head 0", "", "head 1", "", "item 5"]);
+
+    // A sticky node anywhere but in the leading run is drawn as any other.
+    let mut late = headed(1, 60, None);
+    late.children.insert(1, words(90, "loose", Role::Default));
+    late.children
+        .insert(2, sticky(words(91, "late", Role::Default)));
+    assert_eq!(content(&late, 10, from(5), at(0)).tree.head.rows, 1);
+    let mut all = headed(4, 0, None);
+    all.children.pop();
+    assert_eq!(
+        content(&all, 3, from(0), at(0)).tree.head,
+        Head {
+            room: 3,
+            ..Head::default()
+        }
+    );
+}
+
+#[test]
+fn what_is_under_a_head_scrolls_and_the_head_does_not() {
+    let on = |drawn: &Drawn, y| drawn.hit_at(3, y);
+    let item = |index| Some(on_row(UNDER, index));
+    let list = |id, rows: usize| {
+        let items = (0..rows).map(|nth| words(id + 1 + nth, "pick", Role::Default));
+        list_of(id, None, 0, items.collect())
+    };
+    let mut root = headed(0, 40, None);
+    root.children.insert(0, sticky(list(500, 2)));
+    for scroll in [0, 7, 32] {
+        let drawn = content(&root, 10, from(scroll), at(0));
+        let mut expected = vec!["pick".to_owned(), "pick".to_owned()];
+        expected.extend((scroll..scroll + 8).map(|nth| format!("item {nth}")));
+        assert_eq!(said(&drawn), expected);
+        assert_eq!(on(&drawn, 0), Some(on_row(500, 0)));
+        assert_eq!(on(&drawn, 1), Some(on_row(500, 1)));
+        for y in 2..10 {
+            assert_eq!(on(&drawn, y), item(scroll + usize::from(y) - 2));
+        }
+        let over_the_head = drawn
+            .hits
+            .iter()
+            .filter(|(rect, hit)| rect.y < 2 && !matches!(hit, ViewHit::Node { node: 500, .. }));
+        assert_eq!(over_the_head.count(), 0, "nothing of the body, nor its bar");
+        assert_eq!(drawn.tree.at_end, scroll == 32);
+        let (bar, first) = drawn.tree.bar.expect("it overflows");
+        assert_eq!((bar.visible, bar.total, first), (8, 40, scroll));
+        assert_eq!(bar.track, Rect::new(20, 2, 1, 9), "beside the body alone");
+    }
+    let past = content(&root, 10, from(500), at(0));
+    assert_eq!(past.tree.bar.expect("it overflows").1, 32);
+
+    let busy = |id| node(id, NodeKind::Activity { busy: true });
+    let still = content(&headed(1, 40, None), 10, from(0), at(0));
+    assert!(!still.tree.animates);
+    let mut in_the_head = headed(1, 40, None);
+    in_the_head.children.insert(0, sticky(busy(90)));
+    assert!(content(&in_the_head, 10, from(0), at(0)).tree.animates);
+    let mut in_the_body = headed(1, 40, None);
+    in_the_body.children.push(busy(90));
+    assert!(content(&in_the_body, 10, from(0), at(0)).tree.animates);
+    // A cut line slides in whichever window it stands.
+    let sliding = |node| TreeFrame {
+        hovered: Some(ViewHit::Node {
+            node,
+            act: NodeAct::Read,
+        }),
+        rested: 20,
+        ..at(0)
+    };
+    let long = |id| words(id, "a line too long for the drawer it is in", Role::Default);
+    let mut cut = headed(0, 40, None);
+    cut.children.insert(0, sticky(long(90)));
+    cut.children.insert(1, long(91));
+    for line in [90, 91] {
+        let drawn = content(&cut, 10, from(0), sliding(line));
+        assert!(drawn.tree.animates, "{line}");
+    }
+}
+
+/// `root` with nothing asked to stay.
+fn loose(mut root: Node) -> Node {
+    for child in &mut root.children {
+        child.sticky = false;
+    }
+    root
+}
+
+#[test]
+fn a_head_changes_no_cell_where_nothing_scrolls() {
+    let root = headed(2, 5, Some(1));
+    let same = |sticky: &Drawn, loose: &Drawn, what: &str| {
+        assert_eq!(sticky.buffer, loose.buffer, "{what}");
+        assert_eq!(sticky.hits, loose.hits, "{what}");
+    };
+    let fits = content(&root, 7, from(0), at(0));
+    assert_eq!(fits.tree.head, Head::default());
+    assert!(fits.tree.bar.is_none() && fits.tree.at_end);
+    same(&fits, &content(&loose(root), 7, from(0), at(0)), "it fits");
+
+    let fold = TreeFrame {
+        fold: true,
+        ..at(0)
+    };
+    let tall = headed(2, 40, None);
+    same(
+        &draw(&tall, 20, 10, 0, fold),
+        &draw(&loose(tall.clone()), 20, 10, 0, fold),
+        "a section folds",
+    );
+    for rows in [1, 2, 4] {
+        same(
+            &draw(&tall, 20, rows, 0, at(0)),
+            &draw(&loose(tall.clone()), 20, rows, 0, at(0)),
+            "a row of the header",
+        );
+    }
+}
+
+#[test]
+fn a_chosen_row_is_brought_under_the_head_and_never_behind_it() {
+    let bring = |chosen, scroll| {
+        let asked = Asked {
+            bring: Some(UNDER),
+            ..from(scroll)
+        };
+        let drawn = content(&headed(2, 40, Some(chosen)), 10, asked, at(0));
+        assert!(!drawn.tree.chosen_hidden, "{chosen} from {scroll}");
+        (drawn.tree.bar.expect("it overflows").1, said(&drawn))
+    };
+    let (first, rows) = bring(9, 10);
+    assert_eq!((first, rows[2].as_str()), (9, "item 9"), "right under it");
+    let (first, rows) = bring(18, 10);
+    assert_eq!((first, rows[9].as_str()), (11, "item 18"), "the last row");
+    assert_eq!(bring(12, 10).0, 10, "in sight already");
+
+    let hidden = |scroll| {
+        let mut root = headed(2, 40, Some(9));
+        let asked = |list, bring| Sight { list, bring };
+        let mut terminal = Terminal::new(TestBackend::new(21, 11)).unwrap();
+        let mut both = [false; 2];
+        // The same choice in a list that stands in the head.
+        root.children
+            .insert(0, sticky(list_of(500, Some(0), 0, vec![blank_icon(501)])));
+        for (list, hidden) in [UNDER, 500].into_iter().zip(&mut both) {
+            terminal
+                .draw(|frame| {
+                    let tree = TreeContent {
+                        heading: "",
+                        scroll,
+                        head: 0,
+                        sight: Some(asked(list, false)),
+                        root: &root,
+                    };
+                    let area = Rect::new(0, 0, 20, 11);
+                    let drawn =
+                        render_tree_content(frame, area, tree, &[], 0, at(0), &mut Vec::new());
+                    *hidden = drawn.chosen_hidden;
+                })
+                .unwrap();
+        }
+        both
+    };
+    assert_eq!(hidden(9), [false, false]);
+    assert_eq!(hidden(10), [true, false], "behind the head is hidden");
+    assert_eq!(hidden(1), [true, false], "past the foot too");
+}
+
+#[test]
+fn an_item_taller_than_the_room_under_a_head_shows_its_top_there() {
+    let lines = |id: usize| {
+        let lines = (0..12).map(|nth| words(id + 1 + nth, &format!("line {nth}"), Role::Default));
+        stack(id, 0, lines.collect())
+    };
+    let mut root = headed(2, 0, None);
+    root.children[2] = list_of(UNDER, Some(1), 0, vec![lines(100), lines(200), lines(300)]);
+    let asked = Asked {
+        bring: Some(UNDER),
+        ..Asked::default()
+    };
+    let drawn = content(&root, 10, asked, at(0));
+    assert_eq!(said(&drawn)[..3], ["head 0", "head 1", "line 0"]);
+    assert_eq!(drawn.tree.bar.expect("it overflows").1, 12);
+    assert!(!drawn.tree.chosen_hidden, "so Enter acts on it");
+}
+
+#[test]
+fn a_resize_past_the_heads_threshold_keeps_the_last_row_shown() {
+    let root = headed(2, 40, None);
+    let shown = |rows, asked| {
+        let drawn = content(&root, rows, asked, at(0));
+        let first = drawn.tree.bar.expect("it overflows").1;
+        (drawn.tree.head.kept, first, said(&drawn).pop().unwrap())
+    };
+    let kept_before = |scroll| Asked {
+        head: 2,
+        ..from(scroll)
+    };
+    // The same first row, one row shorter: the row at the foot gives way,
+    // and nothing else moves.
+    assert_eq!(shown(5, from(10)), (true, 10, "item 12".to_owned()));
+    assert_eq!(shown(4, kept_before(10)), (false, 10, "item 11".to_owned()));
+    assert_eq!(shown(5, from(37)), (true, 37, "item 39".to_owned()));
+    assert_eq!(shown(4, kept_before(38)), (false, 38, "item 39".to_owned()));
+}
+
+/// Past the threshold because the head grew, the view is shown from its top.
+#[test]
+fn a_head_that_grew_out_of_the_room_is_shown_whole() {
+    let grown = headed(6, 40, None);
+    let after = |head| {
+        let asked = Asked { head, ..from(20) };
+        content(&grown, 10, asked, at(0))
+    };
+    let shown = after(2);
+    assert!(shown.tree.head.outgrew && !shown.tree.head.kept);
+    assert_eq!(said(&shown)[0], "head 0");
+    assert_eq!(shown.tree.bar.expect("it overflows").1, 0);
+    let was_not_kept = after(0);
+    assert!(!was_not_kept.tree.head.outgrew);
+    assert_eq!(said(&was_not_kept)[0], "item 14");
+}
+
+thread_local! {
+    /// The nodes measured on this thread: what a frame costs, as a number
+    /// no machine changes.
+    pub(super) static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The nodes measured to draw `root` as content `rows` tall.
+fn measured(root: &Node, rows: u16, asked: Asked) -> usize {
+    MEASURED.set(0);
+    content(root, rows, asked, at(0));
+    MEASURED.get()
+}
+
+/// `rows` rows of three cells each, in a table whose rows are chosen.
+fn rows_of_three(rows: usize) -> Node {
+    let cells = |id| (1..4).map(move |nth| words(id + nth, "cell", Role::Default));
+    let kind = NodeKind::Table {
+        columns: vec!["a".into(), "b".into(), "c".into()],
+        empty: None,
+        choosable: true,
+        selected: None,
+    };
+    let rows = (0..rows).map(|nth| {
+        row(2_000 + nth * 4, 0, Align::Start, {
+            cells(2_000 + nth * 4).collect()
+        })
+    });
+    holding(node(UNDER, kind), rows.collect())
+}
+
+/// As many nodes as a view may hold, near enough, under a head of two rows:
+/// loose in the stack, in a list, in a list parted as far as a gap goes, and
+/// in a table. Each with the nodes one of its rows is measured by.
+fn as_much_as_a_view_holds() -> [(&'static str, Node, usize); 4] {
+    let mut loose = headed(2, 0, None);
+    loose.children.pop();
+    loose
+        .children
+        .extend((0..1_990).map(|nth| words(UNDER + nth, "line", Role::Default)));
+    let mut parted = headed(2, 1_990, None);
+    parted.children[2].kind = NodeKind::List {
+        selected: None,
+        empty: None,
+        gap: u16::MAX,
+    };
+    let mut table = headed(2, 0, None);
+    table.children[2] = rows_of_three(495);
+    [
+        ("loose", loose, 1),
+        ("a list", headed(2, 1_990, None), 1),
+        ("a parted list", parted, 1),
+        ("a table", table, 3),
+    ]
+}
+
+#[test]
+fn a_frame_measures_the_tree_once_and_then_only_down_to_its_last_row() {
+    for (what, root, each) in as_much_as_a_view_holds() {
+        MEASURED.set(0);
+        height(&root, 18);
+        let once = MEASURED.get();
+        for scroll in [0, 100] {
+            let taken = measured(&root, 40, from(scroll));
+            // Every row over the window's foot, twice where a stack places
+            // the next by it, the three children, and a handful of slack.
+            let down_to_the_foot = (scroll + 40) * each + 20;
+            assert!(
+                taken <= once + down_to_the_foot,
+                "{what} from {scroll}: {taken} measured, {once} to measure it all"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_head_costs_its_own_rows() {
+    for (what, root, _) in as_much_as_a_view_holds() {
+        for scroll in [0, 100] {
+            let headed = measured(&root, 40, from(scroll));
+            let without = measured(&loose(root.clone()), 40, from(scroll));
+            assert!(
+                headed <= without + 20,
+                "{what} from {scroll}: {headed} with a head, {without} without"
+            );
+        }
+    }
+}
+
+/// A box of a fixed height does not cut what it holds, so a list in a head
+/// can have a row that starts there and ends under it.
+#[test]
+fn a_chosen_row_that_starts_in_the_head_neither_scrolls_nor_is_hidden() {
+    let layout = BoxLayout {
+        height: Some(2),
+        ..BoxLayout::default()
+    };
+    let lines = |id: usize, rows: usize| {
+        let lines = (0..rows).map(|nth| words(id + 1 + nth, "line", Role::Default));
+        stack(id, 0, lines.collect())
+    };
+    for (what, items) in [
+        ("across its edge", vec![lines(510, 3)]),
+        ("wholly in it", vec![lines(510, 1), lines(520, 1)]),
+        ("wholly under it", vec![lines(510, 2), lines(520, 2)]),
+    ] {
+        let chosen = items.len() - 1;
+        let top = list_of(500, Some(chosen), 0, items);
+        let mut root = headed(0, 40, None);
+        let held = holding(node(499, NodeKind::Box(layout)), vec![top]);
+        root.children.insert(0, sticky(held));
+        for scroll in [0, 7] {
+            let asked = Asked {
+                bring: Some(500),
+                ..from(scroll)
+            };
+            let drawn = content(&root, 10, asked, at(0));
+            assert!(drawn.tree.head.kept, "{what}");
+            let first = drawn.tree.bar.expect("it overflows").1;
+            match what {
+                "wholly under it" => assert_eq!(first, 0, "{what}"),
+                _ => assert_eq!(first, scroll, "{what}: it is in sight"),
+            }
+            assert!(!drawn.tree.chosen_hidden, "{what} from {scroll}");
+        }
+    }
+}
+
+/// Measured at the width its cells are drawn at: a row counted short would
+/// leave the last ones past the end of the scroll.
+#[test]
+fn a_choosable_tables_last_row_is_reached_where_its_cells_wrap() {
+    // The content's columns hold it on one line, and what is left of them
+    // once the rows are inset does not.
+    let cell = |nth: usize| {
+        let mut cell = words(2_000 + nth * 2, "nine cell eight", Role::Default);
+        cell.kind = NodeKind::Text {
+            spans: vec![Span::new(format!("row {nth:02} wraps on"), Role::Default)],
+            truncate: false,
+            still: false,
+        };
+        cell
+    };
+    let kind = NodeKind::Table {
+        columns: vec!["said".into()],
+        empty: None,
+        choosable: true,
+        selected: None,
+    };
+    let rows = (0..30).map(|nth| row(2_001 + nth * 2, 0, Align::Start, vec![cell(nth)]));
+    let table = holding(node(UNDER, kind), rows.collect());
+    let columns = 20 - 2 * PROSE_INSET;
+    assert_eq!(tree_height(&table, columns), 2 + 30 * 2);
+    let drawn = content(&table, 10, from(usize::MAX), at(0));
+    let rows = said(&drawn);
+    assert_eq!(rows[8..], ["row 29 wraps", "on"], "{rows:#?}");
+    assert_eq!(drawn.hit_at(3, 9), Some(on_row(UNDER, 29)));
 }

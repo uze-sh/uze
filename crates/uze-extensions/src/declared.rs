@@ -74,7 +74,7 @@ pub use authoring::fake_agents;
 pub use bind::NODE_CAP;
 use bind::{Act, Built, LAST_LIST};
 pub use events::COALESCE;
-pub use fixture_check::{MissingField, TAB_COMBINATIONS_MAX, missing_fields};
+pub use fixture_check::{FixtureGap, Gap, TAB_COMBINATIONS_MAX, fixture_gaps};
 pub use input::FIELD_MAX;
 pub use media::{IMAGE_FILE_MAX, MEDIA_BYTES_MAX};
 pub use notify::{INTERVAL as NOTIFY_INTERVAL, PER_HOUR as NOTIFY_PER_HOUR};
@@ -537,13 +537,13 @@ impl DeclaredExtension {
         value::scalar_text(&self.bind_template(surface, template, scope))
     }
 
-    /// The item of the row selected in `surface`'s first list, at its
-    /// last build; `null` when nothing is selected.
+    /// The item of the row selected in `surface`'s first list or table that
+    /// chooses, at its last build; `null` when nothing is selected.
     fn selected_item(&self, surface: &str) -> serde_json::Value {
         let space = self.last_space(surface);
-        let first = self.first_act(surface, space, |act| matches!(act, Act::List { .. }));
+        let first = self.first_act(surface, space, |act| matches!(act, Act::Rows { .. }));
         match first {
-            Some(Act::List {
+            Some(Act::Rows {
                 selected: Some(row),
                 items,
                 ..
@@ -552,12 +552,13 @@ impl DeclaredExtension {
         }
     }
 
-    /// Takes the item of the row selected in `surface`'s first list when
-    /// the selection moved to another row, or a gesture (a filter typed, a
-    /// choice) may have put another item under it, since it was last taken;
-    /// never because an answer redrew the row under it: a source reading the
-    /// selection of its own list would otherwise ask again on each of its
-    /// answers. Rows still answered for another directory give none.
+    /// Takes the item of the row selected in `surface`'s first list or table
+    /// that chooses, when the selection moved to another row, or a gesture (a
+    /// filter typed, a choice) may have put another item under it, since it
+    /// was last taken; never because an answer redrew the row under it: a
+    /// source reading the selection of its own list would otherwise ask again
+    /// on each of its answers. Rows still answered for another directory give
+    /// none.
     fn capture_selection(&mut self, surface: &str) {
         if self.rows_of_another_directory(surface) {
             self.chosen.remove(surface);
@@ -570,9 +571,9 @@ impl DeclaredExtension {
                 match built
                     .acts
                     .values()
-                    .find(|act| matches!(act, Act::List { .. }))
+                    .find(|act| matches!(act, Act::Rows { .. }))
                 {
-                    Some(Act::List {
+                    Some(Act::Rows {
                         selected: Some(row),
                         items,
                         ..
@@ -1143,7 +1144,7 @@ impl DeclaredExtension {
                 None => Outcome::Stay,
             },
             (
-                Act::List {
+                Act::Rows {
                     key,
                     rows,
                     action,
@@ -1202,7 +1203,7 @@ impl DeclaredExtension {
 
     /// The next (or previous) row of the list the keys act on.
     fn move_selection(&mut self, surface: &str, space: Size, forward: bool) {
-        let Some(Act::List {
+        let Some(Act::Rows {
             key,
             rows,
             selected,
@@ -1256,7 +1257,7 @@ impl DeclaredExtension {
         let before = self.list_of_the_keys(surface, self.last_space(surface));
         let unmoved = matches!(
             before,
-            Some(Act::List { key: held, selected, .. }) if held == key && selected == Some(row)
+            Some(Act::Rows { key: held, selected, .. }) if held == key && selected == Some(row)
         );
         if !unmoved && let Some(drawn) = self.rows.get_mut().get_mut(surface) {
             drawn.chosen_hidden = false;
@@ -1329,6 +1330,7 @@ impl Extension for DeclaredExtension {
             content: Content::Tree {
                 heading: String::new(),
                 scroll: self.first_row(surface),
+                head: self.rows_drawn(surface).head,
                 sight,
                 root,
             },
@@ -1443,7 +1445,7 @@ impl Extension for DeclaredExtension {
 
     fn measured(&self, surface: &str, rows: ContentRows) {
         self.rows.borrow_mut().insert(surface.to_owned(), rows);
-        if self.seeking.borrow_mut().remove(surface) {
+        if self.seeking.borrow_mut().remove(surface) || rows.from_top {
             self.scroll
                 .borrow_mut()
                 .insert(surface.to_owned(), rows.first);

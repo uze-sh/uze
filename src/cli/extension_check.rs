@@ -1,6 +1,7 @@
 //! The extensions half of `uze agent plugin check`: each extension's
 //! fixtures bound to its views by the engine the workspace draws with, and
-//! every field a view names that its fixture lacks said as a warning; with
+//! every field a view names that its fixture lacks, and every icon the
+//! fixture names that there is none of, said as a warning; with
 //! `--run`, each script run in the engine first, so what it answers is
 //! what the views are bound to and the tests draw.
 
@@ -9,7 +10,7 @@ use std::path::Path;
 
 use uze_application::{CheckedExtension, ExtensionDiagnostic, ExtensionRunner};
 use uze_contract::{Answer, Clean, SourceKind};
-use uze_extensions::declared::missing_fields;
+use uze_extensions::declared::{Gap, fixture_gaps};
 
 use crate::*;
 
@@ -19,22 +20,23 @@ const LOCALE: &str = "en";
 
 /// Binds each surface of `checked` to its source's fixture, under every
 /// choice of its tabs, and adds a warning, placed in the view, for each
-/// field the view reaches for that the fixture does not hold. The one
+/// field the view reaches for that the fixture does not hold and each name
+/// it gives an icon that none has. The one
 /// analysis the check and the language server both add to what the
 /// application found, so they say the same thing.
 pub(crate) fn bind_fixtures(checked: &mut CheckedExtension) {
     let Some(compiled) = checked.compiled.clone() else {
         return;
     };
-    for missing in missing_fields(&compiled, &checked.fixtures, LOCALE) {
-        checked.warn_at(
-            &missing.view,
-            missing.span.offset,
-            format!(
-                "`{}` is not in the fixture {}",
-                missing.field, missing.fixture
-            ),
-        );
+    for found in fixture_gaps(&compiled, &checked.fixtures, LOCALE) {
+        let fixture = &found.fixture;
+        let said = match &found.gap {
+            Gap::Field(field) => format!("`{field}` is not in the fixture {fixture}"),
+            Gap::Icon(name) => {
+                format!("there is no icon `{name}`, which the fixture {fixture} names")
+            }
+        };
+        checked.warn_at(&found.view, found.span.offset, said);
     }
 }
 
@@ -178,7 +180,8 @@ pub(crate) fn render_extensions(
     let mut text = String::new();
     for extension in extensions {
         let run = runs.get(&extension.id);
-        let tested = run.is_some_and(|run| run.passed > 0 || !run.written.is_empty());
+        let tested = run
+            .is_some_and(|run| run.passed > 0 || !run.written.is_empty() || !run.notes.is_empty());
         let ran = rehearsals.get(&extension.id);
         if extension.errors.is_empty() && extension.warnings.is_empty() && !tested && ran.is_none()
         {
@@ -213,6 +216,10 @@ pub(crate) fn render_extensions(
             ));
         }
         if let Some(run) = run {
+            for note in &run.notes {
+                let said = Clean::text(note);
+                text.push_str(&format!("{}\n", progress::label(said.as_str())));
+            }
             for written in &run.written {
                 text.push_str(&format!("{} wrote {written}\n", progress::success_icon()));
             }

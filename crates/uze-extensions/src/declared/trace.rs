@@ -95,6 +95,8 @@ pub enum Absence {
     CapReached,
     /// `use` named a template the view does not declare.
     UnknownTemplate,
+    /// An `Icon` was given a name no icon has.
+    UnknownIcon { name: String },
     /// A node that only means something inside another (a `Mark` outside
     /// `Marks`, a `Segment` outside `Progress`, a `Tab` outside `Tabs`).
     Misplaced,

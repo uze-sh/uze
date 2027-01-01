@@ -155,6 +155,80 @@ pub(crate) struct TreeDrawn {
     pub(crate) chosen_hidden: bool,
     /// Whether the tree's last row is on screen.
     pub(crate) at_end: bool,
+    pub(crate) head: Head,
+}
+
+/// The nodes that open a view and ask to stay while the rest scrolls, and
+/// what one frame that had to scroll did with them.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Head {
+    /// The rows they take, the gap under them included.
+    pub(crate) rows: usize,
+    /// Whether they were kept in sight. Otherwise the view scrolled as one
+    /// block, since they would have left it too little room.
+    pub(crate) kept: bool,
+    /// The rows the content had.
+    pub(crate) room: usize,
+    /// Whether the last frame kept them and they have grown out of this
+    /// one, which showed the view from its top.
+    pub(crate) outgrew: bool,
+}
+
+impl Head {
+    /// The rows a kept one always leaves under it.
+    pub(crate) const ROWS_UNDER: usize = 3;
+
+    /// What becomes of `root`'s head in `room` rows, `before` the rows of
+    /// the one the last frame kept.
+    fn over(root: &Node, width: u16, room: usize, before: usize) -> Self {
+        let rows = head_rows(root, width);
+        let kept = rows > 0 && rows * 2 <= room && room.saturating_sub(rows) >= Self::ROWS_UNDER;
+        Self {
+            rows,
+            kept,
+            room,
+            outgrew: !kept && before > 0 && rows > before,
+        }
+    }
+}
+
+/// The row `root` lays its first drawn child that is not sticky on: none
+/// when it stacks nothing, or nothing that scrolls.
+fn head_rows(root: &Node, width: u16) -> usize {
+    match root.kind {
+        NodeKind::Stack { gap } => stack_rows(&root.children, gap, width)
+            .find(|laid| !laid.child.sticky)
+            .map_or(0, |laid| laid.at),
+        _ => 0,
+    }
+}
+
+/// A child of a stack, by its index, and the row it stands on, counted from
+/// the stack's first.
+struct Laid<'n> {
+    index: usize,
+    child: &'n Node,
+    at: usize,
+}
+
+/// The drawn children of a stack where it lays them, one above another. A
+/// child is measured only to place the next one, so stopping at one costs
+/// what stands over it.
+fn stack_rows(children: &[Node], gap: u16, width: u16) -> impl Iterator<Item = Laid<'_>> {
+    children
+        .iter()
+        .enumerate()
+        .filter(|(_, child)| !draws_nothing(child))
+        .scan((0, None), move |(at, over), (index, child)| {
+            if let Some(over) = over.replace(child) {
+                *at += height(over, width) + usize::from(gap);
+            }
+            Some(Laid {
+                index,
+                child,
+                at: *at,
+            })
+        })
 }
 
 /// Draws `root` into `area` from row `scroll`, registering a hit for every
@@ -167,21 +241,22 @@ pub(super) fn render_tree(
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
-    render_tree_seeking(frame, area, scroll, root, None, held, hits)
+    let total = height(root, area.width);
+    render_tree_seeking(frame, area, scroll, (root, total, 0), None, held, hits)
 }
 
-/// [`render_tree`], saying whether the chosen row of the list `sought`
-/// came out on screen.
+/// [`render_tree`] of a `root` of `total` rows, saying whether the chosen
+/// row of the list `sought` came out on screen, the `over` rows of the
+/// tree's head being drawn apart, over `area`.
 fn render_tree_seeking(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     scroll: usize,
-    root: &Node,
+    (root, total, over): (&Node, usize, usize),
     sought: Option<usize>,
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
-    let total = height(root, area.width);
     let room = usize::from(area.height);
     let scroll = scroll.min(total.saturating_sub(room));
     let overflows = total.saturating_sub(scroll) > room;
@@ -211,11 +286,12 @@ fn render_tree_seeking(
         painter.more(at.min(scroll + rows), more);
     }
     let sliding = painter.sliding;
-    // A list below the window is not even reached, so its row is not found.
+    // A list below the window is not even reached, so its row is not found;
+    // one that starts in the head is on screen there.
     let chosen_hidden = painter.sought.is_some_and(|sought| {
         sought
             .row
-            .is_none_or(|row| nearest_showing(&row, scroll, room) != scroll)
+            .is_none_or(|row| row.start >= over && nearest_showing(&row, scroll, room) != scroll)
     });
     // A cut line's target only reads the pointer: behind every target that
     // answers a press, so a row whose text is cut is still what a click on
@@ -234,16 +310,17 @@ fn render_tree_seeking(
         bar: None,
         chosen_hidden,
         at_end: !overflows,
+        head: Head::default(),
     }
 }
 
 /// The rows the chosen row of the list `list` takes, counted from the first
-/// of `root` drawn in `area`. Read from a drawing with no column to draw
+/// of `root`, of `total` rows, drawn in `area`. Read from a drawing with no column to draw
 /// in, so where a row stands is said in one place.
 fn chosen_row(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    root: &Node,
+    (root, total): (&Node, usize),
     list: usize,
     held: TreeFrame,
 ) -> Option<Range<usize>> {
@@ -251,7 +328,7 @@ fn chosen_row(
         frame,
         area: Rect { width: 0, ..area },
         scroll: 0,
-        rows: height(root, area.width),
+        rows: total,
         held,
         hits: &mut Vec::new(),
         folded: None,
@@ -271,6 +348,16 @@ fn nearest_showing(row: &Range<usize>, scroll: usize, room: usize) -> usize {
     scroll.max(row.end.saturating_sub(room)).min(row.start)
 }
 
+/// A [`Content::Tree`], as its surface asks for it to be drawn.
+pub(super) struct TreeContent<'v> {
+    pub(super) heading: &'v str,
+    pub(super) scroll: usize,
+    /// The rows of the head the last frame kept.
+    pub(super) head: usize,
+    pub(super) sight: Option<Sight>,
+    pub(super) root: &'v Node,
+}
+
 /// A tree as a view's content: its heading over it, the way a view's lines
 /// have one, and the standard scrollbar on the edge beside it when it is
 /// taller than the room. `air` is the blank rows kept over the tree, none
@@ -278,13 +365,19 @@ fn nearest_showing(row: &Range<usize>, scroll: usize, room: usize) -> usize {
 pub(super) fn render_tree_content(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    tree: (&str, usize, Option<Sight>, &Node),
+    tree: TreeContent<'_>,
     modes: &[Mode],
     air: u16,
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
-    let (heading, scroll, sight, root) = tree;
+    let TreeContent {
+        heading,
+        scroll,
+        head,
+        sight,
+        root,
+    } = tree;
     let mut body = area;
     if !heading.is_empty() || !modes.is_empty() {
         frame.render_widget(
@@ -323,20 +416,61 @@ pub(super) fn render_tree_content(
     );
     let total = height(root, content.width);
     let room = usize::from(content.height);
-    let scroll = scroll.min(total.saturating_sub(room));
+    let head = match total > room {
+        true => Head::over(root, content.width, room, head),
+        false => Head::default(),
+    };
+    let over = if head.kept { head.rows } else { 0 };
+    // Counted from the first row under the head, so what is left to scroll
+    // is the same number with one and without.
+    let scroll = match head.outgrew {
+        true => 0,
+        false => scroll.min(total.saturating_sub(room)),
+    };
     let scroll = sight
         .filter(|sight| sight.bring)
-        .and_then(|sight| chosen_row(frame, content, root, sight.list, held))
-        .map_or(scroll, |row| nearest_showing(&row, scroll, room));
+        .and_then(|sight| chosen_row(frame, content, (root, total), sight.list, held))
+        // One that starts in the head is in sight, whatever it runs under.
+        .filter(|row| row.start >= over)
+        .map_or(scroll, |row| {
+            let under_the_head = row.start - over..row.end - over;
+            nearest_showing(&under_the_head, scroll, room - over)
+        });
     let list = sight.map(|sight| sight.list);
-    let mut drawn = render_tree_seeking(frame, content, scroll, root, list, held, hits);
-    let bar = Scrollbar::measure(
-        Rect::new(body.right(), body.y, Scrollbar::width(), body.height),
-        usize::from(content.height),
-        total,
-    );
+    let (kept, under) = content_under(content, cells_of(over));
+    let tree = (root, total, over);
+    let mut drawn = render_tree_seeking(frame, under, scroll + over, tree, list, held, hits);
+    drawn.head = head;
+    if head.kept {
+        render_tree_seeking(frame, kept, 0, (root, total, 0), None, held, hits);
+    }
+    let track = match head.kept {
+        true => Rect::new(
+            body.right(),
+            under.y,
+            Scrollbar::width(),
+            body.bottom() - under.y,
+        ),
+        false => Rect::new(body.right(), body.y, Scrollbar::width(), body.height),
+    };
+    let bar = Scrollbar::measure(track, room - over, total - over);
     drawn.bar = render_scrollbar(frame, bar, scroll, hits, ViewHit::DragContentScrollbar);
     drawn
+}
+
+/// `content` cut under its first `over` rows: those, and the rest.
+fn content_under(content: Rect, over: u16) -> (Rect, Rect) {
+    (
+        Rect {
+            height: over,
+            ..content
+        },
+        Rect {
+            y: content.y + over,
+            height: content.height - over,
+            ..content
+        },
+    )
 }
 
 /// The rows [`render_tree_content`] needs to draw all of `root` under its
@@ -541,12 +675,21 @@ fn natural(node: &Node) -> u16 {
                 .unwrap_or(0)
                 .saturating_add(TRAILING_PAD * 2),
         },
-        NodeKind::Table { columns, empty } => match node.children.is_empty() {
+        NodeKind::Table {
+            columns,
+            empty,
+            choosable,
+            ..
+        } => match node.children.is_empty() {
             true => cells_of(empty.as_deref().map_or(0, text::columns)),
             false => {
                 let widths = column_widths(columns, &node.children);
                 let gaps = TABLE_GAP.saturating_mul(cells_of(widths.len().saturating_sub(1)));
-                sum(widths).saturating_add(gaps)
+                let inset = match choosable {
+                    true => TRAILING_PAD * 2,
+                    false => 0,
+                };
+                sum(widths).saturating_add(gaps).saturating_add(inset)
             }
         },
         NodeKind::Tabs { tabs } => modes_width(&modes_of(tabs)),
@@ -640,6 +783,8 @@ fn natural(node: &Node) -> u16 {
 
 /// The rows a node takes at `width`.
 fn height(node: &Node, width: u16) -> usize {
+    #[cfg(test)]
+    tests::MEASURED.with(|measured| measured.set(measured.get() + 1));
     match &node.kind {
         NodeKind::Box(layout) => box_height(node, layout, own_width(layout, width)),
         NodeKind::Stack { gap } => {
@@ -672,20 +817,28 @@ fn height(node: &Node, width: u16) -> usize {
             Some(_) => digits::ROWS,
             None => digits::height(text),
         },
-        NodeKind::List { empty, .. } => match node.children.is_empty() {
+        NodeKind::List { empty, gap, .. } => match node.children.is_empty() {
             true => usize::from(empty.is_some()),
             false => {
                 let inner = list_inner(width);
-                node.children
+                let rows: usize = node
+                    .children
                     .iter()
                     .map(|child| height(child, inner).max(1))
-                    .sum()
+                    .sum();
+                rows + usize::from(*gap) * (node.children.len() - 1)
             }
         },
-        NodeKind::Table { columns, empty } => match node.children.is_empty() {
+        NodeKind::Table {
+            columns,
+            empty,
+            choosable,
+            ..
+        } => match node.children.is_empty() {
             true => usize::from(empty.is_some()),
             false => {
-                let widths = fitted_columns(columns, &node.children, width);
+                let widths =
+                    fitted_columns(columns, &node.children, table_inner(*choosable, width));
                 // The headings and the blank row under them, then the rows.
                 2 + node
                     .children
@@ -1141,6 +1294,15 @@ fn list_inner(width: u16) -> u16 {
     }
 }
 
+/// The width a table's columns share: a choosable one keeps the inset a
+/// list does, headings included, so text never touches the ground's edge.
+fn table_inner(choosable: bool, width: u16) -> u16 {
+    match choosable {
+        true => list_inner(width),
+        false => width,
+    }
+}
+
 fn wrapped(spans: &[Span], width: u16) -> Vec<Line<'static>> {
     let line = ContentLine {
         gutter: String::new(),
@@ -1379,6 +1541,15 @@ struct Sought {
     row: Option<Range<usize>>,
 }
 
+/// A row of a list or of a choosable table: the node id of its `chooser`,
+/// its place there, and the nodes it holds.
+struct RowToChoose<'n> {
+    chooser: usize,
+    index: usize,
+    chosen: bool,
+    held: &'n Node,
+}
+
 impl Painter<'_, '_> {
     /// One line cut to `width` at row `y`. Too long for it, and not
     /// `still`, it answers the pointer: resting on it, the line slides
@@ -1426,6 +1597,12 @@ impl Painter<'_, '_> {
         let start = x.max(self.area.x);
         let end = x.saturating_add(width).min(self.area.right());
         (end > start).then(|| (start, end - start))
+    }
+
+    /// Whether nothing from row `y` on is drawn: a fold still walks on, to
+    /// count what it leaves out.
+    fn past_the_window(&self, y: usize) -> bool {
+        y >= self.scroll + self.rows && !self.held.fold
     }
 
     fn fits(&self, y: usize, rows: usize) -> bool {
@@ -1527,7 +1704,7 @@ impl Painter<'_, '_> {
     /// Draws `node` at row `y`, `width` cells from `x`. Answers `false`
     /// once a fold has ended the tree, so nothing after it is drawn.
     fn node(&mut self, node: &Node, x: u16, width: u16, y: usize) -> bool {
-        if y >= self.scroll + self.rows && !self.held.fold {
+        if self.past_the_window(y) {
             return true;
         }
         match &node.kind {
@@ -1602,11 +1779,21 @@ impl Painter<'_, '_> {
                 };
                 self.line(y, x, width, drawn);
             }
-            NodeKind::List { selected, empty } => {
-                return self.list(node, *selected, empty.as_deref(), (x, width), y);
+            NodeKind::List {
+                selected,
+                empty,
+                gap,
+            } => {
+                return self.list(node, *selected, *gap, empty.as_deref(), (x, width), y);
             }
-            NodeKind::Table { columns, empty } => {
-                return self.table(node, columns, empty.as_deref(), (x, width), y);
+            NodeKind::Table {
+                columns,
+                empty,
+                choosable,
+                selected,
+            } => {
+                let chooser = choosable.then_some(*selected);
+                return self.table(node, columns, chooser, empty.as_deref(), (x, width), y);
             }
             NodeKind::Tabs { tabs } => self.tabs(node.id, tabs, x, width, y),
             NodeKind::Select {
@@ -2049,19 +2236,17 @@ impl Painter<'_, '_> {
     }
 
     fn stacked(&mut self, children: &[Node], gap: u16, x: u16, width: u16, y: usize) -> bool {
-        let mut at = y;
-        for (index, child) in children.iter().enumerate() {
-            if draws_nothing(child) {
-                continue;
+        for laid in stack_rows(children, gap, width) {
+            let at = y + laid.at;
+            if self.past_the_window(at) {
+                break;
             }
-            let rows = height(child, width);
-            if self.held.fold && !self.fits(at, rows) {
-                return self.fold_at(at, drawn(&children[index..]));
+            if self.held.fold && !self.fits(at, height(laid.child, width)) {
+                return self.fold_at(at, drawn(&children[laid.index..]));
             }
-            if !self.node(child, x, width, at) {
+            if !self.node(laid.child, x, width, at) {
                 return false;
             }
-            at += rows + usize::from(gap);
         }
         true
     }
@@ -2287,11 +2472,13 @@ impl Painter<'_, '_> {
     }
 
     /// The rows of a list, each on the ground a row of every other list
-    /// takes when it is chosen or pointed at, and each a click target.
+    /// takes when it is chosen or pointed at, and each a click target. The
+    /// `gap` between two is nobody's: no ground, and no target.
     fn list(
         &mut self,
         node: &Node,
         selected: Option<usize>,
+        gap: u16,
         empty: Option<&str>,
         (x, width): (u16, u16),
         y: usize,
@@ -2302,48 +2489,76 @@ impl Painter<'_, '_> {
         }
         let inner = list_inner(width);
         let inset = (width - inner) / 2;
+        let gap = usize::from(gap);
         let mut at = y;
         for (index, child) in node.children.iter().enumerate() {
+            if self.past_the_window(at) {
+                break;
+            }
             let rows = height(child, inner).max(1);
             if self.held.fold && !self.fits(at, rows) {
-                return self.fold_at(at, node.children.len() - index);
+                let gap_over_it = if index > 0 { gap } else { 0 };
+                return self.fold_at(at - gap_over_it, node.children.len() - index);
             }
-            let hit = ViewHit::Node {
-                node: node.id,
-                act: NodeAct::Row(index),
+            let row = RowToChoose {
+                chooser: node.id,
+                index,
+                chosen: selected == Some(index),
+                held: child,
             };
-            let pointed = self.hovered(hit) || self.pointed_inside(child);
-            if let Some(sought) = &mut self.sought
-                && sought.list == node.id
-                && selected == Some(index)
-            {
-                sought.row = Some(at..at + rows);
-            }
-            let state = RowState::of(selected == Some(index), pointed);
-            // A section's rows read as the sidebar's own: no ground, the
-            // text held back at rest and lit in its own hues under the
-            // pointer or once chosen. A ground there read as a block laid
-            // over the column.
-            let in_section = self.held.fold;
-            if !in_section
-                && let (Some(ground), Some(rect)) =
-                    (state.ground(), self.visible(at, rows, x, width))
-            {
-                widget::fill(self.frame, rect, ground);
-            }
-            let first_hit = self.hits.len();
-            if !self.node(child, x.saturating_add(inset), inner, at) {
+            let drawn = self.row_to_choose(row, (x, width), (at, rows), |painter| {
+                painter.node(child, x.saturating_add(inset), inner, at)
+            });
+            if !drawn {
                 return false;
             }
-            if in_section && let Some(rect) = self.visible(at, rows, x, width) {
-                match state {
-                    RowState::Resting => widget::hold_back(self.frame, rect),
-                    _ => self.lift_row(rect, first_hit),
-                }
-            }
-            self.hit(at, rows, x, width, hit);
-            at += rows;
+            at += rows + gap;
         }
+        true
+    }
+
+    /// One row of a list or of a choosable table, `rows` tall from `at`:
+    /// its ground, what `draw` draws on it, and its target behind the
+    /// targets of what it holds. Answers what `draw` did.
+    fn row_to_choose(
+        &mut self,
+        row: RowToChoose<'_>,
+        (x, width): (u16, u16),
+        (at, rows): (usize, usize),
+        draw: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        let hit = ViewHit::Node {
+            node: row.chooser,
+            act: NodeAct::Row(row.index),
+        };
+        let pointed = self.hovered(hit) || self.pointed_inside(row.held);
+        if let Some(sought) = &mut self.sought
+            && sought.list == row.chooser
+            && row.chosen
+        {
+            sought.row = Some(at..at + rows);
+        }
+        let state = RowState::of(row.chosen, pointed);
+        // A section's rows read as the sidebar's own: no ground, the text
+        // held back at rest and lit in its own hues under the pointer or
+        // once chosen. A ground there read as a block laid over the column.
+        let in_section = self.held.fold;
+        if !in_section
+            && let (Some(ground), Some(rect)) = (state.ground(), self.visible(at, rows, x, width))
+        {
+            widget::fill(self.frame, rect, ground);
+        }
+        let first_hit = self.hits.len();
+        if !draw(self) {
+            return false;
+        }
+        if in_section && let Some(rect) = self.visible(at, rows, x, width) {
+            match state {
+                RowState::Resting => widget::hold_back(self.frame, rect),
+                _ => self.lift_row(rect, first_hit),
+            }
+        }
+        self.hit(at, rows, x, width, hit);
         true
     }
 
@@ -2381,11 +2596,13 @@ impl Painter<'_, '_> {
     }
 
     /// Headings over a blank row, then the rows, every cell in the column
-    /// its heading stands over.
+    /// its heading stands over. A `chooser`, with the row it holds chosen,
+    /// has rows to choose as a list has; its headings answer nothing.
     fn table(
         &mut self,
         node: &Node,
         columns: &[String],
+        chooser: Option<Option<usize>>,
         empty: Option<&str>,
         (x, width): (u16, u16),
         y: usize,
@@ -2394,10 +2611,11 @@ impl Painter<'_, '_> {
             self.empty(empty, x, width, y);
             return true;
         }
-        let widths = fitted_columns(columns, &node.children, width);
+        let inner = table_inner(chooser.is_some(), width);
+        let widths = fitted_columns(columns, &node.children, inner);
         let starts: Vec<u16> = widths
             .iter()
-            .scan(x, |at, width| {
+            .scan(x.saturating_add((width - inner) / 2), |at, width| {
                 let start = *at;
                 *at = at.saturating_add(*width).saturating_add(TABLE_GAP);
                 Some(start)
@@ -2412,14 +2630,34 @@ impl Painter<'_, '_> {
         }
         let mut at = y + 2;
         for (index, row) in node.children.iter().enumerate() {
+            if self.past_the_window(at) {
+                break;
+            }
             let rows = table_row_height(row, &widths);
             if self.held.fold && !self.fits(at, rows) {
                 return self.fold_at(at, node.children.len() - index);
             }
-            for ((cell, start), column) in cells(row).iter().zip(&starts).zip(&widths) {
-                if !self.node(cell, *start, *column, at) {
-                    return false;
+            let draw = |painter: &mut Self| {
+                cells(row)
+                    .iter()
+                    .zip(&starts)
+                    .zip(&widths)
+                    .all(|((cell, start), column)| painter.node(cell, *start, *column, at))
+            };
+            let drawn = match chooser {
+                Some(selected) => {
+                    let row = RowToChoose {
+                        chooser: node.id,
+                        index,
+                        chosen: selected == Some(index),
+                        held: row,
+                    };
+                    self.row_to_choose(row, (x, width), (at, rows), draw)
                 }
+                None => draw(self),
+            };
+            if !drawn {
+                return false;
             }
             at += rows;
         }

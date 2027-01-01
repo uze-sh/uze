@@ -5,7 +5,7 @@
 
 use super::support::*;
 use super::{WorkspaceHit, WorkspaceModel};
-use crossterm::event::MouseEventKind;
+use crossterm::event::{MouseButton, MouseEventKind};
 use ratatui::layout::Rect;
 use uze_extensions::ExtensionHit;
 use uze_extensions::view::{NodeAct, ViewHit};
@@ -1266,4 +1266,394 @@ fn the_wheel_under_a_question_moves_nothing_behind_it() {
         }
     }
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn the_arrows_pass_over_a_gap_and_bring_only_the_item_into_sight() {
+    for gap in [1, 3] {
+        let root = uze_testkit::temp::scratch("gestures-gap");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let parted = MAIL.replace("each=\"mail\"", &format!("each=\"mail\" gap={gap}"));
+        let model = hosting(&root, &home, &parted, &mail(20));
+        let mut drawer = Drawer::open(model, &home, 20);
+        let (x, y) = drawer.at("Subject 1");
+        drawer.driven.press(x, y - 1);
+        drawer.driven.frame();
+        assert!(drawer.recorded().is_empty(), "the gap is no row");
+        for _ in 0..12 {
+            drawer.key("down");
+        }
+        let shown = drawer.rows();
+        let last = shown.iter().rev().find(|row| !row.is_empty());
+        assert!(last.unwrap().contains("sender-11@"), "{shown:#?}");
+        let under = shown.iter().rev().take_while(|row| row.is_empty()).count();
+        assert_eq!(under, 1, "the view's own air, and none of the gap");
+        drawer.key("enter");
+        assert_eq!(drawer.recorded(), [("read".to_owned(), "m11".to_owned())]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// A table of two columns over a list, in one drawer.
+const RUNS: &str = r#"<view>
+Table "Subject" "From" id="runs" each="mail" action="read" {
+    Row { Text "{subject}"; Text "{from}"; }
+}
+List id="under" each="mail" action="archive" { Text "under {id}"; }
+</view>
+"#;
+
+#[test]
+fn enter_on_a_tables_chosen_row_does_what_a_click_on_it_does_once() {
+    let root = uze_testkit::temp::scratch("gestures-table");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let model = hosting(&root, &home, RUNS, &mail(30));
+    let mut drawer = Drawer::open(model, &home, 20);
+    let read = |item: &str| ("read".to_owned(), item.to_owned());
+    let (x, y) = drawer.at("Subject ");
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    assert!(drawer.recorded().is_empty(), "a heading is no row");
+
+    drawer.key("down");
+    drawer.key("down");
+    drawer.key("enter");
+    assert_eq!(drawer.recorded(), [read("m1")]);
+    let (from, y) = drawer.at("sender-4@");
+    drawer.driven.press(from - 1, y);
+    drawer.driven.frame();
+    assert_eq!(
+        drawer.recorded()[1..],
+        [read("m4")],
+        "between two columns is the row too"
+    );
+
+    let shown = |drawer: &mut Drawer<'_>, wanted: &str| {
+        drawer.rows().iter().any(|row| row.contains(wanted))
+    };
+    drawer.key("pagedown");
+    assert!(!shown(&mut drawer, "Subject 4 "), "a page of a long table");
+    drawer.key("down");
+    assert!(shown(&mut drawer, "Subject 5 "), "the arrow brings it back");
+
+    for _ in 0..40 {
+        drawer.key("down");
+    }
+    drawer.key("enter");
+    assert_eq!(
+        drawer.recorded().last(),
+        Some(&read("m29")),
+        "its last row, and never on into the list under it"
+    );
+    drawer.wheel(MouseEventKind::ScrollDown, 4);
+    let (x, y) = drawer.at("under m0");
+    drawer.driven.press(x, y);
+    drawer.key("down");
+    drawer.key("enter");
+    assert_eq!(
+        drawer.recorded().last(),
+        Some(&("archive".to_owned(), "m1".to_owned())),
+        "a click moves the keys there"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_tables_row_asks_first_with_its_own_fields() {
+    let declared = MANIFEST.replace(
+        "on=\"inbox\" { clipboard \"{id}\"; }",
+        "on=\"inbox\" confirm=\"Read {subject}?\" { clipboard \"{id}\"; }",
+    );
+    assert_ne!(declared, MANIFEST);
+    let root = uze_testkit::temp::scratch("gestures-table-asks-view");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let in_a_view = declared.replace("slot=\"drawer\"", "slot=\"view\"");
+    let mut model = hosting_declared(&root, &home, &in_a_view, &[("inbox.uze", RUNS)], &mail(5));
+    let slot = slot_of(&model, "inbox");
+    super::open_surface(&mut model, slot);
+    let mut in_view = driven(model, &home).on_a_roomy_terminal();
+    in_view.frame();
+    asks_about_the_second_row(&mut in_view);
+    let _ = std::fs::remove_dir_all(root);
+
+    let root = uze_testkit::temp::scratch("gestures-table-asks-drawer");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let beside_a_closed_view = declared.replace(
+        "source \"mail\" {",
+        "surface \"note\" slot=\"view\" view=\"note.uze\" source=\"mail\" title=\"Note\"\n\nsource \"mail\" {",
+    );
+    let views = [
+        ("inbox.uze", RUNS),
+        ("note.uze", "<view>\nText \"a note\"\n</view>\n"),
+    ];
+    let model = hosting_declared(&root, &home, &beside_a_closed_view, &views, &mail(5));
+    let mut drawer = Drawer::open(model, &home, 40);
+    let (x, y) = drawer.at("Inbox");
+    drawer.driven.press(x, y);
+    asks_about_the_second_row(&mut drawer.driven);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+fn asks_about_the_second_row(driven: &mut Driven<'_>) {
+    let mut key = |name: &str| {
+        driven.press_key(key_event(uze_keys::Chord::parse(name).unwrap()));
+        driven.frame();
+    };
+    key("down");
+    key("down");
+    key("enter");
+    assert!(on_screen(driven, "Read Subject 1?").is_some());
+    assert_eq!(driven.attach.model.clipboard, None, "nothing ran yet");
+    let yes = driven.hit(|hit| {
+        matches!(
+            hit,
+            WorkspaceHit::Extension(ExtensionHit {
+                hit: ViewHit::Answer(true),
+                ..
+            })
+        )
+    });
+    driven.press(yes.x, yes.y);
+    driven.frame();
+    assert_eq!(driven.attach.model.clipboard.as_deref(), Some("m1"));
+}
+
+/// Tabs kept over the mail, the second of them over more of a head than a
+/// short drawer keeps.
+const HEADED: &str = r#"<view>
+Stack {
+    Tabs id="tab" sticky=#true {
+        Tab "open"
+        Tab "filtered"
+    }
+    Stack sticky=#true show="ui.tab=filtered" {
+        Text "filter 1"; Text "filter 2"; Text "filter 3"; Text "filter 4"
+        Text "filter 5"; Text "filter 6"; Text "filter 7"; Text "filter 8"
+    }
+    List id="mail" each="mail" action="read" { Text "{subject} {from}"; }
+}
+</view>
+"#;
+
+/// One of [`HEADED`]'s surfaces, wherever it is drawn: the rows of its
+/// content, and what a gesture on them does.
+struct Headed<'a> {
+    driven: Driven<'a>,
+}
+
+impl Headed<'_> {
+    /// Where the tabs are drawn, and the first and the last row of the mail
+    /// under them.
+    fn shown(&mut self) -> (u16, usize, usize) {
+        let (_, tabs) = on_screen(&mut self.driven, "filtered").expect("the tabs stay");
+        let area = self.driven.area;
+        let rows = frame_rows_at(&mut self.driven.attach.model, area);
+        let mail: Vec<(usize, usize)> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(y, row)| {
+                let said = &row[row.find("Subject ")? + "Subject ".len()..];
+                Some((y, said.split(' ').next()?.parse().ok()?))
+            })
+            .collect();
+        assert_eq!(mail[0].0, usize::from(tabs) + 1, "right under the tabs");
+        (tabs, mail[0].1, mail[mail.len() - 1].1)
+    }
+
+    fn key(&mut self, name: &str) {
+        self.driven
+            .press_key(key_event(uze_keys::Chord::parse(name).unwrap()));
+        self.driven.frame();
+    }
+
+    fn walk(&mut self, place: &str) {
+        let (tabs, first, last) = self.shown();
+        assert_eq!(first, 0, "{place}");
+        let shown = last - first + 1;
+        let (x, _) = on_screen(&mut self.driven, "Subject 0 ").unwrap();
+        for y in [tabs, tabs + 2] {
+            self.driven.mouse(x, y, MouseEventKind::ScrollDown);
+            self.driven.frame();
+        }
+        assert_eq!(self.shown(), (tabs, 2, last + 2), "{place}: the wheel");
+        self.driven.mouse(x, tabs, MouseEventKind::ScrollUp);
+        self.driven.frame();
+        assert_eq!(self.shown().1, 1, "{place}: over the head too");
+
+        self.key("pagedown");
+        assert_eq!(self.shown().1, shown, "{place}: a page less a row");
+        self.key("pageup");
+        assert_eq!(self.shown().1, 1, "{place}");
+
+        // An overlay's bar is drawn and takes no drag.
+        if place != "overlay" {
+            self.drag_the_bar(place, tabs);
+        }
+
+        for _ in 0..120 {
+            self.driven.mouse(x, tabs + 2, MouseEventKind::ScrollDown);
+            self.driven.frame();
+        }
+        assert_eq!(self.shown().2, 99, "{place}: its end");
+        self.driven.mouse(x, tabs + 2, MouseEventKind::ScrollUp);
+        self.driven.frame();
+        assert_eq!(self.shown().2, 98, "{place}: nothing past it to take back");
+    }
+
+    fn drag_the_bar(&mut self, place: &str, tabs: u16) {
+        let bar = self.driven.hit(|hit| {
+            matches!(
+                hit,
+                WorkspaceHit::Extension(ExtensionHit {
+                    hit: ViewHit::DragContentScrollbar,
+                    ..
+                })
+            )
+        });
+        assert_eq!(bar.y, tabs + 1, "{place}: the bar is the body's");
+        let left = MouseButton::Left;
+        self.driven.press(bar.x, bar.y);
+        self.driven
+            .mouse(bar.x, bar.bottom() - 1, MouseEventKind::Drag(left));
+        self.driven.frame();
+        assert_eq!(self.shown().2, 99, "{place}: dragged to its end");
+        self.driven.mouse(bar.x, bar.y, MouseEventKind::Drag(left));
+        self.driven.frame();
+        assert_eq!(self.shown().1, 0, "{place}: and to its start");
+        self.driven.mouse(bar.x, bar.y, MouseEventKind::Up(left));
+    }
+
+    /// A tab of the head pressed while the mail is scrolled.
+    fn press_the_second_tab(&mut self) {
+        let (x, y) = on_screen(&mut self.driven, "filtered").expect("the tabs stay");
+        self.driven.press(x, y);
+        self.driven.frame();
+    }
+}
+
+#[test]
+fn a_drawers_head_stays_while_its_list_is_scrolled_paged_and_dragged() {
+    for (place, slot, rows) in [
+        ("side drawer", "drawer\"", 40),
+        ("bottom drawer", "drawer\" side=\"bottom\"", 40),
+        ("view", "view\"", 40),
+        ("overlay", "overlay\"", 40),
+    ] {
+        let root = uze_testkit::temp::scratch("gestures-head");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let declared = MANIFEST.replace("slot=\"drawer\"", &format!("slot=\"{slot}"));
+        let views = [("inbox.uze", HEADED)];
+        let mut model = hosting_declared(&root, &home, &declared, &views, &mail(100));
+        let id = slot_of(&model, "inbox");
+        let driven = match place {
+            "view" => {
+                super::open_surface(&mut model, id);
+                driven(model, &home)
+            }
+            "overlay" => {
+                model.open_overlay(id);
+                driven(model, &home)
+            }
+            _ => {
+                // Its head, its title and eight rows of content.
+                model.dock_rows = (place == "bottom drawer").then_some(12);
+                Drawer::open(model, &home, rows).driven
+            }
+        };
+        let mut headed = Headed { driven };
+        headed.driven.area = Rect::new(0, 0, 200, rows);
+        headed.driven.frame();
+        // A drawer has the keys once it is clicked in.
+        let (x, y) = on_screen(&mut headed.driven, "open").expect("the first tab");
+        headed.driven.press(x, y);
+        headed.driven.frame();
+        headed.walk(place);
+        headed.press_the_second_tab();
+        assert!(
+            on_screen(&mut headed.driven, "filter 1").is_some(),
+            "{place}: a tab answers while scrolled"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
+fn a_head_that_outgrows_half_while_scrolled() {
+    let root = uze_testkit::temp::scratch("gestures-head-outgrows");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let model = hosting(&root, &home, HEADED, &mail(60));
+    let mut drawer = Drawer::open(model, &home, 20);
+    let (x, y) = drawer.at("filtered");
+    drawer.wheel(MouseEventKind::ScrollDown, 30);
+    assert_eq!(drawer.at("filtered"), (x, y), "kept");
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    let top = drawer.rows();
+    assert_eq!(drawer.at("filtered"), (x, y), "the pressed tab is in sight");
+    assert!(top.iter().any(|row| row.contains("filter 1")), "{top:#?}");
+    assert!(top.iter().any(|row| row.contains("Subject 0 ")), "{top:#?}");
+    drawer.wheel(MouseEventKind::ScrollDown, 1);
+    let scrolled = drawer.rows();
+    assert_eq!(scrolled[1..5], top[2..6], "and it scrolls as one block");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn enter_acts_on_an_item_taller_than_the_room_under_a_head() {
+    let root = uze_testkit::temp::scratch("gestures-head-tall");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let lines: String = (0..30)
+        .map(|nth| format!("Text \"{{id}} line {nth}\"\n"))
+        .collect();
+    let view = format!(
+        "<view>\nText \"the head\" sticky=#true\nList each=\"mail\" action=\"read\" {{ Stack {{\n{lines}}} }}\n</view>\n"
+    );
+    let model = hosting(&root, &home, &view, &mail(3));
+    let mut drawer = Drawer::open(model, &home, 20);
+    let (x, head) = drawer.at("the head");
+    drawer.driven.press(x, head);
+    drawer.key("down");
+    drawer.key("down");
+    assert_eq!(
+        drawer.at("m1 line 0").1,
+        head + 1,
+        "its top, under the head"
+    );
+    drawer.key("enter");
+    assert_eq!(drawer.recorded(), [("read".to_owned(), "m1".to_owned())]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A drawer cut to what it holds: as tall with a head as without one, and
+/// the head stays once the frame cuts the card short.
+#[test]
+fn a_fitted_drawer_cut_short_by_the_frame_keeps_its_head() {
+    let opened = |view: &str, count: usize| {
+        let root = uze_testkit::temp::scratch("gestures-head-fit");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let fitted = "slot=\"drawer\" float=#true size=\"fit\"";
+        let declared = MANIFEST.replace("slot=\"drawer\"", fitted);
+        let views = [("inbox.uze", view)];
+        let model = hosting_declared(&root, &home, &declared, &views, &mail(count));
+        let mut drawer = Drawer::open(model, &home, 30);
+        let card = drawer.driven.attach.model.dock_drawn.get().unwrap();
+        let area = drawer.driven.area;
+        let (x, y) = (card.x + 6, card.y + 6);
+        for _ in 0..200 {
+            drawer.driven.mouse(x, y, MouseEventKind::ScrollDown);
+            drawer.driven.frame();
+        }
+        let rows = frame_rows_at(&mut drawer.driven.attach.model, area);
+        let _ = std::fs::remove_dir_all(root);
+        (card.height, rows)
+    };
+    let shows = |rows: &[String], wanted: &str| rows.iter().any(|row| row.contains(wanted));
+    let loose = HEADED.replace(" sticky=#true", "");
+    assert_eq!(opened(HEADED, 6).0, opened(&loose, 6).0);
+    let (tall, rows) = opened(HEADED, 60);
+    assert_eq!(tall, opened(&loose, 60).0, "the frame's own bound");
+    assert!(
+        shows(&rows, "filtered") && shows(&rows, "Subject 59 "),
+        "{rows:#?}"
+    );
 }

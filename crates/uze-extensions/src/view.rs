@@ -624,14 +624,17 @@ pub enum Content {
         heading: String,
         /// First row to show. The host clamps it to what the tree takes.
         scroll: usize,
-        /// The `List` the keys act on, when there is one.
+        /// The rows of the head the last frame kept, as [`ContentRows::head`]
+        /// said them.
+        head: usize,
+        /// The `List` or `Table` the keys act on, when there is one.
         sight: Option<Sight>,
         root: Node,
     },
 }
 
-/// The `List` of a tree whose chosen row the host looks for as it draws,
-/// since only the drawing knows where a row stands.
+/// The `List` or `Table` of a tree whose chosen row the host looks for as it
+/// draws, since only the drawing knows where a row stands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Sight {
     /// The list, by node id.
@@ -652,6 +655,9 @@ pub struct Node {
     pub grow: bool,
     /// The fewest cells it is drawn in, so a column of numbers lines up.
     pub min_width: u16,
+    /// Kept in sight while what follows it scrolls, when it leads the root's
+    /// children; ignored anywhere else.
+    pub sticky: bool,
     pub children: Vec<Node>,
 }
 
@@ -662,6 +668,7 @@ impl Node {
             kind,
             grow: false,
             min_width: 0,
+            sticky: false,
             children: Vec::new(),
         }
     }
@@ -721,12 +728,19 @@ pub enum NodeKind {
         selected: Option<usize>,
         /// Said when there are no rows, instead of an empty space.
         empty: Option<String>,
+        /// The blank rows between two of them, which belong to neither.
+        gap: u16,
     },
     /// Its children are rows whose children are the cells under these
     /// headings.
     Table {
         columns: Vec<String>,
         empty: Option<String>,
+        /// Whether its rows are chosen and pressed as a [`Self::List`]'s
+        /// are, `selected` the index of the chosen one. One that does not
+        /// answers nothing.
+        choosable: bool,
+        selected: Option<usize>,
     },
     /// A choice of what is shown, one of them active. The choice is the
     /// host's state; the engine reports which tab it holds.
@@ -884,7 +898,11 @@ pub enum NodeKind {
 /// the extension declares in every glyph set; the host picks the operator's.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IconGlyph {
+    /// One of [`uze_contract::icons::ICONS`], by its name there.
     Host(String),
+    /// A symbol of the theme's by its whole name, for what UZE's own
+    /// surfaces draw and no extension may name.
+    Own(&'static str),
     Declared {
         nerd: String,
         unicode: String,
@@ -1028,7 +1046,8 @@ pub enum NodeAct {
     Toggle,
     /// A [`NodeKind::Button`], pressed.
     Press,
-    /// A row of a [`NodeKind::List`], by its index.
+    /// A row of a [`NodeKind::List`] or of a choosable [`NodeKind::Table`],
+    /// by its index.
     Row(usize),
     /// A region of a [`NodeKind::Cells`], by its index.
     Region(usize),
@@ -1327,6 +1346,13 @@ pub struct ContentRows {
     /// Whether the chosen row of the list the keys act on is out of sight,
     /// or cut at an edge.
     pub chosen_hidden: bool,
+    /// The rows of the head kept over the ones that scroll, none of them
+    /// counted above.
+    pub head: usize,
+    /// Whether the frame showed the view from its top of its own accord: the
+    /// head it kept outgrew the room, and what was pressed there would have
+    /// left the screen with it.
+    pub from_top: bool,
 }
 
 impl ContentRows {

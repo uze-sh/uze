@@ -1,7 +1,7 @@
-//! Which fields a view reaches for that its fixture does not hold, found by
-//! binding it the way the workspace does: once for every choice of every
-//! `Tabs` it declares, since a field under a second tab is never reached
-//! while the first one shows.
+//! What a view asks of its fixture and does not get, a field it lacks or an
+//! icon it names that there is none of, found by binding it the way the
+//! workspace does: once for every choice of every `Tabs` it declares, since
+//! a field under a second tab is never reached while the first one shows.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,26 +14,35 @@ use super::{Absence, DeclaredExtension, TraceNode};
 /// the others at their first, rather than every combination.
 pub const TAB_COMBINATIONS_MAX: usize = 64;
 
-/// A field one of a surface's nodes reaches for and its fixture lacks.
+/// What a fixture leaves one of a surface's nodes without.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Gap {
+    /// The field the node reaches for.
+    Field(String),
+    /// An icon: the fixture gives a name none has.
+    Icon(String),
+}
+
+/// A [`Gap`], and the node and the fixture it is between.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MissingField {
+pub struct FixtureGap {
     pub surface: String,
     /// The view file, as the manifest names it.
     pub view: String,
     /// The fixture the source is fed by.
     pub fixture: String,
     pub span: Span,
-    pub field: String,
+    pub gap: Gap,
 }
 
-/// Every field the surfaces of `compiled` reach for that their fixtures
-/// lack, once per view, place and field. `fixtures` holds each source's
+/// Every [`Gap`] between the surfaces of `compiled` and their fixtures,
+/// once per view and place. `fixtures` holds each source's
 /// fixture that read; a surface whose source has none is left alone.
-pub fn missing_fields(
+pub fn fixture_gaps(
     compiled: &CompiledExtension,
     fixtures: &BTreeMap<String, Value>,
     locale: &str,
-) -> Vec<MissingField> {
+) -> Vec<FixtureGap> {
     let mut found = Vec::new();
     let mut said = BTreeSet::new();
     for surface in &compiled.manifest.surfaces {
@@ -64,17 +73,17 @@ pub fn missing_fields(
             for body in trace.templates.values() {
                 collect(body, &mut missing);
             }
-            for (span, field) in missing {
+            for (span, gap) in missing {
                 // Two surfaces drawing one view over one source, or two
                 // choices of a tab drawing one node, find the same field
                 // missing at the same place: said once.
-                if said.insert((surface.view.clone(), span.offset, field.clone())) {
-                    found.push(MissingField {
+                if said.insert((surface.view.clone(), span.offset, gap.clone())) {
+                    found.push(FixtureGap {
                         surface: surface.id.clone(),
                         view: surface.view.clone(),
                         fixture: fixture.clone(),
                         span,
-                        field,
+                        gap,
                     });
                 }
             }
@@ -84,22 +93,26 @@ pub fn missing_fields(
     found
 }
 
-/// Every field a node was not drawn for because the data lacks it. A `when`
+/// Every field a node was not drawn for because the data lacks it, and
+/// every name it gave that no icon has. A `when`
 /// that some item answered is the presence test doing its job on the
 /// others, so it is said only when no item ever held the field: then it is
 /// likely misspelled.
-fn collect(nodes: &[TraceNode], into: &mut Vec<(Span, String)>) {
+fn collect(nodes: &[TraceNode], into: &mut Vec<(Span, Gap)>) {
     for node in nodes {
         for absence in &node.absent {
-            let field = match absence {
-                Absence::Missing { field } | Absence::EachMissing { field } => field,
+            let gap = match absence {
+                Absence::Missing { field } | Absence::EachMissing { field } => {
+                    Gap::Field(field.clone())
+                }
+                Absence::UnknownIcon { name } => Gap::Icon(name.clone()),
                 Absence::When {
                     field,
                     missing: true,
-                } if node.drawn == 0 => field,
+                } if node.drawn == 0 => Gap::Field(field.clone()),
                 _ => continue,
             };
-            into.push((node.span, field.clone()));
+            into.push((node.span, gap));
         }
         collect(&node.children, into);
     }

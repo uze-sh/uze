@@ -1,6 +1,7 @@
-//! What `docs/extensions/` commits is what the contract generates: the
-//! schema and the reference cannot drift from the types and the catalog the
-//! workspace checks extensions against (`extension-platform-closure` 2.1).
+//! What `docs/extensions/` and the author Skill commit is what the contract
+//! generates: the schema and the reference cannot drift from the types and
+//! the catalog the workspace checks extensions against
+//! (`extension-platform-closure` 2.1).
 
 use uze_contract::docs;
 
@@ -23,4 +24,9 @@ fn the_extension_schema_is_generated_from_the_contract() {
 #[test]
 fn the_extension_reference_is_generated_from_the_catalog() {
     assert_current(docs::REFERENCE_PATH, &docs::reference());
+}
+
+#[test]
+fn the_author_skill_carries_the_reference() {
+    assert_current(docs::SKILL_REFERENCE_PATH, &docs::reference());
 }

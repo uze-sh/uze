@@ -1941,6 +1941,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -1976,7 +1980,7 @@
             "gap": {
               "type": "integer",
               "minimum": 0,
-              "description": "Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both."
+              "description": "Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both."
             },
             "width": {
               "oneOf": [
@@ -2088,6 +2092,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -2217,7 +2225,7 @@
             "gap": {
               "type": "integer",
               "minimum": 0,
-              "description": "Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both."
+              "description": "Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both."
             },
             "grow": {
               "type": "boolean",
@@ -2227,6 +2235,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -2356,7 +2368,7 @@
             "gap": {
               "type": "integer",
               "minimum": 0,
-              "description": "Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both."
+              "description": "Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both."
             },
             "align": {
               "enum": [
@@ -2374,6 +2386,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -2556,6 +2572,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -2621,6 +2641,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -2650,6 +2674,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -2710,6 +2738,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -2748,6 +2780,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -2809,6 +2845,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -2877,6 +2917,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -2888,7 +2932,7 @@
       "additionalProperties": false
     },
     "ListNode": {
-      "description": "Rows repeated over `each`; with an `id`, the host holds which one is selected; `filter=\"ui.<id>\"` keeps the rows whose fields hold what a `Field` has typed; `action` runs on a click on a row, or Enter on the selected one, handed that row's item.",
+      "description": "Rows repeated over `each`; with an `id`, the host holds which one is selected; `filter=\"ui.<id>\"` keeps the rows whose fields hold what a `Field` has typed; `action` runs on a click on a row, or Enter on the selected one, handed that row's item; `gap` parts the rows, and belongs to none of them.",
       "type": "object",
       "dependentSchemas": {
         "item": {
@@ -2931,6 +2975,11 @@
               "type": "string",
               "description": "The action a press records, by name."
             },
+            "gap": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both."
+            },
             "grow": {
               "type": "boolean",
               "description": "Take a share of what is left of the row."
@@ -2939,6 +2988,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3059,8 +3112,22 @@
       "additionalProperties": false
     },
     "TableNode": {
-      "description": "Named columns, one argument per heading; each child `Row` is a line whose children are its cells.",
+      "description": "Named columns, one argument per heading; each child `Row` is a line whose children are its cells. With an `action` or an `id` its lines are chosen and pressed as a `List`'s rows are; without either it answers nothing.",
       "type": "object",
+      "dependentSchemas": {
+        "item": {
+          "required": [
+            "props"
+          ],
+          "properties": {
+            "props": {
+              "required": [
+                "action"
+              ]
+            }
+          }
+        }
+      },
       "properties": {
         "type": {
           "const": "Table"
@@ -3131,6 +3198,10 @@
         "props": {
           "type": "object",
           "properties": {
+            "id": {
+              "type": "string",
+              "description": "The name the host keeps this node's state under, as `ui.<id>`."
+            },
             "empty": {
               "type": [
                 "string",
@@ -3138,6 +3209,10 @@
                 "boolean"
               ],
               "description": "What to draw when there are no rows."
+            },
+            "action": {
+              "type": "string",
+              "description": "The action a press records, by name."
             },
             "grow": {
               "type": "boolean",
@@ -3147,9 +3222,16 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
+        },
+        "item": {
+          "description": "What the named action receives when it runs."
         },
         "children": {
           "type": "array",
@@ -3189,6 +3271,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3245,6 +3331,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3296,6 +3386,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3364,6 +3458,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3404,6 +3502,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3470,6 +3572,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3501,6 +3607,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3565,6 +3675,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3593,6 +3707,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3674,6 +3792,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3717,6 +3839,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3768,6 +3894,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3845,6 +3975,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3910,6 +4044,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -3989,6 +4127,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -4062,6 +4204,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -4104,6 +4250,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -4128,7 +4278,7 @@
             "gap": {
               "type": "integer",
               "minimum": 0,
-              "description": "Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both."
+              "description": "Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both."
             },
             "grow": {
               "type": "boolean",
@@ -4138,6 +4288,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -4278,6 +4432,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -4333,6 +4491,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -4385,6 +4547,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -4432,6 +4598,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -4488,6 +4658,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -4543,6 +4717,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false
@@ -4600,6 +4778,10 @@
               "type": "integer",
               "minimum": 0,
               "description": "Never draw narrower than this many columns."
+            },
+            "sticky": {
+              "type": "boolean",
+              "description": "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
             }
           },
           "additionalProperties": false

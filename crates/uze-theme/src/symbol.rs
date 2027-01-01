@@ -346,6 +346,10 @@ vocabulary! {
         IconCpu = "icon.cpu",
         /// A meter, usage.
         IconGauge = "icon.gauge",
+        /// What leads UZE's own count of review comments. Its own rather
+        /// than [`IconComment`](Self::IconComment): the count names what it
+        /// counts, so only a set with a real icon leads it with one.
+        ReviewComments = "review.comments",
         /// One of a count's done marks: three of five drawn as five pips.
         PipFilled = "pip.filled",
         /// One of a count's marks still to do.

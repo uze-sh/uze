@@ -1,0 +1,67 @@
+# uze snapshot · protocol 1 · drawer 100x30 · dark
+ ┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
+ │ Runs                                                                                            │
+ │   runs  notes                                                                                   │
+ │  ◆ 40 runs, newest first                                                                        │
+ │   Note 1                                                                                        ┃
+ │   Retries back off with jitter                                                                  ┃
+ │                                                                                                 ┃
+ │   Note 2                                                                                        ┃
+ │   The cache is keyed by the lock file                                                           ┃
+ │                                                                                                 ┃
+ │   Note 3                                                                                        ┃
+ │   Nightly runs every journey                                                                    ┃
+ │                                                                                                 ┃
+ │   Note 4                                                                                        ┃
+ │   Retries back off with jitter                                                                  ┃
+ │                                                                                                 ┃
+ │   Note 5                                                                                        ┃
+ │   The cache is keyed by the lock file                                                           ┃
+ │                                                                                                 ┃
+ │   Note 6                                                                                        ┃
+ │   Nightly runs every journey                                                                    ┃
+ │                                                                                                 │
+ │   Note 7                                                                                        │
+ │   Retries back off with jitter                                                                  │
+ │                                                                                                 │
+ │   Note 8                                                                                        │
+ │   The cache is keyed by the lock file                                                           │
+ │                                                                                                 │
+ │                                                                                                 │
+ └─────────────────────────────────────────────────────────────────────────────────────────────────┘
+---
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ a bbbb                                                                                            a
+ a   bbbb  ccccc                                                                                   a
+ a  b bb bbbbb bbbbbb bbbbb                                                                        a
+ a   cccc c                                                                                        d
+ a   bbbbbbb bbbb bbb bbbb bbbbbb                                                                  d
+ a                                                                                                 d
+ a   cccc c                                                                                        d
+ a   bbb bbbbb bb bbbbb bb bbb bbbb bbbb                                                           d
+ a                                                                                                 d
+ a   cccc c                                                                                        d
+ a   bbbbbbb bbbb bbbbb bbbbbbb                                                                    d
+ a                                                                                                 d
+ a   cccc c                                                                                        d
+ a   bbbbbbb bbbb bbb bbbb bbbbbb                                                                  d
+ a                                                                                                 d
+ a   cccc c                                                                                        d
+ a   bbb bbbbb bb bbbbb bb bbb bbbb bbbb                                                           d
+ a                                                                                                 d
+ a   cccc c                                                                                        d
+ a   bbbbbbb bbbb bbbbb bbbbbbb                                                                    d
+ a                                                                                                 a
+ a   cccc c                                                                                        a
+ a   bbbbbbb bbbb bbb bbbb bbbbbb                                                                  a
+ a                                                                                                 a
+ a   cccc c                                                                                        a
+ a   bbb bbbbb bb bbbbb bb bbb bbbb bbbb                                                           a
+ a                                                                                                 a
+ a                                                                                                 a
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+a border.default
+b text.muted
+c text.bright
+d text.faint

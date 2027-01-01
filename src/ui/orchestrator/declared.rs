@@ -376,6 +376,7 @@ fn absence_text(absence: &Absence) -> String {
         Absence::Missing { field } => format!("`{field}` is missing from the data"),
         Absence::CapReached => format!("the view reached {NODE_CAP} nodes"),
         Absence::UnknownTemplate => "no template of that name".to_owned(),
+        Absence::UnknownIcon { name } => format!("there is no icon `{name}`"),
         Absence::Misplaced => "it only means something inside another node".to_owned(),
     };
     Clean::label(&said).into_string()

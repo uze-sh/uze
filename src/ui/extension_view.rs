@@ -81,6 +81,8 @@ pub(crate) struct Rendered {
     pub(crate) content_bar: Option<(Scrollbar, usize)>,
     /// Whether the chosen row of the list the keys act on is not on screen.
     pub(crate) chosen_hidden: bool,
+    /// What the frame did with the head the content asks to keep.
+    pub(crate) head: tree::Head,
     /// How many columns of the content row the gutter took, so a click
     /// on it can be turned into a position in the text.
     ///
@@ -127,6 +129,12 @@ pub(crate) struct Rendered {
     /// that key is. Apart from the view's own hits because an action is
     /// the host's vocabulary, never the extension's.
     pub(crate) hints: Vec<(Rect, uze_keys::Action)>,
+}
+
+impl Rendered {
+    pub(crate) fn told_rows(&self) -> ContentRows {
+        told_rows(self.content_bar, self.chosen_hidden, self.head)
+    }
 }
 
 /// The keys a surface's footer names: read from the scope the surface is
@@ -177,12 +185,18 @@ pub(crate) fn render(
 
 /// What an extension is told of the rows its content was drawn in, read
 /// from the scrollbar drawn beside it: none when everything fits.
-pub(crate) fn measured_rows(bar: Option<(Scrollbar, usize)>, chosen_hidden: bool) -> ContentRows {
+fn told_rows(
+    bar: Option<(Scrollbar, usize)>,
+    chosen_hidden: bool,
+    head: tree::Head,
+) -> ContentRows {
     bar.map_or_else(ContentRows::default, |(bar, first)| ContentRows {
         first,
         visible: bar.visible,
         total: bar.total,
         chosen_hidden,
+        head: if head.kept { head.rows } else { 0 },
+        from_top: head.outgrew,
     })
 }
 
@@ -195,6 +209,14 @@ pub(crate) struct Docked {
     pub(crate) bar: Option<(Scrollbar, usize)>,
     /// Whether the chosen row of the list the keys act on is not on screen.
     pub(crate) chosen_hidden: bool,
+    /// What the frame did with the head the view asks to keep.
+    pub(crate) head: tree::Head,
+}
+
+impl Docked {
+    pub(crate) fn told_rows(&self) -> ContentRows {
+        told_rows(self.bar, self.chosen_hidden, self.head)
+    }
 }
 
 /// A view drawn in a drawer docked beside the pane rather than in the
@@ -214,13 +236,20 @@ pub(crate) fn render_docked(
         Content::Tree {
             heading,
             scroll,
+            head,
             sight,
             root,
         } => {
             let drawn = tree::render_tree_content(
                 frame,
                 area,
-                (heading, *scroll, *sight, root),
+                tree::TreeContent {
+                    heading,
+                    scroll: *scroll,
+                    head: *head,
+                    sight: *sight,
+                    root,
+                },
                 &view.modes,
                 air,
                 tree::TreeFrame::resting(hovered),
@@ -230,6 +259,7 @@ pub(crate) fn render_docked(
                 animates: drawn.animates,
                 bar: drawn.bar,
                 chosen_hidden: drawn.chosen_hidden,
+                head: drawn.head,
             }
         }
         Content::Message { text, hint, role } => {
@@ -325,6 +355,7 @@ fn render_surface(
         Content::Tree {
             heading,
             scroll,
+            head,
             sight,
             root,
         } => {
@@ -332,7 +363,13 @@ fn render_surface(
             let drawn = tree::render_tree_content(
                 frame,
                 content_area,
-                (heading, *scroll, *sight, root),
+                tree::TreeContent {
+                    heading,
+                    scroll: *scroll,
+                    head: *head,
+                    sight: *sight,
+                    root,
+                },
                 column_modes,
                 TEXT_PADDING,
                 tree::TreeFrame::resting(held.sliding),
@@ -340,6 +377,7 @@ fn render_surface(
             );
             rendered.content_bar = drawn.bar;
             rendered.chosen_hidden = drawn.chosen_hidden;
+            rendered.head = drawn.head;
             rendered.content_at_end = drawn.at_end;
             rendered.marquee |= drawn.animates;
         }
@@ -561,6 +599,7 @@ fn render_board(
         Content::Tree {
             heading,
             scroll,
+            head,
             sight,
             root,
         } => {
@@ -568,7 +607,13 @@ fn render_board(
             let drawn = tree::render_tree_content(
                 frame,
                 board,
-                ("", *scroll, *sight, root),
+                tree::TreeContent {
+                    heading: "",
+                    scroll: *scroll,
+                    head: *head,
+                    sight: *sight,
+                    root,
+                },
                 &[],
                 TEXT_PADDING,
                 tree::TreeFrame::resting(sliding),
@@ -576,6 +621,7 @@ fn render_board(
             );
             rendered.content_bar = drawn.bar;
             rendered.chosen_hidden = drawn.chosen_hidden;
+            rendered.head = drawn.head;
             rendered.content_at_end = drawn.at_end;
             rendered.marquee = drawn.animates;
         }

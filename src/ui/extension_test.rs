@@ -25,9 +25,8 @@ use uze_extensions::view::{
 use uze_keys::{Action, Front, Resolution, Scope};
 
 use crate::ui::extension_view::{
-    FooterKeys, NavigatorFrame, SectionState, command_for, measured_rows, render, render_docked,
-    render_section,
-    tree::{AIR_UNDER_DRAWER_TITLE, render_title},
+    FooterKeys, NavigatorFrame, SectionState, command_for, render, render_docked, render_section,
+    tree::{AIR_UNDER_DRAWER_TITLE, Head, render_title},
 };
 use uze_theme::Token;
 
@@ -56,6 +55,9 @@ pub struct TestRun {
     pub failures: Vec<ExtensionDiagnostic>,
     /// Snapshots written by `--update-snapshots`, by path in the extension.
     pub written: Vec<String>,
+    /// What a test drew that its author may not expect and that fails
+    /// nothing: a head its size left no room to keep.
+    pub notes: Vec<String>,
 }
 
 /// Runs every test `checked` decoded. With `update`, a snapshot that is
@@ -69,7 +71,7 @@ pub fn run_tests(app: &UzeApplication, checked: &CheckedExtension, update: bool)
         for test in &tests.tests {
             let now_ms = test.world.now_ms.unwrap_or(0);
             let ran = crate::ui::extension_view::tree::stopped_at(now_ms, || {
-                run_one(app, checked, compiled, file, test, update, &mut run.written)
+                run_one(app, checked, compiled, file, test, update, &mut run)
             });
             match ran {
                 Ok(()) => run.passed += 1,
@@ -87,7 +89,7 @@ fn run_one(
     file: &str,
     test: &TestDecl,
     update: bool,
-    written: &mut Vec<String>,
+    run: &mut TestRun,
 ) -> Result<(), ExtensionDiagnostic> {
     let fail = |offset: usize, why: String| {
         let (line, column) = checked.place(file, offset).unwrap_or((0, 0));
@@ -162,8 +164,19 @@ fn run_one(
     for (source, value) in data {
         stage.engine.set_data(source, Ok(value));
     }
+    let mut noted = false;
     for step in &test.steps {
         stage.draw();
+        if let Some(head) = stage.head_not_kept().filter(|_| !noted) {
+            noted = true;
+            run.notes.push(format!(
+                "test \"{}\": head of {} rows not kept at {width}x{height} (kept while ≤ half of {} rows and ≥ {} left)",
+                test.name,
+                head.rows,
+                head.room,
+                Head::ROWS_UNDER,
+            ));
+        }
         let at = step.span.offset;
         match &step.kind {
             StepKind::ExpectText(text) => {
@@ -305,7 +318,7 @@ fn run_one(
                     }
                     std::fs::write(&target, &taken)
                         .map_err(|error| fail(at, format!("cannot write {path}: {error}")))?;
-                    written.push(path);
+                    run.written.push(path);
                     continue;
                 }
                 return Err(fail(
@@ -397,6 +410,7 @@ struct Stage {
 struct Drawn {
     buffer: Buffer,
     hits: Vec<(Rect, ViewHit)>,
+    head: Head,
 }
 
 impl Stage {
@@ -405,6 +419,12 @@ impl Stage {
             width: self.width,
             height: self.height,
         }
+    }
+
+    /// The head the last drawing had and could not keep in sight.
+    fn head_not_kept(&self) -> Option<Head> {
+        let head = self.drawn.as_ref()?.head;
+        (head.rows > 0 && !head.kept).then_some(head)
     }
 
     /// The surface's title, as the workspace heads it.
@@ -435,6 +455,7 @@ impl Stage {
                 Terminal::new(TestBackend::new(self.width, self.height)).expect("a test backend");
             let mut hits = Vec::new();
             let mut rows = ContentRows::default();
+            let mut head = Head::default();
             let said = self.title();
             terminal
                 .draw(|frame| {
@@ -477,7 +498,8 @@ impl Stage {
                                     None,
                                     &mut hits,
                                 );
-                                rows = measured_rows(docked.bar, docked.chosen_hidden);
+                                rows = docked.told_rows();
+                                head = docked.head;
                             }
                         }
                         // A row of the header, an item of the bar or a band
@@ -513,7 +535,8 @@ impl Stage {
                                     None,
                                     &mut hits,
                                 );
-                                rows = measured_rows(rendered.content_bar, rendered.chosen_hidden);
+                                rows = rendered.told_rows();
+                                head = rendered.head;
                             }
                         }
                     }
@@ -523,6 +546,7 @@ impl Stage {
             Drawn {
                 buffer: terminal.backend().buffer().clone(),
                 hits,
+                head,
             }
         });
         self.drawn = Some(drawn);

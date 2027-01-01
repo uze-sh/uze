@@ -86,6 +86,7 @@ impl Extension for Board {
             content: Content::Tree {
                 heading: "Board".to_owned(),
                 scroll: 0,
+                head: 0,
                 sight: None,
                 root,
             },

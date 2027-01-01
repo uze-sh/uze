@@ -249,7 +249,8 @@ Stack gap=1 {
 
 A colour is always a role (`muted`, `info`, `warning`), never a value, and an
 icon is named, never typed as a glyph: the theme and the glyph set the
-operator chose decide how each one looks.
+operator chose decide how each one looks. The check refuses a name no icon has,
+in a lookup table an `Icon` reads too; one that arrives as data draws nothing.
 
 The script answers with an envelope whose `data` is what the views bind:
 
@@ -301,6 +302,30 @@ test "the drawer lists them, and ctrl+y copies one" {
     snapshot "list"
 }
 ```
+
+### Lists, tables and a head that stays
+
+Three properties shape a longer drawer:
+
+| Property | On | Does |
+| --- | --- | --- |
+| `sticky=#true` | The first nodes of a view, a drawer or an overlay | Keeps them at the top while the rest scrolls |
+| `gap=1` | `List` | Leaves a blank row between items, which no click reaches |
+| `action="copy"` | `List`, `Table` | Runs the action on the row clicked, or chosen with the arrows and pressed with Enter |
+
+```kdl
+Tabs id="state" sticky=#true { Tab "Open" value="open"; Tab "Merged" value="merged"; }
+Table "Request" "State" each="requests" action="open-request" {
+    Row { Text "{title}"; Text "{state}"; }
+}
+```
+
+A head stays while it takes at most half the height and leaves three rows
+under it; in a shorter drawer it scrolls with the rest, and the check notes the
+test sizes where that happens. Arrows move in the list or table a row was last
+chosen from, and never cross to another: click a row there instead. An action's
+`key` runs it on the row selected in the surface's first list, or in its first
+table with an `action` or an `id` when that comes before.
 
 ### Sources and actions
 

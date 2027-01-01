@@ -775,7 +775,8 @@ fn a_list_repeats_its_rows_and_holds_its_selection() {
         list.kind,
         NodeKind::List {
             selected: None,
-            empty: Some("nothing".into())
+            empty: Some("nothing".into()),
+            gap: 0,
         }
     );
     extension.hit(VIEW, act(list.id, NodeAct::Row(1)), SPACE);
@@ -800,6 +801,99 @@ fn a_list_repeats_its_rows_and_holds_its_selection() {
             field: "phases".into()
         }]
     );
+}
+
+#[test]
+fn a_table_with_an_action_hands_it_the_item_of_the_row() {
+    let cells = || n(NodeName::Row).child(n(NodeName::Text).arg("{name}"));
+    let table = |id: Option<&str>, action: Option<&str>| {
+        let mut table = n(NodeName::Table).arg("Name").each("runs").child(cells());
+        for (prop, value) in [("id", id), ("action", action)] {
+            if let Some(value) = value {
+                table = table.prop(prop, value);
+            }
+        }
+        table.item()
+    };
+    let list = n(NodeName::List)
+        .prop("id", "picked")
+        .each("runs")
+        .child(n(NodeName::Text).arg("{name}"))
+        .item();
+    let data = json!({ "runs": [{ "name": "a" }, { "name": "b" }, { "name": "c" }] });
+    let is_table = |kind: &NodeKind| matches!(kind, NodeKind::Table { .. });
+    let chosen = |extension: &DeclaredExtension| match first(&tree(extension), is_table).kind {
+        NodeKind::Table {
+            choosable,
+            selected,
+            ..
+        } => (choosable, selected),
+        other => panic!("{other:?}"),
+    };
+
+    let mut pressed = hosted(vec![table(Some("run"), Some("open"))], data.clone());
+    let drawn = first(&tree(&pressed), is_table);
+    assert_eq!(chosen(&pressed), (true, None));
+    pressed.hit(VIEW, act(drawn.id, NodeAct::Row(2)), SPACE);
+    assert_eq!(chosen(&pressed), (true, Some(2)));
+    pressed.command(VIEW, Command::SelectPrevious, SPACE);
+    pressed.command(VIEW, Command::Activate, SPACE);
+    let recorded: Vec<(&str, &serde_json::Value)> = pressed
+        .recorded()
+        .iter()
+        .map(|recorded| (recorded.action.as_str(), &recorded.item))
+        .collect();
+    assert_eq!(
+        recorded,
+        [
+            ("open", &json!({ "name": "c" })),
+            ("open", &json!({ "name": "b" }))
+        ]
+    );
+    assert_eq!(pressed.ui(VIEW).expect("ui state")["run"], "1");
+
+    // With an `id` alone its rows are chosen and nothing runs.
+    let mut only_named = hosted(vec![table(Some("run"), None)], data.clone());
+    only_named.command(VIEW, Command::SelectNext, SPACE);
+    only_named.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(chosen(&only_named), (true, Some(0)));
+    assert!(only_named.recorded().is_empty());
+
+    // One that names neither takes no key from the list under it.
+    let mut inert = hosted(vec![table(None, None), list], data);
+    inert.command(VIEW, Command::SelectNext, SPACE);
+    assert_eq!(chosen(&inert), (false, None));
+    assert_eq!(inert.ui(VIEW).expect("ui state")["picked"], "0");
+}
+
+#[test]
+fn a_head_is_asked_for_only_where_the_view_scrolls() {
+    let items = vec![
+        n(NodeName::Text)
+            .arg("head")
+            .literal("sticky", json!(true))
+            .item(),
+        n(NodeName::Text).arg("body").item(),
+    ];
+    for (slot, scrolls) in [
+        (Slot::View, true),
+        (Slot::Drawer, true),
+        (Slot::Overlay, true),
+        (Slot::Band, false),
+        (Slot::Bar, false),
+        (Slot::Status, false),
+    ] {
+        let mut compiled = extension(compiled_view(items.clone(), Vec::new(), Vec::new()));
+        compiled.manifest.surfaces[0].slot = slot;
+        let mut engine = DeclaredExtension::new(compiled, "en");
+        engine.set_data(SOURCE, Ok(json!({})));
+        let sticky: Vec<bool> = tree(&engine)
+            .children
+            .iter()
+            .map(|child| child.sticky)
+            .collect();
+        assert_eq!(sticky, [scrolls, false], "{}", slot.name());
+    }
 }
 
 #[test]
@@ -921,7 +1015,9 @@ fn every_node_kind_reads_its_properties() {
         table.kind,
         NodeKind::Table {
             columns: vec!["Fase".into(), "Estado".into()],
-            empty: Some("none".into())
+            empty: Some("none".into()),
+            choosable: false,
+            selected: None,
         }
     );
     assert_eq!(table.children.len(), 2);
@@ -1260,10 +1356,61 @@ fn a_field_under_a_second_tab_is_found_missing_and_an_answered_when_is_not() {
         SOURCE.to_owned(),
         json!({"phases": 3, "servers": [{"tools": "6 tools"}, {"name": "sentry"}]}),
     )]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
-    let fields: Vec<&str> = missing.iter().map(|field| field.field.as_str()).collect();
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
+    let fields = fields_of(&missing);
     assert_eq!(fields, ["log"], "{missing:#?}");
     assert_eq!(missing[0].fixture, "fixtures/board.json");
+}
+
+fn fields_of(gaps: &[super::FixtureGap]) -> Vec<&str> {
+    gaps.iter()
+        .map(|found| match &found.gap {
+            super::Gap::Field(field) => field.as_str(),
+            icon => panic!("{icon:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_name_no_icon_has_draws_nothing_and_says_so() {
+    let items = vec![
+        n(NodeName::Icon).arg("{state}").item(),
+        n(NodeName::Icon).arg("{quiet}").item(),
+        n(NodeName::Icon).arg("{known}").item(),
+        n(NodeName::Text).arg("{title}").item(),
+    ];
+    let data = json!({"state": "git-merge", "quiet": "", "known": "merge", "title": "On"});
+    let view = compiled_view(items, Vec::new(), Vec::new());
+    let engine = hosted_view(view.clone(), data.clone(), "en");
+    let drawn: Vec<view::NodeKind> = tree(&engine)
+        .children
+        .into_iter()
+        .map(|child| child.kind)
+        .collect();
+    let glyph = |at: usize| match &drawn[at] {
+        view::NodeKind::Icon { glyph, .. } => glyph.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(glyph(0), view::IconGlyph::Unknown);
+    assert_eq!(glyph(1), view::IconGlyph::Unknown);
+    assert_eq!(glyph(2), view::IconGlyph::Host("merge".to_owned()));
+    assert!(matches!(drawn[3], view::NodeKind::Text { .. }));
+
+    let trace = engine.trace(VIEW).expect("a trace");
+    let absent: Vec<&[Absence]> = trace
+        .items
+        .iter()
+        .map(|node| node.absent.as_slice())
+        .collect();
+    let unknown = [Absence::UnknownIcon {
+        name: "git-merge".to_owned(),
+    }];
+    assert_eq!(absent, [&unknown[..], &[], &[], &[]]);
+
+    let fixtures = BTreeMap::from([(SOURCE.to_owned(), data)]);
+    let gaps = super::fixture_gaps(&extension(view), &fixtures, "en");
+    let gaps: Vec<super::Gap> = gaps.into_iter().map(|found| found.gap).collect();
+    assert_eq!(gaps, [super::Gap::Icon("git-merge".to_owned())]);
 }
 
 #[test]
@@ -1279,9 +1426,11 @@ fn too_many_tab_combinations_bind_each_tab_alone() {
     items.push(n(NodeName::Text).arg("{deep}").show("three", "e").item());
     let view = compiled_view(items, Vec::new(), Vec::new());
     let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({}))]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
     assert!(
-        missing.iter().any(|field| field.field == "deep"),
+        missing
+            .iter()
+            .any(|field| field.gap == super::Gap::Field("deep".to_owned())),
         "{missing:#?}"
     );
 }
@@ -1504,8 +1653,8 @@ fn tabs_without_values_are_bound_by_their_labels_and_open_on_the_first() {
         Vec::new(),
     );
     let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({}))]);
-    let missing = super::missing_fields(&extension(view.clone()), &fixtures, "en");
-    let fields: Vec<&str> = missing.iter().map(|field| field.field.as_str()).collect();
+    let missing = super::fixture_gaps(&extension(view.clone()), &fixtures, "en");
+    let fields = fields_of(&missing);
     assert_eq!(fields, ["titel", "other"], "{missing:#?}");
 
     let extension = hosted_view(view, json!({"titel": "first", "other": "second"}), "en");
@@ -1578,9 +1727,11 @@ fn a_template_brought_tab_leaves_the_others_checked() {
         Vec::new(),
     );
     let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({}))]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
     assert!(
-        missing.iter().any(|field| field.field == "nosuchfield"),
+        missing
+            .iter()
+            .any(|field| field.gap == super::Gap::Field("nosuchfield".to_owned())),
         "{missing:#?}"
     );
 }
@@ -1906,8 +2057,8 @@ fn a_when_no_item_answers_is_found_missing() {
         SOURCE.to_owned(),
         json!({"servers": [{"name": "sentry"}, {"name": "github"}]}),
     )]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
-    let fields: Vec<&str> = missing.iter().map(|field| field.field.as_str()).collect();
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
+    let fields = fields_of(&missing);
     assert_eq!(fields, ["tools"], "{missing:#?}");
 }
 
@@ -1943,9 +2094,11 @@ fn up_to_the_cap_every_combination_of_tab_choices_is_bound() {
     for choices in [2, 8] {
         assert!(choices * choices <= TAB_COMBINATIONS_MAX);
         let view = two_tabs_and_a_field_under_both(choices);
-        let missing = super::missing_fields(&extension(view), &fixtures, "en");
+        let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
         assert!(
-            missing.iter().any(|field| field.field == "deep"),
+            missing
+                .iter()
+                .any(|field| field.gap == super::Gap::Field("deep".to_owned())),
             "{choices} choices: {missing:#?}"
         );
     }

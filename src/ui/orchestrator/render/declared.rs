@@ -139,7 +139,7 @@ pub(super) fn render_declared_drawer(
         )
     });
     model.dock_bar.set(docked.bar);
-    model.tell_rows(slot.id, measured_rows(docked.bar, docked.chosen_hidden));
+    model.tell_rows(slot.id, docked.told_rows());
     let animates = docked.animates;
     let errors = model.remembered.declared.errors_of(&slot.owner);
     if !errors.is_empty() {
@@ -317,10 +317,7 @@ pub(super) fn render_overlay(
         )
     });
     model.overlay_area.set(drawn.content_area);
-    model.tell_rows(
-        slot.id,
-        measured_rows(drawn.content_bar, drawn.chosen_hidden),
-    );
+    model.tell_rows(slot.id, drawn.told_rows());
     let tag = slot.id;
     let mut targets: Vec<(Rect, WorkspaceHit)> = vec![(close_rect, WorkspaceHit::CloseOverlay)];
     targets.extend(view_hits.into_iter().map(|(rect, hit)| {

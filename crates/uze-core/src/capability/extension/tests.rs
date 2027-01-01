@@ -406,6 +406,35 @@ fn identity_is_never_interpolated() {
 }
 
 #[test]
+fn a_sticky_node_is_refused_where_it_could_not_stay() {
+    view("Tabs id=\"t\" sticky=#true show=\"ui.t=a\" { Tab \"a\"; }\nList each=\"rows\" { Text \"{name}\"; }")
+        .expect("a head over what scrolls");
+
+    let after =
+        the_one("List each=\"rows\" { Text \"{name}\"; }\nRow sticky=#true { Text \"x\"; }");
+    assert_eq!((after.line, after.column), (2, 1), "{after}");
+    assert!(after.message.contains("before everything that scrolls"));
+
+    let deep = the_one("List each=\"rows\" {\n    Row sticky=#true { Text \"{name}\"; }\n}");
+    assert_eq!((deep.line, deep.column), (2, 5), "{deep}");
+    assert!(deep.message.contains("only what opens the view"));
+
+    let repeated = the_one("Badge \"{name}\" each=\"rows\" sticky=#true\nText \"x\"");
+    assert!(
+        repeated
+            .suggestion
+            .unwrap()
+            .contains("one `Row sticky=#true`")
+    );
+
+    let data = the_one("Text \"a\" sticky=\"{pinned}\"\nText \"b\"");
+    assert!(data.message.contains("never depends on data"), "{data}");
+
+    let broken = the_one("Text \"a\" sticky=#true\nText \"b\" colour=\"red\"");
+    assert!(broken.message.contains("`colour`"), "{broken}");
+}
+
+#[test]
 fn words_counts_and_flags_are_checked() {
     assert!(
         the_one(r#"Row align="middle" { }"#)
@@ -478,11 +507,9 @@ Text "a" show="ui.tab=phases""#,
             .message
             .contains("does not compare")
     );
-    assert!(
-        the_one(r#"Text "a" show="ui.tab=phases""#)
-            .message
-            .contains("never set")
-    );
+    let undeclared = the_one(r#"Text "a" show="ui.tab=phases""#);
+    assert!(undeclared.message.contains("never set"));
+    assert!(undeclared.suggestion.unwrap().contains("`Table`"));
     let missing = the_one(
         r#"Tabs id="tab" { Tab "a" value="phases"; }
 Text "a" show="ui.tab=log""#,
@@ -1281,6 +1308,106 @@ fn an_icon_names_the_hosts_or_one_the_manifest_declares() {
     let declared = manifest(r#"icon "kennel" nerd="\u{f0a43}" unicode="⌂" ascii="K""#);
     let dir = plugin("icon-declared", &[("board", &gsd_files(&declared, board))]);
     compile_in(dir.path(), "board").expect("a declared icon and one the data names both compile");
+}
+
+/// A board whose view is `view`, in a manifest declaring the icon `kennel`.
+fn icon_files(view: &str) -> [(&'static str, String); 3] {
+    gsd_files(
+        "protocol 1\nid \"board\"\nname \"Board\"\ndescription \"A board.\"\nicon \"kennel\" nerd=\"\\u{f0a43}\" unicode=\"⌂\" ascii=\"K\"\nsurface \"board\" slot=\"view\" view=\"board.uze\" source=\"board\"\nsource \"board\" { fixture \"fixtures/board.json\"; }\n",
+        view,
+    )
+}
+
+/// What the check says of each icon `view` names, by the line of the view
+/// it says it at.
+fn icons_told(view: &str) -> Vec<(usize, String, String)> {
+    let dir = plugin("icons-told", &[("board", &icon_files(view))]);
+    compile_in(dir.path(), "board")
+        .err()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|said| {
+            let line = said.line - 1;
+            (line, said.message, said.suggestion.unwrap_or_default())
+        })
+        .collect()
+}
+
+#[test]
+fn an_unknown_icon_is_refused_with_what_it_is_close_to() {
+    let long = "z".repeat(200);
+    for (name, suggested) in [
+        ("calender", "did you mean `calendar`?"),
+        ("git-merge", "did you mean `merge` or `git-branch`?"),
+        ("kennell", "did you mean `kennel`?"),
+        ("zebra", "references/reference.md"),
+        (&long, "references/reference.md"),
+    ] {
+        let told = icons_told(&format!("Icon \"{name}\""));
+        let [(1, message, suggestion)] = told.as_slice() else {
+            panic!("{told:#?}");
+        };
+        assert_eq!(*message, format!("there is no icon `{name}`"));
+        assert!(suggestion.contains(suggested), "{name}: {suggestion}");
+    }
+}
+
+#[test]
+fn a_table_an_icon_reads_names_icons() {
+    let lines = |view: &str| -> Vec<(usize, String)> {
+        icons_told(view)
+            .into_iter()
+            .map(|(line, message, _)| (line, message.replace("there is no icon ", "")))
+            .collect()
+    };
+    let at = |line: usize, name: &str| (line, format!("`{name}`"));
+
+    let by_field = r#"Row { Icon "{mark:state}"; Text "{word:state}"; }
+lookup "mark" {
+    merged "git-merge"
+    open ""
+    done "check"
+    home "kennel"
+}
+lookup "mark" locale="pt" default="zebra" {
+    merged "merge"
+}
+lookup "word" { merged "git-merge"; }"#;
+    assert_eq!(lines(by_field), [at(3, "git-merge"), at(8, "zebra")]);
+
+    let by_key = r#"Icon "{mark::open}"
+lookup "mark" default="zebra" {
+    open "opened"
+    merged "git-merge"
+}
+lookup "mark" locale="pt" default="zebra" {
+    merged "git-merge"
+}"#;
+    assert_eq!(lines(by_key), [at(3, "opened"), at(6, "zebra")]);
+
+    let in_template = r#"use "row"
+template "row" { Icon "{mark:state}"; }
+lookup "mark" { merged "git-merge"; }"#;
+    assert_eq!(lines(in_template), [at(3, "git-merge")]);
+
+    let installed: Vec<(String, Vec<u8>)> = icon_files(by_field)
+        .into_iter()
+        .map(|(file, text)| (file.to_owned(), text.into_bytes()))
+        .collect();
+    let loaded = Loaded::from_files(installed.into_iter().collect());
+    compile_loaded(identity("board"), &loaded).expect("one installed still loads");
+}
+
+#[test]
+fn a_default_given_twice_is_said_once() {
+    let told = icons_told(
+        r#"Icon "{mark:state}"
+lookup "mark" default="check" default="merge" { open "check"; }"#,
+    );
+    let [(2, message, _)] = told.as_slice() else {
+        panic!("{told:#?}");
+    };
+    assert!(message.contains("given more than once"), "{message}");
 }
 
 fn png_head(width: u32, height: u32) -> Vec<u8> {

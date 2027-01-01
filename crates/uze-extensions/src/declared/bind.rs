@@ -56,8 +56,9 @@ pub(super) enum Act {
     /// A click in a region of a `Cells` records its `action` with its
     /// `item`, by the region's index.
     Cells { regions: Vec<(String, Value)> },
-    /// Choosing a row sets `key` to its index.
-    List {
+    /// Rows to choose, a list's or a table's: choosing one sets `key` to
+    /// its index.
+    Rows {
         key: String,
         rows: usize,
         selected: Option<usize>,
@@ -103,7 +104,7 @@ impl Act {
 /// read either back as `ui.`.
 pub(super) const FOCUS: &str = "#focus";
 pub(super) const EDITING: &str = "#editing";
-/// The list a row was last chosen from, kept as the two above are.
+/// The list or table a row was last chosen from, kept as the two above are.
 pub(super) const LAST_LIST: &str = "#list";
 
 /// One build of a surface.
@@ -124,11 +125,12 @@ pub(super) struct Built {
 }
 
 impl Built {
-    /// The list the keys act on, by node id: the one a row was last chosen
-    /// from, kept under `last`, while it has rows, else the first that has.
+    /// The list or table the keys act on, by node id: the one a row was
+    /// last chosen from, kept under `last`, while it has rows, else the
+    /// first that has.
     pub fn list_of_the_keys(&self, last: Option<&String>) -> Option<(usize, &Act)> {
         let mut lists = self.acts.iter().filter_map(|(node, act)| match act {
-            Act::List { key, rows, .. } if *rows > 0 => Some((*node, act, key)),
+            Act::Rows { key, rows, .. } if *rows > 0 => Some((*node, act, key)),
             _ => None,
         });
         let first = lists.next()?;
@@ -394,7 +396,7 @@ impl<'a> Builder<'a> {
         make: Make<'a, T>,
         out: &mut Vec<T>,
     ) {
-        let Some(each) = node.each.as_ref().filter(|_| !repeats_rows(node.name)) else {
+        let Some(each) = node.each.as_ref().filter(|_| !node.name.repeats_rows()) else {
             self.instance(node, scopes, trace, make, out);
             return;
         };
@@ -524,6 +526,14 @@ impl<'a> Builder<'a> {
                 .any(|(id, value)| self.ui(id) == Some(value.as_str())))
             .then_some(Absence::ShowAny),
         }
+    }
+
+    /// Whether the slot the view is drawn in scrolls, so a head has
+    /// something to stay over.
+    fn scrolls(&self) -> bool {
+        ["view", "drawer", "overlay"]
+            .iter()
+            .any(|slot| self.env.context["slot"] == *slot)
     }
 
     /// A UI value, named with or without its `ui.` prefix.
@@ -734,11 +744,6 @@ fn holds_text(value: &Value, typed: &str, depth: usize) -> bool {
     }
 }
 
-/// Whether `each` on this node repeats its rows rather than the node.
-fn repeats_rows(name: NodeName) -> bool {
-    matches!(name, NodeName::List | NodeName::Table)
-}
-
 fn make_node<'a>(
     builder: &mut Builder<'a>,
     node: &'a Compiled,
@@ -771,17 +776,30 @@ fn make_node<'a>(
         NodeName::List => {
             let items;
             (children, items) = builder.rows(node, scopes, trace);
-            list(builder, node, scopes, id, items)
+            NodeKind::List {
+                selected: rows_to_choose(builder, node, id, items),
+                empty: builder.text_prop(node, scopes, "empty"),
+                gap: builder.count_prop(node, scopes, "gap"),
+            }
         }
         NodeName::Table => {
-            (children, _) = builder.rows(node, scopes, trace);
+            let items;
+            (children, items) = builder.rows(node, scopes, trace);
+            // One that names neither registers nothing: over a list, it
+            // would take that list's keys.
+            let choosable = node.props.contains_key("action") || node.props.contains_key("id");
             NodeKind::Table {
+                selected: choosable
+                    .then(|| rows_to_choose(builder, node, id, items))
+                    .flatten(),
+                choosable,
                 columns: (0..node.args.len())
                     .map(|at| column(builder, node, scopes, at))
                     .collect(),
                 empty: builder.text_prop(node, scopes, "empty"),
             }
         }
+        NodeName::Icon => icon(builder, node, scopes, trace),
         NodeName::Marks => {
             NodeKind::Marks(builder.expand(&node.children, scopes, &mut trace.children, make_mark))
         }
@@ -817,6 +835,7 @@ fn make_node<'a>(
     let mut built = view::Node::new(id, kind);
     built.grow = builder.flag_prop(node, scopes, "grow");
     built.min_width = builder.count_prop(node, scopes, "min-width");
+    built.sticky = builder.scrolls() && builder.flag_prop(node, scopes, "sticky");
     built.children = children;
     Some(built)
 }
@@ -962,7 +981,6 @@ fn leaf<'a>(
         NodeName::Field => field(builder, node, scopes, id),
         NodeName::Image => image(builder, node, scopes),
         NodeName::Sprite => sprite(builder, node, scopes, id),
-        NodeName::Icon => icon(builder, node, scopes),
         // Containers are built by `make_node`, and parts of a container by
         // their container; neither reaches here.
         _ => NodeKind::Stack { gap: 0 },
@@ -1078,8 +1096,13 @@ fn image<'a>(builder: &mut Builder<'a>, node: &'a Compiled, scopes: &Scopes<'a>)
 }
 
 /// An icon by the name its argument gives: the host's, or one the manifest
-/// declares; another name draws nothing.
-fn icon<'a>(builder: &mut Builder<'a>, node: &'a Compiled, scopes: &Scopes<'a>) -> NodeKind {
+/// declares; another name draws nothing and is kept in the trace.
+fn icon<'a>(
+    builder: &mut Builder<'a>,
+    node: &'a Compiled,
+    scopes: &Scopes<'a>,
+    trace: &mut TraceNode,
+) -> NodeKind {
     let named = builder
         .arg(node, scopes, 0)
         .map(|value| scalar_text(&value))
@@ -1093,7 +1116,12 @@ fn icon<'a>(builder: &mut Builder<'a>, node: &'a Compiled, scopes: &Scopes<'a>) 
                 unicode: icon.unicode.clone(),
                 ascii: icon.ascii.clone(),
             },
-            None => view::IconGlyph::Unknown,
+            None => {
+                if !named.is_empty() {
+                    trace.absent(Absence::UnknownIcon { name: named });
+                }
+                view::IconGlyph::Unknown
+            }
         }
     };
     NodeKind::Icon {
@@ -1183,13 +1211,14 @@ fn sprite<'a>(
     }
 }
 
-fn list<'a>(
+/// Registers `node`'s rows, each drawn from its item of `items`, as rows to
+/// choose, and answers which one is.
+fn rows_to_choose<'a>(
     builder: &mut Builder<'a>,
     node: &'a Compiled,
-    scopes: &Scopes<'a>,
     id: usize,
     items: Vec<Value>,
-) -> NodeKind {
+) -> Option<usize> {
     let rows = items.len();
     let key = builder.key(node);
     let selected = builder
@@ -1203,7 +1232,7 @@ fn list<'a>(
         .or_else(|| (rows > 0 && builder.env.context["slot"] == "overlay").then_some(0));
     builder.acts.insert(
         id,
-        Act::List {
+        Act::Rows {
             key,
             rows,
             selected,
@@ -1211,10 +1240,7 @@ fn list<'a>(
             items,
         },
     );
-    NodeKind::List {
-        selected,
-        empty: builder.text_prop(node, scopes, "empty"),
-    }
+    selected
 }
 
 fn column<'a>(builder: &Builder<'a>, node: &'a Compiled, scopes: &Scopes<'a>, at: usize) -> String {
