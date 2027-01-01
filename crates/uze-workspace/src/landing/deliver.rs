@@ -338,15 +338,16 @@ pub fn settle_delivered(
 /// the branch's, and its files are as Git left them when it stopped.
 ///
 /// Git keeps that state as `AUTO_MERGE` from a conflict until the next
-/// commit. A rebase paused with no conflict has none, and is one the agent
-/// stopped to work in.
+/// commit. A rebase stopped by anything else has none, and nothing in its
+/// files where the checkout is clean.
 fn only_replays(primary: &Path, slot: &Path, isolation: &Isolation) -> bool {
     let branch = &isolation.branch;
     let Some(target) = checkout::target_reach(primary, &isolation.target, Some(branch)) else {
         return false;
     };
     let as_git_left_it = crate::git::read(slot, &["diff", "--quiet", "AUTO_MERGE", "--"])
-        .is_ok_and(|output| output.is_success());
+        .is_ok_and(|output| output.is_success())
+        || !is_dirty(slot);
     as_git_left_it
         && crate::git::read(
             slot,

@@ -636,8 +636,16 @@ mod placement_tests {
     /// delivered, whether its agent is still there or it ended unfinished.
     #[test]
     fn a_rebase_paused_on_delivered_work_is_abandoned() {
-        for parked in [false, true] {
-            let label = if parked { "stuck-parked" } else { "stuck-live" };
+        let replay: &[&str] = &["rebase", "main"];
+        for (label, parked, rebase) in [
+            ("stuck-live", false, replay),
+            ("stuck-parked", true, replay),
+            (
+                "stuck-on-no-conflict",
+                false,
+                &["rebase", "--exec", "false", "HEAD~1"],
+            ),
+        ] {
             let repository = repository(label);
             let root = repository.root().to_path_buf();
             let app = application(&format!("{label}-home"));
@@ -648,10 +656,8 @@ mod placement_tests {
             let id = slot(&placed).clone();
             let tip = squash_merged(&repository, &placed.cwd);
             assert!(
-                repository
-                    .try_git_in(&placed.cwd, &["rebase", "main"])
-                    .is_err(),
-                "replaying the branch onto its own squash conflicts"
+                repository.try_git_in(&placed.cwd, rebase).is_err(),
+                "the rebase stops: {label}"
             );
             let (state, occupied) = if parked {
                 (WorkState::Shelved, Vec::new())
@@ -672,15 +678,15 @@ mod placement_tests {
                 .iter()
                 .find(|task| task.id == id.as_str())
                 .unwrap();
-            assert_eq!(task.state, WorkStateView::Integrated, "parked: {parked}");
+            assert_eq!(task.state, WorkStateView::Integrated, "{label}");
             assert!(
                 landing::paused_rebase(&placed.cwd).is_none(),
-                "the replay is abandoned (parked: {parked})"
+                "the replay is abandoned ({label})"
             );
             assert_eq!(
                 repository.git_in(&placed.cwd, &["rev-parse", "HEAD"]),
                 tip,
-                "and the checkout is back where its agent left it (parked: {parked})"
+                "and the checkout is back where its agent left it ({label})"
             );
         }
     }
