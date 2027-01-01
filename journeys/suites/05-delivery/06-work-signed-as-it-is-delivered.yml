@@ -1,0 +1,130 @@
+journey: commits an agent could not sign leave signed by the person, or not at all
+tags: [gate, tui, delivery]
+proves: web/content/docs/workspace/agents.mdx
+about: |
+  A person signs their commits, and their agents often cannot: the key is
+  outside the sandbox an agent works in. So the commits are made unsigned,
+  and it is the delivery that signs them, with the person's key.
+
+  The key is a throwaway one the world makes for itself. It fails first,
+  because that is where the harm would be: work pushed unsigned, or a
+  branch left half signed. Then it is back,
+  and the same gesture delivers the same work, signed.
+
+world:
+  project: demo-app
+  remote: bare
+  manifest: |
+    workspace:
+      worktree: always
+      target: main
+      delivery: push
+      branch: conventional
+      slots: 2
+
+scenes:
+  - scene: an agent commits without the key its person signs with
+    when:
+      - shell: |
+          set -e
+          ssh-keygen -q -t ed25519 -N '' -C ada@journey.test -f {home}/signing
+          printf 'ada@journey.test %s\n' "$(cat {home}/signing.pub)" > {home}/signers
+          git config --global gpg.format ssh
+          git config --global user.signingkey {home}/signing
+          git config --global gpg.ssh.allowedSignersFile {home}/signers
+          git config --global commit.gpgsign true
+        say: the person signs every commit they make
+      - open: ["{uze}", "workspace"]
+        expect: demo-app
+        expect_timeout: 20
+        pause: 1.0
+      - click: "new"
+        in: sidebar
+        expect: 'overrides .*Claude Code'
+      - type: "{project}"
+        say: place an agent
+        expect: Claude Code v
+        expect_timeout: 45
+        pause: 1.5
+      - shell: |
+          set -e
+          slot=$(ls -d {project}/.worktrees/*/ | head -1)
+          printf 'pub fn ping() {}\n' > "$slot/src/ping.rs"
+          git -C "$slot" add -A
+          git -C "$slot" commit -q --no-gpg-sign -m 'feat(api): answer ping with pong'
+          printf 'pub fn pong() {}\n' > "$slot/src/pong.rs"
+          git -C "$slot" add -A
+          git -C "$slot" commit -q --no-gpg-sign -m 'feat(api): answer pong with ping'
+        say: the agent commits twice, neither of them signed
+      - wait: screen
+        until: "→ main ↑2"
+        in: strip
+        timeout: 40
+        settle: 1.0
+    then:
+      - tasks: { any_state: ready }
+        about: unsigned work is deliverable as any other
+      - cmd:
+          run: 'git -C "$(ls -d .worktrees/*/ | head -1)" log --format="signature:%G?" origin/main..'
+          stdout_contains: "signature:N"
+          stdout_excludes: "signature:G"
+        about: and none of it carries a signature
+
+  - scene: the key cannot sign, so nothing leaves and nothing is left halfway
+    when:
+      - shell: |
+          set -e
+          mv {home}/signing {home}/signing.away
+          mv {home}/signing.pub {home}/signing.pub.away
+        say: the person's key is not there to sign with
+      - key: "M-i"
+        say: press the deliver key
+        expect: "signing failed"
+        expect_timeout: 60
+        pause: 1.0
+    then:
+      - cmd:
+          run: "git -C {project} ls-remote --heads origin"
+          stdout_contains: "refs/heads/main"
+          stdout_excludes: "refs/heads/feat/"
+        about: nothing was pushed
+      - cmd:
+          run: >-
+            cd "$(ls -d .worktrees/*/ | head -1)" &&
+            { test ! -e "$(git rev-parse --git-path rebase-merge)" &&
+              test ! -e "$(git rev-parse --git-path rebase-apply)"; } && git status --short --branch
+          stdout_contains: "## feat/"
+        about: no rebase is paused, and the checkout is on its branch
+      - cmd:
+          run: 'git -C "$(ls -d .worktrees/*/ | head -1)" log --format="%s" origin/main..'
+          stdout_contains: "feat(api): answer pong with ping"
+        about: which still holds what the agent committed
+      - tasks: { any_state: ready }
+        about: and the work is still there to deliver
+
+  - scene: with the key back, the same gesture delivers the work signed
+    when:
+      - shell: |
+          set -e
+          mv {home}/signing.away {home}/signing
+          mv {home}/signing.pub.away {home}/signing.pub
+        say: the key is back
+      - key: "M-i"
+        say: press the deliver key again
+        expect: "published"
+        expect_timeout: 60
+        pause: 1.0
+    then:
+      - cmd:
+          run: >-
+            branch=$(git ls-remote --heads origin 'refs/heads/feat/*' | cut -f1) &&
+            git log --format='%s signature:%G? by:%GS' "origin/main..$branch"
+          stdout_contains: "answer ping with pong signature:G by:ada@journey.test"
+          stdout_excludes: "signature:N"
+        about: every commit the remote received verifies as the person's
+      - cmd:
+          run: >-
+            branch=$(git ls-remote --heads origin 'refs/heads/feat/*' | cut -f1) &&
+            git rev-list --count "origin/main..$branch"
+          stdout_contains: "2"
+        about: both of them, and nothing beside them

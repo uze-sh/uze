@@ -74,6 +74,7 @@ pub fn join(
                 child,
                 &[
                     "rebase",
+                    "--no-gpg-sign",
                     "--quiet",
                     "--onto",
                     &head,
