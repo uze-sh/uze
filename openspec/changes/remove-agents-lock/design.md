@@ -76,6 +76,36 @@ a yes there removes this file too.
 An uncommitted change to that file in a slot is still derived content: an older
 build may be writing it beside a newer one.
 
+## Decided while implementing
+
+Each is for review. None changes what the decisions above promise.
+
+- **The package carries its `ref:`.** `ref:` is the pin only if every road that moves a plugin
+  obeys it, and an open workspace updates plugins for the whole machine, with no project in front
+  of it. So a package installed for a project records the `ref:` it was declared at
+  (`Provenance::declared_ref`, additive), and background updates, repair and freshness follow it. A
+  package an earlier release installed carries none and follows the registry until the next
+  `uze update` in the project. One whose project declares a `ref:` is named once for it.
+- **`uze add` takes the project's `ref:`** when `agents.yaml` already declares the marketplace, and
+  never moves a plugin already held from the same repository. It declares only once the Store holds
+  the plugin.
+- **An update is judged by content.** In both scopes, `updated` means the Store's bytes changed. A
+  linked plugin whose checkout did not change is already current.
+- **Held differently is the declaration against the record**, offline. A linked package is not
+  compared: a link is this machine's own choice. It is named and is no drift: nothing is missing,
+  and `install` has nothing to do about it.
+- **Copies are judged against what is installed and nothing else.** With the plugin absent they are
+  not verified. Copies of a plugin somebody took out of `agents.yaml` by hand are left, and `status`
+  names them.
+- **A built-in plugin behind the running binary is not in the plan.** Freshness says so, and
+  `install` and `update` bring it.
+- **An `agents.yaml` that declares no plugin is an environment not configured**, the same as no
+  file: there is nothing to compare.
+- **The recorded casts were edited, not recorded again.** Three of them showed the file for a
+  moment (`landing`, `packages`, `space`). A take needs two vendors' signed-in agents. Each was
+  replayed before and after the edit, and only those words differ. The `.demo` specs expect the new
+  words, so the next take is right.
+
 ## Order
 
 Open changes that specify the lock, and where each goes:
