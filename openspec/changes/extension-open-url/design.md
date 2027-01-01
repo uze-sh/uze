@@ -241,27 +241,19 @@ another caller, so the architecture suite does: no other non-test code of `src/`
 **or of `crates/uze-extensions`** makes one. The author's harness builds real
 terminal events and goes through the same function.
 
-**How it travels.** The event loop makes it once for each event and hands it
-down by value. `hit` and `command` take `Option<Gesture>`, since both are also
-reached with no press behind them: a caret following a drag, a command told
-after a wheel. `press` (a declared key or the action index) takes a `Gesture`.
-A target that opens an address, reached with `None`, does nothing. The calls
-that reach an engine, all of which change:
-
-| Where | What |
-| --- | --- |
-| `orchestrator/declared.rs` | `press`, `tell_surface`, `hit_surface` |
-| `declared/drawer.rs`, `declared/overlay.rs` | `tell_drawer`, `tell_overlay` |
-| `session/mouse.rs` | the timeline, a menu, a section, a status row |
-| `session/surface.rs` | `slot_press`, `surface_mouse`, `release_board` |
-| `session/keys.rs` | what a key means to the surface that has the keys |
-| `extension_test.rs` | the harness's hand |
+**How it travels.** The client makes it once for each event, keeps it on its
+model while that event is routed and drops it after (`Attach::handle`). The
+calls that reach an engine (`hit_surface`, the `tell_*`,
+`press_declared_action`) take it from there, so the first one has it and no
+other. `hit`, `command` and `press` take `Option<Gesture>`, since each is also
+reached with no press behind it: a caret following a drag, a command told after
+a wheel, an action answered by something that is not a key. A target that opens
+an address, reached with `None`, does nothing.
 
 Two presses are finished when the button comes up, because only then is it
-known that they were not a drag: a board's (`release_board`) and one on a
-surface's text (`release_text`). The gesture of the press is kept with what is
-held (`DiagramGrab`, the marking) and dropped once the pointer moves. The
-release makes none.
+known that they were not a drag: a board's and one on a surface's text. What
+they hold places a caret or pans a picture and opens no page, so neither keeps
+a gesture. The release makes none.
 
 Since a gesture is consumed, one press makes at most one opening.
 
@@ -501,6 +493,13 @@ its scope). A row's `open-url` therefore opens what the data put in that row.
 The settling rule covers the moment of the change, the notice names the address
 as it is then, and the ring's rule does not apply.
 
+**What the rule leaves out**: an address that a form's own field is part of
+changes because the person types, so only its site has to have settled; and a
+question that showed the whole address has its own 300 ms. An action pressed by
+its key opens what it names even where no control of it is drawn, but not where
+one is drawn and showed another page. It is the clock and the constant of a
+question that arrives (`RELAYOUT_GUARD`), not one of its own.
+
 Over that, the terminal's own gesture works where it has one that passes a
 captured mouse, commonly with Shift held, along with its preview and its "copy
 link". It is the faster path, and the only one over SSH (D14).
@@ -542,12 +541,23 @@ change's decision, so there **the notice on its edge is the only place** both
 the site and `copy` are said; `CopyAddress` is live in a drawer while it holds
 the keys or a link of it is pointed at.
 
+The chord is `ctrl+y`, in a scope of its own (`Scope::Link`) live only while an
+address is named. An extension may suggest the same chord, as some do for a
+copy of their own, and keeps it the rest of the time: the host takes it only
+while its foot says so. A link only pointed at is copied by the key, since
+going to click `copy` leaves it; one that has the keys, by either.
+
+A section, a band, a status row and the bar have no foot of the host's. What
+they open is named by the toast alone, after the press.
+
 It gives way to a notice already standing that a press raised. The same is said
 of a button or a row whose action is `open-url`, since a label hides it as well.
 
 After the press a toast says `opening in your browser` with the address by the
 same rule, attributed to the extension, and offers `copy`, through the offer a
-toast can already carry.
+toast can already carry. Its detail is `<address> · <plugin>`, the site whole.
+It goes on its own, and the same page opened again refreshes it rather than
+stacking another.
 
 Argued out: drawing the host after every link's text (`!1887 (gitlab.com)`),
 which doubles the width of a list whose links all go to one place; only in the
@@ -664,8 +674,9 @@ round. The first tries an opener as today, the second offers the address.
   accepted them, and starts no opener. A click or Enter on a link, and an
   `open-url` action, are recorded with the finished address, and the inspector
   shows a link's address or the reason it is text.
-- In the journeys' world the opener is replaced by naming one: a world that
-  says `browser: recorded` gets `BROWSER=journey-browser`, one more stand-in
+- In the journeys' world the opener is replaced by naming one: every world
+  gets `BROWSER=journey-browser`, and not only one that asks for it, so that no
+  journey can open a page on the desktop of whoever runs it. It is one more stand-in
   written by `uze-fake-harness` (`uze-testkit`), as the harnesses' are: a copy of
   that binary, so a real executable on Windows too. It appends its arguments to
   `{world}/opened.jsonl`, one JSON array a start. The journey reads that file.
@@ -682,9 +693,12 @@ wanting `open-url:uze.sh` and nothing else. The page gains a **Links** section
 with a recording for `href` and one for `open-url`, and says this one asks.
 
 `tests/architecture/component_catalog.rs` counts nodes, and no node is added,
-so it would not notice a missing link. It gains a test that every kind of
-action in `Does::NAMES` the showcase can run unattended, and every property of
-kind `Address`, is shown and documented.
+so it would not notice a missing link. It gains a test that every property of
+kind `Address`, and the action that opens one, is shown and documented.
+
+The two recordings need the extension allowed, and UZE takes that from a person
+alone: an agent that runs the recorder is refused. They are made from a
+person's terminal (`python3 .demo/components/record.py link open-url`).
 
 ## Candidate ADRs
 

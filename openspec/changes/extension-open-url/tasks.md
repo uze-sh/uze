@@ -11,8 +11,8 @@ the case that failed. -->
 
 ## 1. The ground
 
-- [ ] 1.1 Groups 2, 3, 5 and 7 may start before `extension-view-keyboard` is on main (7 over cells stamped by its tests; 3.3 names the places the ring is in). Groups 4, 6, 8 and 9 start after
-- [ ] 1.2 Rebase on main containing `extension-view-keyboard` and confirm what the plan takes from it: how a node becomes a stop of the ring (`Control`, `focus_on`), that a stop is known by its item, that the Enter after a stop went does nothing, and that the footer names a focused control by `Action::Activate` and "press". Where one differs, amend the design before group 4
+- [x] 1.1 Groups 2, 3, 5 and 7 may start before `extension-view-keyboard` is on main (7 over cells stamped by its tests; 3.3 names the places the ring is in). Groups 4, 6, 8 and 9 start after
+- [x] 1.2 Rebase on main containing `extension-view-keyboard` and confirm what the plan takes from it: how a node becomes a stop of the ring (`Control`, `focus_on`), that a stop is known by its item, that the Enter after a stop went does nothing, and that the footer names a focused control by `Action::Activate` and "press". Where one differs, amend the design before group 4
 
 ## 2. The contract
 
@@ -34,16 +34,16 @@ the case that failed. -->
 
 ## 4. The engine
 
-- [ ] 4.1 RED `src/ui/gesture.rs::tests::only_a_press_makes_a_gesture`: a table of every kind of terminal event; the left button and a key going down alone answer one. Then the gesture by value, `Option<Gesture>` in `Extension::hit` and `Extension::command` and `Gesture` in `press`, through every call D5 lists; the held press of `release_board` and `release_text` keeps its own. `Outcome` loses `Clone` and `Eq`. A commit with no other behaviour in it
-- [ ] 4.2 RED `tests/architecture/layering.rs::a_gesture_is_made_where_input_is_read`: over the non-test code of `src/` and of `crates/uze-extensions`, `gesture.rs` alone makes one, and `extension_test.rs` goes through it. In the same file (`one_module_writes_the_terminals_link` is already there for the sequence): `open_web_page` is named in `src/` by the worker alone, in the function that takes an `Opening` and in the bundled surfaces'
-- [ ] 4.3 RED compile-fail doctests on `contract::Opening`: none is made without a gesture, nor two from one, and neither it nor an `Outcome` is cloned
-- [ ] 4.4 RED `crates/uze-extensions/src/declared/action_tests.rs::an_open_url_opens_the_address_it_resolved`, by a button, a row, a key and the index, from both shapes of template; `confirm` gives the whole address, what waits is a `WebAddress`, and the accepting gesture opens it. The same target hit with no gesture opens nothing
-- [ ] 4.5 RED `action_tests.rs::an_address_that_is_refused_opens_nothing_and_says_why`, one row for each `AddressRefused`; and a field of 5,000 characters, never cut into an address that opens
-- [ ] 4.6 RED `action_tests.rs::no_answer_opens_an_address`: a source, an action's script, a program, an MCP answer, an agent event, a tick and a resident's render, each holding a granted address under every likely name. GUARD by adding a member to `Envelope`
-- [ ] 4.7 RED `declared/tests.rs::a_text_with_an_address_is_a_link_and_a_refused_one_is_text`, in a list with one bad row, a composed tree, and a resident's (always text)
-- [ ] 4.8 RED `declared/tests.rs::no_link_is_bound_before_its_hosts_are_handed_over`, with a fixture source; and links gone once the set is emptied
-- [ ] 4.9 RED `declared/input_tests.rs::a_link_is_a_stop_of_the_ring_and_enter_presses_it`, with two links in a row and a link beside a button; and `a_link_whose_address_changed_is_another_link`: focus ends, and the Enter that follows opens nothing
-- [ ] 4.10 GUARD `crates/uze-extensions/tests/budget.rs`: 500 links bind within the budget; by judging each twice
+- [x] 4.1 RED `src/ui/gesture.rs::tests::only_a_press_makes_a_gesture`: a table of every kind of terminal event; the left button and a key going down alone answer one. Then the gesture kept on the model while its event is routed and taken by the first call that reaches an engine, `Option<Gesture>` in `Extension::hit`, `command` and `press` (D5). `Outcome` loses `Clone` and `Eq`
+- [x] 4.2 RED `tests/architecture/layering.rs::a_gesture_is_made_where_input_is_read`: over the non-test code of `src/` and of the crates, `gesture.rs` alone makes one, and `extension_test.rs` goes through it. In the same file (`one_module_writes_the_terminals_link` is already there for the sequence): `open_web_page` is named in `src/` by the worker alone, and its function for an extension's page takes an `Opening`
+- [x] 4.3 RED compile-fail doctests on `contract::Opening`: none is made without a gesture, nor two from one, and neither it nor an `Outcome` is cloned
+- [x] 4.4 RED `crates/uze-extensions/src/declared/link_tests.rs::an_open_url_opens_the_address_it_resolved`, by a button, a row, a key and the index, from both shapes of template; `confirm` gives the whole address, what waits is a `WebAddress`, and the accepting gesture opens it. The same target hit with no gesture opens nothing
+- [x] 4.5 RED `link_tests.rs::an_address_that_is_refused_opens_nothing_and_says_why`, one row for each `AddressRefused`; and a field of 5,000 characters, never cut into an address that opens
+- [x] 4.6 RED `link_tests.rs::no_answer_opens_an_address`: a source, an action's script, a program, an MCP answer, an agent event, a tick and a resident's render, each holding a granted address under every likely name. GUARD by adding a member to `Envelope`
+- [x] 4.7 RED `declared/link_tests.rs::a_text_with_an_address_is_a_link_and_a_refused_one_is_text`, in a list with one bad row, a composed tree, and a resident's (always text)
+- [x] 4.8 RED `declared/link_tests.rs::no_link_is_bound_before_its_hosts_are_handed_over`, with a fixture source; and links gone once the set is emptied
+- [x] 4.9 RED `declared/link_tests.rs::a_link_is_a_stop_of_the_ring_and_enter_presses_it`, with two links in a row and a link beside a button; and `a_link_whose_address_changed_is_another_link`: focus ends, and the Enter that follows opens nothing
+- [x] 4.10 GUARD `crates/uze-extensions/tests/budget.rs`: 500 links bind within the budget; by judging each twice
 
 ## 5. The platform and the application
 
@@ -56,13 +56,16 @@ the case that failed. -->
 
 ## 6. The workspace
 
-- [ ] 6.1 RED `src/ui/orchestrator/tests/declared_gestures.rs::a_link_opens_by_click_and_by_key_alike`, in a view, a drawer and an overlay, docked and floating, with an opener recorded: the same address, once; a click on it leaves the row's action unrun
-- [ ] 6.2 RED `declared_gestures.rs::a_held_key_opens_one_page`: with repeats reported, and with a run of presses over three seconds of a clock the test holds; the same press a second after the last opens again, and another address pressed at once opens
-- [ ] 6.3 RED `declared_gestures.rs::what_is_pressed_is_what_was_named`: an answer changing the address between the frame and the press; a link that appeared, and one whose address changed, pressed at 299 ms and at 301. RED `a_pointer_that_passes_opens_nothing`: a movement, a wheel, a drag begun on a link, a right button and a release on one
-- [ ] 6.4 RED `declared_gestures.rs::the_site_is_named_while_a_link_is_pointed_at_or_focused`, in each surface, for a link, a button and a row: the host whole at every width it fits, the end of it kept at one it does not, the path elided in the middle and marked; `xn--…` for a name in another script; gone when the pointer leaves; a standing notice kept
-- [ ] 6.5 RED `declared_gestures.rs::an_opening_says_the_address_and_a_failure_says_why`: the toast of each, a remote session's among them, attributed, with `copy` giving the whole address; the record asked off the drawing thread
-- [ ] 6.6 RED `src/ui/extension_view/tree/tests.rs::a_link_is_drawn_as_the_design_system_says`, a drawn-screen test in both themes: at rest, with a `role`, pointed at and focused; wrapped over three rows with a target on each; cut with `truncate`; in a table's cell; wide and combining graphemes; the same widths as the text without `href`
-- [ ] 6.7 RED `declared_gestures.rs::each_hint_of_a_link_does_what_its_key_does`: the footer's `press` in a view and an overlay and the notice's `copy` in all three surfaces, each by its key and by a click, with a 2,000-byte address copied whole and nothing opened by `copy`. Add `Action::CopyAddress` and its chord, live in a drawer as D11 says
+- [x] 6.1 RED `src/ui/orchestrator/tests/declared_links.rs::a_link_opens_by_click_and_by_key_alike`, in a view, a drawer and an overlay, docked and floating, with an opener recorded: the same address, once; a click on it leaves the row's action unrun
+- [x] 6.2 RED `declared_links.rs::a_held_key_opens_one_page`: with repeats reported, and with a run of presses over three seconds of a clock the test holds; the same press a second after the last opens again, and another address pressed at once opens
+- [x] 6.3 RED `declared_links.rs::what_is_pressed_is_what_was_named`: an answer changing the address between the frame and the press; a link that appeared, and one whose address changed, pressed at 299 ms and at 301. RED `a_pointer_that_passes_opens_nothing`: a movement, a wheel, a drag begun on a link, a right button and a release on one
+- [x] 6.4 RED `declared_links.rs::the_site_is_named_while_a_link_is_pointed_at_or_focused`, in each surface, for a link, a button and a row: the host whole at every width it fits, the end of it kept at one it does not, the path elided in the middle and marked; `xn--…` for a name in another script; gone when the pointer leaves; a standing notice kept
+- [x] 6.5 RED `declared_links.rs::an_opening_says_the_address_and_a_failure_says_why`: the toast of each, a remote session's among them, attributed, with `copy` giving the whole address; the record asked off the drawing thread
+- [x] 6.6 RED `src/ui/extension_view/tree/tests.rs::a_link_is_drawn_as_the_design_system_says`, a drawn-screen test in both themes: at rest, with a `role`, pointed at and focused; wrapped over three rows with a target on each; cut with `truncate`; in a table's cell; wide and combining graphemes; the same widths as the text without `href`
+- [x] 6.7 RED `declared_links.rs::each_hint_of_a_link_does_what_its_key_does`: the footer's `press` in a view and an overlay and the notice's `copy` in all three surfaces, each by its key and by a click, with a 2,000-byte address copied whole and nothing opened by `copy`. Add `Action::CopyAddress` and its chord, live in a drawer as D11 says
+
+- [x] 6.8 RED `declared_links.rs::a_key_is_the_links_only_while_its_site_is_named`: an extension that suggests the chord of `copy` keeps it while no page is named
+- [x] 6.9 GUARD `declared_walks.rs::what_is_typed_goes_where_the_frame_says_in_any_order`, with links in what it walks over: a page is asked for by a press on a drawn link or Enter on the one drawn with the keys, by exactly the address drawn, and by no other step
 
 ## 7. The terminal's own link
 
@@ -75,18 +78,19 @@ the case that failed. -->
 
 ## 8. What an author has
 
-- [ ] 8.1 RED `tests/packages/authoring.rs::a_link_pressed_in_a_test_is_recorded_and_opens_nothing`, with `BROWSER` naming a recorder that stays empty; the address in the recorded gesture and in the inspector, and the reason where it is text
-- [ ] 8.2 RED `tests/architecture/component_catalog.rs::the_showcase_shows_every_address_and_the_action_that_opens_one` (D16)
-- [ ] 8.3 FIXTURE `plugins/showcase/extensions/links`: a drawer with `href` in a list and a button on an `open-url` action, wanting `open-url:uze.sh`; its tests and snapshots at 46x30 and 46x8. `showcase` and `surfaces` still ask for nothing
-- [ ] 8.4 DOCS `docs/extensions/components/README.md`: a **Links** section, its snippets copied from 8.3, with `media/link.gif` and `media/open-url.gif` recorded by `.demo/components/record.py` with a recording browser; and the line that says nothing in the plugin asks to be allowed, corrected
-- [ ] 8.5 DOCS `make extension-docs` for the reference and the schemas; `plugins/uze/skills/author/references/extension.md` and `web/content/docs/workspace/extensions.mdx`: when to use `href` and when `open-url`, the two shapes of template and when to take each, what the note on a lone reference says, that a value is filled as it is, which hosts can be granted, and what the person is shown. Then `make web-check`
-- [ ] 8.6 DOCS the design-system skill: a link of a plugin's, at rest and pointed at, where the site is named, how an address is shortened, and its `copy`
-- [ ] 8.7 DOCS `.agents/rules/extensions.md` and `docs/architecture/invariants.md`: an address leaves only on a press, by the one validator, for an accepted host, and may carry what the extension reads; the record is asked at each opening and fails closed; the sequence is the host's; each tied to its test
-- [ ] 8.8 DOCS `docs/architecture/system-context.mmd`: the person's browser and the relation to it. `make artifacts` and `cargo test -p uze-extensions`
+- [x] 8.1 RED `tests/packages/authoring.rs::a_link_pressed_in_a_test_is_recorded_and_opens_nothing`, with `BROWSER` naming a recorder that stays empty; the address in the recorded gesture and in the inspector, and the reason where it is text
+- [x] 8.2 RED `tests/architecture/component_catalog.rs::the_showcase_shows_every_address_and_the_action_that_opens_one` (D16)
+- [x] 8.3 FIXTURE `plugins/showcase/extensions/links`: a drawer with `href` in a list and a button on an `open-url` action, wanting `open-url:uze.sh`; its tests and snapshots at 46x30 and 46x8. `showcase` and `surfaces` still ask for nothing
+- [x] 8.4 DOCS `docs/extensions/components/README.md`: a **Links** section, its snippets copied from 8.3, its two scenes in `.demo/components/record.py` with a browser that opens nothing; and the line that says nothing in the plugin asks to be allowed, corrected
+- [ ] 8.9 DOCS `media/link.gif` and `media/open-url.gif`, recorded from a person's terminal with `python3 .demo/components/record.py link open-url` (D16), looked at, shown in the **Links** section, and asked for by 8.2's test
+- [x] 8.5 DOCS `make extension-docs` for the reference and the schemas; `plugins/uze/skills/author/references/extension.md` and `web/content/docs/workspace/extensions.mdx`: when to use `href` and when `open-url`, the two shapes of template and when to take each, what the note on a lone reference says, that a value is filled as it is, which hosts can be granted, and what the person is shown. Then `make web-check`
+- [x] 8.6 DOCS the design-system skill: a link of a plugin's, at rest and pointed at, where the site is named, how an address is shortened, and its `copy`
+- [x] 8.7 DOCS `.agents/rules/extensions.md` and `docs/architecture/invariants.md`: an address leaves only on a press, by the one validator, for an accepted host, and may carry what the extension reads; the record is asked at each opening and fails closed; the sequence is the host's; each tied to its test
+- [x] 8.8 DOCS `docs/architecture/system-context.mmd`: the person's browser and the relation to it. `make artifacts` and `cargo test -p uze-extensions`
 
 ## 9. In the real terminal
 
-- [ ] 9.1 The world's `browser: recorded` in `journeys/journey.py`, and `journey-browser` among the stand-ins `uze-fake-harness` writes (`crates/uze-testkit`), an executable on Unix and on Windows, appending its arguments to `{world}/opened.jsonl`; the vocabulary in `journeys/README.md`
+- [x] 9.1 A browser in every world of `journeys/journey.py`: `journey-browser`, among the stand-ins `uze-fake-harness` writes (`crates/uze-testkit`), an executable on Unix and on Windows, appending its arguments to `{world}/opened.jsonl`; said in `journeys/README.md`
 - [ ] 9.2 A journey, `journeys/suites/04-workspace/38-a-link-opens-the-page-it-names.yml` (renumber if taken), tagged `gate`: allow an extension naming its host, open its drawer, press a link by click, the same by key, then its button. It checks `opened.jsonl`: three starts, each with exactly one argument, the address byte for byte. A row whose address is refused adds none. Three runs in the `uze-journeys` container. It must fail with the link's target not registered
 - [ ] 9.3 LOOK in a real terminal, both themes, at 80 and 200 columns: Windows Terminal, and one of kitty, WezTerm or GNOME Terminal for the preview and the terminal's own gesture; one without OSC 8; and inside tmux. Say which gesture each one follows a link with while the mouse is captured
 - [ ] 9.4 One journey already tagged `gate` that runs in the Windows world is run with links on its screen (9.2's extension added to its world): it passes unchanged, so the sequences disturb nothing a ConPTY reads back
