@@ -641,6 +641,10 @@ projects:
         let message = aliased.unwrap_err().to_string();
         assert!(message.contains("alias"), "{message}");
         let nested = format!("projects: {}{}\n", "[".repeat(9000), "]".repeat(9000));
-        assert!(parsed(&nested).is_err());
+        let message = parsed(&nested).unwrap_err().to_string();
+        assert!(
+            message.contains("recursion depth limit exceeded: 65"),
+            "{message}"
+        );
     }
 }
