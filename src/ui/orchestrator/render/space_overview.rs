@@ -864,7 +864,7 @@ fn plugin_lines(project: &ProjectSpace, room: u16) -> Vec<SectionLine> {
         for file in &drift.unread_files {
             line(
                 file,
-                "no longer read; you can delete it".to_owned(),
+                uze_application::application::UNREAD_FILE.to_owned(),
                 Token::TextSecondary,
             );
         }

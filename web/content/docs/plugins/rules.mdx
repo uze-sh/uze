@@ -167,10 +167,13 @@ it was committed from another revision of the plugin. Where the plugin is not
 installed, the copies are reported as unverified until `uze install` brings it.
 
 A copy that differs is never overwritten or removed. `uze install` and
-`uze update` name it and leave it. To resolve an edit, either revert the file, or
-take ownership of the change by moving it out of the plugin's folder into
-`.agents/rules/`, which makes it one of your project's own rules. A missing copy is restored by
-`uze install`.
+`uze update` name it and leave it. To take the plugin's rule, delete the copy and
+run `uze install`, which writes a missing copy again. To keep an edit, move the
+file out of the plugin's folder into `.agents/rules/`, which makes it one of your
+project's own rules.
+
+`uze remove` takes away only copies it can check. Where the plugin is not
+installed it leaves them and names their folder, which you can delete.
 
 ## Check them
 

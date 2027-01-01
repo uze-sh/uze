@@ -649,7 +649,7 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                         &format!(
                             "{}{}",
                             progress::change(progress::Change::Removed, &plugin, None),
-                            render_rule_copies(rules.as_slice())
+                            render_rule_copies(rules.as_slice(), Declaration::Removed)
                         ),
                         "1 plugin removed from this project",
                     );
@@ -1285,7 +1285,7 @@ mod status_output_tests {
             "{text}"
         );
         assert!(
-            text.contains(".agents/rules/acme-conventions@acme/two.md: differs from the installed"),
+            text.contains(".agents/rules/acme-conventions@acme/two.md: differs from the installed acme-conventions@acme; delete it and `uze install` writes it again"),
             "the drifted file is named: {text}"
         );
         assert!(

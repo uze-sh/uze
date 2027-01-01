@@ -3576,7 +3576,7 @@ fn what_does_not_agree_with_the_declaration_is_said_under_the_plugins() {
         "another ref",
         "kept at `v1`, and agents.yaml declares the default branch",
         "generated.before",
-        "no longer read; you can delete it",
+        uze_application::application::UNREAD_FILE,
         "uze install",
     ] {
         assert!(screen.contains(said), "`{said}` is not said:\n{screen}");

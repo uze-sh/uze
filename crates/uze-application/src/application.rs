@@ -103,7 +103,7 @@ use project_environment::ProjectEnvironmentPlan;
 pub use project_environment::{
     DeclaredPluginHealth, DeclaredPlugins, Difference, HeldDifferently, InstallReport,
     InstalledProject, PluginRulesReport, PluginRulesStatus, RemoveProjectPluginReport, RuleCopies,
-    RuleCopyFinding, UpdateOutcome, UpdateReport, UpdateScope,
+    RuleCopyFinding, UNREAD_FILE, UpdateOutcome, UpdateReport, UpdateScope,
 };
 pub use repair::{
     NoTerminalEndpoint, RepairEntry, RepairOutcome, RepairPlan, RepairReport, TerminalEndpoint,

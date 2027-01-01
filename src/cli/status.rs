@@ -782,7 +782,10 @@ pub(crate) fn render_status(status: &ProjectStatus) -> String {
         text.push_str(&format!(
             "{} {}\n",
             progress::label("·"),
-            progress::label(format!("{file} is no longer read; you can delete it"))
+            progress::label(format!(
+                "{file} is {}",
+                uze_application::application::UNREAD_FILE
+            ))
         ));
     }
     if !report.drift.unreproducible_marketplaces.is_empty() {
@@ -1228,8 +1231,9 @@ pub(crate) fn render_status_rules(
         for file in &plugin.files {
             let said = match file.state {
                 "drifted" => format!(
-                    "differs from the installed {}, and `uze install` leaves it",
-                    plugin.plugin
+                    "differs from the installed {}; {}",
+                    plugin.plugin,
+                    super::report::COPY_RESTORED
                 ),
                 "missing" => "missing; `uze install` restores it".to_owned(),
                 _ => format!("not a rule {} ships", plugin.plugin),

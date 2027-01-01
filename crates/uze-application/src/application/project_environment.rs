@@ -1428,6 +1428,11 @@ pub enum Difference {
     },
 }
 
+/// What a report says of a file in [`ProjectEnvironmentPlan::unread_files`]:
+/// the lock an earlier release kept, and what does its job now.
+pub const UNREAD_FILE: &str =
+    "no longer read; you can delete it: a full commit as `ref:` is the pin now";
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ProjectEnvironmentPlan {
     /// Declared in `agents.yaml`, and absent from this machine's Store.

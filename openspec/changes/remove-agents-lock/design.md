@@ -101,6 +101,12 @@ Each is for review. None changes what the decisions above promise.
 - **Copies are judged against what is installed and nothing else.** With the plugin absent they are
   not verified. Copies of a plugin somebody took out of `agents.yaml` by hand are left, and `status`
   names them.
+- **No record says a copy was never touched.** A machine-wide update leaves a project's copies
+  behind, and they read as differing. The report says what repairs one: delete it, and `uze install`
+  writes it again. A record would outlive the copies by one release only, since `retire-agents-yaml`
+  ends them.
+- **`uze remove` in a project needs the plugin installed to take its copies.** Without it they are
+  left, and the report names the folder to delete.
 - **A built-in plugin behind the running binary is not in the plan.** Freshness says so, and
   `install` and `update` bring it.
 - **An `agents.yaml` that declares no plugin is an environment not configured**, the same as no

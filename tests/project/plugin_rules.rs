@@ -281,6 +281,34 @@ fn a_hand_edit_survives_install_and_a_deleted_copy_is_restored() {
     assert_eq!(read(&project, &copy("legacy.md")), LEGACY);
 }
 
+/// A machine-wide update reaches no project, so a copy nobody touched is left
+/// behind the plugin. Nothing says it is not an edit, and deleting it is what
+/// brings the plugin's rule back.
+#[test]
+fn a_copy_a_machine_wide_update_left_behind_is_written_again_once_deleted() {
+    let world = World::new("plugin-rules-machine-update");
+    let app = world.registered_machine("home");
+    let project = world.project("a");
+    world.add(&app, &project);
+    let untouched = read(&project, &copy("ui.md"));
+    let changed = "---\ntrigger: glob\nglobs: **/ui/**\n---\nChanged.\n";
+    world.change_rules(|rules| fs::write(rules.join("ui.md"), changed).unwrap());
+    app.project()
+        .update(&project, None, true, &AlwaysTrust)
+        .unwrap();
+    let install = || match app.project().install(&project, &AlwaysTrust).unwrap() {
+        InstallReport::Installed(done) => done.rules,
+        other => panic!("the copy is something to report: {other:?}"),
+    };
+
+    assert_eq!(install()[0].drifted, [copy("ui.md")]);
+    assert_eq!(read(&project, &copy("ui.md")), untouched);
+
+    fs::remove_file(project.join(copy("ui.md"))).unwrap();
+    assert_eq!(install()[0].written, [copy("ui.md")]);
+    assert_eq!(read(&project, &copy("ui.md")), changed);
+}
+
 #[test]
 fn an_update_is_a_reviewable_diff_of_the_copies() {
     let world = World::new("plugin-rules-update");
