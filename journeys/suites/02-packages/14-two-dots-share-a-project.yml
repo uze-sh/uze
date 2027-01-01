@@ -1,0 +1,51 @@
+journey: a project two dots share is cloned once for each
+tags: [gate, cli, packages]
+proves: web/content/docs/plugins/dots.mdx
+about: |
+  Two teams may share a project. Their plugins and rules may disagree, so
+  one working tree cannot answer to both: the second dots gets a clone of its
+  own, where the person says, and the first keeps the one it has.
+
+world:
+  project: demo-app
+
+scenes:
+  - scene: the clone is the first dots'
+    when:
+      - shell: |
+          set -e
+          git config --global url."{world}/served/".insteadOf "https://git.test/"
+          mkdir -p "{world}/authors/back"
+          cd "{world}/authors/back"
+          git init --quiet --initial-branch=main .
+          echo back > README.md
+          git add . && git commit --quiet -m "first"
+          git clone --quiet --bare . "{world}/served/back.git"
+          git clone --quiet https://git.test/back.git "{world}/mine/back"
+          cd "{world}/mine/back"
+          "{uze}" dots init acme
+          cd "{world}"
+          "{uze}" dots init billing
+    then:
+      - capture: { name: first, tree: ["{world}/mine/back"] }
+
+  - scene: the second asks for a folder, and clones it there
+    when:
+      - open: ["{uze}", "dots", "project", "add", "{world}/mine/back", "--dots", "billing"]
+        in: "{world}"
+        say: declare the clone the first dots holds
+        expect: belongs to acme
+      - key: "y"
+        say: yes, clone it again
+        expect: Folder to clone back in
+      - type: "{world}/other"
+        expect: the app exited with 0
+    then:
+      - git: { dirty: false, in: "{world}/other/back" }
+        about: the second dots has a clone of its own
+      - file: "{uze_home}/dots/billing/dots.yaml"
+        contains: https://git.test/back.git
+        about: and declares the project by the same remote
+      - tree: ["{world}/mine/back"]
+        same_as: first
+        about: while nothing in the first clone changed

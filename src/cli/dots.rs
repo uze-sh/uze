@@ -319,7 +319,9 @@ fn render_carried(files: &[CarriedFile]) -> String {
         "{}{}\n{}\n",
         progress::report_section("Agent configuration in this dots"),
         carried_rows(files),
-        progress::label("nothing of it ran; the first agent you start there asks you about it")
+        progress::label(
+            "nothing of it ran, and in the workspace no agent starts there until you agree"
+        )
     )
 }
 

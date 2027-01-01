@@ -124,7 +124,7 @@ pub fn run(shim_name: &str) -> ! {
     follow(&home, &cwd);
     // Ahead of the bypass: that leaves out what UZE composes, and this is
     // about what the harness loads by itself.
-    if let Err(reason) = agreed_to_what_it_loads(&home, &registry, &cwd) {
+    if let Err(reason) = agreed_to_what_it_loads(&home, &registry, shim_name, &cwd) {
         eprintln!("uze: {reason}");
         std::process::exit(1);
     }
@@ -223,6 +223,7 @@ pub fn run(shim_name: &str) -> ! {
 fn agreed_to_what_it_loads(
     home: &UzeHome,
     registry: &IntegrationRegistry,
+    shim_name: &str,
     cwd: &Path,
 ) -> std::result::Result<(), String> {
     let integrations: Vec<&dyn uze_core::integration::IntegrationPort> = registry.iter().collect();
@@ -236,18 +237,18 @@ fn agreed_to_what_it_loads(
         "\n{}{}\n",
         crate::progress::report_title(
             &format!("The dots {dots}"),
-            Some("brings configuration your agents load, hooks and servers among it"),
+            Some("brings files an agent loads as its own configuration"),
         ),
         crate::cli::carried_rows(&carried.files)
     );
     if uze::asker::asker() == uze_application::Asker::AgentPane || !crate::prompt::interactive() {
         return Err(format!(
-            "not started: only you can agree to these files. Start it in {} from a terminal of \
-             your own",
+            "not started: only you can agree to these files. Run {shim_name} in {} from a shell \
+             of the workspace, and it asks",
             crate::progress::path(cwd)
         ));
     }
-    if crate::prompt::confirm("Start with these files?", false) != Some(true) {
+    if crate::prompt::confirm(&format!("Start {shim_name} with these files?"), false) != Some(true) {
         return Err("not started".to_owned());
     }
     carried.agree(home).map_err(said)

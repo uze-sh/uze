@@ -1,0 +1,92 @@
+journey: a dots is made from a project where it is, shared with Git, and had on another machine
+tags: [gate, cli, packages]
+proves: web/content/docs/plugins/dots.mdx
+about: |
+  A team declares its projects once, in a repository that is none of them.
+  The person who starts it has a clone already, somewhere of their own, and
+  the person who joins has nothing. Neither may find a file in a project that
+  they did not put there, and a clone that moves later is found because its
+  person said where, never because uze went looking.
+
+world:
+  project: demo-app
+
+scenes:
+  - scene: one clone somebody already had becomes the first project of a dots
+    when:
+      - shell: |
+          set -e
+          git config --global url."{world}/served/".insteadOf "https://git.test/"
+          for project in back front; do
+            mkdir -p "{world}/authors/$project"
+            cd "{world}/authors/$project"
+            git init --quiet --initial-branch=main .
+            echo "$project" > README.md
+            git add . && git commit --quiet -m "first"
+            git clone --quiet --bare . "{world}/served/$project.git"
+          done
+          git init --quiet --bare --initial-branch=main "{world}/served/acme.git"
+          git clone --quiet https://git.test/back.git "{world}/mine/back"
+        say: a clone of the team's project, where this person keeps theirs
+      - shell: cd "{world}/mine/back" && "{uze}" dots init acme
+      - shell: cd "{world}/mine/back" && "{uze}" dots project add https://git.test/front.git
+        say: declare a second one from inside the first
+    then:
+      - file: "{uze_home}/dots/acme/dots.yaml"
+        contains: https://git.test/back.git
+        about: the project is declared by its remote
+      - file: "{uze_home}/dots/acme/dots.yaml"
+        excludes: "{world}"
+        about: and nothing in the file is a place on this machine
+      - git: { dirty: false, in: "{world}/mine/back" }
+        about: nothing was written in the clone, which stayed where it was
+      - dir: "{world}/mine/front/.git"
+        exists: true
+        about: the second project was cloned beside the first
+      - json: "{uze_home}/state/clones.json"
+        at: solutions.acme.projects.back
+        count: 1
+        about: where it is cloned is this machine's own record
+
+  - scene: it is shared with Git, and another machine has all of it
+    when:
+      - shell: |
+          set -e
+          cd "{uze_home}/dots/acme"
+          git add . && git commit --quiet -m "what we share"
+          git remote add origin https://git.test/acme.git
+          git push --quiet --set-upstream origin HEAD:main
+        say: commit and push it, as any repository
+      - shell: |
+          cd "{world}" && UZE_HOME="{world}/second" "{uze}" dots add https://git.test/acme.git theirs
+        say: bring it where nothing of it was
+    then:
+      - git: { dirty: false, in: "{world}/theirs/back" }
+        about: the first project is cloned in the folder named
+      - git: { dirty: false, in: "{world}/theirs/front" }
+        about: and the second beside it
+      - git: { dirty: false, in: "{world}/second/dots/acme" }
+        about: the dots is the repository that was pushed, and nothing more
+
+  - scene: a clone that moved is where its person says
+    when:
+      - shell: mv "{world}/mine/back" "{world}/moved"
+      - open: ["{uze}", "install"]
+        in: "{uze_home}/dots/acme"
+        say: install where a clone is missing
+        expect: It moved
+      - key: "Enter"
+        say: it moved
+        expect: Where is back now
+      - type: "{world}/moved"
+        say: and this is where
+        expect: the app exited with 0
+    then:
+      - git: { dirty: false, in: "{world}/moved" }
+        about: the clone that moved is as it was
+      - dir: "{world}/mine/back"
+        exists: false
+        about: and nothing was cloned in its old place
+      - file: "{uze_home}/state/clones.json"
+        contains: /moved
+        about: the record names the new place

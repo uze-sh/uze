@@ -81,6 +81,19 @@ uze market host <alias> <https-url>  # define one
 uze market host <alias> --remove   # remove one you defined
 ```
 
+### Dots
+
+```bash
+uze dots init <name>                 # make a dots, declaring the project you are in
+uze dots add <git> [folder]          # bring one somebody shared, and clone its projects
+uze dots add <git> --name <name>     # call it something else on this machine
+uze dots project add <git|directory> # declare one more project (--dots <name> outside the dots)
+uze dots list                        # every dots on this machine, and where its projects are
+```
+
+Inside a dots, `uze add`, `remove`, `install`, `update` and `status` act on it.
+Pulling and pushing it is Git's. See [Dots](/docs/plugins/dots).
+
 ## Workspace
 
 ```bash
@@ -111,6 +124,7 @@ uze usage                   # the CPU, memory and disk uze and its agents use on
 uze upgrade                 # replace uze with the latest release now (not plugins)
 uze uninstall               # remove the program, leaving every delivered plugin working (--yes)
 uze uninstall --purge       # also take back every delivered plugin and remove ~/.uze
+uze uninstall --purge --force  # even when a dots holds work that was not pushed
 ```
 
 A uze placed by the install script keeps itself current. Commands check for a
@@ -151,7 +165,7 @@ uze config extension [<id> [on | off]]               # workspace only
 warnings and errors, and `--color auto|always|never` decides colour
 (`NO_COLOR` is honoured). `--format json` gives machine-readable output on the
 commands that report: `add`, `install`, `update`, `remove`, `status`, `inspect`,
-`doctor`, `usage`, `market list|inspect|remove|host`, and `config theme list|show`,
+`doctor`, `usage`, `market list|inspect|remove|host`, `dots init|add|list|project add`, and `config theme list|show`,
 `icons`, `extension`, `notification`.
 
 The commands agents call are in [The agent CLI](/docs/reference/agent-cli).

@@ -241,9 +241,36 @@ The plan was silent on these. Each can be changed without moving data.
   `dots.yaml` (`ClonesRecord::admits`), and a clone another solution holds is the one refusal a
   second clone answers.
 - **`init` makes the repository beside its place and renames it**, so a failure leaves no solution.
-  An empty repository is prepared in place, and one with commits and no `dots.yaml` is refused.
+  `add` clones the same way, prepares an empty repository there, and refuses one with commits and
+  no `dots.yaml`.
 - **Not shared** is a change not committed, or a commit on any branch, detached or stashed, that no
-  remote is known to hold. Tags do not count, and neither does what Git ignores.
+  remote is known to hold. Tags do not count. What Git ignores is told apart, for the purge.
+
+## Decisions taken while building the verbs
+
+- **People read "dots".** "Solution" is the code's word for one of them, and no message says it.
+- **In a dots' own directory** the package verbs act on `dots.yaml`, and `-m` is still the machine
+  alone. The plugin built into UZE is declared nowhere. A marketplace only this machine has is
+  refused, since nobody else could reach it. `remove` leaves the plugin on the machine.
+- **Plugins install one at a time**, each failure said alone. A command that left something out
+  exits 1.
+- **A clone is made where the others are** when they share a folder. Otherwise the person is
+  asked once. A clone already in that folder with the declared remote is used. Another repository
+  of that name is said and never cloned over. A folder inside the dots is refused before cloning.
+- **`project add`** takes the dots from `--dots`, or from the directory it runs in. With neither it
+  is a usage error that names them. An address is cloned before it is declared, so one that does
+  not answer leaves the file as it was.
+- **`init` removes what it made** when the project cannot be declared.
+- **A launch is never stopped by `dots.yaml`**: one that does not read starts on the record as it
+  was, and `uze status` names it.
+- **R6 is asked in the dots' own directory and its worktrees**, by the launcher, before anything
+  else it does. What Git ignores is not asked about, since nobody sent it. An agent, a pane that
+  belongs to one and a launch with no terminal are refused. The yes is a digest for each file, in
+  the dots' entry of the clones record.
+- **A purge never deletes what nobody was shown.** Every entry of `dots/` is looked at, and one
+  that is not a repository, has no valid name or does not answer blocks it. A link loses only the
+  link. Files Git ignores are named in the plan and go with the person's yes to it; `--yes` alone
+  refuses. The check runs again under the lock, and nothing the plan did not name is lost.
 
 ## Open requirements
 

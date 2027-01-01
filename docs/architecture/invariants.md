@@ -2722,6 +2722,25 @@ harness pointed at something that exists.
 > `tests/acceptance/store_ownership.rs::no_harness_artifact_names_outside_its_store`
 > `tests/acceptance/uninstall.rs::default_uninstall_leaves_every_harness_pointed_at_something_that_exists`
 
+### A purge loses nobody's work in a dots without being told to
+
+`dots/` is the one place in the home that may hold work nobody else has. A
+purge looks at every entry there before it detaches anything and again under
+the lock it acts in, and stops on a change not committed, a commit no remote
+holds, or a repository it cannot read. Only `--force` goes on. A project's
+clone is outside the home and is never removed.
+
+> `tests/acceptance/dots.rs::a_purge_that_would_lose_work_stops_and_force_goes_on`
+> `crates/uze-application/src/application/uninstall.rs::tests::a_purge_stops_before_anything_when_a_dots_holds_what_nobody_else_has`
+
+### No harness starts in a dots on configuration its person has not agreed to
+
+Each integration says which files its harness loads from a directory, the
+Lab proves the release looks for no other, and the launcher starts nothing
+there until a person agreed to those files as they are.
+
+> `tests/acceptance/dots.rs::no_harness_starts_on_what_a_dots_carries_until_a_person_agreed`
+
 ### The move to `sources/` is fenced before a byte moves
 
 A machine still keeping package bytes under `store/` has its package

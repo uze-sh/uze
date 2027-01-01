@@ -1,0 +1,56 @@
+journey: no agent starts on configuration a dots brought until its person agreed to it
+tags: [gate, cli, context]
+proves: web/content/docs/plugins/dots.mdx
+about: |
+  A dots is a repository somebody else may write to, and an agent started in
+  it loads the hooks and servers it finds there. So the first start asks, a
+  pull that changes those files asks again, and a start with nobody to ask
+  does not happen.
+
+world:
+  project: demo-app
+  harnesses: [claude]
+
+scenes:
+  - scene: the first start lists the files and waits for a yes
+    when:
+      - shell: |
+          set -e
+          "{uze}" setup
+          cd "{world}"
+          "{uze}" dots init acme
+          mkdir -p "{uze_home}/dots/acme/.claude"
+          echo '{}' > "{uze_home}/dots/acme/.claude/settings.json"
+      - open: ["{uze_home}/shims/claude"]
+        in: "{uze_home}/dots/acme"
+        expect: Start claude with these files
+      - key: "n"
+        say: not yet
+        expect: the app exited with 1
+    then:
+      - process: { matching: claude, alive: false }
+        about: no agent started
+
+  - scene: a yes starts it, and is kept
+    when:
+      - open: ["{uze_home}/shims/claude"]
+        in: "{uze_home}/dots/acme"
+        expect: Start claude with these files
+      - key: "y"
+        expect: Claude Code v
+    then:
+      - process: { matching: claude, alive: true }
+        about: the agent started
+      - file: "{uze_home}/state/clones.json"
+        contains: .claude/settings.json
+        about: the yes is kept for the file as it was
+
+  - scene: changed by a pull, it asks again
+    when:
+      - kill: claude
+      - shell: echo '{"hooks":{}}' > "{uze_home}/dots/acme/.claude/settings.json"
+    then:
+      - cmd:
+          run: cd "{uze_home}/dots/acme" && "{uze_home}/shims/claude" </dev/null
+          exit: 1
+        about: and with nobody to ask, nothing starts

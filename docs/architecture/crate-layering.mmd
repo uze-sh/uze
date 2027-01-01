@@ -32,6 +32,7 @@ flowchart TD
     verticals[harness verticals<br/>one module per harness]
     shared[shared<br/>dialect · tree mirror · process · path]
   end
+  dots[uze-dots<br/>dots.yaml · where its projects are cloned]
   git[uze-git<br/>the one Git transport]
   document[uze-document<br/>the shape a record declares]
   process[uze-platform<br/>locks · process trees · kernel facts · confine]
@@ -58,6 +59,10 @@ flowchart TD
   script --> contract
   script --> process
   app --> tasks
+  app --> dots
+  dots --> project
+  dots --> git
+  dots --> document
   tasks --> project
   tasks --> git
   landing --> git
