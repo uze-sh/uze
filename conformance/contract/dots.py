@@ -26,10 +26,12 @@ The scene's project has an always-on and a glob rule of its own.
 - `maestro`: an agent in the dots' directory. Its rules arrive, and its
   plugin's.
 
-`uze dots` is not on this machine yet, so the scene writes the dots and
-the record's entry for it as that command will. Which folders hold the
-plugins' rules is UZE's own writing: the scene installs the plugins with
-`uze` and never names a folder.
+What is unmeasured until `uze dots add` exists: that a dots it brought
+reaches its agents. The scene writes the dots and the record's entry for
+it by hand, as that command will, so this level proves what is read, not that
+the product writes it. Which folders hold the plugins' rules is UZE's own
+writing already: the scene installs the plugins with `uze` and never names a
+folder.
 
 The provider's structural summary is the evidence. What a model does with a
 rule is not measured.
