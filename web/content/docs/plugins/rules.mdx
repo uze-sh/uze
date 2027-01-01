@@ -147,28 +147,27 @@ project that declares it.
 ### Commit the copies
 
 The copies are ordinary project files. Commit them and `.agents/rules.json`
-beside `agents.lock`: a clone, a worktree or CI then has the rules without
+beside `agents.yaml`: a clone, a worktree or CI then has the rules without
 running uze, and Antigravity reads them there natively.
 
 ### Updates and drift
 
-`uze update acme-conventions` moves the lock to the plugin's new revision
+`uze update acme-conventions` moves the plugin to its new revision
 and rewrites its copies to match. Rules the new revision changed show up as
 modified files in your pull request, and rules it dropped as deleted ones,
 so a change to the conventions is reviewed like code. `uze remove
 acme-conventions` deletes the plugin's copies, its folder and its entry, and
 the manifest too once nothing else is left in it. Your own rules stay.
 
-A copy is current when it matches the plugin's rule at the revision
-`agents.lock` pins. `uze status` reports each plugin's rules as current, or
-names every file that is drifted (edited), missing, or extra (in the plugin's
-folder but not shipped by it). It can do that on a fresh clone too: when
-this machine does not have the plugin, it reads the pinned revision without
-installing anything, and without network it reports the copies as
-unverified.
+A copy is current when it matches the rule of the plugin installed on this
+machine. `uze status` reports each plugin's rules as current, or names every
+file that is drifted (it differs), missing, or extra (in the plugin's folder
+but not shipped by it). A copy may differ because someone edited it, or because
+it was committed from another revision of the plugin. Where the plugin is not
+installed, the copies are reported as unverified until `uze install` brings it.
 
-A copy someone edited is never overwritten or removed. `uze install` and
-`uze update` name it and leave it. To resolve it, either revert the file, or
+A copy that differs is never overwritten or removed. `uze install` and
+`uze update` name it and leave it. To resolve an edit, either revert the file, or
 take ownership of the change by moving it out of the plugin's folder into
 `.agents/rules/`, which makes it one of your project's own rules. A missing copy is restored by
 `uze install`.
@@ -177,7 +176,7 @@ take ownership of the change by moving it out of the plugin's folder into
 
 `uze status` says how many rules of each kind the project has, any file that
 is not a rule and why, each declared plugin's rules and whether their copies
-match the lock, and how each installed agent receives them. It never prints a
+match the installed plugin, and how each installed agent receives them. It never prints a
 rule's text. An offline check that fails a build is in
 [Agent CLI](/docs/reference/agent-cli).
 

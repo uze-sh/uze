@@ -29,9 +29,29 @@ uze market add gitlab:team/monorepo#aikit
 ```
 
 The repository stays the marketplace's identity, and every plugin is read
-below that directory, from a mirror, from a linked checkout and from
-`agents.lock` alike. `market add` says which directory it reads and whether
+below that directory, from a mirror and from a linked checkout alike. `market add` says which directory it reads and whether
 installs follow its commits (mirrored) or your working tree (linked).
+
+## Hold a marketplace at one revision
+
+In `agents.yaml`, a marketplace's `ref:` says what its plugins follow:
+
+```yaml
+marketplaces:
+  ours:
+    git: https://github.com/acme/plugins
+    ref: v1.4.0        # a tag or a commit holds them; a branch is followed
+    plugins: [review]
+```
+
+With a tag or a commit, every machine installs that revision and `uze update`
+leaves it there until you change the `ref:`. With a branch, `uze update` moves
+them to its end. Without a `ref:`, they follow the repository's default branch.
+
+A machine keeps one revision of each plugin for all its projects. When two
+projects declare one marketplace at different refs, the installed plugin stays,
+and `uze install` and `uze status` name both; run `uze update` in the project
+whose `ref:` you want.
 
 ## Private marketplaces
 

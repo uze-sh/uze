@@ -69,7 +69,7 @@ it. Experimental. See
 **Machine scope.** What lives in `~/.uze`: the store, your agents' setup,
 marketplaces and configuration. `-m` makes a command act on it alone.
 
-**Project scope.** What lives in a project: `agents.yaml`, `agents.lock` and,
+**Project scope.** What lives in a project: `agents.yaml` and,
 under `.agents/rules/`, the rules of the plugins it declares. A command run
 inside a project maintains them. `AGENTS.md` is yours, and uze writes nothing
 into it.
@@ -78,8 +78,9 @@ into it.
 under `workspace:`, how its agents work, what they are asked at each state, and
 where its artifacts live. You write it. See [Project files](/docs/reference/project-files).
 
-**`agents.lock`.** What resolving `agents.yaml` produced: a commit per
-marketplace and a digest per plugin. Written by uze; deleting it loses nothing.
+**`ref:`.** The branch, tag or commit a project takes a marketplace at. A
+branch is followed by `uze update`; a tag or a commit holds its plugins there.
+See [Marketplaces](/docs/plugins/marketplaces#hold-a-marketplace-at-one-revision).
 
 ## Workspace
 

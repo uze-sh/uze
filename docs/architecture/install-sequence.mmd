@@ -10,9 +10,9 @@ sequenceDiagram
   participant H as Harness config
   Dev->>CLI: uze install
   CLI->>App: install(project)
-  App->>Core: resolve agents.yaml
-  Core->>Core: clone marketplace, verify digest
-  Core-->>App: packages + agents.lock
+  App->>Core: what agents.yaml declares and the Store lacks
+  Core->>Core: clone marketplace, read the declared ref
+  Core-->>App: packages
   loop each detected harness
     App->>Int: plan(capabilities)
     Int-->>App: native | generated | adapter
