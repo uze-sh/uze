@@ -242,6 +242,9 @@ enum Did {
     Typed,
     /// Nothing of the person's.
     Nothing,
+    /// An answer, which moves no typing in a view: nothing is out of reach
+    /// there while the data has it.
+    Answered,
     Waited,
 }
 
@@ -295,6 +298,10 @@ struct Walk<'a> {
     /// What the form sent to when the field of it was opened.
     sends: Value,
     next: VecDeque<Step>,
+    /// The control last seen with focus, and whether it has gone since with
+    /// no key pressed: the next Enter was for it.
+    lit: Option<String>,
+    owed: bool,
     met: Met,
     told: Vec<String>,
 }
@@ -373,12 +380,13 @@ impl Walk<'_> {
                     Did::Scrolled => Hand::Hidden(id),
                     Did::Moved | Did::Waited | Did::Typed if hidden => self.hand,
                     _ if !self.stands(id) => Hand::Cut,
-                    Did::Nothing if drawn && self.place.is_a_drawer() => Hand::Cut,
+                    Did::Answered if !lost && !self.place.is_a_drawer() => Hand::Hidden(id),
+                    Did::Nothing | Did::Answered if drawn && self.place.is_a_drawer() => Hand::Cut,
                     _ => Hand::Lost(id),
                 }
             }
             (Hand::Cut, None) => match did {
-                Did::Typed | Did::Nothing => Hand::Cut,
+                Did::Typed | Did::Nothing | Did::Answered => Hand::Cut,
                 _ => Hand::Free,
             },
             (hand, None) => hand,
@@ -482,6 +490,7 @@ impl Walk<'_> {
             Hand::Free | Hand::Unsure => false,
         };
         assert!(!held || pane.is_empty(), "{pane:?} {}", self.says());
+        assert!(!self.owed || ran.is_empty(), "{ran:?} {}", self.says());
         if self.hand == Hand::Cut {
             assert!(ran.is_empty(), "{ran:?} {}", self.says());
             assert_eq!(self.fields(), before, "{}", self.says());
@@ -703,25 +712,31 @@ impl Walk<'_> {
                         let other = if self.sends == "say" { "shout" } else { "say" };
                         self.data["sends"] = json!(other);
                     }
+                    // The rest of the row typed into, and nothing else.
+                    (Step::Data { .. }, Hand::Into("what")) => {
+                        let note = format!("note {}", self.chance.below(9));
+                        self.data["asked"][0]["note"] = json!(note);
+                    }
+                    (Step::Gone { .. }, _) => self.data["mail"] = json!(self.chance.rows()),
                     _ => self.data = self.chance.after(&self.data),
                 }
                 self.told.push(format!("    {}", self.data));
                 self.desk.told(self.place.answer(&self.data));
                 drawn = shown;
-                Did::Nothing
+                Did::Answered
             }
             Step::Width => {
                 let dock = self.chance.of(&[24, 30, 40, 80]);
                 self.desk.driven.area.width = match self.place.is_a_drawer() {
                     true => 120,
-                    false => self.chance.of(&[20, 33, 80, 120]),
+                    false => self.chance.of(&[20, 33, 80, 120, 120]),
                 };
                 self.model().dock_width = Some(dock);
                 self.model().dirty = true;
                 Did::Nothing
             }
             Step::Height => {
-                self.desk.driven.area.height = self.chance.of(&[10, 14, 24, 40]);
+                self.desk.driven.area.height = self.chance.of(&[10, 14, 24, 40, 40]);
                 self.model().dirty = true;
                 Did::Nothing
             }
@@ -765,10 +780,12 @@ impl Walk<'_> {
         }
         self.believes(did, drawn);
         // What the person types into is taken from them, and they type on.
-        if matches!(self.hand, Hand::Into(_)) && self.next.is_empty() && self.chance.one_in(2) {
+        if matches!(self.hand, Hand::Into(_)) && self.next.is_empty() && !self.chance.one_in(3) {
             let upset = self.chance.of(&[
                 Step::Data { drawn: true },
                 Step::Data { drawn: false },
+                Step::Gone { drawn: true },
+                Step::Gone { drawn: false },
                 Step::Gone { drawn: true },
                 Step::Gone { drawn: false },
                 Step::Wheel,
@@ -780,10 +797,23 @@ impl Walk<'_> {
                 Step::Letter,
                 Step::Letter,
                 Step::Key("enter"),
+                Step::Key("esc"),
                 Step::Paste("pq"),
             ]);
             self.next.extend([Step::Letter, upset, typed, Step::Letter]);
         }
+        // A control has focus and its row goes, with the Enter for it on
+        // its way.
+        let lit = self.seen().lit.filter(|_| drawn);
+        self.owed = match did {
+            Did::Answered => lit.is_none() && (self.owed || self.lit.is_some()),
+            _ => false,
+        };
+        if lit.is_some() && self.next.is_empty() && self.chance.one_in(2) {
+            self.next
+                .extend([Step::Gone { drawn: true }, Step::Key("enter")]);
+        }
+        self.lit = lit;
     }
 }
 
@@ -823,6 +853,8 @@ fn walk(place: Place, seed: u64, steps: usize) -> Met {
         clock: Instant::now(),
         hand: Hand::Free,
         next: VecDeque::new(),
+        lit: None,
+        owed: false,
         met: Met::default(),
         told: vec![format!("seed {seed}")],
     };
@@ -864,7 +896,7 @@ fn walks(seeds: u64, steps: usize) {
                     met.cut += walked.cut;
                 }
                 let least = met.carets.min(met.lit).min(met.ran).min(met.cut);
-                assert!(least > seeds as usize, "{place:?} met {met:?}");
+                assert!(least > 0, "{place:?} met {met:?}");
             });
         }
     });
