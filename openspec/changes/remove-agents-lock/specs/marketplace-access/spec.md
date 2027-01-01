@@ -1,5 +1,16 @@
 ## ADDED Requirements
 
+### Requirement: A public repository needs no credentials
+For an `https://` identity, the system SHALL attempt anonymous HTTPS first, with no credential helper, no agent, no `.netrc` and no prompt. A repository that answers anonymously SHALL be installed without any credential being consulted, whatever spelling the declaration used.
+
+#### Scenario: A public marketplace on a machine with no keys
+- **WHEN** a machine with no SSH key and no credential helper installs a project that declares a public `https://github.com/…` marketplace
+- **THEN** the install succeeds
+
+#### Scenario: A declaration spelled over SSH still installs a public repository anonymously
+- **WHEN** a declaration names `git@github.com:hiukky/ai.git`, the repository is public, and the machine has no SSH key
+- **THEN** the install succeeds over anonymous HTTPS to `github.com/hiukky/ai`
+
 ### Requirement: Only the canonical identity is recorded and compared
 The system SHALL write only the reduced form into a declaration and the machine's marketplace registry, and SHALL compare two sources only by their reduced forms — in the registry, the Store, the marketplace mirror, the catalogue cache and the link check.
 
@@ -56,3 +67,7 @@ When anonymous HTTPS fails for any reason other than the host not resolving, the
 ### Requirement: Only the canonical identity is written and compared
 **Reason**: It named `agents.lock` among the files written.
 **Migration**: None: the requirement above keeps the rule for every record that remains.
+
+### Requirement: A public repository is reached without credentials
+**Reason**: Its scenarios named a lock.
+**Migration**: None: the requirement above keeps the rule for a declaration.

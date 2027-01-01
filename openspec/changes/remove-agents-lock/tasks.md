@@ -1,6 +1,6 @@
 ## 1. Order
 
-- [ ] 1.1 Archive `vendor-stores-and-uninstall`, `keep-agents-md-the-operators`, `plugin-freshness-and-linked-marketplaces`, `plugin-rules`, `project-agent-environment` and `declare-built-in-marketplace-plugins` as the Order table of design.md says, none of them waiting for its open tasks: move each open task where the second table there says, and strike out the void ones with the reason. Add the `MODIFIED` and `REMOVED` deltas for the lock text they put in main
+- [x] 1.1 Archive `vendor-stores-and-uninstall`, `keep-agents-md-the-operators`, `plugin-freshness-and-linked-marketplaces`, `plugin-rules`, `project-agent-environment` and `declare-built-in-marketplace-plugins` as the Order table of design.md says, none of them waiting for its open tasks: move each open task where the second table there says, and strike out the void ones with the reason. Add the `MODIFIED` and `REMOVED` deltas for the lock text they put in main
 
 ## 2. Converging without a lock
 

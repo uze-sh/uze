@@ -1,6 +1,6 @@
 //! Integration tests for the Project Agent Environment (`agents.lock`).
 //!
-//! See openspec/changes/project-agent-environment/tasks.md §6 for the
+//! See openspec/changes/archive/2027-01-01-project-agent-environment/tasks.md §6 for the
 //! scenario list this addresses; it does not attempt every item there
 //! (offline-availability and executable-trust-denial scenarios need
 //! fixtures/mechanisms this pass does not add — see that file for what
