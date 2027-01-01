@@ -685,6 +685,60 @@ mod placement_tests {
         }
     }
 
+    /// Aborting a rebase puts the checkout back on the branch, and takes with
+    /// it what the branch does not hold: a conflict the agent settled, a file
+    /// it changed, a commit it made while paused.
+    #[test]
+    fn a_rebase_paused_on_an_agents_newer_work_is_left_alone() {
+        for newer in ["settled", "continued", "staged", "committed"] {
+            let label = format!("paused-{newer}");
+            let repository = repository(&label);
+            let root = repository.root().to_path_buf();
+            let app = application(&format!("{label}-home"));
+            let placed = app
+                .workspace()
+                .place_new_agent(&root, Some(PlacementKind::Isolated), "claude-code", &[])
+                .unwrap();
+            let checkout = &placed.cwd;
+            squash_merged(&repository, checkout);
+            let rebase: &[&str] = if newer == "committed" {
+                &["rebase", "--exec", "false", "HEAD~1"]
+            } else {
+                &["rebase", "main"]
+            };
+            assert!(repository.try_git_in(checkout, rebase).is_err());
+            let file = match newer {
+                "settled" | "continued" => "feature.rs",
+                _ => "newer.rs",
+            };
+            std::fs::write(checkout.join(file), b"fn newer() {}").unwrap();
+            repository.git_in(checkout, &["add", file]);
+            if newer == "committed" {
+                repository.git_in(checkout, &["commit", "-qm", "newer"]);
+            }
+            if newer == "continued" {
+                let on = ["-c", "core.editor=true", "rebase", "--continue"];
+                assert!(
+                    repository.try_git_in(checkout, &on).is_err(),
+                    "the second commit conflicts with what settled the first"
+                );
+            }
+            let left = std::fs::read(checkout.join(file)).unwrap();
+            let head = repository.git_in(checkout, &["rev-parse", "HEAD"]);
+
+            app.workspace()
+                .evaluate_tasks(&root, std::slice::from_ref(checkout));
+
+            assert!(landing::paused_rebase(checkout).is_some(), "{newer}");
+            assert_eq!(
+                repository.git_in(checkout, &["rev-parse", "HEAD"]),
+                head,
+                "{newer}"
+            );
+            assert_eq!(std::fs::read(checkout.join(file)).unwrap(), left, "{newer}");
+        }
+    }
+
     /// Work handed over and squash-merged on the forge reads as delivered
     /// on the next pass, with nobody marking it done: the target carries
     /// its patch, and that is what delivered means.
