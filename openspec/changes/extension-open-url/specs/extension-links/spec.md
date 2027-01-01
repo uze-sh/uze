@@ -152,7 +152,7 @@ The address opened SHALL be the one bound to the control when the last frame
 drew it. A link whose address changed SHALL be another link: focus on the one
 before it SHALL end, and the Enter that follows SHALL do nothing. A press on a
 link that appeared, or whose address changed, within the last 300 milliseconds
-SHALL do nothing.
+SHALL do nothing; of a form's address, what the person typed is no change.
 
 #### Scenario: The address changes under the focus
 - **WHEN** a link has focus, an answer changes its address, and the person presses Enter
@@ -161,6 +161,10 @@ SHALL do nothing.
 #### Scenario: A link that has just appeared
 - **WHEN** a link is drawn where there was none and is pressed 100 milliseconds later
 - **THEN** nothing opens, and the same press a second later opens it
+
+#### Scenario: A form whose address the data changes
+- **WHEN** an answer changes the part of a form's address the person did not type, and the form is sent 100 milliseconds later
+- **THEN** nothing opens, and what the person types into it meanwhile is waited for by nothing
 
 ### Requirement: One press opens one page
 A press SHALL open at most one address. While an opening is under way, and for

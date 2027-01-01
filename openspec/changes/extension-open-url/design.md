@@ -495,7 +495,8 @@ The settling rule covers the moment of the change, the notice names the address
 as it is then, and the ring's rule does not apply.
 
 **What the rule leaves out**: an address that a form's own field is part of
-changes because the person types, so only its site has to have settled; and a
+changes because the person types, so that part alone is left out: the address
+with its form's values blank, and its site, have to have settled. A
 question that showed the whole address has its own 300 ms. An action pressed by
 its key opens what it names even where no control of it is drawn, but not where
 one is drawn and showed another page. It is the clock and the constant of a

@@ -47,6 +47,8 @@ fn manifest(slot: &str) -> String {
         + "action \"go\" label=\"Go\" on=\"inbox\" key=\"o\" { open-url \"{url}\"; }\n"
         + "action \"sure\" label=\"Sure\" on=\"inbox\" confirm=\"Open it?\" { open-url \"{url}\"; }\n"
         + "action \"find\" label=\"Find\" on=\"inbox\" { open-url \"https://gitlab.com/search?q={form.words}\"; with \"form.words\"; }\n"
+        + "action \"within\" label=\"Within\" on=\"inbox\" { open-url \"{url}\"; with \"form.words\"; }\n"
+        + "action \"search\" label=\"Search\" on=\"inbox\" { open-url \"https://gitlab.com/{group}?q={form.words}\"; with \"form.words\"; }\n"
 }
 
 /// The key that copies the address being named.
@@ -378,6 +380,42 @@ Stack {
     linked.desk.key("b");
     linked.desk.key("enter");
     assert_eq!(linked.asked(), ["https://gitlab.com/search?q=ab"]);
+}
+
+/// The rest of a form's address is the data's, and waits as any does.
+#[test]
+fn what_a_forms_page_has_from_the_data_is_looked_at_first() {
+    for action in ["search", "within"] {
+        let view = format!(
+            r#"<view>
+Stack {{
+    Text "the top"
+    Form action="{action}" item="{{one}}" submit="Search" {{ Field "Words" id="words"; }}
+}}
+</view>
+"#
+        );
+        let scratch = Scratch::new("link-form-data");
+        let data = |group: &str| json!({ "one": { "group": group, "url": format!("https://gitlab.com/{group}") } });
+        let mut linked = linked("view", &scratch, &view, &data("mine"));
+        linked.desk.click("the top");
+        linked.desk.key("tab");
+        linked.desk.key("enter");
+        linked.desk.key("a");
+        linked.desk.told(data("other"));
+        linked.desk.driven.frame();
+        linked.waits(0);
+        linked.desk.click("search");
+        assert!(linked.asked().is_empty(), "{action}: too new to be read");
+        linked.waits(301);
+        linked.desk.click("search");
+        let asked = linked.asked();
+        assert_eq!(asked.len(), 1, "{action}: {asked:?}");
+        assert!(
+            asked[0].starts_with("https://gitlab.com/other"),
+            "{asked:?}"
+        );
+    }
 }
 
 #[test]

@@ -85,15 +85,6 @@ pub(in crate::ui::orchestrator) struct PageNamed {
 }
 
 impl Drawn {
-    /// Whether `page` is the one drawn here. What the person is typing
-    /// changes the address of the form that sends it, and is theirs.
-    fn shows(&self, page: &WebAddress) -> bool {
-        match self.page.typed {
-            true => self.page.address.host() == page.host(),
-            false => self.page.address == *page,
-        }
-    }
-
     fn settled(&self, now: Instant) -> bool {
         self.since
             .is_some_and(|since| now.saturating_duration_since(since) >= RELAYOUT_GUARD)
@@ -167,7 +158,7 @@ impl WorkspaceModel {
                     .pages
                     .drawn
                     .iter()
-                    .find(|was| was.slot == slot && was.rect == rect && was.shows(&page.address))
+                    .find(|was| was.slot == slot && was.rect == rect && page.is_still(&was.page))
                     .and_then(|was| was.since);
                 Some(Drawn {
                     slot,
@@ -265,10 +256,13 @@ impl WorkspaceModel {
             Reached::At(hit) => self
                 .pages
                 .drawn_at(slot, hit)
-                .any(|drawn| drawn.shows(address) && drawn.settled(now)),
+                .any(|drawn| drawn.settled(now) && self.opens_still(drawn, address)),
             Reached::ByKey => {
                 let mut here = self.pages.drawn.iter().filter(|drawn| drawn.slot == slot);
-                let mut shown = here.clone().filter(|drawn| drawn.shows(address)).peekable();
+                let mut shown = here
+                    .clone()
+                    .filter(|drawn| self.opens_still(drawn, address))
+                    .peekable();
                 match shown.peek() {
                     Some(_) => shown.any(|drawn| drawn.settled(now)),
                     // An action's key opens what no control shows, save
@@ -280,6 +274,15 @@ impl WorkspaceModel {
                 }
             }
         }
+    }
+
+    /// Whether `address` is the page `drawn` showed, as it was drawn or with
+    /// what was typed into its form since.
+    fn opens_still(&self, drawn: &Drawn, address: &WebAddress) -> bool {
+        drawn.page.address == *address
+            || self
+                .page_now(drawn.slot, drawn.page.hit)
+                .is_some_and(|page| page.address == *address && page.is_still(&drawn.page))
     }
 
     fn page_now(&self, slot: SlotId, hit: ViewHit) -> Option<Page> {

@@ -22,9 +22,20 @@ pub struct Page {
     /// The press that opens it.
     pub hit: ViewHit,
     pub address: WebAddress,
-    /// Whether what the person types is part of it, so that it moving from
-    /// one frame to the next is their doing.
-    pub typed: bool,
+    /// The address with the values of its form left blank, where a form
+    /// sends it: what of it is not the person's own typing.
+    pub untyped: Option<String>,
+}
+
+impl Page {
+    /// Whether this is the page `was` is, but for what the person typed
+    /// since.
+    pub fn is_still(&self, was: &Page) -> bool {
+        match (&self.untyped, &was.untyped) {
+            (Some(now), Some(before)) => now == before && self.address.host() == was.address.host(),
+            _ => self.address == was.address,
+        }
+    }
 }
 
 impl DeclaredExtension {
@@ -71,7 +82,7 @@ impl DeclaredExtension {
                     .is_none_or(|name| self.opens_a_page(name).is_some())
             })
         })??;
-        let typed = matches!(opens, Opens::Action { form: Some(_), .. });
+        let mut untyped = None;
         let address = match opens {
             Opens::Link(address) => address,
             Opens::OnChosen { action } => {
@@ -79,9 +90,14 @@ impl DeclaredExtension {
                 self.page_of(surface, &action, &item, &Value::Null)?
             }
             Opens::Action { action, item, form } => {
-                let (declared, _) = self.opens_a_page(&action)?;
+                let (declared, template) = self.opens_a_page(&action)?;
                 let form = form.map_or(Value::Null, |fields| {
-                    Value::Object(self.form_read(surface, declared, &fields))
+                    let typed = self.form_read(surface, declared, &fields);
+                    let blank = typed.keys().map(|id| (id.clone(), Value::from("")));
+                    let blank = Value::Object(blank.collect());
+                    let scope = self.reading_scope(surface, declared, &item, &blank);
+                    untyped = Some(self.resolve_scoped(surface, template, &scope));
+                    Value::Object(typed)
                 });
                 self.page_of(surface, &action, &item, &form)?
             }
@@ -89,7 +105,7 @@ impl DeclaredExtension {
         Some(Page {
             hit,
             address,
-            typed,
+            untyped,
         })
     }
 
