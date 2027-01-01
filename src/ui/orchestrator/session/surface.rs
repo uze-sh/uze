@@ -84,14 +84,16 @@ impl Attach<'_> {
     /// different things.
     pub(super) fn slot_hit_at(&self, column: u16, row: u16) -> Option<(Rect, ViewHit)> {
         let open = self.model.open_slot?;
-        self.model.hits.iter().find_map(|(rect, hit)| match hit {
-            WorkspaceHit::Extension(ExtensionHit { slot, hit })
-                if *slot == open && rect.contains(Position::new(column, row)) =>
-            {
-                Some((*rect, *hit))
-            }
-            _ => None,
-        })
+        self.model
+            .answering_hits()
+            .find_map(|(rect, hit)| match hit {
+                WorkspaceHit::Extension(ExtensionHit { slot, hit })
+                    if *slot == open && rect.contains(Position::new(column, row)) =>
+                {
+                    Some((*rect, *hit))
+                }
+                _ => None,
+            })
     }
 
     /// How much room the code surface has, which depends on what it is

@@ -84,6 +84,11 @@ impl Drop for World {
     }
 }
 
+/// What a project offers, two of its plugin's.
+pub(super) fn offered(label: &str) -> Vec<uze_application::ExtensionReport> {
+    many(&World::new(label), &["gsd-band", "gsd-view"])
+}
+
 fn key(code: crossterm::event::KeyCode) -> crossterm::event::KeyEvent {
     crossterm::event::KeyEvent::new(code, crossterm::event::KeyModifiers::NONE)
 }

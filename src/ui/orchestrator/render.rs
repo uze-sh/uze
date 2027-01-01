@@ -5,6 +5,7 @@
 //! for the PTY. Nothing here mutates session state — these take a
 //! `&WorkspaceModel` and paint it, which is what makes them one module.
 
+use super::front::Layer;
 use super::*;
 use crate::ui::Rows;
 use crate::ui::theme::{self, Symbol, Token};
@@ -358,6 +359,9 @@ pub(super) struct FrameMetrics {
     /// Where the space overview's section in front settled, when it was
     /// drawn.
     pub(super) overview: Option<OverviewScroll>,
+    /// How many of the targets, first to last, are the front layer's or a
+    /// toast's: the ones the pointer is resolved among.
+    pub(super) answering: usize,
 }
 
 /// One frame of the management modal: where it was drawn, and the hit
@@ -369,6 +373,10 @@ pub(super) struct ManageFrame {
     pub(super) hits: Vec<(Rect, crate::ui::hit::Hit)>,
 }
 
+/// Draws the layers standing, each over the ones before it in
+/// [`Layer::DRAWN`], and the toasts over all of them. What `hits` comes to
+/// hold is in the other order, the topmost first: a press is answered by
+/// the first target holding it.
 pub(super) fn render(
     frame: &mut ratatui::Frame<'_>,
     model: &WorkspaceModel,
@@ -378,145 +386,297 @@ pub(super) fn render(
 ) {
     widget::root(frame, frame.area());
     let layout = compute_layout(frame.area(), model.sidebar_width, model.reserved());
-    let form = model.sidebar_form();
-    if form == crate::ui::SidebarForm::Full {
-        render_sidebar(frame, layout.sidebar, model, identities, hits, metrics);
-        // The sidebar's own hairline right border doubles as a drag handle —
-        // it sits just past `inner` (which `render_sidebar` never draws into),
-        // so this can't collide with any row hit pushed there.
-        hits.push((
-            Rect::new(
-                layout.sidebar.right().saturating_sub(1),
-                layout.sidebar.y,
-                1,
-                layout.sidebar.height,
-            ),
-            WorkspaceHit::ResizeSidebar,
-        ));
+    let mut drawing = Drawing {
+        model,
+        identities,
+        layout: &layout,
+        question: None,
+        veiled: false,
+        metrics,
+    };
+    let mut answering = 0;
+    for layer in Layer::DRAWN {
+        if model.standing(*layer).is_none() {
+            continue;
+        }
+        let mut targets = Vec::new();
+        drawing.layer(frame, *layer, &mut targets);
+        answering = targets.len();
+        hits.splice(0..0, targets);
     }
-    let (surface_area, inspector_area) = declared_split(model, layout.pane);
-    // A plugin's view is drawn under its title, which nothing it draws can
-    // cover.
-    let declared = model
-        .slot_in_pane()
-        .filter(|slot| slot.owner.declared().is_some());
-    let surface_area = match declared {
-        Some(slot) => {
-            crate::ui::extension_view::render_title(frame, surface_area, &slot.surface.title)
-        }
-        None => surface_area,
-    };
-    let open = open_extension(model, surface_area);
-    let leading = match open {
-        Some(_) => LeadingSlot::Surface,
-        None => LeadingSlot::AgentTabs,
-    };
-    let slot = render_tab_strip(frame, layout.tab_strip, model, identities, leading, hits);
-    let question = match &open {
-        Some(open) => {
-            // The theme the author tries the surface in, on it alone.
-            let question = match model.inspected_theme() {
-                Some(name) => theme::drawn_in(name, || {
-                    render_extension(frame, surface_area, model, open, hits, metrics)
-                }),
-                None => render_extension(frame, surface_area, model, open, hits, metrics),
-            };
-            let pointed = match model.hovered {
-                Some(WorkspaceHit::Extension(ExtensionHit { slot, hit })) if slot == open.tag => {
-                    Some(hit)
-                }
-                _ => None,
-            };
-            render_extension_navigation(frame, slot, surface_area, open, pointed, hits);
-            render_declared_overlays(frame, surface_area, inspector_area, model, hits);
-            question
-        }
-        None => {
-            match &model.space_overview {
-                Some(overview) => {
-                    let (scroll, sliding) =
-                        render_space_overview(frame, layout.pane, model, overview, hits);
-                    metrics.overview = scroll;
-                    metrics.marquee |= sliding;
-                }
-                None => render_pane(frame, layout.pane, model),
+    // Over everything, the management modal included. Drawn beneath the
+    // popups, a toast was covered by the very dropdowns that hang off the
+    // strip above its corner, and one raised while a dialog was open sat
+    // dimmed under the scrim with nothing able to reach its `✕`. It is
+    // narrow and leaves on its own, so the corner it takes from a dialog
+    // costs less than a message nobody can read or put away.
+    answering += render_toasts(frame, layout.pane, model, hits);
+    metrics.answering = answering;
+}
+
+/// One frame being drawn, a layer at a time.
+struct Drawing<'f> {
+    model: &'f WorkspaceModel,
+    identities: &'f [AgentIdentity],
+    layout: &'f WorkspaceLayout,
+    /// What the view in the pane asked as it was drawn.
+    question: Option<Question>,
+    /// Whether the agent's column is under its veil already.
+    veiled: bool,
+    metrics: &'f mut FrameMetrics,
+}
+
+impl Drawing<'_> {
+    fn layer(
+        &mut self,
+        frame: &mut ratatui::Frame<'_>,
+        layer: Layer,
+        hits: &mut Vec<(Rect, WorkspaceHit)>,
+    ) {
+        let model = self.model;
+        let area = frame.area();
+        match layer {
+            Layer::Workspace => self.workspace(frame, hits),
+            Layer::Overlay => {
+                self.metrics.marquee |= render_overlay(frame, area, model, hits);
             }
-            None
+            Layer::ViewQuestion => self.view_question(frame, hits),
+            Layer::ReleaseNotes => {
+                if let Some(modal) = &model.release_notes {
+                    crate::ui::widget::scrim::render(frame, area);
+                    let targets =
+                        crate::ui::release_notes::render(frame, area, modal, model.hovered_hint());
+                    // The keys and the mark answer before the body under
+                    // them.
+                    hits.extend(hint_targets(targets.keys));
+                    hits.push((targets.popup, WorkspaceHit::ReleaseNotesBody));
+                }
+            }
+            Layer::Directory => {
+                self.veil(frame);
+                if let Some(step) = &model.directory_step {
+                    render_directory_step(frame, area, model, step, hits);
+                }
+                // Its card is the first of its targets, under the rest.
+                hits.reverse();
+            }
+            Layer::AgentPicker => {
+                self.veil(frame);
+                if let Some(picker) = &model.agent_picker {
+                    render_agent_picker(frame, area, picker.anchor, picker, hits);
+                }
+                hits.reverse();
+            }
+            Layer::StatusCatalog => {
+                self.veil(frame);
+                if let Some(anchor) = model.status_catalog {
+                    render_status_catalog(frame, area, anchor, model.tick);
+                }
+            }
+            Layer::CommitDetail => {
+                self.veil(frame);
+                if let Some(popup) = &model.commit_detail {
+                    render_commit_detail(frame, area, popup);
+                }
+            }
+            Layer::Menu => {
+                self.veil(frame);
+                let menu_row = model
+                    .context_menu
+                    .as_ref()
+                    .and_then(|menu| render_context_menu(frame, area, menu, hits));
+                // Over the menu it stands beside.
+                if let Some(step) = model
+                    .directory_step
+                    .as_ref()
+                    .filter(|step| step.restart.is_some())
+                {
+                    render_restart_panel(frame, area, model, step, menu_row, hits);
+                }
+                hits.reverse();
+            }
+            Layer::ActionIndex => {
+                if let Some(index) = &model.action_index {
+                    crate::ui::widget::scrim::render(frame, area);
+                    render_action_index(
+                        frame,
+                        area,
+                        index,
+                        &model.disabled_extensions,
+                        model.hovered_hint(),
+                        hits,
+                    );
+                }
+            }
+            Layer::Manage => self.management(frame, hits),
+            // A question about what runs on this machine, over every
+            // surface it could otherwise be mistaken for part of.
+            Layer::Approval => {
+                if let Some(open) = &model.approval {
+                    render_approval(frame, area, open, hits);
+                }
+            }
+            Layer::AgentWrite => {
+                if let Some(open) = &model.agent_write {
+                    let line_unknown = model.agent_line_is_unknown(open);
+                    render_agent_write(frame, area, open, line_unknown, hits);
+                }
+            }
+            Layer::Offer => {
+                if let Some(open) = &model.extension_offer {
+                    render_extension_offer(frame, area, open, model.hovered, hits);
+                }
+            }
+            Layer::Proposal => {
+                if let Some(open) = &model.proposal {
+                    render_proposal(frame, area, open, hits);
+                }
+            }
+            Layer::Interrupt => {
+                if let Some(open) = &model.interrupt {
+                    render_interrupt(frame, area, open, hits);
+                }
+            }
+            Layer::OverviewQuestion => {
+                let overview = model.space_overview.as_ref();
+                if let Some(question) = overview.and_then(|overview| overview.question.as_ref()) {
+                    render_overview_question(frame, area, question, hits);
+                }
+            }
+            Layer::SpaceIssues => {
+                if let Some(overview) = &model.space_overview {
+                    render_space_issues(frame, area, overview, model.hovered_hint(), hits);
+                }
+            }
         }
-    };
-    if let Some(area) = layout.bar {
-        metrics.marquee |= render_bar(frame, area, model, hits);
     }
-    for (slot, area) in &layout.bands {
-        metrics.marquee |= render_band(frame, *area, model, *slot, hits);
+
+    fn workspace(&mut self, frame: &mut ratatui::Frame<'_>, hits: &mut Vec<(Rect, WorkspaceHit)>) {
+        let (model, identities, layout) = (self.model, self.identities, self.layout);
+        let metrics = &mut *self.metrics;
+        let form = model.sidebar_form();
+        if form == crate::ui::SidebarForm::Full {
+            render_sidebar(frame, layout.sidebar, model, identities, hits, metrics);
+            // The sidebar's own hairline right border doubles as a drag handle —
+            // it sits just past `inner` (which `render_sidebar` never draws into),
+            // so this can't collide with any row hit pushed there.
+            hits.push((
+                Rect::new(
+                    layout.sidebar.right().saturating_sub(1),
+                    layout.sidebar.y,
+                    1,
+                    layout.sidebar.height,
+                ),
+                WorkspaceHit::ResizeSidebar,
+            ));
+        }
+        let (surface_area, inspector_area) = declared_split(model, layout.pane);
+        // A plugin's view is drawn under its title, which nothing it draws can
+        // cover.
+        let declared = model
+            .slot_in_pane()
+            .filter(|slot| slot.owner.declared().is_some());
+        let surface_area = match declared {
+            Some(slot) => {
+                crate::ui::extension_view::render_title(frame, surface_area, &slot.surface.title)
+            }
+            None => surface_area,
+        };
+        let open = open_extension(model, surface_area);
+        let leading = match open {
+            Some(_) => LeadingSlot::Surface,
+            None => LeadingSlot::AgentTabs,
+        };
+        let slot = render_tab_strip(frame, layout.tab_strip, model, identities, leading, hits);
+        self.question = match &open {
+            Some(open) => {
+                // The theme the author tries the surface in, on it alone.
+                let question = match model.inspected_theme() {
+                    Some(name) => theme::drawn_in(name, || {
+                        render_extension(frame, surface_area, model, open, hits, metrics)
+                    }),
+                    None => render_extension(frame, surface_area, model, open, hits, metrics),
+                };
+                let pointed = match model.hovered {
+                    Some(WorkspaceHit::Extension(ExtensionHit { slot, hit }))
+                        if slot == open.tag =>
+                    {
+                        Some(hit)
+                    }
+                    _ => None,
+                };
+                render_extension_navigation(frame, slot, surface_area, open, pointed, hits);
+                render_declared_overlays(frame, surface_area, inspector_area, model, hits);
+                question
+            }
+            None => {
+                match &model.space_overview {
+                    Some(overview) => {
+                        let (scroll, sliding) =
+                            render_space_overview(frame, layout.pane, model, overview, hits);
+                        metrics.overview = scroll;
+                        metrics.marquee |= sliding;
+                    }
+                    None => render_pane(frame, layout.pane, model),
+                }
+                None
+            }
+        };
+        if let Some(area) = layout.bar {
+            metrics.marquee |= render_bar(frame, area, model, hits);
+        }
+        for (slot, area) in &layout.bands {
+            metrics.marquee |= render_band(frame, *area, model, *slot, hits);
+        }
+        // After the bands: a floating drawer stands over the pane's whole
+        // side, its bands included.
+        model.dock_drawn.set(None);
+        if let Some(area) = layout.drawer {
+            metrics.marquee |= render_declared_drawer(frame, area, model, hits);
+        }
+        // The menu of agents floats over the column, under every popup that
+        // hangs off one of its rows (rename, the new-agent popup, a context
+        // menu), and answers the pointer ahead of the rest of the workspace.
+        if form == crate::ui::SidebarForm::Focus && model.menu_open {
+            self.veil(frame);
+            let mut menu_hits = Vec::new();
+            render_agent_menu(
+                frame,
+                layout.sidebar,
+                model,
+                identities,
+                &mut menu_hits,
+                self.metrics,
+            );
+            hits.splice(0..0, menu_hits);
+        }
     }
-    // After the bands: a floating drawer stands over the pane's whole
-    // side, its bands included.
-    model.dock_drawn.set(None);
-    if let Some(area) = layout.drawer {
-        metrics.marquee |= render_declared_drawer(frame, area, model, hits);
-    }
-    // A plugin's overlay, over everything the workspace drew and under
-    // the client's own questions and popups.
-    if model.overlay_slot().is_some() {
-        metrics.marquee |= render_overlay(frame, frame.area(), model, hits);
-    }
-    // In the focused layout every dropdown hangs over a veil on the agent's
-    // column, its strip and its bar included: dropdowns, veil, then the
-    // pane. Both layers share one ground, so the veil is what tells them
-    // apart.
-    let column = Rect::new(
-        layout.tab_strip.x,
-        layout.tab_strip.y,
-        layout.tab_strip.width,
-        layout
-            .bar
-            .map_or(layout.pane.bottom(), |bar| bar.bottom())
-            .saturating_sub(layout.tab_strip.y),
-    );
-    if form == crate::ui::SidebarForm::Focus
-        && (model.menu_open
-            || model.directory_step.is_some()
-            || model.agent_picker.is_some()
-            || model.context_menu.is_some()
-            || model.status_catalog.is_some()
-            || model.commit_detail.is_some())
-    {
+
+    /// In the focused layout every dropdown hangs over a veil on the
+    /// agent's column, its strip and its bar included: dropdowns, veil,
+    /// then the pane. Both layers share one ground, so the veil is what
+    /// tells them apart.
+    fn veil(&mut self, frame: &mut ratatui::Frame<'_>) {
+        let layout = self.layout;
+        let focused = self.model.sidebar_form() == crate::ui::SidebarForm::Focus;
+        if !focused || std::mem::replace(&mut self.veiled, true) {
+            return;
+        }
+        let bottom = layout.bar.map_or(layout.pane.bottom(), |bar| bar.bottom());
+        let column = Rect {
+            height: bottom.saturating_sub(layout.tab_strip.y),
+            ..layout.tab_strip
+        };
         crate::ui::widget::scrim::veil(frame, column);
     }
-    // The menu of agents stands over the veil, under every popup that hangs
-    // off one of its rows (rename, the new-agent popup, a context menu), and
-    // answers the pointer ahead of the workspace: its hits go first, since
-    // the first rect holding a press is the one that answers it.
-    if form == crate::ui::SidebarForm::Focus && model.menu_open {
-        let mut menu_hits = Vec::new();
-        render_agent_menu(
-            frame,
-            layout.sidebar,
-            model,
-            identities,
-            &mut menu_hits,
-            metrics,
-        );
-        hits.splice(0..0, menu_hits);
-    }
-    // Drawn last so it sits on top of the pane — same ordering the
-    // management modal's dialogs use in its own `render`. Anchored to
-    // `picker.anchor` (the "✦" button's own rect) rather than centered on
-    // the whole frame — a dropdown hanging off the thing you clicked, not a
-    // modal interrupting the screen.
-    // The two modal surfaces this client has: centred, and the only thing
-    // that answers while they are open. Everything below them is a
-    // dropdown hanging off the control that opened it, which stays beside
-    // a screen that is still live — so the scrim covers these two and
-    // nothing else. Same placement as the management modal's: between
-    // what was drawn and what is drawn over it.
-    if model.action_index.is_some() || model.release_notes.is_some() || question.is_some() {
+
+    fn view_question(&self, frame: &mut ratatui::Frame<'_>, hits: &mut Vec<(Rect, WorkspaceHit)>) {
+        let Some(question) = &self.question else {
+            return;
+        };
         crate::ui::widget::scrim::render(frame, frame.area());
-    }
-    if let Some(question) = &question {
         let mut view_hits = Vec::new();
-        let attribution = model.attribution_of(Some(question.tag));
+        let attribution = self.model.attribution_of(Some(question.tag));
         crate::ui::extension_view::render_confirm(
             frame,
             &question.confirm,
@@ -525,131 +685,41 @@ pub(super) fn render(
             question.scope,
             &mut view_hits,
         );
-        hits.splice(
-            0..0,
-            view_hits.into_iter().map(|(rect, hit)| {
-                (
-                    rect,
-                    WorkspaceHit::Extension(ExtensionHit {
-                        slot: question.tag,
-                        hit,
-                    }),
-                )
-            }),
-        );
+        hits.extend(view_hits.into_iter().map(|(rect, hit)| {
+            (
+                rect,
+                WorkspaceHit::Extension(ExtensionHit {
+                    slot: question.tag,
+                    hit,
+                }),
+            )
+        }));
     }
-    if let Some(modal) = &model.release_notes {
-        let targets =
-            crate::ui::release_notes::render(frame, frame.area(), modal, model.hovered_hint());
-        // Prepended: what is underneath must not answer a click meant here,
-        // and the keys and the mark answer before the body under them.
-        hits.insert(0, (targets.popup, WorkspaceHit::ReleaseNotesBody));
-        hits.splice(0..0, hint_targets(targets.keys));
-    }
-    if let Some(index) = &model.action_index {
-        render_action_index(
-            frame,
-            frame.area(),
-            index,
-            &model.disabled_extensions,
-            model.hovered_hint(),
-            hits,
-        );
-    }
-    if let Some(step) = model
-        .directory_step
-        .as_ref()
-        .filter(|step| step.restart.is_none())
-    {
-        render_directory_step(frame, frame.area(), model, step, hits);
-    }
-    if let Some(picker) = &model.agent_picker {
-        render_agent_picker(frame, frame.area(), picker.anchor, picker, hits);
-    }
-    if let Some(anchor) = model.status_catalog {
-        render_status_catalog(frame, frame.area(), anchor, model.tick);
-    }
-    if let Some(popup) = &model.commit_detail {
-        render_commit_detail(frame, frame.area(), popup);
-    }
-    let menu_row = model
-        .context_menu
-        .as_ref()
-        .and_then(|menu| render_context_menu(frame, frame.area(), menu, hits));
-    // Over the menu it stands beside, its targets after the menu's, so a
-    // click where they meet is the panel's.
-    if let Some(step) = model
-        .directory_step
-        .as_ref()
-        .filter(|step| step.restart.is_some())
-    {
-        render_restart_panel(frame, frame.area(), model, step, menu_row, hits);
-    }
-    // Last of all, over everything: the management modal seals the whole
-    // client, so the whole frame recedes under it — the popups above
-    // included, which is why it is not drawn among them.
-    if let Some(manage) = &model.manage {
+
+    /// The management modal seals the whole client, so the whole frame
+    /// recedes under it, the popups included.
+    fn management(&mut self, frame: &mut ratatui::Frame<'_>, hits: &mut Vec<(Rect, WorkspaceHit)>) {
+        let Some(manage) = &self.model.manage else {
+            return;
+        };
         crate::ui::widget::scrim::render(frame, frame.area());
         let mut manage_hits = Vec::new();
         let chrome = crate::ui::management::render_modal(
             frame,
             frame.area(),
             manage,
-            model.manage_close_hovered,
+            self.model.manage_close_hovered,
             &mut manage_hits,
         );
-        metrics.manage = Some(ManageFrame {
+        self.metrics.manage = Some(ManageFrame {
             chrome,
             hits: manage_hits,
         });
-        // Prepended: what is underneath must not answer a click meant here.
-        hits.splice(
-            0..0,
-            [
-                (chrome.close, WorkspaceHit::CloseManage),
-                (chrome.area, WorkspaceHit::ManageSurface),
-            ],
-        );
+        hits.extend([
+            (chrome.close, WorkspaceHit::CloseManage),
+            (chrome.area, WorkspaceHit::ManageSurface),
+        ]);
     }
-    // A question about what runs on this machine, over every surface it
-    // could otherwise be mistaken for part of.
-    if let Some(open) = &model.approval {
-        render_approval(frame, frame.area(), open, hits);
-    }
-    if let Some(open) = &model.agent_write {
-        let line_unknown = model.agent_line_is_unknown(open);
-        render_agent_write(frame, frame.area(), open, line_unknown, hits);
-    }
-    if let Some(open) = &model.extension_offer {
-        render_extension_offer(frame, frame.area(), open, model.hovered, hits);
-    }
-    if let Some(open) = &model.proposal {
-        render_proposal(frame, frame.area(), open, hits);
-    }
-    if let Some(open) = &model.interrupt {
-        render_interrupt(frame, frame.area(), open, hits);
-    }
-    if let Some(question) = model
-        .space_overview
-        .as_ref()
-        .and_then(|overview| overview.question.as_ref())
-    {
-        render_overview_question(frame, frame.area(), question, hits);
-    }
-    if let Some(overview) = model
-        .space_overview
-        .as_ref()
-        .filter(|overview| overview.issues_open)
-    {
-        render_space_issues(frame, frame.area(), overview, model.hovered_hint(), hits);
-    }
-    // Over everything, the management modal included. Drawn beneath the
-    // popups, a toast was covered by the very dropdowns that hang off the
-    // strip above its corner, and one raised while a dialog was open sat
-    // dimmed under the scrim with nothing able to reach its `✕`. It is
-    // narrow and leaves on its own, so the corner it takes from a dialog
-    // costs less than a message nobody can read or put away.
-    render_toasts(frame, layout.pane, model, hits);
 }
 
 /// The open extension, drawn where the pane is — a third kind of thing
@@ -915,16 +985,16 @@ fn upstream_sync(model: &WorkspaceModel, cwd: &Path) -> Option<uze_application::
 /// rows is far enough that the message stops reading as an answer to what
 /// the strip above it says and starts reading as something floating in the
 /// pane — which is the opposite of what a toast anchored to the top-right
-/// is for.
+/// is for. Answers how many targets they put ahead of the rest.
 fn render_toasts(
     frame: &mut ratatui::Frame<'_>,
     pane: Rect,
     model: &WorkspaceModel,
     hits: &mut Vec<(Rect, WorkspaceHit)>,
-) {
+) -> usize {
     let stack = model.toast_stack();
     if stack.is_empty() || pane.width < 16 || pane.height < 5 {
-        return;
+        return 0;
     }
     let area = pane;
     let mut targets = Vec::new();
@@ -945,5 +1015,7 @@ fn render_toasts(
     }
     // Prepended: everything underneath answers a click somewhere, so a
     // toast asked after it would never be the answer.
+    let count = targets.len();
     hits.splice(0..0, targets);
+    count
 }

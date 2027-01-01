@@ -61,6 +61,8 @@ mod foot;
 #[cfg(test)]
 mod header;
 #[cfg(test)]
+mod layers;
+#[cfg(test)]
 mod modal;
 #[cfg(test)]
 mod overrides;

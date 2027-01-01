@@ -18,9 +18,6 @@ impl WorkspaceModel {
     /// the operator let go of it: the overlay standing with nothing over
     /// it, or the view in the pane with nothing over it.
     pub(in crate::ui::orchestrator) fn resident_slot(&self) -> Option<SlotId> {
-        if self.sealed() {
-            return None;
-        }
         let id = match self.front() {
             Front::Overlay(id) => id,
             Front::View(id) if !self.drawer_focused() => id,

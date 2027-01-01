@@ -692,6 +692,7 @@ pub(crate) fn attach_workspace(
                 terminal.emit(&pixels);
             }
             attach.model.hits = hits;
+            attach.model.answering = Some(metrics.answering);
             attach.model.marquee = metrics.marquee;
             attach.model.tree_overflow = metrics.tree_overflow;
             attach.model.remembered.tree_scroll = attach
@@ -2013,7 +2014,14 @@ struct WorkspaceModel {
     /// Shells seen back at their prompt after running a program, and
     /// since when: a finish until [`SHELL_SETTLE`] says otherwise.
     settling_shells: BTreeMap<PaneId, Instant>,
+    /// Every target the last frame drew, the topmost first.
     hits: Vec<(Rect, WorkspaceHit)>,
+    /// How many of [`Self::hits`] answer the pointer (see
+    /// `render::FrameMetrics::answering`); all of them before a frame.
+    answering: Option<usize>,
+    /// The layer the left button went down in, while it is held: what a
+    /// drag and a release are for.
+    pressed_in: Option<front::Layer>,
     /// Whether the last frame drew a caption sliding under the pointer
     /// (see `render::FrameMetrics::marquee`). The clock turns for it the
     /// way it turns for a spinner — without this the caption moved one
@@ -2793,6 +2801,13 @@ impl WorkspaceModel {
             .any(|(rect, hit)| *hit == WorkspaceHit::ProjectName(tab) && rect.contains(at))
     }
 
+    /// The targets a gesture is resolved among: the front layer's, and a
+    /// toast's over it. What is under is drawn and answers nothing.
+    fn answering_hits(&self) -> impl Iterator<Item = &(Rect, WorkspaceHit)> {
+        let answering = self.answering.unwrap_or(self.hits.len());
+        self.hits.iter().take(answering)
+    }
+
     fn hit_at(&self, column: u16, row: u16) -> Option<WorkspaceHit> {
         self.hit_rect_at(column, row).map(|(_, hit)| hit)
     }
@@ -2804,8 +2819,7 @@ impl WorkspaceModel {
     /// it — the split that let the renderer and the input loop disagree
     /// about where a row was.
     fn hit_rect_at(&self, column: u16, row: u16) -> Option<(Rect, WorkspaceHit)> {
-        self.hits
-            .iter()
+        self.answering_hits()
             .find(|(rect, _)| rect.contains(Position::new(column, row)))
             .map(|(rect, hit)| (*rect, *hit))
     }

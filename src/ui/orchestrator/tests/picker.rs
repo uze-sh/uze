@@ -19,7 +19,7 @@ use uze_terminal::{ClientEvent, ClientRequest};
 /// The new agent's popup open over `directory`, for the space in front,
 /// anchored where a `new` would be, offering the harnesses set up in
 /// `home`.
-fn directory_step_over(model: &mut WorkspaceModel, directory: &Path, home: &UzeHome) {
+pub(super) fn directory_step_over(model: &mut WorkspaceModel, directory: &Path, home: &UzeHome) {
     let picker = RootPicker::opened_in(&directory.display().to_string(), None);
     let rows = render::new_agent_popup_rows(picker.match_count());
     let space = model.session.as_ref().unwrap().selected_space().id;
@@ -534,7 +534,7 @@ fn the_wheel_scrolls_the_directories_the_popup_offers() {
     }
     let window = |driven: &mut Driven<'_>| {
         driven.frame();
-        let shown: Vec<usize> = driven
+        let mut shown: Vec<usize> = driven
             .attach
             .model
             .hits
@@ -544,6 +544,7 @@ fn the_wheel_scrolls_the_directories_the_popup_offers() {
                 _ => None,
             })
             .collect();
+        shown.sort_unstable();
         let selected = driven
             .attach
             .model

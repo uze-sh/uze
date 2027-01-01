@@ -36,17 +36,7 @@ impl Attach<'_> {
             Front::ContextMenu => Scope::ContextMenu,
             Front::Recent if self.model.recent.filtering => Scope::RecentFilter,
             Front::Recent => Scope::Recent,
-            Front::View(_) if self.model.showing(review::CATALOG.id) => {
-                match self.model.open_typing() {
-                    true => Scope::ReviewComposing,
-                    false => Scope::Review,
-                }
-            }
-            Front::View(_) if self.model.open_typing() => Scope::CodeEditing,
-            Front::View(_) if self.model.showing(architect::CATALOG.id) => Scope::Architect,
-            Front::View(_) if self.model.showing(spec::CATALOG.id) => Scope::Spec,
-            Front::View(_) if self.model.showing(code::CATALOG.id) => Scope::Code,
-            Front::View(_) => Scope::Declared,
+            Front::View(_) | Front::ViewQuestion(_) => self.scope_of_the_view(),
             Front::Overview => match &self.model.space_overview {
                 Some(overview) if overview.filtering => Scope::SpaceOverviewFilter,
                 Some(overview) if overview.edit.field.is_some() || overview.edit.text.is_some() => {
@@ -57,6 +47,8 @@ impl Attach<'_> {
             // Last, and total: anything uze does not claim is the
             // program's in the pane.
             Front::Pane => Scope::Pane,
+            // Each answers its keys before any scope is asked for.
+            Front::Manage | Front::StatusCatalog | Front::CommitDetail => return scopes,
         };
         scopes.push(surface);
         // The doors to the surfaces stand over the pane and over each
@@ -75,6 +67,19 @@ impl Attach<'_> {
             scopes.push(Scope::Surfaces);
         }
         scopes
+    }
+
+    fn scope_of_the_view(&self) -> Scope {
+        let model = &self.model;
+        match (model.showing(review::CATALOG.id), model.open_typing()) {
+            (true, true) => Scope::ReviewComposing,
+            (true, false) => Scope::Review,
+            (false, true) => Scope::CodeEditing,
+            _ if model.showing(architect::CATALOG.id) => Scope::Architect,
+            _ if model.showing(spec::CATALOG.id) => Scope::Spec,
+            _ if model.showing(code::CATALOG.id) => Scope::Code,
+            _ => Scope::Declared,
+        }
     }
 
     /// What is on offer where the index is opened beyond the host's own
@@ -122,14 +127,17 @@ impl Attach<'_> {
         // gone — so any keystroke dismisses one. That is a property of a
         // surface with nothing to answer, not a binding, and so not the
         // keymap's to hold.
-        if self.model.commit_detail_open() {
-            self.model.dismiss_commit_detail();
-            return Flow::Continue;
-        }
-        if self.model.status_catalog.is_some() {
-            self.model.status_catalog = None;
-            self.model.dirty = true;
-            return Flow::Continue;
+        match self.model.front() {
+            Front::CommitDetail => {
+                self.model.dismiss_commit_detail();
+                return Flow::Continue;
+            }
+            Front::StatusCatalog => {
+                self.model.status_catalog = None;
+                self.model.dirty = true;
+                return Flow::Continue;
+            }
+            _ => {}
         }
 
         let Some(chord) = crate::ui::keys::chord_of(key) else {
@@ -178,7 +186,7 @@ impl Attach<'_> {
             Front::ContextMenu => self.model.context_menu = None,
             // A key that is not the confirmation withdraws the question.
             Front::Recent => self.model.recent.asking = false,
-            Front::Pane if self.model.pane_takes_keys() => {
+            Front::Pane => {
                 self.pane_key(key, chord);
                 return;
             }
@@ -288,6 +296,8 @@ impl Attach<'_> {
             Front::ContextMenu => self.context_menu_action(action),
             Front::Recent => self.recent_action(action),
             Front::InspectorInput => self.inspector_edit_action(action),
+            Front::ViewQuestion(_) => return self.view_question_action(action, viewport),
+            Front::Manage | Front::StatusCatalog | Front::CommitDetail => {}
             Front::View(_) | Front::Overview | Front::Pane => {
                 return self.perform_in_the_workspace(action, viewport);
             }
@@ -317,6 +327,25 @@ impl Attach<'_> {
             Asked::Interrupt => self.interrupt_action(action),
             Asked::Overview => self.overview_question_action(action),
             Asked::SpaceIssues => self.space_issues_action(action),
+        }
+    }
+
+    /// The question's keys are the view's own; a door to another surface
+    /// leaves the view and its question. Nothing opens beside or under it.
+    fn view_question_action(&mut self, action: Action, viewport: &Viewport) -> Flow {
+        if let Some(command) = crate::ui::extension_view::command_for(action) {
+            let space = self.surface_space();
+            self.model.tell_surface(command, space);
+            self.model.dirty = true;
+            return Flow::Continue;
+        }
+        match action {
+            Action::ToggleChanges
+            | Action::ToggleFiles
+            | Action::ToggleArchitect
+            | Action::ToggleSpec
+            | Action::OpenSpaceOverview => self.perform_in_the_workspace(action, viewport),
+            _ => Flow::Continue,
         }
     }
 

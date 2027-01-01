@@ -140,11 +140,9 @@ impl WorkspaceModel {
 
     /// [`Self::drawer_stand`], the action index open over it or not.
     fn stand_under_the_index(&self) -> Option<DrawerStand> {
-        let drawer = self.open_drawer().filter(|_| {
-            self.dock_drawn.get().is_some()
-                && self.nothing_over_but_the_index()
-                && !self.view_asks()
-        })?;
+        let drawer = self
+            .open_drawer()
+            .filter(|_| self.dock_drawn.get().is_some() && self.nothing_over_but_the_index())?;
         Some(DrawerStand {
             drawer,
             space: self.space_in_front(),

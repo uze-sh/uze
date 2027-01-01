@@ -414,7 +414,7 @@ impl Walk<'_> {
     /// Whether the program in the pane is what hears a key of nobody's.
     fn pane_in_front(&mut self) -> bool {
         let model = self.model();
-        model.pane_takes_keys()
+        model.pane_answers()
     }
 
     /// A character or a paste: one place at most has it, and which is what

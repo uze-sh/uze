@@ -275,6 +275,7 @@ fn drawn_frame_at(model: &mut WorkspaceModel, area: Rect) -> ratatui::buffer::Bu
         .draw(|frame| render::render(frame, model, &identities_fixture(), &mut hits, &mut metrics))
         .unwrap();
     model.hits = hits;
+    model.answering = Some(metrics.answering);
     // What the loop itself keeps from a frame — the extension surface
     // reports the geometry a click has to be resolved against, and a
     // test that dropped it would resolve clicks against the default.

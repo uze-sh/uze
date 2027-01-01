@@ -55,7 +55,7 @@ impl Attach<'_> {
                 let space = self.surface_space();
                 self.model.type_text(Typed::Pasted(&text), space);
             }
-            _ if self.model.pane_takes_keys() => {
+            _ if self.model.pane_answers() => {
                 let pane = self.model.focused_pane();
                 self.model
                     .remembered

@@ -23,6 +23,7 @@
 //! to say, for a key and for a press alike; each overlay's own keys and
 //! clicks live in a method named after it.
 
+use super::front::Front;
 use super::*;
 
 use crate::ui::model::Route;
@@ -151,12 +152,17 @@ impl Attach<'_> {
         {
             return flow;
         }
-        // The modal seals the client: while it is open every key and every
-        // click is its own, resolved against its own scopes and its own
-        // hit list, and the workspace behind it answers nothing. One
+        if let Event::Mouse(mouse) = event
+            && self.holds_something_covered(mouse)
+        {
+            return Flow::Continue;
+        }
+        // The modal seals the client: while it is in front every key and
+        // every click is its own, resolved against its own scopes and its
+        // own hit list, and the workspace behind it answers nothing. One
         // guard here rather than one at the head of each handler, so
         // nothing below can be reached around it.
-        if self.model.manage.is_some() {
+        if self.model.front() == Front::Manage {
             return match event {
                 Event::Key(key) => self.manage_key(key),
                 Event::Mouse(mouse) => self.manage_mouse(mouse, viewport),

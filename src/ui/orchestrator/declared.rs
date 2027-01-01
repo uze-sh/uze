@@ -1106,7 +1106,7 @@ impl WorkspaceModel {
     fn in_keys(&self) -> Option<InKeys<'_>> {
         match self.front_under_the_index() {
             Front::Overlay(_) => self.overlay_slot().map(InKeys::Overlay),
-            Front::View(_) | Front::Overview | Front::Pane => self
+            Front::View(_) | Front::ViewQuestion(_) | Front::Overview | Front::Pane => self
                 .drawer_in_keys()
                 .map(InKeys::Drawer)
                 .or_else(|| self.slot_in_pane().map(InKeys::View)),

@@ -106,11 +106,10 @@ impl WorkspaceModel {
         }
         self.field_typing.into = None;
         // What came in front of it takes its own keys.
-        let in_front = self.sealed()
-            || !matches!(
-                self.front(),
-                Front::Overlay(_) | Front::View(_) | Front::Overview | Front::Pane
-            );
+        let in_front = !matches!(
+            self.front(),
+            Front::Overlay(_) | Front::View(_) | Front::Overview | Front::Pane
+        );
         self.field_typing.cut = !in_front && !self.is_done_with_the_keys(into);
         self.field_typing.quiet_since = None;
     }

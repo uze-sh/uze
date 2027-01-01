@@ -7,9 +7,59 @@ use uze_extensions::view::{Command, Size};
 
 use super::*;
 
+macro_rules! layers {
+    ($($(#[$doc:meta])* $layer:ident,)*) => {
+        /// What the client draws, each thing over the ones before it. The
+        /// one order there is: a frame draws the layers in it, and the
+        /// last of them standing is the front, which alone answers a key
+        /// and the pointer.
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub(super) enum Layer {
+            $($(#[$doc])* $layer,)*
+        }
+
+        impl Layer {
+            /// Every layer, from the bottom up.
+            pub(super) const DRAWN: &'static [Self] = &[$(Self::$layer,)*];
+        }
+    };
+}
+
+layers! {
+    /// The sidebar, the strip, the pane or what stands in it, the drawer.
+    Workspace,
+    /// A plugin's overlay, under every popup of uze's.
+    Overlay,
+    /// What the view in the pane asks.
+    ViewQuestion,
+    ReleaseNotes,
+    Directory,
+    AgentPicker,
+    StatusCatalog,
+    CommitDetail,
+    /// A context menu, and the panel one of its rows opens beside it.
+    Menu,
+    /// Over the popups, whose actions it lists when opened from one.
+    ActionIndex,
+    Manage,
+    Approval,
+    AgentWrite,
+    Offer,
+    Proposal,
+    Interrupt,
+    OverviewQuestion,
+    SpaceIssues,
+}
+
 /// What is in front, whatever is behind it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Front {
+    /// The management modal, whose every key and press is its own.
+    Manage,
+    /// The legend of statuses and a commit's account: notices, which the
+    /// next key or press puts away and does nothing else.
+    StatusCatalog,
+    CommitDetail,
     ActionIndex,
     ReleaseNotes,
     /// A plugin's extension offered, several to choose from.
@@ -28,6 +78,8 @@ pub(super) enum Front {
     /// A source's input edited in the inspector.
     InspectorInput,
     View(SlotId),
+    /// What the view in the pane asks, over everything beside it.
+    ViewQuestion(SlotId),
     Overview,
     /// Nothing of uze's: the program in the pane.
     Pane,
@@ -92,40 +144,72 @@ impl Typed<'_> {
 }
 
 impl WorkspaceModel {
+    /// What the topmost layer standing is: what a key and a press are for.
     pub(super) fn front(&self) -> Front {
-        match self.action_index {
-            Some(_) => Front::ActionIndex,
-            None => self.front_under_the_index(),
-        }
+        self.topmost(|_| true).1
+    }
+
+    /// The layer [`Self::front`] is in.
+    pub(super) fn front_layer(&self) -> Layer {
+        self.topmost(|_| true).0
     }
 
     /// [`Self::front`], the action index looked through: what it was opened
     /// over, whose actions it lists and runs.
     pub(super) fn front_under_the_index(&self) -> Front {
-        if self.release_notes.is_some() {
-            return Front::ReleaseNotes;
+        self.topmost(|layer| layer != Layer::ActionIndex).1
+    }
+
+    fn topmost(&self, counts: impl Fn(Layer) -> bool) -> (Layer, Front) {
+        Layer::DRAWN
+            .iter()
+            .rev()
+            .filter(|layer| counts(**layer))
+            .find_map(|layer| Some((*layer, self.standing(*layer)?)))
+            .unwrap_or((Layer::Workspace, Front::Pane))
+    }
+
+    /// What `layer` has in front, when something of it stands.
+    pub(super) fn standing(&self, layer: Layer) -> Option<Front> {
+        let asked = |asks: bool, asked| asks.then_some(Front::Question(asked));
+        match layer {
+            Layer::Workspace => Some(self.front_of_the_workspace()),
+            Layer::Overlay => self.overlay_slot().map(|slot| Front::Overlay(slot.id)),
+            Layer::ViewQuestion => self
+                .open_slot
+                .filter(|_| self.view_asks())
+                .map(Front::ViewQuestion),
+            Layer::ReleaseNotes => self.release_notes.as_ref().map(|_| Front::ReleaseNotes),
+            Layer::Directory => self.directory_in(false),
+            Layer::AgentPicker => self.agent_picker.as_ref().map(|_| Front::AgentPicker),
+            Layer::StatusCatalog => self.status_catalog.map(|_| Front::StatusCatalog),
+            Layer::CommitDetail => self.commit_detail_open().then_some(Front::CommitDetail),
+            Layer::Menu => self
+                .directory_in(true)
+                .or_else(|| self.context_menu.as_ref().map(|_| Front::ContextMenu)),
+            Layer::ActionIndex => self.action_index.as_ref().map(|_| Front::ActionIndex),
+            Layer::Manage => self.manage.as_ref().map(|_| Front::Manage),
+            Layer::Approval => asked(self.approval.is_some(), Asked::Approval),
+            Layer::AgentWrite => asked(self.agent_write.is_some(), Asked::AgentWrite),
+            Layer::Offer if self.extension_offer_chooses() => Some(Front::OfferChoice),
+            Layer::Offer => asked(self.extension_offer.is_some(), Asked::Offer),
+            Layer::Proposal => asked(self.proposal.is_some(), Asked::Proposal),
+            Layer::Interrupt => asked(self.interrupt.is_some(), Asked::Interrupt),
+            Layer::OverviewQuestion => asked(self.asks_overview_question(), Asked::Overview),
+            Layer::SpaceIssues => asked(self.shows_space_issues(), Asked::SpaceIssues),
         }
-        if self.extension_offer_chooses() {
-            return Front::OfferChoice;
-        }
-        if let Some(asked) = self.asked() {
-            return Front::Question(asked);
-        }
-        if let Some(step) = &self.directory_step {
-            return Front::Directory {
-                overrides: step.overrides.is_some(),
-            };
-        }
-        if self.agent_picker.is_some() {
-            return Front::AgentPicker;
-        }
-        if self.context_menu.is_some() {
-            return Front::ContextMenu;
-        }
-        // Under every popup, as it is drawn.
-        if let Some(overlay) = self.open_overlay {
-            return Front::Overlay(overlay);
-        }
+    }
+
+    /// The new agent's popup, `beside_a_menu` as a restart's is or on its
+    /// own.
+    fn directory_in(&self, beside_a_menu: bool) -> Option<Front> {
+        let step = self.directory_step.as_ref()?;
+        (step.restart.is_some() == beside_a_menu).then_some(Front::Directory {
+            overrides: step.overrides.is_some(),
+        })
+    }
+
+    fn front_of_the_workspace(&self) -> Front {
         if self.renaming.is_some() {
             return Front::Rename;
         }
@@ -144,33 +228,6 @@ impl WorkspaceModel {
         }
     }
 
-    fn asked(&self) -> Option<Asked> {
-        if self.approval.is_some() {
-            Some(Asked::Approval)
-        } else if self.extension_offer.is_some() {
-            Some(Asked::Offer)
-        } else if self.agent_write.is_some() {
-            Some(Asked::AgentWrite)
-        } else if self.proposal.is_some() {
-            Some(Asked::Proposal)
-        } else if self.interrupt.is_some() {
-            Some(Asked::Interrupt)
-        } else if self.asks_overview_question() {
-            Some(Asked::Overview)
-        } else if self.shows_space_issues() {
-            Some(Asked::SpaceIssues)
-        } else {
-            None
-        }
-    }
-
-    /// Whether a notice stands over everything, which the next key puts
-    /// away and does nothing else, or the management modal, whose every key
-    /// is its own.
-    pub(super) fn sealed(&self) -> bool {
-        self.manage.is_some() || self.commit_detail_open() || self.status_catalog.is_some()
-    }
-
     /// Whether the sidebar, the strip and a drawer answer: nothing is in
     /// front but what stands in the pane, which covers only the pane.
     pub(super) fn chrome_answers(&self) -> bool {
@@ -179,23 +236,16 @@ impl WorkspaceModel {
 
     /// [`Self::chrome_answers`], the action index open or not.
     pub(super) fn nothing_over_but_the_index(&self) -> bool {
-        let in_the_pane = matches!(
+        matches!(
             self.front_under_the_index(),
             Front::View(_) | Front::Overview | Front::Pane
-        );
-        in_the_pane && !self.sealed()
+        )
     }
 
-    /// Whether the pane's program is in front but for the space's overview:
-    /// what a drag, a release or a scroll nothing else claimed goes to.
-    pub(super) fn no_modal_open(&self) -> bool {
-        !self.sealed() && matches!(self.front(), Front::Overview | Front::Pane)
-    }
-
-    /// Whether what nobody of uze's takes, a letter or a paste, is the pane's
-    /// program's.
-    pub(super) fn pane_takes_keys(&self) -> bool {
-        !self.sealed() && self.front() == Front::Pane
+    /// Whether the pane's program is in front: what nobody of uze's takes,
+    /// a letter, a paste, a press, a drag or the wheel, is its.
+    pub(super) fn pane_answers(&self) -> bool {
+        self.front() == Front::Pane
     }
 
     /// Whether something drawn over the workspace answers a press before
@@ -204,19 +254,12 @@ impl WorkspaceModel {
     /// has the keys in a place of its own, recent in the sidebar or an
     /// input of the inspector, is beside the rest and not over it.
     pub(super) fn something_is_over_the_workspace(&self) -> bool {
-        let beside = matches!(
-            self.front(),
-            Front::Recent | Front::InspectorInput | Front::View(_) | Front::Overview | Front::Pane
-        );
-        self.sealed() || !beside
+        self.front_layer() != Layer::Workspace || self.renaming.is_some()
     }
 
     /// Who takes text now: what a letter is typed into is what a paste goes
     /// to. `None` while nobody of uze's does.
     pub(super) fn takes_text(&self) -> Option<TakesText> {
-        if self.sealed() {
-            return None;
-        }
         match self.front() {
             Front::ActionIndex => Some(TakesText::ActionIndex),
             Front::Overlay(_) => self.overlay_typing().then_some(TakesText::Overlay),
@@ -227,7 +270,9 @@ impl WorkspaceModel {
             Front::View(_) | Front::Overview | Front::Pane if self.drawer_typing() => {
                 Some(TakesText::Drawer)
             }
-            Front::View(_) => self.open_typing().then_some(TakesText::View),
+            Front::View(_) | Front::ViewQuestion(_) => {
+                self.open_typing().then_some(TakesText::View)
+            }
             Front::Overview => {
                 let overview = self.space_overview.as_ref()?;
                 if overview.filtering {
@@ -244,6 +289,9 @@ impl WorkspaceModel {
             | Front::Question(_)
             | Front::AgentPicker
             | Front::ContextMenu
+            | Front::Manage
+            | Front::StatusCatalog
+            | Front::CommitDetail
             | Front::Pane => None,
         }
     }
@@ -251,15 +299,13 @@ impl WorkspaceModel {
     /// The one surface of a plugin the keys are on, when they are on any:
     /// what is under something else, or beside what has them, has none.
     pub(super) fn surface_with_the_keys(&self) -> Option<SlotId> {
-        if self.sealed() {
-            return None;
-        }
         match self.front() {
             Front::Overlay(overlay) => Some(overlay),
             Front::View(_) | Front::Overview | Front::Pane if self.drawer_focused() => {
                 self.open_drawer()
             }
             Front::View(view) => (!self.inspector_holds_keys()).then_some(view),
+            Front::ViewQuestion(view) => Some(view),
             _ => None,
         }
     }
