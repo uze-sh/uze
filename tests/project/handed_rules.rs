@@ -68,26 +68,40 @@ impl World {
 
     /// `uze add`, run in `project`.
     fn person_adds(&self, plugin: &str, project: &std::path::Path) {
+        self.person_adds_from("acme", plugin, project);
+    }
+
+    fn person_adds_from(&self, marketplace: &str, plugin: &str, project: &std::path::Path) {
         self.app
-            .plugins()
-            .asked_for(plugin, "acme", || {
-                self.app.project().add(
-                    plugin,
-                    "acme",
-                    project,
-                    &AlwaysTrust,
-                    &NoNameCollisionAuthority,
-                )
-            })
+            .project()
+            .add(
+                plugin,
+                marketplace,
+                project,
+                &AlwaysTrust,
+                &NoNameCollisionAuthority,
+            )
             .unwrap();
     }
 
-    /// What installing for a dots does: nobody named the plugin.
-    fn machine_gets(&self, plugin: &str) {
-        self.app
-            .marketplace()
-            .install_plugin(&format!("{plugin}@acme"), &AlwaysTrust)
-            .unwrap();
+    /// `uze install`, in a project that declares `plugin`: nobody named it.
+    fn a_project_brings(&self, plugin: &str) {
+        let project = self.project("declares");
+        fs::write(
+            project.join("agents.yaml"),
+            format!(
+                "marketplaces:\n  acme:\n    path: {}\n    plugins: [{plugin}]\n",
+                self.scratch.join("market").display()
+            ),
+        )
+        .unwrap();
+        self.app.project().install(&project, &AlwaysTrust).unwrap();
+        assert!(
+            self.app
+                .plugins()
+                .inspect(&format!("{plugin}@acme"))
+                .is_ok()
+        );
     }
 
     /// The dots `payments`, declaring `web`, with one rule of its own and
@@ -145,10 +159,26 @@ fn a_persons_plugin_reaches_every_checkout_of_no_dots() {
 fn a_plugin_nobody_named_reaches_no_lone_checkout() {
     let world = World::new("handed-nobody");
     let notes = world.project("notes");
-    world.machine_gets("web");
+    world.a_project_brings("web");
     assert!(world.handed(&notes).is_empty());
     world.person_adds("web", &world.scratch.join("anywhere"));
     assert_eq!(world.handed(&notes), ["web@acme"], "named after the fact");
+}
+
+/// A plugin of the marketplace built into uze takes a road of its own.
+#[test]
+fn a_built_in_plugin_is_the_persons_once_they_add_it() {
+    let world = World::new("handed-built-in");
+    let (blog, notes) = (world.project("blog"), world.project("notes"));
+    fs::write(
+        blog.join("agents.yaml"),
+        "marketplaces:\n  uze:\n    plugins: [pingpong]\n",
+    )
+    .unwrap();
+    world.app.project().install(&blog, &AlwaysTrust).unwrap();
+    assert!(world.handed(&notes).is_empty());
+    world.person_adds_from("uze", "pingpong", &blog);
+    assert_eq!(world.handed(&notes), ["pingpong@uze"]);
 }
 
 #[test]
@@ -156,7 +186,7 @@ fn a_dots_projects_get_its_rules_and_none_of_the_persons() {
     let world = World::new("handed-dots");
     let (back, notes) = (world.project("back"), world.project("notes"));
     let dots = world.dots_over(&back);
-    world.machine_gets("web");
+    world.a_project_brings("web");
     world.person_adds("mine", &notes);
 
     assert_eq!(world.handed(&back), ["payments", "web@acme"]);
@@ -193,7 +223,7 @@ fn an_update_keeps_who_asked_and_a_removal_forgets_it() {
 
     app.plugins().remove("web").unwrap();
     assert!(world.handed(&notes).is_empty());
-    world.machine_gets("web");
+    world.a_project_brings("web");
     assert!(world.handed(&notes).is_empty());
 }
 

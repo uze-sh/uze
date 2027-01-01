@@ -774,6 +774,7 @@ mod claude_native_coverage_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         (root, pkg)
     }
@@ -1230,6 +1231,7 @@ mod claude_native_coverage_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         let doc1 = claude_catalogue_document(&[pkg1.clone(), pkg2.clone()]);
         let doc1_again = claude_catalogue_document(&[pkg1, pkg2]);
@@ -1270,6 +1272,7 @@ mod claude_native_coverage_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         let integration =
             ClaudeIntegration::new(root.join("claude"), UzeHome::at(root.join("uze")));
@@ -1359,6 +1362,7 @@ mod explicit_marketplace_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         }
     }
 

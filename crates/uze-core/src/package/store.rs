@@ -335,6 +335,9 @@ pub struct StoredPackage {
     /// remains the real, marketplace-qualified identity everywhere else
     /// (Store paths, receipts, removal, update).
     pub active_name: String,
+    /// Whether a person named it to `uze add`, which is what gives its rules
+    /// to every checkout of no dots.
+    pub asked_by_person: bool,
 }
 
 impl StoredPackage {
@@ -545,8 +548,12 @@ impl UzeStore {
 
         self.home.ensure_layout()?;
         let mut registry = self.load_registry()?;
-        if let Some(existing) = registry.packages.get(&id) {
+        if let Some(existing) = registry.packages.get_mut(&id) {
             if existing.provenance.same_origin(package.provenance()) {
+                if package.is_asked_by_person() && !existing.asked_by_person {
+                    existing.asked_by_person = true;
+                    self.save_registry(&registry)?;
+                }
                 return self.package(&id);
             }
             return Err(UzeError::PackageConflict {
@@ -618,7 +625,7 @@ impl UzeStore {
                         .map(str::to_owned),
                     links: package.links().clone(),
                     digest: Some(digest),
-                    asked_by_person: false,
+                    asked_by_person: package.is_asked_by_person(),
                 },
             );
             self.save_registry(&registry)
@@ -670,29 +677,6 @@ impl UzeStore {
             .collect())
     }
 
-    /// Whether a person named `id` to `uze add`.
-    pub fn was_asked_by_person(&self, id: &PackageId) -> Result<bool> {
-        Ok(self
-            .load_registry()?
-            .packages
-            .get(id)
-            .is_some_and(|registration| registration.asked_by_person))
-    }
-
-    /// Records that a person named `id` to `uze add`.
-    pub fn record_asked_by_person(&self, id: &PackageId) -> Result<()> {
-        let mut registry = self.load_registry()?;
-        let registration = registry
-            .packages
-            .get_mut(id)
-            .ok_or_else(|| UzeError::UnknownPackage(id.as_str().to_owned()))?;
-        if !registration.asked_by_person {
-            registration.asked_by_person = true;
-            self.save_registry(&registry)?;
-        }
-        Ok(())
-    }
-
     /// The digest of `package`'s bytes: links its checkout could not make
     /// count as the links they are (see [`crate::digest::tree_sha256_with_links`]),
     /// so a package digests to one value on every platform.
@@ -719,6 +703,7 @@ impl UzeStore {
             root,
             provenance: registration.provenance.clone(),
             active_name,
+            asked_by_person: registration.asked_by_person,
         }
     }
 

@@ -171,23 +171,20 @@ pub(crate) struct PackageInstall<'a> {
 /// into UZE, declares nothing.
 pub(crate) fn install_package(app: &UzeApplication, install: PackageInstall<'_>) -> Result<()> {
     let spec = format!("{}@{}", install.plugin, install.marketplace);
-    let report = app
-        .plugins()
-        .asked_for(install.plugin, install.marketplace, || {
-            if install.machine {
-                return machine_install(app, &spec, install.authority, install.name_authority);
-            }
-            let current_dir = cwd()?;
-            with_spinner(&format!("Installing {spec}..."), || {
-                app.project().add(
-                    install.plugin,
-                    install.marketplace,
-                    &current_dir,
-                    install.authority,
-                    install.name_authority,
-                )
-            })
-        })?;
+    let report = if install.machine {
+        machine_install(app, &spec, install.authority, install.name_authority)?
+    } else {
+        let current_dir = cwd()?;
+        with_spinner(&format!("Installing {spec}..."), || {
+            app.project().add(
+                install.plugin,
+                install.marketplace,
+                &current_dir,
+                install.authority,
+                install.name_authority,
+            )
+        })?
+    };
     let (title, scope) = if report.dots.is_some() {
         ("Added to dots", "this machine and this dots")
     } else if report.declared {

@@ -711,8 +711,9 @@ impl IntegrationPort for PreparationRefusedOnce {
 }
 
 fn install_conformance_fixture(app: &UzeApplication, marketplace: &str) {
-    let acquired =
-        uze_core::acquisition::acquire(&uze_core::PackageSource::local(fixture())).unwrap();
+    let acquired = uze_core::acquisition::acquire(&uze_core::PackageSource::local(fixture()))
+        .unwrap()
+        .asked_by_person(true);
     app.plugins()
         .install_materialized(
             acquired,
@@ -799,6 +800,7 @@ fn an_update_that_fails_after_the_removal_puts_the_revision_back() {
         .expect("the previous revision is installed again");
     assert_eq!(restored.id.as_str(), "uze-agent-skill-conformance@alpha");
     assert!(restored.manifest.is_file(), "bytes and all");
+    assert!(restored.asked_by_person, "and still the person's");
     assert!(
         !app.home.superseded_dir(&restored.id).exists(),
         "and nothing is left aside"

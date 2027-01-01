@@ -510,6 +510,7 @@ mod plugin_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         (root, pkg)
     }

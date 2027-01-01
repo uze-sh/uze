@@ -286,7 +286,6 @@ impl Plugins<'_> {
         // Updates are allowed to replace a protected official plugin — the
         // protection is against `remove`, not `update`.
         let switched_off = self.0.switched_off_harnesses(installed.id.as_str());
-        let asked_by_person = self.0.store.was_asked_by_person(&installed.id)?;
         let removal = self.detach_and_remove(id, true)?;
         if let RemovePluginReport::Blocked { report, plan } = removal {
             let _ = fs::remove_dir_all(&superseded);
@@ -299,8 +298,9 @@ impl Plugins<'_> {
         // official-plugin protection and a project's declaration both key on the
         // marketplace-qualified id staying exactly what it was.
         let requested_active_name = (active_name != bare_name).then_some(active_name.as_str());
+        let asked_by_person = installed.asked_by_person || materialized.is_asked_by_person();
         let installing = self.install_authorized(
-            materialized,
+            materialized.asked_by_person(asked_by_person),
             installed.id.marketplace(),
             requested_active_name,
             &uze_core::naming::NoNameCollisionAuthority,
@@ -312,9 +312,6 @@ impl Plugins<'_> {
                 if restored.is_ok() {
                     self.0
                         .switch_off_again(installed.id.as_str(), &switched_off);
-                    if asked_by_person {
-                        self.0.record_asked_by_person(&installed.id);
-                    }
                 }
                 let message = match restored {
                     Ok(()) => {
@@ -346,9 +343,6 @@ impl Plugins<'_> {
         };
         self.0
             .switch_off_again(installed.id.as_str(), &switched_off);
-        if asked_by_person {
-            self.0.record_asked_by_person(&installed.id);
-        }
         let _ = fs::remove_dir_all(&superseded);
         Ok(UpdatePluginReport::Updated {
             plugin: Box::new(report.plugin),
@@ -394,7 +388,8 @@ impl Plugins<'_> {
             )));
         }
         let recovered =
-            MaterializedPackage::borrowed(superseded.to_path_buf(), installed.provenance.clone());
+            MaterializedPackage::borrowed(superseded.to_path_buf(), installed.provenance.clone())
+                .asked_by_person(installed.asked_by_person);
         self.install_authorized(
             recovered,
             installed.id.marketplace(),

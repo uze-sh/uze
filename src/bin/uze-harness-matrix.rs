@@ -191,6 +191,7 @@ fn stub_package() -> StoredPackage {
             resolved: ResolvedSource::Local { path: root },
             declared_ref: None,
         },
+        asked_by_person: false,
     }
 }
 

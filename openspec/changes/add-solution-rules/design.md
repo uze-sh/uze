@@ -176,12 +176,18 @@ a solution of one project. It asks for a shared repository to hold one person's 
   machine's packages again. A solution's `rules` follow the `dots.yaml` the record is in step
   with: while the file on disk is another, what is held stays, so one half written loses no rule.
 - **Who asked is one fact on the package's own registration,** that a person did. Which
-  solutions declare it is read from their files, so it is not kept a second time. It is
-  carried across an update, and an install that failed to reach every harness but left the
-  package counts. `uze remove` in a project leaves it; taking the package off the machine
+  solutions declare it is read from their files, so it is not kept a second time. It arrives
+  with the package's bytes and is written in the save that registers them, so an install that
+  failed to reach every harness but left the package counts, and an update carries it. `uze remove` in a project leaves it; taking the package off the machine
   drops it.
 - **A value the engine cannot read makes the whole record say nothing.** Reading the rest
   would hand over part of a level, and nobody could tell which.
+- **The clones file is the engine's last argument,** after the optional workspace variable,
+  which is an empty word where there is none. An update writes the engine and each harness's
+  entry at different moments, and one harness's setup can fail: each reads the words it knows
+  where they were.
+- **`jq` 1.6 is the floor,** for the option that hands it the record. `doctor` asks the version,
+  since an older one makes the engine say nothing.
 - **The engine starts no process it did not before.** `jq` reads the record in the call
   that reads the payload, and Git is asked for the clone in the call that finds the checkout.
   A launch asks Git only on a machine that has a solution.

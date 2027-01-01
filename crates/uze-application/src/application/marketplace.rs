@@ -872,6 +872,7 @@ impl Marketplace<'_> {
             .ok_or_else(|| UzeError::UnknownMarketplace(name.to_owned()))
     }
 
+    /// Installs the `plugin@marketplace` a person named.
     #[tracing::instrument(name = "marketplace.install_plugin", skip_all, fields(spec = %redact(spec)), err)]
     pub fn install_plugin(
         &self,
@@ -927,7 +928,7 @@ impl Marketplace<'_> {
             }
         };
         self.0.plugins().install_materialized(
-            materialized,
+            materialized.asked_by_person(true),
             &marketplace_name,
             None,
             authority,

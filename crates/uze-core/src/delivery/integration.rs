@@ -2287,6 +2287,7 @@ mod tests {
             manifest: root.join("plugin.json"),
             provenance: crate::Provenance::of_local_path(root),
             active_name: active_name.to_owned(),
+            asked_by_person: false,
         }
     }
 

@@ -107,6 +107,7 @@ fn build_package(
             },
             declared_ref: None,
         },
+        asked_by_person: false,
     };
     (root, package)
 }

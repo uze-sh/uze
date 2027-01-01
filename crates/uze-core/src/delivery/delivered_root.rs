@@ -69,6 +69,7 @@ mod tests {
                 declared_ref: None,
             },
             active_name: name.to_owned(),
+            asked_by_person: false,
         };
         (scratch, home, package)
     }

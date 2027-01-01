@@ -106,6 +106,15 @@ mod tests {
         /// Installs `plugin`, which ships one rule when `rule` says it, and
         /// answers the folder its rules are in.
         fn install(&self, plugin: &str, rule: Option<&str>) -> (PackageId, PathBuf) {
+            self.install_asked(plugin, rule, false)
+        }
+
+        fn install_asked(
+            &self,
+            plugin: &str,
+            rule: Option<&str>,
+            by_person: bool,
+        ) -> (PackageId, PathBuf) {
             let source = self.scratch.join("packages").join(plugin);
             std::fs::create_dir_all(source.join("rules")).unwrap();
             std::fs::write(
@@ -116,7 +125,9 @@ mod tests {
             if let Some(rule) = rule {
                 std::fs::write(source.join("rules/ui.md"), rule).unwrap();
             }
-            let package = uze_core::acquisition::acquire(&PackageSource::local(source)).unwrap();
+            let package = uze_core::acquisition::acquire(&PackageSource::local(source))
+                .unwrap()
+                .asked_by_person(by_person);
             let stored = self.record.store.ingest(&package, "corp", None).unwrap();
             (stored.id, stored.root.join("rules"))
         }
@@ -212,8 +223,7 @@ mod tests {
         let back = world.repository("src/back");
         world.take(&acme, "back", &back).unwrap();
         let (web, folder) = world.install("web", Some(RULE));
-        let (mine, own) = world.install("mine", Some(RULE));
-        world.record.store.record_asked_by_person(&mine).unwrap();
+        let (mine, own) = world.install_asked("mine", Some(RULE), true);
         world.record.bring_rules_in_step().unwrap();
         assert_eq!(
             world.handed("/dots/acme/rules"),

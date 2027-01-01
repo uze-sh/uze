@@ -390,6 +390,7 @@ impl DotsService<'_> {
         let placed = self.0.project().install_to_declare(
             plugin,
             marketplace,
+            false,
             &declarable,
             authority,
             name_authority,

@@ -297,6 +297,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         }
     }
 
@@ -387,6 +388,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         assert!(generatable(&pkg));
         let r_m = mcp_resource(&pkg, "mcp-a");
@@ -418,6 +420,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         assert!(!generatable(&pkg));
         let _ = fs::remove_dir_all(root);
@@ -622,6 +625,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         let r_m = mcp_resource(&pkg, "mcp-a");
         let resources = vec![&r_m];
@@ -723,6 +727,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         let r_hook = Resource::from_package(
             pkg.id.clone(),
