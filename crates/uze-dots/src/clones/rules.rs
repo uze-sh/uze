@@ -31,7 +31,11 @@ impl Clones {
     /// rules, as the rules engine answers it: its dots' and that
     /// dots' plugins', or the person's own plugins' in no dots.
     pub fn handed(&self, directory: &Path) -> Handed {
-        let clone = MainClone::of(directory);
+        // Asking Git is the costly part, and a machine with no dots has
+        // the answer already.
+        let clone = (!self.dots.is_empty())
+            .then(|| MainClone::of(directory))
+            .flatten();
         let mut holders = clone.iter().flat_map(|clone| self.holders(clone));
         match (holders.next(), holders.next()) {
             (None, _) => Handed {
