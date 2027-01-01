@@ -1090,11 +1090,22 @@ pub fn is_mcp_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
 }
 
-/// A host as `net:` spells it: a DNS name in lower case, its labels of
-/// letters, digits and inner hyphens, with no scheme, port, path or
-/// wildcard, so the grant read at consent is the one host reached.
+/// A host as `net:` and `open-url:` spell it: a site's full name in lower
+/// case, its labels of letters, digits and inner hyphens, with no scheme,
+/// port, path or wildcard, so the grant read at consent is the one host
+/// reached.
+///
+/// A single label, `localhost` and a last label that reads as a number are
+/// left out: which machine those name depends on the network the person is
+/// on, and the grant would not say.
 pub fn is_host_name(host: &str) -> bool {
-    !host.is_empty()
+    let Some((_, last)) = host.rsplit_once('.') else {
+        return false;
+    };
+    let reads_as_a_number =
+        last.starts_with("0x") || last.bytes().all(|byte| byte.is_ascii_digit());
+    !reads_as_a_number
+        && last != "localhost"
         && host.len() <= 253
         && host.split('.').all(|label| {
             !label.is_empty()
@@ -1277,6 +1288,25 @@ mod tests {
         assert!(is_host_name("1.example.com"));
         assert!(!is_host_name("-api.example.com"));
         assert!(!is_host_name("API.example.com"));
+    }
+
+    #[test]
+    fn a_host_is_named_in_full() {
+        for name in ["example.com", "a.0b", "9.x1", "xn--mnchen-3ya.de"] {
+            assert!(is_host_name(name), "{name}");
+        }
+        for short in [
+            "",
+            "intranet",
+            "localhost",
+            "app.localhost",
+            "127.0.0.1",
+            "example.1",
+            "0x7f.0x1",
+            "a.0x",
+        ] {
+            assert!(!is_host_name(short), "{short}");
+        }
     }
 
     #[test]

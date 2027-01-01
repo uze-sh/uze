@@ -49,8 +49,8 @@ fn grant(name: &str, offset: usize, report: &mut Report<'_>) -> Option<Grant> {
             offset,
             format!("`{host}` is not a host name"),
             Some(
-                "write `net:` and the host alone, in lower case, with no scheme, port, path or \
-                 wildcard, such as `net:api.github.com`"
+                "write `net:` and the host's full name alone, in lower case, with no scheme, port, \
+                 path or wildcard, such as `net:api.github.com`"
                     .to_owned(),
             ),
         );
