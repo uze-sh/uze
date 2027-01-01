@@ -24,15 +24,17 @@ mod clones;
 mod declaration;
 pub mod earlier;
 mod error;
+mod main_clone;
 mod name;
 mod operation;
 mod placed;
 mod remote;
 mod solution;
 
-pub use clones::{Belonging, Clones, ClonesRecord, MainClone};
+pub use clones::{Belonging, Clones, ClonesRecord, Place};
 pub use declaration::Declaration;
 pub use error::{DotsError, Result};
+pub use main_clone::MainClone;
 pub use name::Name;
 pub use operation::Operation;
 pub use remote::Remote;

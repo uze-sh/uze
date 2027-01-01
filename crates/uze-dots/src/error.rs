@@ -1,6 +1,6 @@
 //! What can go wrong with a solution, each said so a person can act on it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use uze_core::UzeError;
 
@@ -59,6 +59,27 @@ pub enum DotsError {
         recorded: Name,
         path: PathBuf,
     },
+    #[error("{}", no_remote(clone, *several))]
+    NoRemote { clone: PathBuf, several: bool },
+    #[error(
+        "{} {}, and `{project}` is declared as {declared}; name a clone of that repository, or \
+         correct the address that is wrong",
+        clone.display(),
+        cloned_from(found)
+    )]
+    OtherRemote {
+        clone: PathBuf,
+        project: Name,
+        declared: String,
+        /// The addresses of the clone's remotes, fit to be shown.
+        found: Vec<String>,
+    },
+    #[error("a solution named `{solution}` is already at {}", path.display())]
+    NameTaken { solution: Name, path: PathBuf },
+    #[error("{} is not a Git repository, and a solution is one", solution.display())]
+    NotARepository { solution: PathBuf },
+    #[error("Git could not answer about {}: {reason}", at.display())]
+    Git { at: PathBuf, reason: String },
     #[error("a directory whose path is not UTF-8 text cannot be recorded; rename it")]
     UnrecordablePath,
     /// The record is never set aside to start over: nothing could say again
@@ -74,4 +95,24 @@ pub enum DotsError {
 
 fn at_line(line: Option<usize>) -> String {
     line.map(|line| format!(":{line}")).unwrap_or_default()
+}
+
+fn no_remote(clone: &Path, several: bool) -> String {
+    let clone = clone.display();
+    if several {
+        return format!(
+            "{clone} has several remotes and none is `origin`; name the project by its address"
+        );
+    }
+    format!(
+        "{clone} has no remote, and a project is declared by its remote; push it somewhere the \
+         team reaches first"
+    )
+}
+
+fn cloned_from(found: &[String]) -> String {
+    match found {
+        [] => "has no remote".to_owned(),
+        found => format!("is a clone of {}", found.join(" and ")),
+    }
 }

@@ -20,31 +20,10 @@ use uze_core::{
 };
 use uze_document::{Carried, DocumentError, FIRST_SHAPE, Shaped};
 
-use crate::{DotsError, Name, Result, Solution};
+use crate::{Declaration, DotsError, MainClone, Name, Remote, Result, Solution};
 
 const WRITE_PATIENCE: Duration = Duration::from_secs(10);
 const WRITE_RETRY: Duration = Duration::from_millis(20);
-
-/// The main working tree of a repository, which every worktree of it is
-/// known by. Only one holding its own `.git` is one: a submodule, a bare
-/// repository and a Git directory kept apart have no clone to record.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MainClone(PathBuf);
-
-impl MainClone {
-    /// The clone `directory` is in, or `None` when it is in none.
-    pub fn of(directory: &Path) -> Option<Self> {
-        let shared = uze_git::repository::common_dir(directory).ok()?;
-        if shared.file_name()? != ".git" {
-            return None;
-        }
-        canonical(shared.parent()?).ok().map(Self)
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Clones {
@@ -103,6 +82,26 @@ pub struct Belonging {
     pub project: Option<Name>,
 }
 
+/// Where this machine has one project of a solution.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Place {
+    Cloned(PathBuf),
+    /// It was cloned here and is not any more: it moved, or the disk is away.
+    Gone(PathBuf),
+    /// What is there is a clone of another repository, which its remotes name.
+    OtherRepository {
+        clone: PathBuf,
+        remotes: Vec<String>,
+    },
+    NotCloned,
+}
+
+/// Whether the clone at `path` is of the repository `declared` names, or
+/// `None` where there is no clone to ask.
+fn is_clone_of(path: &Path, declared: &Remote) -> Option<bool> {
+    MainClone::at(path)?.is_of(declared).ok()
+}
+
 impl Clones {
     /// Every project of `solution` this machine has a clone of. It may have
     /// moved since.
@@ -112,6 +111,37 @@ impl Clones {
             .into_iter()
             .flat_map(|held| &held.projects)
             .map(|(project, clone)| (project, clone.as_path()))
+    }
+
+    /// Where each project `declared` names is, for the solution `name`. Ask it
+    /// of a record in step with that declaration.
+    pub fn places(&self, name: &Name, declared: &Declaration) -> BTreeMap<Name, Place> {
+        let held = self.solutions.get(name);
+        let place = |project: &Name, remote: &Remote| {
+            let recorded = held.and_then(|held| {
+                held.projects
+                    .get(project)
+                    .or_else(|| held.undeclared.get(project))
+            });
+            let Some(path) = recorded else {
+                return Place::NotCloned;
+            };
+            match is_clone_of(path, remote) {
+                Some(true) => Place::Cloned(path.clone()),
+                Some(false) => Place::OtherRepository {
+                    clone: path.clone(),
+                    remotes: MainClone::at(path)
+                        .and_then(|clone| clone.addresses().ok())
+                        .unwrap_or_default(),
+                },
+                None => Place::Gone(path.clone()),
+            }
+        };
+        declared
+            .projects
+            .iter()
+            .map(|(project, remote)| (project.clone(), place(project, remote)))
+            .collect()
     }
 
     /// The solution `directory` belongs to: its own directory, a clone it
@@ -143,72 +173,100 @@ impl Clones {
         holders.next().is_none().then_some(holder)
     }
 
-    fn take(
-        &mut self,
+    /// Whether `clone` may be `project` of `solution`, declared as `remote`.
+    fn admits(
+        &self,
         dots: &Path,
-        solution: &Solution,
-        text: &str,
+        solution: &Name,
         project: &Name,
+        remote: &Remote,
         clone: &MainClone,
     ) -> Result<()> {
-        self.bring_in_step(dots, solution, text)?;
-        let clone = clone.path();
-        let dots = canonical(dots).map_err(UzeError::read(dots))?;
+        let path = clone.path();
         // A solution may be a link to a directory kept elsewhere.
-        let recorded = self.solutions.values().map(|held| &held.path);
-        if let Some(solutions) = std::iter::once(&dots)
+        let recorded = self.solutions.values().map(|held| held.path.clone());
+        if let Some(solutions) = canonical(dots)
+            .into_iter()
             .chain(recorded)
-            .find(|directory| is_within(clone, directory))
+            .find(|directory| is_within(path, directory))
         {
             return Err(DotsError::CloneInsideSolution {
-                clone: clone.to_path_buf(),
-                solutions: solutions.clone(),
+                clone: path.to_path_buf(),
+                solutions,
             });
         }
-        for (name, held) in &mut self.solutions {
-            held.undeclared.retain(|_, path| !same_path(path, clone));
-            let Some(held_as) = held.project_at(clone).cloned() else {
-                continue;
-            };
-            if name == solution.name() && held_as == *project {
-                continue;
-            }
-            if held.path.is_dir() {
-                return Err(DotsError::CloneHeld {
-                    clone: clone.to_path_buf(),
-                    solution: name.clone(),
-                    project: held_as,
-                });
-            }
-            held.projects.remove(&held_as);
+        let holder = self
+            .solutions
+            .iter()
+            .filter(|(_, held)| held.path.is_dir())
+            .filter_map(|(name, held)| Some((name, held.project_at(path)?)))
+            .find(|holder| *holder != (solution, project));
+        if let Some((name, held_as)) = holder {
+            return Err(DotsError::CloneHeld {
+                clone: path.to_path_buf(),
+                solution: name.clone(),
+                project: held_as.clone(),
+            });
         }
-        if let Some(held) = self.solutions.get_mut(solution.name()) {
-            held.projects.insert(project.clone(), clone.to_path_buf());
+        if !clone.is_of(remote)? {
+            return Err(DotsError::OtherRemote {
+                clone: path.to_path_buf(),
+                project: project.clone(),
+                declared: remote.as_str().to_owned(),
+                found: clone.addresses()?,
+            });
         }
         Ok(())
     }
 
+    /// Records what [`admits`](Self::admits) let through, taking the clone
+    /// from wherever else it is written: a solution that is gone, or a
+    /// project nobody declares.
+    fn take(&mut self, solution: &Name, project: &Name, clone: &MainClone) {
+        for held in self.solutions.values_mut() {
+            held.projects
+                .retain(|_, path| !same_path(path, clone.path()));
+            held.undeclared
+                .retain(|_, path| !same_path(path, clone.path()));
+        }
+        if let Some(held) = self.solutions.get_mut(solution) {
+            held.undeclared.remove(project);
+            held.projects
+                .insert(project.clone(), clone.path().to_path_buf());
+        }
+    }
+
     /// Sorts the clones the solution has into the projects its file declares
-    /// and the ones it does not, which wait to be declared again.
+    /// and the ones it does not, which wait to be declared again. A clone of
+    /// another repository than the one declared waits too, whatever its
+    /// project is called. One that is not there to be asked stays as it was.
     fn bring_in_step(&mut self, dots: &Path, solution: &Solution, text: &str) -> Result<()> {
         let declared = solution.declared_in(text)?.projects;
         let path = canonical(solution.root()).map_err(UzeError::read(solution.root()))?;
         let renamed = self.take_renamed(dots, solution.name(), &path)?;
         let own = self.solutions.remove(solution.name());
-        let (projects, undeclared) = renamed
-            .into_iter()
-            .chain(own)
-            .flat_map(|held| held.undeclared.into_iter().chain(held.projects))
-            .partition(|(project, _)| declared.contains_key(project));
-        self.solutions.insert(
-            solution.name().clone(),
-            Held {
-                path,
-                read: sha256(text.as_bytes()),
-                projects,
-                undeclared,
-            },
-        );
+        let mut next = Held {
+            path,
+            read: sha256(text.as_bytes()),
+            projects: BTreeMap::new(),
+            undeclared: BTreeMap::new(),
+        };
+        for held in renamed.into_iter().chain(own) {
+            let waiting = held.undeclared.into_iter().map(|entry| (entry, false));
+            let working = held.projects.into_iter().map(|entry| (entry, true));
+            for ((project, clone), had) in waiting.chain(working) {
+                let belongs = declared
+                    .get(&project)
+                    .is_some_and(|remote| is_clone_of(&clone, remote).unwrap_or(had));
+                let to = if belongs {
+                    &mut next.projects
+                } else {
+                    &mut next.undeclared
+                };
+                to.insert(project, clone);
+            }
+        }
+        self.solutions.insert(solution.name().clone(), next);
         Ok(())
     }
 
@@ -237,7 +295,8 @@ impl Clones {
 
     fn is_in_step(&self, solution: &Solution, text: &str) -> bool {
         self.solutions.get(solution.name()).is_some_and(|held| {
-            held.read == sha256(text.as_bytes())
+            held.undeclared.is_empty()
+                && held.read == sha256(text.as_bytes())
                 && canonical(solution.root()).is_ok_and(|root| same_path(&root, &held.path))
         })
     }
@@ -262,29 +321,56 @@ impl ClonesRecord {
     }
 
     /// Brings the record in step with the solution's `dots.yaml`, and answers
-    /// whether it was behind. When it was not, that costs one comparison and
-    /// takes no lock, so a launch may ask every time.
+    /// whether it was behind. When it was not, that takes no lock, and costs
+    /// one comparison unless a clone is waiting to be declared, so a launch
+    /// may ask every time.
     pub fn bring_in_step(&self, solution: &Solution) -> Result<bool> {
-        if self.read()?.is_in_step(solution, &solution.text()?) {
+        let text = solution.text()?;
+        let recorded = self.read()?;
+        if recorded.is_in_step(solution, &text) {
+            return Ok(false);
+        }
+        let mut next = recorded.clone();
+        next.bring_in_step(&self.dots, solution, &text)?;
+        if next == recorded {
             return Ok(false);
         }
         self.change(|clones| clones.bring_in_step(&self.dots, solution, &solution.text()?))?;
         Ok(true)
     }
 
+    /// Whether [`take`](Self::take) would accept `clone`, asked before the
+    /// project is declared, so that a refusal leaves `dots.yaml` as it is.
+    /// [`DotsError::CloneHeld`] is the one a second clone answers.
+    pub fn admits(
+        &self,
+        solution: &Name,
+        project: &Name,
+        remote: &Remote,
+        clone: &MainClone,
+    ) -> Result<()> {
+        self.read()?
+            .admits(&self.dots, solution, project, remote, clone)
+    }
+
     /// Records `clone` as `project` of `solution`, in the place of any other
-    /// it had. `dots.yaml` declares the project first. One clone belongs to
-    /// one solution: another's is refused, and nothing is written.
+    /// it had. `dots.yaml` declares the project first, and the clone is of the
+    /// repository declared there. One clone belongs to one solution: another's
+    /// is refused, and nothing is written.
     pub fn take(&self, solution: &Solution, project: &Name, clone: &MainClone) -> Result<()> {
         self.change(|clones| {
             let text = solution.text()?;
-            if !solution.declared_in(&text)?.projects.contains_key(project) {
+            let declared = solution.declared_in(&text)?.projects;
+            let Some(remote) = declared.get(project) else {
                 return Err(DotsError::NotDeclared {
                     solution: solution.name().clone(),
                     project: project.clone(),
                 });
-            }
-            clones.take(&self.dots, solution, &text, project, clone)
+            };
+            clones.bring_in_step(&self.dots, solution, &text)?;
+            clones.admits(&self.dots, solution.name(), project, remote, clone)?;
+            clones.take(solution.name(), project, clone);
+            Ok(())
         })
     }
 
@@ -358,7 +444,13 @@ projects:
             std::fs::create_dir_all(&root).unwrap();
             std::fs::write(root.join("README.md"), "x\n").unwrap();
             commit_everything_in(&root);
-            canonical(&root).unwrap()
+            let root = canonical(&root).unwrap();
+            let url = format!(
+                "git@git.example.com:team/{}.git",
+                root.file_name().unwrap().to_str().unwrap()
+            );
+            isolated_git_in(&root, &["remote", "add", "origin", &url]);
+            root
         }
 
         fn solution(&self, name: &str, text: &str) -> Solution {
@@ -672,6 +764,132 @@ projects:
             Some(("acme".to_owned(), None))
         );
         assert_eq!(world.belonging(&back), project_of("acme", "back"));
+    }
+
+    const MOVED: &str = "\
+projects:
+  back:
+    git: git@elsewhere.example.com:team/back.git
+";
+
+    fn point_at(clone: &Path, url: &str) {
+        isolated_git_in(clone, &["remote", "set-url", "origin", url]);
+    }
+
+    #[test]
+    fn a_clone_of_another_repository_is_refused_naming_both() {
+        let world = World::new("clones-remote");
+        let acme = world.solution("acme", BOTH);
+        let other = world.repository("src/other");
+        let error = world.take(&acme, "back", &other).unwrap_err().to_string();
+        assert!(error.contains("team/other.git"), "{error}");
+        assert!(error.contains("team/back.git"), "{error}");
+        isolated_git_in(&other, &["remote", "remove", "origin"]);
+        let error = world.take(&acme, "back", &other).unwrap_err().to_string();
+        assert!(error.contains("has no remote"), "{error}");
+        assert!(!world.scratch.join("state/clones.json").exists());
+    }
+
+    /// The same whether or not a launch saw the file without it in between.
+    #[test]
+    fn a_name_declared_for_another_repository_is_not_given_the_old_clone() {
+        for seen_without_it in [false, true] {
+            let world = World::new("clones-redeclared");
+            let acme = world.solution("acme", BOTH);
+            let back = world.repository("src/back");
+            world.take(&acme, "back", &back).unwrap();
+            if seen_without_it {
+                std::fs::write(acme.file(), "").unwrap();
+                world.record.bring_in_step(&acme).unwrap();
+            }
+            std::fs::write(acme.file(), MOVED).unwrap();
+            world.record.bring_in_step(&acme).unwrap();
+            assert_eq!(world.belonging(&back), None);
+            let places = world
+                .record
+                .read()
+                .unwrap()
+                .places(acme.name(), &acme.read().unwrap());
+            assert_eq!(
+                places[&name("back")],
+                Place::OtherRepository {
+                    clone: back.clone(),
+                    remotes: vec!["git@git.example.com:team/back.git".to_owned()],
+                }
+            );
+
+            // The team moved to another host, and the clone follows.
+            point_at(&back, "git@elsewhere.example.com:team/back.git");
+            assert!(world.record.bring_in_step(&acme).unwrap());
+            assert_eq!(world.belonging(&back), project_of("acme", "back"));
+        }
+    }
+
+    #[test]
+    fn a_clone_replaced_by_hand_does_not_come_back() {
+        let world = World::new("clones-replaced");
+        let acme = world.solution("acme", BOTH);
+        let old = world.repository("src/back");
+        let new = world.repository("code/back");
+        world.take(&acme, "back", &old).unwrap();
+        std::fs::write(acme.file(), MOVED).unwrap();
+        world.record.bring_in_step(&acme).unwrap();
+        point_at(&new, "git@elsewhere.example.com:team/back.git");
+        world.take(&acme, "back", &new).unwrap();
+        assert!(!world.bytes().contains(old.to_str().unwrap()));
+    }
+
+    #[test]
+    fn a_clone_that_is_away_keeps_its_place() {
+        let world = World::new("clones-away");
+        let acme = world.solution("acme", BOTH);
+        let back = world.repository("src/back");
+        world.take(&acme, "back", &back).unwrap();
+        let away = world.scratch.join("away");
+        std::fs::rename(&back, &away).unwrap();
+        std::fs::write(acme.file(), format!("# edited\n{BOTH}")).unwrap();
+        world.record.bring_in_step(&acme).unwrap();
+        let places = || {
+            let clones = world.record.read().unwrap();
+            clones.places(acme.name(), &acme.read().unwrap())
+        };
+        assert_eq!(places()[&name("back")], Place::Gone(back.clone()));
+        assert_eq!(places()[&name("front")], Place::NotCloned);
+
+        // A disk mounted again: it belongs at once, with nothing run.
+        std::fs::rename(&away, &back).unwrap();
+        assert_eq!(world.belonging(&back), project_of("acme", "back"));
+        std::fs::rename(&back, &away).unwrap();
+
+        world.take(&acme, "back", &away).unwrap();
+        assert_eq!(
+            places()[&name("back")],
+            Place::Cloned(canonical(&away).unwrap())
+        );
+    }
+
+    #[test]
+    fn a_clone_is_judged_before_its_project_is_declared() {
+        let world = World::new("clones-admits");
+        let acme = world.solution("acme", BOTH);
+        let billing = world.solution("billing", "");
+        let back = world.repository("src/back");
+        world.take(&acme, "back", &back).unwrap();
+        let before = world.bytes();
+        let back = MainClone::of(&back).unwrap();
+        let admits = |clone: &MainClone| {
+            let remote = clone.remote().unwrap();
+            world
+                .record
+                .admits(billing.name(), &name("back"), &remote, clone)
+        };
+        assert!(matches!(
+            admits(&back),
+            Err(DotsError::CloneHeld { solution, .. }) if solution.as_str() == "acme"
+        ));
+        let second = MainClone::of(&world.repository("billing/back")).unwrap();
+        admits(&second).unwrap();
+        assert_eq!(world.bytes(), before);
     }
 
     #[test]

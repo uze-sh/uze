@@ -55,6 +55,20 @@ impl Remote {
         Ok(Self(written.to_owned()))
     }
 
+    /// The address a clone's own configuration holds. One with a credential
+    /// is read without it: there it is the person's, and it goes no further.
+    pub(crate) fn of_clone(configured: &str) -> Result<Self, DotsError> {
+        for scheme in ["https://", "http://"] {
+            if let Some(rest) = configured.strip_prefix(scheme) {
+                let (authority, _) = rest.split_once('/').unwrap_or((rest, ""));
+                if let Some((credential, _)) = authority.rsplit_once('@') {
+                    return Self::parse(&format!("{scheme}{}", &rest[credential.len() + 1..]));
+                }
+            }
+        }
+        Self::parse(configured)
+    }
+
     /// As it was written, which is how Git is handed it.
     pub fn as_str(&self) -> &str {
         &self.0
