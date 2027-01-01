@@ -34,7 +34,7 @@ use crate::{capability::CapabilityKind, capability::Resource, requirement::Requi
 /// The trust question follows the declaration, not where the bytes sit: a
 /// directory the operator typed is one they have in front of them, while a
 /// `path:` (or a Git URL naming a directory on this disk) that a project's
-/// `agents.yaml` or `agents.lock` declares was chosen by whoever wrote the
+/// `agents.yaml` declares was chosen by whoever wrote the
 /// project — possibly the clone itself.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -42,7 +42,7 @@ pub enum SourceOrigin {
     /// Typed by the operator on the command line, or registered by them
     /// with `market add`.
     Operator,
-    /// Declared by a project's `agents.yaml` or `agents.lock`.
+    /// Declared by a project's `agents.yaml`.
     Project,
 }
 

@@ -1,7 +1,0 @@
-version: 1
-marketplaces:
-  ghost:
-    path: /nonexistent/ghost-market
-plugins:
-  ghost:
-    marketplace: ghost

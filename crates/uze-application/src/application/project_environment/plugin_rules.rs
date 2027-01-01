@@ -1,17 +1,13 @@
 //! A declared plugin's rules, copied into the project's checkout and judged
 //! there (plugin-rules).
 //!
-//! What a copy is judged against is the plugin's rules at the revision
-//! `agents.lock` pins, whose bytes the lock's `integrity` authenticates.
-//! The Store answers when it holds exactly those bytes; otherwise they are
-//! acquired the way `uze install` reproduces a locked plugin, integrity
-//! checked and read only, and never ingested. A plugin the lock pins
-//! nothing for (a marketplace linked to a working copy on this machine) is
-//! judged against what the Store holds, the one thing there is.
+//! What a copy is judged against is the plugin this machine has installed.
+//! Nothing is fetched to judge one: where the plugin is not installed, its
+//! copies are said to be unverified.
 //!
 //! Nothing here reads a receipt: the copies travel through Git to machines
-//! that never wrote them, so the judgement is the project's and the
-//! revision's alone.
+//! that never wrote them. So a copy that differs may be an edit or another
+//! revision's, nothing in a clone says which, and neither is overwritten.
 
 use std::path::{Path, PathBuf};
 
@@ -19,7 +15,7 @@ use serde::Serialize;
 
 use uze_core::{
     Result,
-    project_lock::{LockedPlugin, ProjectLock},
+    manifest::ProjectManifest,
     rules::{
         self,
         plugin::{
@@ -44,7 +40,7 @@ pub struct RuleCopies {
     /// declared.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<String>,
-    /// Copies someone edited: never overwritten or removed.
+    /// Copies that are not the plugin's own: never overwritten or removed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub drifted: Vec<String>,
     /// Files in the plugin's namespace that it does not ship, left in place.
@@ -53,8 +49,8 @@ pub struct RuleCopies {
     /// What became of the plugin folder's entry in `.agents/rules.json`.
     #[serde(skip_serializing_if = "is_unchanged")]
     pub manifest: ManifestChange,
-    /// Why the plugin's rules at the locked revision could not be read
-    /// here, so nothing was replaced or removed.
+    /// Why the plugin's rules could not be read here, so nothing was
+    /// replaced or removed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unverified: Option<String>,
 }
@@ -102,14 +98,13 @@ pub struct RuleCopyFinding {
 pub struct PluginRulesStatus {
     /// `<plugin>@<marketplace>`.
     pub plugin: String,
-    /// How many rules the plugin ships at the locked revision; `None` when
-    /// that could not be read here.
+    /// How many rules the installed plugin ships; `None` when that could
+    /// not be read here.
     pub rules: Option<usize>,
     /// Every file that is not current. Empty is a namespace that matches
-    /// the lock.
+    /// the installed plugin.
     pub files: Vec<RuleCopyFinding>,
-    /// Why the copies could not be judged on this machine: the locked
-    /// revision could not be reached.
+    /// Why the copies could not be judged on this machine.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unverified: Option<String>,
 }
@@ -127,8 +122,8 @@ pub struct PluginRulesReport {
     pub undeclared: Vec<String>,
 }
 
-/// A plugin's rules at the revision the project expects, or why they could
-/// not be read here.
+/// A plugin's rules as this machine has them, or why they could not be read
+/// here.
 pub(super) enum Expected {
     Known(Vec<ShippedRule>),
     Unverified(String),
@@ -145,19 +140,6 @@ impl Expected {
     }
 }
 
-/// When the Store does not hold a plugin's locked bytes, whether to reach
-/// for them.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Reach {
-    /// Acquire them: the plugin's revision just moved, and its copies
-    /// follow.
-    Acquire,
-    /// Acquire them only when there is something to judge: a copy in the
-    /// checkout, or a Store revision that ships rules. A read never fetches
-    /// a plugin to find out that nothing is there.
-    WhenJudging,
-}
-
 /// The checkout the copies live in: where the rules engine and Antigravity
 /// read `.agents/rules/` from, which a project root inside a repository
 /// shares with it.
@@ -166,92 +148,35 @@ pub(super) fn checkout_of(project_root: &Path) -> PathBuf {
 }
 
 impl Project<'_> {
-    /// The rules of `name@marketplace` at the revision `lock` pins: the
-    /// Store's when it holds those exact bytes, otherwise the locked
-    /// revision acquired, integrity checked and never ingested. A plugin
-    /// the lock does not pin is the Store's.
-    pub(super) fn expected_rules(
+    /// The rules the installed `name@marketplace` ships. `None` when this
+    /// machine does not hold it.
+    pub(super) fn installed_rules(&self, name: &str, marketplace: &str) -> Option<Expected> {
+        let stored = self
+            .0
+            .package_by_name(&format!("{name}@{marketplace}"))
+            .ok()?;
+        Some(match plugin_rules::shipped_rules(&stored.root) {
+            Ok(shipped) => Expected::Known(shipped),
+            Err(error) => Expected::Unverified(error.to_string()),
+        })
+    }
+
+    /// What the copies of `name@marketplace` in `checkout` are judged
+    /// against: [`Self::installed_rules`], or that they cannot be. `None`
+    /// when there is neither a plugin nor a copy.
+    pub(super) fn judged_rules(
         &self,
-        lock: &ProjectLock,
         name: &str,
         marketplace: &str,
-        reach: Reach,
         checkout: &Path,
     ) -> Option<Expected> {
-        let qualified = format!("{name}@{marketplace}");
-        let stored = self.0.package_by_name(&qualified).ok();
-        let locked = lock
-            .plugins
-            .get(name)
-            .filter(|locked| locked.marketplace == marketplace);
-        let Some(locked) = locked else {
-            let stored = stored?;
-            return Some(read_shipped(&stored.root));
-        };
-        if let Some(stored) = &stored
-            && self.holds_locked_bytes(stored, locked)
-        {
-            return Some(read_shipped(&stored.root));
-        }
-        if reach == Reach::WhenJudging {
-            let namespace = Namespace::new(name, marketplace);
-            let copies_present = plugin_rules::namespaces_present(checkout).contains(&namespace);
-            let store_ships_rules = stored.as_ref().is_some_and(|stored| {
-                plugin_rules::shipped_rules(&stored.root).is_ok_and(|shipped| !shipped.is_empty())
-            });
-            if !copies_present && !store_ships_rules {
-                return None;
-            }
-        }
-        Some(self.acquire_locked_rules(lock, name, locked))
-    }
-
-    fn holds_locked_bytes(
-        &self,
-        stored: &uze_core::store::StoredPackage,
-        locked: &LockedPlugin,
-    ) -> bool {
-        match &locked.integrity {
-            Some(expected) => self.0.store.digest(stored).ok().as_ref() == Some(expected),
-            None => true,
-        }
-    }
-
-    fn acquire_locked_rules(
-        &self,
-        lock: &ProjectLock,
-        name: &str,
-        locked: &LockedPlugin,
-    ) -> Expected {
-        // The built-in marketplace's bytes are the binary's: read from it.
-        if locked.marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE {
-            return match crate::bootstrap::materialize(name)
-                .and_then(|materialized| plugin_rules::shipped_rules(materialized.root()))
-            {
-                Ok(shipped) => Expected::Known(shipped),
-                Err(error) => Expected::Unverified(format!(
-                    "the plugin built into this uze could not be read ({error})"
-                )),
-            };
-        }
-        let Some(recorded) = lock.marketplaces.get(&locked.marketplace) else {
-            return Expected::Unverified(format!(
-                "agents.lock records no revision for marketplace `{}`",
-                locked.marketplace
-            ));
-        };
-        let acquired = self
-            .reproduce_locked_plugin(recorded, &locked.marketplace, name)
-            .and_then(|materialized| {
-                Self::verify_integrity_of(name, locked, &materialized)?;
-                plugin_rules::shipped_rules(materialized.root())
-            });
-        match acquired {
-            Ok(shipped) => Expected::Known(shipped),
-            Err(error) => Expected::Unverified(format!(
-                "the locked revision could not be read here ({error})"
-            )),
-        }
+        self.installed_rules(name, marketplace).or_else(|| {
+            plugin_rules::namespaces_present(checkout)
+                .contains(&Namespace::new(name, marketplace))
+                .then(|| {
+                    Expected::Unverified("the plugin is not installed on this machine".to_owned())
+                })
+        })
     }
 
     /// Brings one plugin's copies from `previous` to `next` in the checkout.
@@ -282,24 +207,17 @@ impl Project<'_> {
         Ok(RuleCopies::from(namespace, done, unverified))
     }
 
-    /// The install's rules step: every declared plugin's copies brought to
-    /// the lock. Missing copies are restored; drifted ones are named and
-    /// left.
+    /// The install's rules step: every declared plugin's missing copies
+    /// restored, and the ones that differ named and left.
     pub(super) fn converge_declared_rules(
         &self,
         project_root: &Path,
-        lock: &ProjectLock,
+        manifest: &ProjectManifest,
     ) -> Result<Vec<RuleCopies>> {
-        let manifest = uze_core::manifest::load(project_root)?.unwrap_or_default();
         let checkout = checkout_of(project_root);
         let mut reports = Vec::new();
         for (name, marketplace) in manifest.declared_plugins() {
-            // After reproduction the Store holds the locked bytes of every
-            // plugin it lacked, so only a machine past the lock reaches for
-            // them, and only when there is something to judge.
-            let Some(expected) =
-                self.expected_rules(lock, name, marketplace, Reach::WhenJudging, &checkout)
-            else {
+            let Some(expected) = self.judged_rules(name, marketplace, &checkout) else {
                 continue;
             };
             let namespace = Namespace::new(name, marketplace);
@@ -311,10 +229,8 @@ impl Project<'_> {
         Ok(reports)
     }
 
-    /// Every declared plugin's rules judged against the lock, with no state
-    /// of this machine's needed beyond what acquiring the locked revision
-    /// caches. Never fails: a plugin whose revision cannot be reached is
-    /// reported unverified.
+    /// Every declared plugin's rules judged against the installed plugin.
+    /// Never fails: a plugin that cannot be read is reported unverified.
     #[tracing::instrument(name = "project.plugin_rules", skip_all, fields(root = %root.display()))]
     pub fn plugin_rules(&self, root: &Path) -> PluginRulesReport {
         let Ok(Some(project_root)) = uze_core::project_root::resolve_project_root(root) else {
@@ -324,19 +240,13 @@ impl Project<'_> {
             .ok()
             .flatten()
             .unwrap_or_default();
-        let lock = uze_core::project_lock::load_lock(&project_root)
-            .ok()
-            .flatten()
-            .unwrap_or_default();
         let checkout = checkout_of(&project_root);
         let mut report = PluginRulesReport::default();
         let mut declared = Vec::new();
         for (name, marketplace) in manifest.declared_plugins() {
             let namespace = Namespace::new(name, marketplace);
             declared.push(namespace.clone());
-            let Some(expected) =
-                self.expected_rules(&lock, name, marketplace, Reach::WhenJudging, &checkout)
-            else {
+            let Some(expected) = self.judged_rules(name, marketplace, &checkout) else {
                 continue;
             };
             let status = match expected {
@@ -375,13 +285,6 @@ impl Project<'_> {
             .map(|namespace| namespace.to_string())
             .collect();
         report
-    }
-}
-
-fn read_shipped(package_root: &Path) -> Expected {
-    match plugin_rules::shipped_rules(package_root) {
-        Ok(shipped) => Expected::Known(shipped),
-        Err(error) => Expected::Unverified(error.to_string()),
     }
 }
 

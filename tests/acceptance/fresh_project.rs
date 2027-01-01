@@ -1,5 +1,5 @@
 //! Acceptance scenarios A1-A3 + the golden environment health signal:
-//! fresh machine with a canonical plugin, fresh clone with `agents.lock`,
+//! fresh machine with a canonical plugin, fresh clone with `agents.yaml`,
 //! marketplace + consumer, and `golden_environment_is_healthy`.
 
 use std::path::PathBuf;
@@ -61,16 +61,16 @@ fn fresh_machine_installs_canonical_plugin_and_inspects_healthy() {
     );
 }
 
-/// A2 — fresh clone + `agents.lock`: dependencies absent, `uze status`
+/// A2 — fresh clone + `agents.yaml`: dependencies absent, `uze status`
 /// reports missing, `uze install` makes the environment ready.
 #[test]
-fn fresh_clone_with_lock_install_marks_environment_ready() {
+fn fresh_clone_with_a_declaration_install_marks_environment_ready() {
     let env = TestEnvironment::isolated();
     let _harnesses = install_fake_harnesses(&env);
     let scenario = Scenario::new()
         .marketplace("ai", &marketplace_json("ai", "flow"))
         .marketplace_plugin("flow", fixtures::canonical("flow"))
-        .lock_plugin_from_market("ai", "flow")
+        .declare_plugin_from_market("ai", "flow")
         .project_file("AGENTS.md", "# Project\n")
         .materialize(&env);
     env.run_ok(
@@ -86,7 +86,7 @@ fn fresh_clone_with_lock_install_marks_environment_ready() {
     let before = String::from_utf8_lossy(&before.stdout);
     assert!(
         before.contains("flow") && before.contains("not installed"),
-        "status must call out the missing locked plugin, got: {before}"
+        "status must call out the missing declared plugin, got: {before}"
     );
 
     let install = env.run_ok(uze_bin(), &["install"]);
@@ -108,7 +108,7 @@ fn fresh_clone_with_lock_install_marks_environment_ready() {
 }
 
 /// A3 — marketplace + consumer: register a marketplace, add a plugin by
-/// shorthand, install from the lock.
+/// shorthand, which declares it and installs it.
 #[test]
 fn marketplace_resolution_installs_plugin_by_shorthand() {
     let env = TestEnvironment::isolated();
@@ -117,7 +117,7 @@ fn marketplace_resolution_installs_plugin_by_shorthand() {
         .marketplace("ai", &marketplace_json("ai", "flow"))
         .marketplace_plugin("flow", fixtures::canonical("flow"))
         .project_file("AGENTS.md", "# Project\n")
-        .project_file("agents.lock", "version: 1\n")
+        .project_file("agents.yaml", "")
         .materialize(&env);
     let market = scenario.marketplace.as_ref().unwrap();
     env.run_ok(uze_bin(), &["market", "add", market.to_str().unwrap()]);
@@ -132,17 +132,18 @@ fn marketplace_resolution_installs_plugin_by_shorthand() {
         "registered marketplace must appear in market list: {json}"
     );
 
-    // `<plugin>@<market>` is the project-scoped shorthand: it writes the
-    // lock and installs.
+    // `<plugin>@<market>` is the project-scoped shorthand: it declares
+    // the plugin and installs it.
     let add = env.run_ok(uze_bin(), &["flow@ai"]);
     assert!(
         String::from_utf8_lossy(&add.stdout).contains("flow"),
         "add must name the flow plugin, got: {}",
         String::from_utf8_lossy(&add.stdout)
     );
+    let declared = std::fs::read_to_string(env.project.join("agents.yaml")).unwrap();
     assert!(
-        env.project.join("agents.lock").is_file(),
-        "shorthand must write agents.lock"
+        declared.contains("- flow"),
+        "shorthand must declare the plugin: {declared}"
     );
 
     let status = env.run_ok(uze_bin(), &["status"]);
@@ -169,7 +170,7 @@ fn golden_environment_is_healthy() {
     let scenario = Scenario::new()
         .marketplace("golden", &marketplace)
         .marketplace_plugin("flow", golden_market.join("plugins/flow"))
-        .lock_plugin_from_market("golden", "flow")
+        .declare_plugin_from_market("golden", "flow")
         .project_file("AGENTS.md", project_readme)
         .materialize(&env);
     let market = scenario.marketplace.as_ref().unwrap();

@@ -62,6 +62,7 @@ pub(crate) fn build_package(
             resolved: ResolvedSource::Local {
                 path: PathBuf::from("/tmp/fake"),
             },
+            declared_ref: None,
         },
     };
     (root, package)

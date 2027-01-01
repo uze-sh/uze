@@ -13,10 +13,8 @@
 //! runtime identity keys on when nothing is anchored
 //! ([`anchor_root_or_self`]).
 //!
-//! The consumer anchor is the *manifest*, not the lock: a project that has
-//! declared an environment but never resolved one has no lock yet and is
-//! still a workspace. The lock is derived, and a derived file cannot be
-//! what identifies a project.
+//! The consumer anchor is the *manifest*: a project that has declared an
+//! environment but installed none of it is still a workspace.
 //!
 //! `AGENTS.md` and `.agents/` are explicitly NOT anchors: they are
 //! resources *inside* an already-detected workspace, never evidence of

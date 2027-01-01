@@ -69,8 +69,8 @@ pub use machine::{
 };
 pub use package::{acquisition, authoring, hosts, naming, requirement, store, trust};
 pub use project::{
-    anchor, earlier as project_earlier, manifest, memory, project_context, project_lock,
-    project_root, record, rules, text_region,
+    anchor, earlier as project_earlier, manifest, memory, project_context, project_root, record,
+    rules, text_region,
 };
 /// How a record written by another build is read by this one. A leaf crate
 /// rather than a module here, because the terminal runtime holds the
@@ -78,7 +78,9 @@ pub use project::{
 /// places is the failure it exists to end.
 pub use uze_document as document;
 
-pub use acquisition::{MaterializedPackage, PackageSource, Provenance, ResolvedSource};
+pub use acquisition::{
+    DeclaredRef, MaterializedPackage, PackageSource, Provenance, ResolvedSource,
+};
 pub use capability::Resource;
 pub use error::{Result, UzeError};
 pub use exposure::{ExposureMechanism, ExposurePlan, PackageExposurePlan};

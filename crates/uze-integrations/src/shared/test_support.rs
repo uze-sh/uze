@@ -23,6 +23,7 @@ pub(crate) fn stored_at(root: &Path, name: &str) -> StoredPackage {
             resolved: uze_core::acquisition::ResolvedSource::Local {
                 path: root.to_path_buf(),
             },
+            declared_ref: None,
         },
     }
 }

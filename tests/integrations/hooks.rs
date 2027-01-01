@@ -998,6 +998,7 @@ fn ingest_package(home: &UzeHome, pkg_root: &std::path::Path) {
                     resolved: ResolvedSource::Local {
                         path: pkg_root.to_path_buf(),
                     },
+                    declared_ref: None,
                 },
             ),
             "local",

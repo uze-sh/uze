@@ -105,8 +105,7 @@ pub(crate) fn run_market(app: &UzeApplication, action: MarketAction) -> Result<(
                 progress::change_report(
                     "market link",
                     &progress::change(progress::Change::Updated, &name, Some(&read)),
-                    "linked: its plugins follow your working tree, and agents.lock pins nothing \
-                     from it",
+                    "linked: its plugins follow your working tree, on this machine only",
                 )
             );
         }

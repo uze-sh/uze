@@ -11,7 +11,7 @@ use std::{
 use serde::Serialize;
 
 use uze_core::{
-    PackageSource, Result, UzeError, UzeHome, UzeStore,
+    DeclaredRef, PackageSource, Result, UzeError, UzeHome, UzeStore,
     capability::CapabilityKind,
     detection_cache::DetectionCache,
     exposure::{ExposureMechanism, ExposurePlan, PackageExposurePlan},
@@ -101,9 +101,9 @@ pub use overview::{
 };
 use project_environment::ProjectEnvironmentPlan;
 pub use project_environment::{
-    InstallReport, PluginRulesReport, PluginRulesStatus, ProjectLockStatus,
-    RemoveProjectPluginReport, RuleCopies, RuleCopyFinding, UpdateOutcome, UpdateReport,
-    UpdateScope,
+    DeclaredPluginHealth, DeclaredPlugins, Difference, HeldDifferently, InstallReport,
+    InstalledProject, PluginRulesReport, PluginRulesStatus, RemoveProjectPluginReport, RuleCopies,
+    RuleCopyFinding, UNREAD_FILE, UpdateOutcome, UpdateReport, UpdateScope,
 };
 pub use repair::{
     NoTerminalEndpoint, RepairEntry, RepairOutcome, RepairPlan, RepairReport, TerminalEndpoint,

@@ -434,7 +434,7 @@ pub struct MarketplaceRecord {
     /// existed reads back with no link, which is the truth about it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<PathBuf>,
-    /// Set when a project's `agents.yaml` or `agents.lock` registered this
+    /// Set when a project's `agents.yaml` registered this
     /// marketplace and the operator never did: whoever wrote the project
     /// chose its source, so what is installed through it is asked about as
     /// a project's declaration ([`crate::trust::SourceOrigin::Project`])
@@ -506,8 +506,8 @@ pub fn marketplace_add(
     register_marketplace(home, name, source, crate::trust::SourceOrigin::Operator)
 }
 
-/// [`marketplace_add`] for a marketplace a project's `agents.yaml` or
-/// `agents.lock` declares. Recorded as the project's choice, so what is
+/// [`marketplace_add`] for a marketplace a project's `agents.yaml`
+/// declares. Recorded as the project's choice, so what is
 /// installed through it keeps being asked about as such; one the operator
 /// already registered stays theirs.
 pub fn marketplace_add_declared(

@@ -14,8 +14,8 @@ moves on its own in agents' checkouts.
   from the `ref:` each marketplace declares. It moves nothing already
   installed.
 - `uze update` stays the one thing that moves a plugin, and it moves the
-  machine's copy. A project that needs one revision declares it as `ref:`, a
-  tag or a commit.
+  machine's copy. A project that needs one revision declares that full
+  commit as `ref:`.
 - A plugin this machine holds from another source or `ref:` than the project
   declares is named, never replaced.
 - A plugin's rules copied into a project are compared with the plugin this

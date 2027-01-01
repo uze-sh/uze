@@ -2,11 +2,10 @@
 //!
 //! Everything scoped to a *project directory* rather than to the machine
 //! that the package manager, or both modules, need: what a project declares
-//! ([`manifest`]) and what resolving it produced ([`project_lock`]), where
-//! that project begins ([`project_root`], [`anchor`]), the instruction
+//! ([`manifest`]), where that project begins ([`project_root`], [`anchor`]), the instruction
 //! context it carries ([`project_context`]), the mechanism for
-//! owning a slice of a file UZE did not write ([`text_region`]), the regions
-//! earlier releases wrote there ([`earlier`]), and the per-project
+//! owning a slice of a file UZE did not write ([`text_region`]), the files and
+//! regions earlier releases left there ([`earlier`]), and the per-project
 //! directory under `UzeHome` ([`record`]).
 //!
 //! The work UZE runs inside a project (the agents it launched, their
@@ -14,16 +13,15 @@
 //! workspace's, in `uze-workspace`, which depends on this crate and never
 //! the other way round.
 //!
-//! Module file names keep their full public spelling — `project/lock.rs`
+//! Module file names keep their full public spelling — `project/root.rs`
 //! would read better in the tree but would no longer match
-//! `uze_core::project_lock`, and a name that changes between the inside and
+//! `uze_core::project_root`, and a name that changes between the inside and
 //! the outside costs more than the prefix saves.
 pub mod anchor;
 pub mod earlier;
 pub mod manifest;
 pub mod memory;
 pub mod project_context;
-pub mod project_lock;
 pub mod project_root;
 pub mod record;
 pub mod rules;

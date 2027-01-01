@@ -15,7 +15,7 @@ use std::{
 };
 
 use uze_application::application::{
-    ContextState, HarnessContextDelivery, Portability, ProjectContextStatus, ProjectLockStatus,
+    ContextState, DeclaredPlugins, HarnessContextDelivery, Portability, ProjectContextStatus,
 };
 use uze_application::{SpaceOverview, UzeApplication};
 use uze_core::PackageSource;
@@ -58,24 +58,18 @@ fn status_names_a_region_an_earlier_release_left_as_owing_install() {
 }
 
 /// The space overview shows what `uze status` says, never a second
-/// reading of it: one project, one installed plugin it locks, one it locks
-/// and the machine lacks.
+/// reading of it: one project, one installed plugin it declares, one it
+/// declares and the machine lacks.
 #[test]
 fn the_space_overview_agrees_with_status() {
     let root = temp("space-overview-agrees");
     let application = app(&root, true);
     install(&application, fixture_a());
     let installed = application.plugins().list().unwrap().remove(0);
-    let (name, market) = installed.id.split_once('@').expect("a qualified id");
     let project = root.join("project");
     uze_testkit::git::mark_repository(&project);
-    declare_fixtures(&project);
+    uze_testkit::project::declare(&project, &[&installed.id, "absent@local"]);
     fs::write(project.join("AGENTS.md"), "# Mine\n").unwrap();
-    fs::write(
-        project.join("agents.lock"),
-        format!("version: 1\nplugins:\n  {name}:\n    marketplace: {market}\n  absent:\n    marketplace: {market}\n"),
-    )
-    .unwrap();
 
     let status = application.health().project_status(&project).unwrap();
     let SpaceOverview::Directory(directory) =
@@ -106,14 +100,13 @@ fn the_space_overview_agrees_with_status() {
         matches!(status.report.portability, Portability::Portable)
     );
 
-    let ProjectLockStatus::Present { plugins: locked } = &status.report.project_lock else {
-        panic!("the lock reads");
+    let DeclaredPlugins::Present { plugins: declared } = &status.report.declared_plugins else {
+        panic!("the declaration reads");
     };
-    assert_eq!(space.plugins.plugins.len(), locked.len());
-    for (row, health) in space.plugins.plugins.iter().zip(locked) {
+    assert_eq!(space.plugins.plugins.len(), declared.len());
+    for (row, health) in space.plugins.plugins.iter().zip(declared) {
         assert_eq!(row.plugin, health.plugin);
         assert_eq!(row.installed, health.installed);
-        assert_eq!(row.differs_from_lock, health.differs_from_lock);
         assert_eq!(row.freshness.is_some(), row.installed);
     }
     assert!(

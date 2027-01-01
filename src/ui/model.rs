@@ -782,7 +782,7 @@ pub(crate) struct Remembered {
     pub(crate) marketplace_plugins: Vec<MarketplacePluginSummary>,
     pub(crate) context_status: Option<ProjectContextStatus>,
     pub(crate) context_plan: Option<ContextPlan>,
-    /// The detected UZE workspace (`agents.lock`/`marketplace.json`), loaded on
+    /// The detected UZE workspace (`agents.yaml`/`marketplace.json`), loaded on
     /// the first refresh. `None` only before the startup worker returns.
     pub(crate) workspace: Option<OverviewWorkspaceSummary>,
     /// Plugins updated automatically this session, badged as "Updated" on

@@ -40,9 +40,10 @@ pub(crate) enum Command {
     Add(AddArgs),
     /// Install what this project declares
     ///
-    /// The project's environment converged: agents.yaml resolved into
-    /// agents.lock, then installed — the project here, or the one whose
-    /// root directory is given. Adding a plugin is `uze add`.
+    /// Every plugin agents.yaml declares and this machine lacks is
+    /// installed, at the `ref:` declared — for the project here, or the one
+    /// whose root directory is given. A plugin already here is left at the
+    /// revision it is: `uze update` moves it, and `uze add` adds one.
     #[command(visible_alias = "i")]
     Install {
         /// A project's root directory; omitted, the project here
@@ -54,11 +55,10 @@ pub(crate) enum Command {
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
     },
-    /// Move this project's pins to where its declared refs point now
+    /// Move this project's plugins to where its declared refs point now
     ///
-    /// `install` reproduces what `agents.lock` records, which is what lets
-    /// a clone reach the bytes the project was locked at. Moving a pin is
-    /// this command. Outside a project — or with `-m` — every package
+    /// The plugins agents.yaml declares move to what their `ref:` names: the
+    /// end of a branch, or the tag or commit it holds them at. Outside a project — or with `-m` — every package
     /// installed on this machine is re-resolved from its own source.
     Update {
         /// One package. Omit to update what the manifest declares.
@@ -650,8 +650,8 @@ pub(crate) enum MarketAction {
     /// Machine scope: nothing is written into any project's files, and the
     /// project keeps declaring the remote. While a marketplace is linked
     /// its plugins follow your working tree — ignored files excluded — and
-    /// `agents.lock` is not pinned from it, because a revision taken from
-    /// unpublished work is one a collaborator cannot reach.
+    /// only this machine reads it there: a project goes on naming the
+    /// marketplace's source, which is what a collaborator can reach.
     Link {
         #[arg(value_parser = typed_name)]
         name: String,

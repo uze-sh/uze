@@ -104,10 +104,9 @@ pub fn is_dirty(root: &Path) -> bool {
 }
 
 /// Whether `root` holds uncommitted changes that are somebody's work — the
-/// question a checkout is shelved or freed by. Content UZE derives and can
-/// produce again is not: a lock that only gained or lost entries, which is
-/// all `install` does to it. Left alone, that is what a slot collects just
-/// by having UZE run in it, and it held the slot for good. `AGENTS.md` is
+/// question a checkout is shelved or freed by. An earlier release running
+/// beside this one rewrites the lock it generates, and that alone is not:
+/// it would hold the slot for good over a file nothing reads. `AGENTS.md` is
 /// never derived: UZE writes nothing into it in a slot, so any change to it
 /// there is somebody's. A question Git could not answer is taken as yes.
 pub fn holds_uncommitted_work(root: &Path) -> bool {
@@ -123,43 +122,25 @@ pub fn holds_uncommitted_work(root: &Path) -> bool {
         .any(|record| match record.split_at_checked(3) {
             // A rename or a copy is an edit somebody made, whatever it names.
             Some((code, _)) if code.starts_with(['R', 'C']) => true,
-            Some((_, path)) if path == crate::project_lock::LOCK_FILE_NAME => {
-                !lock_moves_no_pin(root)
+            Some((_, path)) if path == crate::project_earlier::LEFTOVER_LOCK => {
+                !only_rewrote_a_leftover_lock(root)
             }
             _ => true,
         })
 }
 
-/// Whether every plugin the committed lock and the working one both carry
-/// keeps its revision and its digest: only entries were added or dropped.
-/// A moved pin is what `update` exists to write, and that is work.
-pub(super) fn lock_moves_no_pin(root: &Path) -> bool {
-    use crate::project_lock::{LOCK_FILE_NAME, ProjectLock, parse_lock_str};
+/// Whether the lock an earlier release generates was written again, or for
+/// the first time, in `root`. Taking it out is somebody's work, and so is
+/// writing over a file of that name UZE did not generate.
+pub(super) fn only_rewrote_a_leftover_lock(root: &Path) -> bool {
+    use crate::project_earlier::{LEFTOVER_LOCK, holds_a_leftover_lock, is_a_generated_lock};
 
-    let path = root.join(LOCK_FILE_NAME);
-    let committed = match committed_text(root, LOCK_FILE_NAME) {
-        Committed::Absent => ProjectLock::default(),
-        Committed::Text(text) => match parse_lock_str(&text, &path) {
-            Ok(lock) => lock,
-            Err(_) => return false,
-        },
-        Committed::Unknown => return false,
-    };
-    let working = match crate::project_lock::load_lock(root) {
-        Ok(lock) => lock.unwrap_or_default(),
-        Err(_) => return false,
-    };
-    let revision = |lock: &ProjectLock, marketplace: &str| {
-        lock.marketplaces
-            .get(marketplace)
-            .map(|entry| entry.revision.clone())
-    };
-    working.plugins.iter().all(|(name, now)| {
-        committed.plugins.get(name).is_none_or(|before| {
-            before.integrity == now.integrity
-                && revision(&committed, &before.marketplace) == revision(&working, &now.marketplace)
-        })
-    })
+    holds_a_leftover_lock(root)
+        && match committed_text(root, LEFTOVER_LOCK) {
+            Committed::Absent => true,
+            Committed::Text(text) => is_a_generated_lock(&text),
+            Committed::Unknown => false,
+        }
 }
 
 /// Whether `AGENTS.md` differs from `HEAD` only by the regions an earlier
