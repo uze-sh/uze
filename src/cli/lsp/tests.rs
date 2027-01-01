@@ -219,6 +219,55 @@ fn a_table_an_icon_reads_is_told_in_the_editor() {
 }
 
 #[test]
+fn a_head_a_gap_and_a_tables_action_are_offered_and_documented() {
+    let root = uze_testkit::temp::scratch("lsp-layout");
+    let (client, thread, extension) = served(&root);
+    request(&client, 1, "initialize", json!({ "capabilities": {} }));
+    notify(&client, "initialized", json!({}));
+    let uri = uri_of(&extension.join("board.uze"));
+    let text =
+        "<view>\nText \"{title}\" \nList each=\"rows\" \nTable \"A\" each=\"rows\" \n</view>\n";
+    notify(
+        &client,
+        "textDocument/didOpen",
+        json!({ "textDocument": { "uri": uri, "languageId": "uze", "version": 1, "text": text } }),
+    );
+    diagnostics_for(&client, &uri);
+    let lines: Vec<&str> = text.lines().collect();
+    for (at, (line, prop, node)) in [
+        (1, "sticky", "Text"),
+        (2, "sticky", "List"),
+        (2, "gap", "List"),
+        (3, "action", "Table"),
+        (3, "id", "Table"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let offered = request(
+            &client,
+            2 + i32::try_from(at).unwrap(),
+            "textDocument/completion",
+            json!({ "textDocument": { "uri": uri }, "position": { "line": line, "character": lines[line].len() } }),
+        );
+        let found = offered
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|item| item["label"] == prop)
+            .unwrap_or_else(|| panic!("`{prop}` on {node}: {offered}"));
+        assert!(
+            found.to_string().len() > json!({ "label": prop }).to_string().len() + 40,
+            "documented: {found}"
+        );
+    }
+    request(&client, 20, "shutdown", Value::Null);
+    notify(&client, "exit", Value::Null);
+    thread.join().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_uri_and_a_path_go_back_and_forth() {
     let path = PathBuf::from("/tmp/a b/extensions/x/board.uze");
     let uri = uri_of(&path);

@@ -3419,6 +3419,35 @@ per extension at a time, off the drawing thread.
 > `crates/uze-extensions/src/declared/media_tests.rs::images_are_read_one_at_a_time`
 > `tests/lifecycle/extension_programs.rs::the_screen_program_leaves_a_picture_its_views_read_from_scratch`
 
+### A view that asks for nothing new is drawn as it was
+
+A head, a gap between items and a table that answers are each asked for by
+the view. Without them a view's cells, its targets and its keys are those it
+had.
+
+> `src/ui/extension_view/tree/tests.rs::a_head_changes_no_cell_where_nothing_scrolls`
+> `src/ui/extension_view/tree/tests.rs::a_table_lines_its_cells_up_under_their_headings`
+> `crates/uze-extensions/src/declared/tests.rs::a_table_with_an_action_hands_it_the_item_of_the_row`
+> `tests/packages/authoring.rs::every_fixture_plugins_extensions_check_clean`
+
+### A head never puts a row out of reach
+
+A view's head stays only while it takes half the height or less and leaves
+three rows; else everything scrolls. Under it, the last row is reached by
+the wheel, the page keys and the bar, and a chosen row is brought beneath
+the head.
+
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_head_stays_while_its_list_is_scrolled_paged_and_dragged`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_head_that_outgrows_half_while_scrolled`
+> `src/ui/extension_view/tree/tests.rs::a_chosen_row_is_brought_under_the_head_and_never_behind_it`
+
+### Every icon an extension may name draws in every glyph set
+
+The list an extension names icons from and the glyphs the host keeps for
+them are the same names, and none is blank in a set UZE ships.
+
+> `src/ui/theme.rs::tests::every_icon_an_extension_may_name_draws_in_every_glyph_set`
+
 ### A resident script is stopped at its bounds and never reads the host's chords
 
 Every call into a resident session has the script engine's operations

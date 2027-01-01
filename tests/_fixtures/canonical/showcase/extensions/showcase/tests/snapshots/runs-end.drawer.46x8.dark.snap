@@ -1,0 +1,26 @@
+# uze snapshot · protocol 1 · drawer 46x8 · dark
+ ┌───────────────────────────────────────────┐
+ │ Runs                                      │
+ │   run 84   ✓ passed                       │
+ │   run 83   ✗ failed                       │
+ │   run 82   ◷ running                      │
+ │   run 81   ✓ passed                       │
+ │                                           ┃
+ └───────────────────────────────────────────┘
+---
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ a bbbb                                      a
+ a   ccc cc   d cccccc                       a
+ a   ccc cc   e cccccc                       a
+ a   ccc cc   f ccccccc                      a
+ a   ccc cc   d cccccc                       a
+ a                                           g
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+a border.default
+b text.muted
+c text.bright
+d state.success
+e state.danger
+f state.info
+g text.faint

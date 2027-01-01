@@ -45,12 +45,12 @@ passes: it is proved by the mutation beside it, which must turn it red. -->
 
 ## 6. What an author has
 
-- [ ] 6.1 RED `tests/architecture/generated_docs.rs::the_author_skill_carries_the_reference`. Write the reference to both places; `make extension-docs` for them and for the schemas under `docs/extensions/`
-- [ ] 6.2 `extension.md`: a head and when it is kept, `gap`, a table's rows, that `key=` takes the first `List` or `Table` that chooses, that an overlay opens with row 0 of each selected and the arrows never cross between them, the link to the shipped reference, a name nothing holds. The same on `web/content/docs/workspace/extensions.mdx`, then `make web-check`
-- [ ] 6.3 The `showcase` fixture gains a component using all of it, with tests an author could write: `scroll "down" 100` then the tab still clicked, `press "enter"` and `click` on a table's row with `expect-action`, and snapshots at 46x30, 46x8 and 100x30
-- [ ] 6.4 The language server completes and documents the new properties, in the cases of `src/cli/lsp/tests.rs`
-- [ ] 6.5 The design-system skill: an item is one block with a gap that is nobody's, a head stays and gives way, and the blank exception is `review.comments`
-- [ ] 6.6 `docs/architecture/invariants.md`: a view that asks for nothing new is drawn as it was, a head never makes a row unreachable, and every listed icon draws, each tied to its test
+- [x] 6.1 RED `tests/architecture/generated_docs.rs::the_author_skill_carries_the_reference`. Write the reference to both places; `make extension-docs` for them and for the schemas under `docs/extensions/`
+- [x] 6.2 `extension.md`: a head and when it is kept, `gap`, a table's rows, that `key=` takes the first `List` or `Table` that chooses, that an overlay opens with row 0 of each selected and the arrows never cross between them, the link to the shipped reference, a name nothing holds. The same on `web/content/docs/workspace/extensions.mdx`, then `make web-check`
+- [x] 6.3 The `showcase` fixture gains a component using all of it, with tests an author could write: `scroll "down" 100` then the tab still clicked, `press "enter"` and `click` on a table's row with `expect-action`, and snapshots at 46x30, 46x8 and 100x30
+- [x] 6.4 The language server completes and documents the new properties, in the cases of `src/cli/lsp/tests.rs`
+- [x] 6.5 The design-system skill: an item is one block with a gap that is nobody's, a head stays and gives way, and the blank exception is `review.comments`
+- [x] 6.6 `docs/architecture/invariants.md`: a view that asks for nothing new is drawn as it was, a head never makes a row unreachable, and every listed icon draws, each tied to its test
 
 ## 7. In the real terminal
 

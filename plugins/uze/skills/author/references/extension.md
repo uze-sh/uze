@@ -89,12 +89,15 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
   `clipboard "<template>"`, `open-path "<template>"` (a path inside the
   checkout) or `open "<surface>"`. A `Button` whose `action` is the
   action's id runs it wherever it is drawn; `key` runs it while its `on`
-  surface is in front, on the row selected in that surface's first `List`.
-  A `List` with an `action` runs it on the row clicked, and on Enter for
-  its selected row. The arrows and Enter act on the `List` a row was last
-  chosen from while it has rows, else the first that has; the host scrolls
-  to show the row an arrow chose, and Enter on one scrolled away only brings
-  it back.
+  surface is in front, on the row selected in that surface's first `List`
+  or `Table` that chooses. A `List` chooses always; a `Table` only when it
+  names an `action` or an `id`. Either with an `action` runs it on the row
+  clicked, and on Enter for its selected row. The arrows and Enter act on
+  the one a row was last chosen from while it has rows, else the first that
+  has, and never cross from one to another: a click does. Nothing is
+  selected until a row is chosen, except in an overlay, which opens with the
+  first row of each selected. The host scrolls to show the row an arrow
+  chose, and Enter on one scrolled away only brings it back.
 - **Templates** (`input`, `confirm`, `clipboard`, `open-path`) read the
   item acted on: `{text}` and `{item.text}` are the same field, beside
   `ui.*` and `context.{checkout,slot,locale}`.
@@ -714,7 +717,8 @@ workspace (`SKILL.md`, *Install and iterate*).
 ## What a view can draw
 
 A view is built from the catalog's nodes, PascalCase, each documented in
-the language server's hover:
+the language server's hover and, with every property and icon, in
+[`reference.md`](reference.md):
 
 - layout: `Box`, `Stack`, `Row`, `Grid`, `Tabs`/`Tab`, `Rule`
 - text: `Text`, `Markdown`, `Code`, `Log`, `Kbd`
@@ -731,6 +735,41 @@ is, use the heat ramp, `heat-0` (none) to `heat-4` (the most), five steps of
 one hue the theme keeps apart in light and dark: a contribution map, a load
 chart. `ui.` and `context.` are scopes: a fixture field named `context`
 is not reachable as `{context.…}`.
+
+### A head that stays: `sticky`
+
+A view, a drawer or an overlay scrolls as one. What should stay in sight
+while the rest scrolls, tabs or a filter, is marked `sticky=#true`:
+
+```kdl
+Tabs id="state" sticky=#true { Tab "Open" value="open"; Tab "Merged" value="merged"; }
+Row sticky=#true { Text "Newest first" role="muted"; }
+Table "Request" "State" each="requests" action="open-request" {
+    Row { Text "{title}"; Text "{state}"; }
+}
+```
+
+- Only what opens the view: the first nodes of the view, or of the one
+  `Stack` it is, one after the other, with something under them to scroll.
+  A node that repeats (`each`, but for a `List` and a `Table`) or comes
+  after one that scrolls is refused; wrap several in one
+  `Row sticky=#true` or `Stack sticky=#true`.
+- The head stays while it takes half the height or less and leaves three
+  rows under it. Otherwise it scrolls with the rest, so keep it to a few
+  rows. A test drawn at a size that does not keep it says so in the check,
+  as a note.
+- In a section, a band, a bar or a status it does nothing: they never
+  scroll.
+
+### Rows and the space between them
+
+- `List gap=1` leaves a blank row between items. It belongs to neither: it
+  is not lit under the pointer and a click on it does nothing. An item is
+  lit whole, every line of it.
+- A `Table` with an `action` is chosen and pressed as a `List` is, by
+  click, arrows and Enter, and hands the action the row's item. One with an
+  `id` and no `action` is only chosen from. With neither it is read, not
+  pressed.
 
 ### A free-form area: `Box`
 
@@ -780,7 +819,7 @@ Row gap=1 {
 }
 ```
 
-The host's icons are listed in `docs/extensions/reference.md` (`clock`,
+The host's icons are listed in [`reference.md`](reference.md#icons) (`clock`,
 `timer`, `calendar`, `check`, `cross`, `warning`, `git-branch`,
 `pull-request`, `rocket`, `bug`…). For an idea they do not hold, declare
 it in `extension.kdl` with all three spellings:
@@ -792,7 +831,10 @@ icon "kennel" nerd="\u{f0a43}" unicode="⌂" ascii="K"
 `nerd` is one character of a Nerd Font's private use area, `unicode` one
 character drawn as text (not an emoji), `ascii` one or two printable
 characters. A declared name may not be one of the host's. `Icon
-"{state}"` may name an icon by data: a name nothing holds draws nothing.
+"{state}"` may name an icon by data: a name nothing holds draws nothing, the
+inspector says which, and the check warns when a fixture gives it. Better is
+a lookup table, `Icon "{mark:state}"`: the check refuses an entry that names
+no icon, and `""` in one is no icon.
 
 ## Test an extension
 

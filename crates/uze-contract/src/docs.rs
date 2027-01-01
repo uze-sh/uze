@@ -29,6 +29,10 @@ use crate::{
 pub const SCHEMA_PATH: &str = "docs/extensions/schema.json";
 /// Where the reference is committed, from the repository root.
 pub const REFERENCE_PATH: &str = "docs/extensions/reference.md";
+
+/// The reference again, inside the Skill that teaches authoring: what an
+/// agent reads in a project that is not UZE's repository.
+pub const SKILL_REFERENCE_PATH: &str = "plugins/uze/skills/author/references/reference.md";
 /// The command that writes both.
 pub const REGENERATE: &str =
     "cargo run --quiet -p uze-contract --features schema --example extension-docs";
