@@ -2380,6 +2380,10 @@ fn the_discard_question_moves_between_its_answers_and_enter_gives_one() {
     assert!(!on_confirm(&view));
     handle_command(&mut view, Command::Expand, SPACE);
     assert!(on_confirm(&view));
+    handle_command(&mut view, Command::FocusPrevious, SPACE);
+    assert!(!on_confirm(&view));
+    handle_command(&mut view, Command::FocusPrevious, SPACE);
+    assert!(on_confirm(&view));
     handle_command(&mut view, Command::Activate, SPACE);
     assert!(view.discarding.is_none(), "answered");
     assert_eq!(

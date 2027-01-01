@@ -914,7 +914,20 @@ fn a_tests_press_reaches_an_extension_action_by_its_key() {
     written.push_str(
         "\ntest \"its key reloads the board\" {\n    surface \"board\"\n    press \"ctrl+r\"\n    expect-action \"reload\"\n}\n",
     );
+    // The keys of a field are its own while it is typed into.
+    written.push_str(
+        "\ntest \"its field takes what is typed\" {\n    surface \"board\"\n    click \"Owner\"\n    press \"z\"\n    press \"space\"\n    press \"q\"\n    expect-text \"z q\"\n    press \"esc\"\n    press \"right\"\n    expect-text \"z q\"\n}\n",
+    );
     fs::write(&test, written).unwrap();
+    let view = extension.join("board.uze");
+    let written = fs::read_to_string(&view).unwrap();
+    let fielded = written.replacen(
+        "    List each",
+        "    Field \"Owner\" id=\"owner\"\n    List each",
+        1,
+    );
+    assert_ne!(fielded, written);
+    fs::write(&view, fielded).unwrap();
 
     // The footer now names the key, so the snapshot is written again.
     let updated = uze(&root)
@@ -934,7 +947,7 @@ fn a_tests_press_reaches_an_extension_action_by_its_key() {
     assert!(snapshot.contains("ctrl+r reload"), "{snapshot}");
     let (passed, output) = check(&root, &plugin);
     assert!(passed, "{output}");
-    assert!(output.contains("4 tests passed"), "{output}");
+    assert!(output.contains("5 tests passed"), "{output}");
     let _ = fs::remove_dir_all(root);
 }
 
