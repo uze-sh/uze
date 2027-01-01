@@ -3,7 +3,7 @@ name = "uze"
 version.workspace = true
 edition = "2024"
 rust-version = "1.97"
-description = "The terminal workspace for coding agents"
+description = "The toolchain for coding agents"
 license.workspace = true
 authors.workspace = true
 # UZE is not published to crates.io. Native Cargo field (independent of

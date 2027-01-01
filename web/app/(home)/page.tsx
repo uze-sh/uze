@@ -29,21 +29,19 @@ export default function HomePage() {
               <HarnessOrbit />
               {/* Each sentence on a line of its own, so a break never lands
                   mid-thought. */}
-              {/* Before the claim, what it is: nothing else on the first
-                  screen says uze runs in a terminal, and that is the first
-                  thing a reader needs to place it. In the terminal's green,
-                  the one hue the page spends the way a shell does. */}
+              {/* Before the claim, what it is, in the terminal's green: the one
+                  hue the page spends the way a shell does. That uze runs in a
+                  terminal is said under the claim, and nowhere else here. */}
               <p className="mb-5 font-mono text-[13px] font-semibold tracking-tight text-success">
-                The terminal workspace for coding agents
+                The toolchain for coding agents
               </p>
               <h1 className="text-[2.3rem] font-semibold leading-[0.98] tracking-[-0.045em] text-ink sm:text-[4rem] lg:text-[4.25rem]">
                 <span className="block text-balance">Agents come and go.</span>
                 <span className="block text-balance">Your work stays.</span>
               </h1>
               <p className="mt-6 max-w-[44rem] text-pretty text-[17px] leading-relaxed text-muted sm:text-[18px]">
-                A terminal-native ADE: the same plugins and{' '}
-                <code className="font-mono text-[0.95em] text-ink">AGENTS.md</code> in Claude Code,
-                Codex, OpenCode and Antigravity, running side by side, each in its own worktree.
+                Packages, a terminal workspace and extensions, across Claude Code, Codex, OpenCode and
+                Antigravity.
               </p>
               {/* One row for the one thing to do: the command, and the way
                   into the docs at its height. The source is a click away in
