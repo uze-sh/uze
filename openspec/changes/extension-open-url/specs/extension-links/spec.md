@@ -7,14 +7,19 @@ their own browser when they press it, with the site named before the press.
 
 ### Requirement: The sites an extension opens are granted one host at a time
 An extension SHALL open addresses only of hosts its manifest wants as
-`open-url:<host>` and the operator accepted. The host SHALL be spelled and
-matched as `net:<host>` is: one exact name in lower case, with no scheme,
-port, path or wildcard. Neither grant SHALL imply the other. A new host in an
-update SHALL hold the update for consent.
+`open-url:<host>` and the operator accepted: one exact name in lower case, with
+no scheme, port, path or wildcard. Neither it nor `net:<host>` SHALL imply the
+other. The consent SHALL say that an address may carry what the extension
+reads, and SHALL mark an `xn--` name as one in another script. A new host in
+an update SHALL hold the update for consent.
 
 #### Scenario: The person reads the host before allowing it
 - **WHEN** an extension wanting `open-url:gitlab.com` asks to be allowed
-- **THEN** the consent names `gitlab.com` and says its pages open in the browser when pressed
+- **THEN** the consent names `gitlab.com`, says its pages open in the browser when pressed, and says the address may carry what the extension reads
+
+#### Scenario: A name in another script is marked
+- **WHEN** an extension wants `open-url:xn--mnchen-3ya.de`
+- **THEN** the consent shows that spelling and says it is a name in another script
 
 #### Scenario: A host is exact
 - **WHEN** the grant is `open-url:gitlab.com` and an address names `docs.gitlab.com`
@@ -28,14 +33,43 @@ update SHALL hold the update for consent.
 - **WHEN** an update adds `open-url:example.org` to what was accepted
 - **THEN** it is held until the operator accepts that host
 
-### Requirement: The author writes the scheme
-The template of an `open-url` action and of an `href` in a view file SHALL
-begin with `https://`, written out. What follows MAY hold references. The
-check SHALL refuse any other beginning, and SHALL say what to write.
+### Requirement: A site is named by its full name
+A host SHALL have at least two labels, and its last label SHALL NOT be all
+digits or begin with `0x`. An IP address, `localhost` and any name under
+`localhost` SHALL be refused. The rule SHALL be the same in a grant and in an
+address.
 
-#### Scenario: A template of data alone
-- **WHEN** a view holds `Text "{ref}" href="{url}"`
-- **THEN** the check refuses it at that line and says to write `https://` and hand over what follows it
+#### Scenario: A grant for a single label
+- **WHEN** a manifest wants `open-url:intranet`
+- **THEN** the check refuses it at that line and asks for the site's full name
+
+#### Scenario: An address literal
+- **WHEN** an address or a grant names `127.0.0.1`, `[::1]` or `localhost`
+- **THEN** it is refused
+
+### Requirement: An address is written by its author or handed over whole
+The template of an `open-url` action and of an `href` in a view file SHALL be
+either text that begins with `https://`, written out, or exactly one reference
+and nothing else. The check SHALL refuse any other shape and SHALL say what to
+write. For a lone reference it SHALL note that the data chooses the address,
+SHALL ask for at least one `open-url:` grant, and SHALL judge the addresses the
+extension's own fixtures give it.
+
+#### Scenario: A whole address from data
+- **WHEN** a view holds `Text "{ref}" href="{url}"` and the extension wants `open-url:gitlab.com`
+- **THEN** the check passes with a note at that line, and the text is a link where `url` is an address of `gitlab.com`
+
+#### Scenario: A whole address with no site granted
+- **WHEN** a view holds `href="{url}"` and the extension wants no `open-url:` grant
+- **THEN** the check refuses it at that line
+
+#### Scenario: A fixture's address that would be refused
+- **WHEN** the value of `{url}` comes from a fixture of the extension that holds `http://gitlab.com/a`
+- **THEN** the check reports that address and the rule it met
+
+#### Scenario: A scheme or a beginning from data
+- **WHEN** a template is `{scheme}://example.org/` or `{base}/x`
+- **THEN** the check refuses it at that line
 
 #### Scenario: Another scheme
 - **WHEN** an action holds `open-url "http://example.org/{id}"`
@@ -53,10 +87,6 @@ passes.
 - **WHEN** a template is `https://{host}/x` and the data's host is not granted
 - **THEN** nothing opens
 
-#### Scenario: A name written in another script
-- **WHEN** the address names its host with characters outside ASCII
-- **THEN** its ASCII form (`xn--…`) is what is compared with the grant
-
 #### Scenario: A value with a space
 - **WHEN** a field filled into the path holds a space
 - **THEN** nothing opens, and the host says the address holds a space
@@ -64,6 +94,20 @@ passes.
 #### Scenario: An address that is too long
 - **WHEN** the finished address is over 2,048 bytes
 - **THEN** nothing opens, and no shorter address is tried
+
+### Requirement: A host reads the same before and after it is parsed
+What an address writes between `https://` and its path, lower-cased, SHALL be a
+host name optionally followed by exactly `:443`, and that name SHALL equal the
+parsed host byte for byte. A name in another script SHALL be accepted only in
+its `xn--` form.
+
+#### Scenario: A name written in another script
+- **WHEN** an address writes its host as `münchen.de`, and `xn--mnchen-3ya.de` is granted
+- **THEN** it is refused, and `https://xn--mnchen-3ya.de/` is accepted
+
+#### Scenario: A host a parser would decode
+- **WHEN** an address writes its host with an escape, a trailing dot or a number for a name
+- **THEN** it is refused
 
 ### Requirement: A refused address is said in the host's words
 A pressed action whose address is refused SHALL open nothing and SHALL say in
@@ -80,10 +124,12 @@ lift under the pointer.
 - **THEN** that row's text is drawn plain, and the links of the other rows are links
 
 ### Requirement: Only a press of the person opens an address
-An address SHALL be opened only by a click or a key press of the person on a
-control the last frame drew, or on the answer to the question that control
-asked. No answer of a source, a script, a program or an MCP tool, no event,
-timer, resident script or drawing of a view SHALL open one.
+An address SHALL be opened only by a button press or a key press of the person
+on a control the last frame drew, or on the answer to the question that control
+asked. A movement, a wheel, a drag, a key's repeat or release, a paste, a
+focus or a resize SHALL open none. No answer of a source, a script, a program or
+an MCP tool, no event, timer, resident script or drawing of a view SHALL open
+one.
 
 #### Scenario: An answer that holds an address
 - **WHEN** a source's or an action's answer holds a member named `open-url` with a granted address
@@ -93,25 +139,45 @@ timer, resident script or drawing of a view SHALL open one.
 - **WHEN** a view holding links is drawn again by `every`, with nobody pressing anything
 - **THEN** nothing opens
 
+#### Scenario: The pointer passes and the wheel turns
+- **WHEN** the pointer moves over a link, or the wheel turns over it
+- **THEN** nothing opens
+
+### Requirement: What opens is what was on screen
+The address opened SHALL be the one bound to the control when the last frame
+drew it. A link whose address changed SHALL be another link: focus on the one
+before it SHALL end, and the Enter that follows SHALL do nothing. A press on a
+link that appeared, or whose address changed, within the last 300 milliseconds
+SHALL do nothing.
+
+#### Scenario: The address changes under the focus
+- **WHEN** a link has focus, an answer changes its address, and the person presses Enter
+- **THEN** nothing opens
+
+#### Scenario: A link that has just appeared
+- **WHEN** a link is drawn where there was none and is pressed 100 milliseconds later
+- **THEN** nothing opens, and the same press a second later opens it
+
 ### Requirement: One press opens one page
 A press SHALL open at most one address. While an opening is under way, and for
-one second after it began, another press on the same address SHALL do nothing.
-An `open-url` action MAY ask first with `confirm`, which SHALL show the whole
-address, and is not required to.
+one second after the last press on it, another press on the same address SHALL
+do nothing. An `open-url` action MAY ask first with `confirm`, which SHALL give
+the whole address, and is not required to.
 
 #### Scenario: A key held down
-- **WHEN** Enter is held on a link and the terminal repeats it
+- **WHEN** Enter is held on a link, in a terminal that reports repeats and in one that sends them as presses
 - **THEN** the page opens once
 
 #### Scenario: An action that asks first
 - **WHEN** an `open-url` action with `confirm` is pressed
-- **THEN** the question shows the whole address, and it opens once the person accepts
+- **THEN** the question gives the whole address, and it opens once the person accepts
 
 ### Requirement: Consent is asked of the record when an address is opened
 The host SHALL draw a link only for hosts that stand accepted for the
 extension where it is drawn, and SHALL ask the record again when an address is
 about to open. An extension that is not allowed, is not enabled there or is
-held SHALL open nothing, whatever its manifest wants.
+held SHALL open nothing. A record that cannot be read, or does not answer in
+half a second, SHALL open nothing, and a toast SHALL say so.
 
 #### Scenario: An extension not allowed yet
 - **WHEN** a surface fed by a fixture belongs to an extension the operator has not allowed
@@ -120,6 +186,14 @@ held SHALL open nothing, whatever its manifest wants.
 #### Scenario: Consent withdrawn while a link is on screen
 - **WHEN** the operator withdraws consent in another window and presses a link still drawn
 - **THEN** nothing opens, and a toast says the extension is not allowed
+
+#### Scenario: Consent withdrawn while a question stands
+- **WHEN** consent is withdrawn while an action's `confirm` is on screen, and the person accepts it
+- **THEN** nothing opens, and a toast says the extension is not allowed
+
+#### Scenario: A record that cannot be read
+- **WHEN** the record is unreadable or held by another process when a link is pressed
+- **THEN** nothing opens, and a toast says the permission could not be read
 
 ### Requirement: A text may be a link
 `Text` SHALL take `href` in the body of a view, a drawer and an overlay. The
@@ -150,26 +224,36 @@ about it SHALL change.
 - **WHEN** the person chooses a row, moves focus to its link and presses Enter
 - **THEN** the same address opens as a click opens
 
+#### Scenario: The footer names the key
+- **WHEN** a link has focus in a view or an overlay
+- **THEN** the footer names Enter as it does for a focused button, and a click on that hint opens the link
+
 ### Requirement: The site is named before it is opened
-While a link, or a control whose action opens an address, is pointed at or
-focused, the host SHALL say the host of its finished address where the surface
-says its notices, in the ASCII form, outside anything the extension draws.
-After an opening the toast SHALL give the whole address.
+While a control that opens an address is pointed at or focused, the host SHALL
+say where the surface gives its notices `opens` and the address's host, then
+its path as room allows, shortened in the middle. An address not shown whole
+SHALL be marked so. Beside it a key and a click SHALL copy the whole address.
+Nothing an extension draws SHALL be able to stand there.
 
 #### Scenario: A short reference says where it goes
 - **WHEN** the pointer rests on `!1887`, a link to `https://gitlab.com/a/b/-/merge_requests/1887`
-- **THEN** the surface's notice reads `opens gitlab.com`
+- **THEN** the notice begins `opens gitlab.com` and shows the path, whole or with `…` in its middle
 
 #### Scenario: A text that names another site
 - **WHEN** a link's text reads `example.org` and its address is of `gitlab.com`
-- **THEN** the notice reads `opens gitlab.com`
+- **THEN** the notice begins `opens gitlab.com`
+
+#### Scenario: The whole address before opening
+- **WHEN** a link to a long address is focused and the person uses the notice's `copy`, by its key or by a click
+- **THEN** the whole address is on the clipboard and nothing opens
 
 ### Requirement: The terminal is told of a link by the host alone
 The host SHALL write a link's cells as an OSC 8 hyperlink built from the
-judged address and a number of its own. Every byte of that address in the
-sequence SHALL be printable ASCII other than a semicolon; a link whose address
-holds one SHALL be drawn without the sequence and opened as any other. A cell
-another surface drew over SHALL carry no link.
+judged address and an identifier of its own, the same from frame to frame.
+Every byte of that address SHALL be printable ASCII other than a semicolon. An
+address that holds one, is over 512 bytes, or is past what one frame may spend
+on links SHALL be drawn without the sequence and opened as any other. A cell
+written over after the link SHALL carry no link.
 
 #### Scenario: A menu opens over a link
 - **WHEN** a menu covers part of a link
@@ -177,7 +261,11 @@ another surface drew over SHALL carry no link.
 
 #### Scenario: Nothing but the address
 - **WHEN** a link's text and every field of its item hold control characters
-- **THEN** the sequence holds the judged address and the host's number, and nothing else
+- **THEN** the sequence holds the judged address and the host's identifier, and nothing else
+
+#### Scenario: A long address
+- **WHEN** a link's address is 600 bytes long
+- **THEN** it is drawn without the sequence, and a click and Enter open it
 
 ### Requirement: A terminal without hyperlinks loses nothing
 The host SHALL write the sequence without asking the terminal whether it
@@ -189,18 +277,29 @@ with the sequence and without.
 - **THEN** the link's text stands in the same cells, and a click and Enter open it
 
 ### Requirement: The address reaches the browser whole and alone
-The host SHALL hand an address to the platform's opener as one argument, never
-as part of a command a shell or an interpreter reads, and never on the thread
-that draws. The opener a person names in `BROWSER` SHALL come first. When no
-opener takes it, a toast SHALL say so and give the address.
+The host SHALL hand an address to an opener as one argument, never as part of a
+command a shell or an interpreter reads, and never on the thread that draws.
+The opener a person names in `BROWSER` SHALL come first, and the system's own
+SHALL be found where the system keeps it, never by `PATH`. Under WSL the
+Windows side SHALL be tried before the Linux one. When no opener takes it, a
+toast SHALL say so and offer the address.
 
 #### Scenario: An address with characters a shell would read
 - **WHEN** an address holds `&`, `'`, `$` and `,`
 - **THEN** the opener is given exactly that address, as one argument
 
 #### Scenario: No browser on this machine
-- **WHEN** no opener is found, as on a machine reached over SSH
-- **THEN** a toast says there is no browser to open it with and shows the address
+- **WHEN** no opener is found
+- **THEN** a toast says there is no browser to open it with and offers the address to copy
+
+### Requirement: A remote session starts no browser
+In a session reached over SSH the host SHALL start no opener. A press SHALL
+raise a toast that says the session is remote and offers the whole address to
+copy.
+
+#### Scenario: A link pressed over SSH
+- **WHEN** the workspace runs in a session opened by SSH and the person presses a link
+- **THEN** no program is started, and the toast's `copy` puts the whole address on the clipboard
 
 ### Requirement: The browser comes to the front on Windows and WSL
 On Windows and under WSL the host SHALL open an address in a way that brings

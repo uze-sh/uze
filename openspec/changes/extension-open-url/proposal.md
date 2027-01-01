@@ -15,30 +15,36 @@ what an extension says is stripped of every escape sequence, as it should be.
   extension.
 - An action, `open-url "https://<host>/<path with {fields}>"`, run from a
   button, a list row or a key like any other action.
-- A property, `href="https://…"`, on `Text`: the text becomes a link that a
-  click and the keyboard open, and that a terminal supporting OSC 8 knows as
-  one of its own links.
+- A property, `href="https://…"`, on `Text`: the declarative spelling of an
+  `open-url` on that text. A click and the keyboard open it, and a terminal
+  supporting OSC 8 knows it as one of its own links.
+- Both take either `https://` written out and what follows it, or exactly one
+  reference (`{url}`) that holds a whole address, as an API's answer does.
 - One validator for both, run on the finished address: `https`, a granted
-  host, no credentials, no port, a bounded length and nothing invisible. What
-  fails is not opened, and the host says why; a `Text` whose address fails is
-  drawn as plain text.
-- The host says which site a link goes to before it is opened, and the whole
-  address once it was.
+  host by its full name, no credentials, no port, a bounded length and nothing
+  invisible. What fails is not opened, and the host says why; a `Text` whose
+  address fails is drawn as plain text.
+- The host says where a link goes before it is opened, and lets the person
+  copy the whole address.
 - An address is opened only by a click or a key press of the person. The type
   that carries an opening cannot be made from a script's answer, a timer, an
   event or a view being built.
 - The opener moves out of `src/ui/worker.rs` into `uze-platform`, one
-  implementation each for Linux, macOS, Windows and WSL. The two in Windows'
-  reach are chosen by measuring which brings the browser to the front.
+  implementation each for Linux, macOS, Windows and WSL, where the Windows side
+  is tried first. In a remote session no opener is started: the address is
+  shown, to copy.
+- As a last, separate step that may land later: the way to open a page on
+  Windows and WSL is chosen by measuring which brings the browser to the front.
 - `plugin check` and the editor refuse an `open-url` or an `href` with no
   grant for it, and one whose written host is not granted.
 - The showcase gains an extension with both, and the component catalog a
   section and a recording.
 
-Not in this change: any scheme but `https`, opening a local path (that is
+Not in this change: any scheme but `https`, a host named by an IP address,
+`localhost` or a single label, opening a local path (that is
 `open-path`), a list of hosts kept by the operator in `config.toml`, MCP,
-links inside `Markdown`, and links outside the body of a view, a drawer or an
-overlay.
+links inside `Markdown`, `fetch` moving to this validator, and links outside
+the body of a view, a drawer or an overlay (a header's is a known follow-up).
 
 ## Capabilities
 
@@ -64,14 +70,16 @@ overlay.
   an action resolves to, and the link a `Text` is bound to.
 - `crates/uze-application`: the hosts that stand accepted for an extension
   where it is, and the words of the grant.
-- `crates/uze-platform/src/desktop.rs`: the opener.
+- `crates/uze-platform`: the opener, and whether the session is a remote one.
 - `src/ui/`: the link's drawing, its targets, the sequence written after every
   other pass over a frame, and the toast.
 - `src/cli/lsp/`: completion, hover and diagnostics.
 - `plugins/showcase`, `docs/extensions/`, the author Skill,
   `web/content/docs/workspace/extensions.mdx`, the design-system skill,
   `docs/architecture/invariants.md` and `system-context.mmd`.
-- A journey, and a stand-in browser in the journeys' world.
+- A journey, and a stand-in browser `uze-testkit` writes into the journeys'
+  world.
+- No new dependency of any kind, dev-dependencies included.
 - No persisted record changes shape: a grant is kept as the word a manifest
   spells it with.
 - It is implemented after `extension-view-keyboard` lands, whose ring of
