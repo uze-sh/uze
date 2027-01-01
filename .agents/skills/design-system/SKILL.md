@@ -59,6 +59,10 @@ on "cancel" must not save first.
   toggle bright on `SurfaceSelected`. The hint bar names those keys only
   while they answer, after what the surface itself offers. A surface beside a live pane takes none of the
   agent's keys for it (`drawer_answers`): Tab and enter are what it has.
+  A header's button stays out of it, having a key of its own.
+- While a field is typed into, its bar says "esc stop typing", never "close":
+  a key is named by what it does now. A field that shows a caret takes what
+  is typed, and one that does not takes nothing.
 - A dialog's bottom border is a hint bar too: its keys answer a click as
   its buttons do.
 - Prove a new hint bar with a click == key test. See

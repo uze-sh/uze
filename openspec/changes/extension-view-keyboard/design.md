@@ -56,6 +56,23 @@ Code and Review have two parts, so the one before is the other one, and
 rebinding either key keeps working. Spec steps back through its subjects.
 Architect has no parts and ignores both.
 
+### D6 — A header is not in the ring
+
+A header's button always has a key a drawer may answer, and stands in the
+action index, so the ring adds no way to it that is not there. Its tabs are
+the `Tabs` of D3: in the header or in the body, Tab is theirs, and the other
+controls of that drawer are then a click's. The row draws the same whatever
+has focus.
+
+### D7 — A drawer's field takes letters only while it is typed into
+
+Beside a live pane a letter is the agent's, so a field takes one only when
+three things hold: the drawer holds the keys, the field was opened by a click
+on it or by Enter, and it is drawn with its caret. Whatever gives the keys
+back (a press outside, a ctrl or alt chord, another agent or surface in
+front) ends the typing too, so no caret stands while letters go to the agent,
+and keys lent again never resume it. A paste follows the letters.
+
 ## Risks / Trade-offs
 
 - A control repeated by `each` is remembered by position: when the data

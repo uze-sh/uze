@@ -435,6 +435,10 @@ impl Attach<'_> {
     /// engine answers.
     pub(super) fn overlay_action(&mut self, action: Action) {
         match action {
+            // Typing into one of its fields ends first, as in a view.
+            Action::Dismiss if self.model.overlay_typing() => {
+                self.model.tell_overlay(Command::Close);
+            }
             Action::Dismiss => self.model.close_overlay(),
             Action::Extension(id) => self.model.press_declared_action(id),
             _ => {

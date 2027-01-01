@@ -328,7 +328,10 @@ pub(super) fn render_overlay(
             content,
             crate::ui::extension_view::NavigatorFrame::default(),
             crate::ui::extension_view::FooterKeys {
-                scope: uze_keys::Scope::Declared,
+                scope: match model.overlay_typing() {
+                    true => uze_keys::Scope::CodeEditing,
+                    false => uze_keys::Scope::Declared,
+                },
                 hovered: model.hovered_hint(),
                 host: &[],
             },

@@ -1268,12 +1268,14 @@ impl WorkspaceModel {
     /// Whether the open view takes a letter as text: everything behind it
     /// is sealed while it does.
     pub(super) fn open_typing(&self) -> bool {
-        self.slot_in_pane().is_some_and(|slot| {
-            self.remembered
-                .declared
-                .engine(&slot.owner)
-                .is_some_and(|engine| engine.typing(&slot.surface.id))
-        })
+        self.slot_in_pane().is_some_and(|slot| self.types_in(slot))
+    }
+
+    fn types_in(&self, slot: &HostedSlot) -> bool {
+        self.remembered
+            .declared
+            .engine(&slot.owner)
+            .is_some_and(|engine| engine.typing(&slot.surface.id))
     }
 
     /// Text pasted into the open view, while it takes text.

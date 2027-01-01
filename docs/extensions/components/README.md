@@ -529,7 +529,7 @@ Properties: [`Log`](../reference.md#log).
 
 ## Input
 
-Source: [`showcase/input.uze`](../../../plugins/showcase/extensions/showcase/input.uze). Every one of them answers a click, and the keyboard in a view and in an overlay: → moves to the next one and ← to the one before, around at either end, and Enter or Space does what a click does. From a row chosen with ↑↓, → goes to that row's own. Where a view has no `Tabs`, Tab and Shift+Tab move the same way. A drawer that holds the keys answers only Tab, Shift+Tab and Enter, since the rest are the agent's.
+Source: [`showcase/input.uze`](../../../plugins/showcase/extensions/showcase/input.uze). Every one of them answers a click, and the keyboard in a view and in an overlay: → moves to the next one and ← to the one before, around at either end, and Enter or Space does what a click does. From a row chosen with ↑↓, → goes to that row's own. Where a view has no `Tabs`, Tab and Shift+Tab move the same way. A drawer that holds the keys answers only Tab, Shift+Tab and Enter, since the rest are the agent's. A button in a drawer's header is never stopped at: it has its `key`.
 
 ### `Button`
 
@@ -620,7 +620,7 @@ Stack gap=1 {
 }
 ```
 
-A click starts typing, or Enter with the keyboard on it, and Esc stops. A list with `filter` narrows as the person types, with nothing run.
+A click starts typing, or Enter with the keyboard on it, and Esc stops. In a drawer, typing also stops when the keyboard goes back to the agent, and until it starts every letter is the agent's. A list with `filter` narrows as the person types, with nothing run.
 
 Properties: [`Field`](../reference.md#field).
 

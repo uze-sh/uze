@@ -14,3 +14,9 @@
 - [x] 3.1 The component catalog, the author reference and the invariants
 - [x] 3.2 A journey pressing a button and flipping a toggle with the keys
 - [x] 3.3 The recordings that change
+
+## 4. Fields and headers
+
+- [x] 4.1 RED `declared_gestures.rs::a_field_takes_what_is_typed_in_a_view_and_in_an_overlay`, with what Esc is called while typing
+- [x] 4.2 RED `declared_gestures.rs::a_drawers_field_takes_what_is_typed_only_while_it_is_typed_into`
+- [x] 4.3 `declared_gestures.rs::a_drawers_header_keeps_tab_for_its_tabs_and_its_button_out_of_the_ring`

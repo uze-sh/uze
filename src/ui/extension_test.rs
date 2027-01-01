@@ -20,7 +20,7 @@ use uze_contract::{GivenData, Slot, StepKind, TestDecl, ThemeName};
 use uze_extensions::contract::Extension as _;
 use uze_extensions::declared::{Absence, DeclaredExtension, NO_ROOM, TraceEntry, TraceNode};
 use uze_extensions::view::{
-    ContentRows, ScrollDirection, ScrollTarget, Size, TEXT_PADDING, ViewHit,
+    Command, ContentRows, ScrollDirection, ScrollTarget, Size, TEXT_PADDING, ViewHit,
 };
 use uze_keys::{Action, Front, Resolution, Scope};
 
@@ -224,9 +224,13 @@ fn run_one(
                     surface: &stage.surface,
                 };
                 let keymap = uze_keys::active();
-                let scopes = [Scope::Declared];
+                let typing = stage.engine.typing(&stage.surface);
+                let scopes = [match typing {
+                    true => Scope::CodeEditing,
+                    false => Scope::Declared,
+                }];
                 let meaning = match stage.slot {
-                    Slot::Drawer => crate::keymap::drawer_action(parsed, front)
+                    Slot::Drawer if !typing => crate::keymap::drawer_action(parsed, front)
                         .map_or_else(|| keymap.resolve(parsed, &scopes), Resolution::Act),
                     _ => keymap.resolve_for(parsed, &scopes, Some(front)),
                 };
@@ -247,6 +251,11 @@ fn run_one(
                 }
                 let command = match meaning {
                     Resolution::Act(action) => command_for(action),
+                    Resolution::Text => match parsed.key {
+                        uze_keys::Key::Char(character) => Some(Command::Type(character)),
+                        uze_keys::Key::Space => Some(Command::Type(' ')),
+                        _ => None,
+                    },
                     _ => None,
                 }
                 .ok_or_else(|| {
@@ -582,7 +591,10 @@ impl Stage {
                                     content,
                                     NavigatorFrame::default(),
                                     FooterKeys {
-                                        scope: Scope::Declared,
+                                        scope: match self.engine.typing(&self.surface) {
+                                            true => Scope::CodeEditing,
+                                            false => Scope::Declared,
+                                        },
                                         hovered: None,
                                         host: &self.footer,
                                     },

@@ -2119,7 +2119,6 @@ fn a_key_that_types_is_never_a_drawers_action() {
     for key in [
         "s",
         "shift+s",
-        "space",
         "backspace",
         "delete",
         "home",
@@ -2138,6 +2137,9 @@ fn a_key_that_types_is_never_a_drawers_action() {
         let reached = model.drawer_action(chord(key)).is_some();
         assert_eq!(reached, key == "f7", "{key}");
     }
+    // Space presses a focused control in a view, and here it is typed.
+    assert!(model.drawer_action(chord("space")).is_none());
+    assert!(!model.drawer_takes(uze_keys::Action::ToggleChoice));
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -2694,4 +2696,200 @@ fn a_drawers_controls_take_no_key_that_types_in_the_pane() {
     drawer.key("left");
     assert_eq!(typed(&mut drawer.driven), "\u{1b}[D");
     let _ = std::fs::remove_dir_all(root);
+}
+
+const FIELDS: &str = r#"<view>
+Stack {
+    Field id="who" placeholder="Filter"
+    List id="mail" each="mail" {
+        Text "{subject}"
+    }
+}
+</view>
+"#;
+
+/// A field of a view and of the overlay over one takes what is typed and
+/// what is pasted, its bar says Esc ends the typing rather than closing
+/// what is open, and the surface is still there once it did.
+#[test]
+fn a_field_takes_what_is_typed_in_a_view_and_in_an_overlay() {
+    for slot in ["view", "overlay"] {
+        let root = uze_testkit::temp::scratch(&format!("gestures-field-{slot}"));
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut model = hosting_in(slot, &root, &home, FIELDS, &mail(3));
+        let id = slot_of(&model, "inbox");
+        match slot {
+            "view" => super::open_surface(&mut model, id),
+            _ => model.open_overlay(id),
+        }
+        let mut driven = driven(model, &home).on_a_roomy_terminal();
+        driven.frame();
+        let (x, y) = on_screen(&mut driven, "Filter").unwrap();
+        driven.press(x, y);
+        driven.frame();
+        let key = |driven: &mut Driven<'_>, name: &str| {
+            driven.press_key(key_event(uze_keys::Chord::parse(name).unwrap()));
+            driven.frame();
+        };
+        let shows = |driven: &mut Driven<'_>, text: &str| on_screen(driven, text).is_some();
+        for name in ["h", "i", "space", "q"] {
+            key(&mut driven, name);
+        }
+        assert!(shows(&mut driven, "hi q"), "{slot}: typed");
+        driven.paste("uiet");
+        driven.frame();
+        assert!(shows(&mut driven, "hi quiet"), "{slot}: pasted");
+        assert!(shows(&mut driven, "esc stop typing"), "{slot}");
+        assert!(!shows(&mut driven, "esc close"), "{slot}");
+
+        key(&mut driven, "esc");
+        assert!(!shows(&mut driven, "stop typing"), "{slot}");
+        key(&mut driven, "z");
+        assert!(shows(&mut driven, "hi quiet"), "{slot}: kept");
+        assert!(!shows(&mut driven, "quietz"), "{slot}: typing ended");
+        assert_eq!(typed(&mut driven), "", "{slot}: nothing reached the pane");
+        key(&mut driven, "esc");
+        assert!(
+            !shows(&mut driven, "Subject 1"),
+            "{slot}: and then it closed"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// A field of a drawer takes what is typed only once it was opened for
+/// typing in a drawer holding the keys, and a key it does not answer, a
+/// press outside it or Esc ends that, its caret with it: nothing typed
+/// after is the drawer's.
+#[test]
+fn a_drawers_field_takes_what_is_typed_only_while_it_is_typed_into() {
+    let root = uze_testkit::temp::scratch("gestures-field-drawer");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut model = hosting(&root, &home, FIELDS, &mail(3));
+    let pane = model.focused_pane();
+    let agent = super::render::blank_pane(pane, 80, 24);
+    model.panes.insert(pane, agent);
+    let mut drawer = Drawer::open(model, &home, 20);
+    let shown = |drawer: &mut Drawer<'_>, text: &str| {
+        let rows = drawer.rows();
+        // The whole value: nothing of a word follows it.
+        rows.iter().any(|row| {
+            row.split_once(text)
+                .is_some_and(|(_, after)| !after.starts_with(char::is_alphanumeric))
+        })
+    };
+    let title = drawer.at("Inbox");
+    drawer.driven.press(title.0, title.1);
+    drawer.driven.frame();
+    drawer.key("tab");
+    drawer.key("x");
+    assert_eq!(
+        typed(&mut drawer.driven),
+        "x",
+        "a focused field is not typed into"
+    );
+    assert!(shown(&mut drawer, "Filter"), "still empty");
+
+    // By the keys alone: Tab to the field, Enter to type in it.
+    drawer.driven.press(title.0, title.1);
+    drawer.key("enter");
+    for name in ["h", "i", "space", "q"] {
+        drawer.key(name);
+    }
+    drawer.driven.paste("uiet");
+    drawer.driven.frame();
+    assert!(shown(&mut drawer, "hi quiet"), "{:#?}", drawer.rows());
+    assert_eq!(
+        typed(&mut drawer.driven),
+        "",
+        "none of it reached the agent"
+    );
+    drawer.key("backspace");
+    assert!(shown(&mut drawer, "hi quie"));
+
+    // Esc ends the typing and leaves the drawer open.
+    drawer.key("esc");
+    assert!(shown(&mut drawer, "hi quie"), "still open");
+    drawer.key("y");
+    assert!(shown(&mut drawer, "hi quie"));
+    assert_eq!(typed(&mut drawer.driven), "y");
+
+    // A chord of the agent's is the agent's, and so is what follows it.
+    let field = drawer.at("hi quie");
+    drawer.driven.press(field.0, field.1);
+    drawer.driven.frame();
+    drawer.key("s");
+    assert!(shown(&mut drawer, "hi quies"), "a click opens it too");
+    drawer.key("ctrl+c");
+    drawer.key("n");
+    assert_eq!(typed(&mut drawer.driven), "\u{3}n");
+    assert!(shown(&mut drawer, "hi quies"));
+
+    // Given the keys back, it is not typed into where it was left.
+    drawer.driven.press(title.0, title.1);
+    drawer.driven.frame();
+    drawer.key("o");
+    assert_eq!(typed(&mut drawer.driven), "o");
+    assert!(shown(&mut drawer, "hi quies"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+const UNDER_A_ROW: &str = r#"<view>
+header {
+    title {
+        Tabs id="tab" {
+            Tab "New" value="new"
+            Tab "Old" value="old"
+        }
+    }
+    trailing {
+        Button "Refresh" action="sync"
+    }
+}
+Stack {
+    Toggle "Regions" id="regions"
+    Text "in eu-west" show="ui.regions=true"
+    Text "old mail" show="ui.tab=old"
+}
+</view>
+"#;
+
+/// Tabs on a drawer's header row have its Tab, as tabs in its body do; and
+/// with none, Tab goes to the controls under the row and never to its
+/// button, which has a key of its own. The row draws the same whatever is
+/// focused.
+#[test]
+fn a_drawers_header_keeps_tab_for_its_tabs_and_its_button_out_of_the_ring() {
+    let tabs = UNDER_A_ROW.find("    title {").unwrap()..UNDER_A_ROW.find("    trailing").unwrap();
+    let without_tabs = UNDER_A_ROW
+        .replace(&UNDER_A_ROW[tabs], "")
+        .replace("    Text \"old mail\" show=\"ui.tab=old\"\n", "");
+    for (source, switches) in [(UNDER_A_ROW, true), (without_tabs.as_str(), false)] {
+        let root = uze_testkit::temp::scratch(&format!("gestures-headed-{switches}"));
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut drawer = headed(&root, &home, ("", source), 3);
+        let shows = |drawer: &mut Drawer<'_>, text: &str| {
+            drawer.rows().iter().any(|row| row.contains(text))
+        };
+        let (x, y) = drawer.at("regions");
+        drawer.driven.press(x, y);
+        drawer.driven.frame();
+        drawer.key("enter");
+        assert!(!shows(&mut drawer, "in eu-west"), "pressed on and off");
+        let head = drawer.at("refresh");
+        drawer.key("tab");
+        assert_eq!(drawer.at("refresh"), head);
+        assert_eq!(shows(&mut drawer, "old mail"), switches);
+        drawer.key("enter");
+        assert!(
+            shows(&mut drawer, "in eu-west"),
+            "the toggle is still the one focused"
+        );
+        assert_eq!(
+            drawer.recorded(),
+            [],
+            "and the header's button was not pressed"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

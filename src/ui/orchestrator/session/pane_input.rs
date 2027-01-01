@@ -49,6 +49,8 @@ impl Attach<'_> {
     /// rename buffer, and — with nothing open — the focused pane.
     pub(super) fn paste(&mut self, text: String) -> Flow {
         match text {
+            _ if self.model.overlay_typing() => self.model.paste_into_overlay(&text),
+            _ if self.model.drawer_typing() => self.model.paste_into_drawer(&text),
             _ if self.model.directory_step.is_some() => {
                 if let Some(step) = self.model.directory_step.as_mut() {
                     let text = text.trim_end_matches(['\r', '\n']);

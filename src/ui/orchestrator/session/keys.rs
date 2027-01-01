@@ -40,7 +40,10 @@ impl Attach<'_> {
         // A plugin's overlay is modal: what it declares and the moves every
         // declared surface answers, and nothing behind it.
         if self.model.open_overlay.is_some() {
-            scopes.push(Scope::Declared);
+            scopes.push(match self.model.overlay_typing() {
+                true => Scope::CodeEditing,
+                false => Scope::Declared,
+            });
             return scopes;
         }
         let surface = if let Some(step) = &self.model.directory_step {
@@ -175,7 +178,7 @@ impl Attach<'_> {
         if let Some(flow) = self.resident_key(chord) {
             return flow;
         }
-        if let Some(flow) = self.drawer_key(chord) {
+        if let Some(flow) = self.drawer_key(key, chord) {
             return flow;
         }
         let scopes = self.scopes();
@@ -242,6 +245,9 @@ impl Attach<'_> {
         if let Some(index) = self.model.action_index.as_mut() {
             index.filter.push(character);
             index.selected = 0;
+        } else if self.model.overlay_typing() {
+            self.model.tell_overlay(Command::Type(character));
+            return;
         } else if let Some(step) = self.model.directory_step.as_mut() {
             if step.overrides.is_some() {
                 step.type_override(character);
@@ -709,7 +715,7 @@ impl Attach<'_> {
     /// back, by whatever path, so nothing that moves the focus has to.
     ///
     /// Its own actions' keys are answered too, and the index opened from it
-    /// is its: the index lists the drawer's actions, and until it closes the
+    /// is its, and so is what is typed while one of its fields is: the index lists the drawer's actions, and until it closes the
     /// keys are neither the drawer's nor given back.
     pub(super) fn settle_drawer_keys(&mut self, event: &Event) {
         if self.model.action_index.is_some() {
@@ -727,18 +733,21 @@ impl Attach<'_> {
                 self.model.drawer_focused()
                     && crate::ui::keys::chord_of(*key).is_none_or(|chord| {
                         self.model.drawer_action(chord).is_some()
+                            || (self.model.drawer_typing() && field_answers(chord).is_some())
                             || drawer_meaning(chord).is_some_and(|action| {
                                 action == Action::OpenActionIndex || self.model.drawer_takes(action)
                             })
                     })
             }
-            Event::Paste(_) => false,
+            // Into the field typed into; else the agent's, as what is typed.
+            Event::Paste(_) => self.model.drawer_typing(),
             _ => self.model.drawer_focused(),
         };
         let lent = self.model.drawer_stand().filter(|_| held);
         // The drawer's hairline says who holds them.
         self.model.dirty |= lent != self.model.dock_lent;
         self.model.dock_lent = lent;
+        self.model.leave_drawer_field();
     }
 
     /// A key the open drawer answers before anything else: Esc, which
@@ -747,10 +756,20 @@ impl Attach<'_> {
     /// the key on as if no drawer were open: Esc beside a docked drawer the
     /// pane holds the keys of is the agent's, which interrupts its turn with
     /// it.
-    fn drawer_key(&mut self, chord: Chord) -> Option<Flow> {
+    fn drawer_key(&mut self, key: KeyEvent, chord: Chord) -> Option<Flow> {
         self.model.drawer_stand()?;
         if let Some(action) = self.model.drawer_action(chord) {
             self.dock_action(action);
+            return Some(Flow::Continue);
+        }
+        if self.model.drawer_typing() {
+            let command = match field_answers(chord)? {
+                FieldKey::Edit(command) => Some(command),
+                FieldKey::Text => crate::ui::keys::text_of(key).map(Command::Type),
+            };
+            if let Some(command) = command {
+                self.model.tell_drawer(command);
+            }
             return Some(Flow::Continue);
         }
         let meaning = drawer_meaning(chord)?;

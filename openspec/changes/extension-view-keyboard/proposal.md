@@ -17,6 +17,9 @@ all three.
 - The view's hint bar names the keys of its controls.
 - A question is asked in the view that is already open, wherever the action
   was triggered.
+- A `Field` of an overlay or a drawer takes what is typed. It was drawn with
+  its caret and no letter reached it.
+- While a field is typed into, the hint bar says what Esc does there.
 
 A view with no controls keeps every cell and key it had. Nothing persisted,
 no protocol version and no manifest grammar changes.

@@ -44,3 +44,35 @@ show the question, and SHALL remain once it is answered.
 #### Scenario: A drawer's row beside the open view
 - **WHEN** the extension's view is open and the operator presses a drawer's row whose action has `confirm`
 - **THEN** the view shows the question, and accepting it runs the action once
+
+### Requirement: A header keeps its own keys
+`Tabs` in a drawer's header SHALL be the surface's tabs, which Tab and
+Shift+Tab switch. A `Button` in a header SHALL answer its action's key and
+a click, and focus SHALL never stop at it. Focus SHALL change nothing in the
+header's row.
+
+#### Scenario: A button over the controls
+- **WHEN** a drawer has a header with a button and no tabs, holds the keys, and the operator presses Tab and Enter
+- **THEN** the first control under the header answers and the button's action does not run
+
+### Requirement: A field takes what is typed wherever it stands
+While a `Field` of a view, an overlay or a drawer is typed into, letters,
+Space and a paste SHALL go into it. Esc SHALL end the typing and leave the
+surface open, and a hint bar SHALL say so.
+
+#### Scenario: An overlay's field
+- **WHEN** the operator clicks a field of an overlay and types
+- **THEN** the field holds what was typed, and Esc ends the typing with the overlay still open
+
+### Requirement: A drawer's field takes nothing meant for the agent
+A drawer SHALL take a letter only while it holds the keys and one of its
+fields, opened by a click on it or by Enter, is typed into. Whatever gives
+the keys back SHALL end the typing.
+
+#### Scenario: A field with focus
+- **WHEN** Tab brought focus to a drawer's field and the operator types a letter
+- **THEN** the letter reaches the agent's pane
+
+#### Scenario: The agent's chord
+- **WHEN** a drawer's field is typed into and the operator presses Ctrl+C and then a letter
+- **THEN** both reach the agent's pane and the field is no longer typed into

@@ -3939,6 +3939,14 @@ and what fits the room it gave up is drawn.
 > `src/ui/extension_view/header/tests.rs::the_pointer_and_the_clock_move_nothing`
 > `src/ui/extension_view/header/tests.rs::what_does_not_fit_leaves_in_order_and_whole`
 
+### A drawer takes a letter only into a field that shows its caret
+
+A field of a drawer is typed into once a click or Enter opened it there, and
+only while the drawer holds the keys. Whatever gives them back ends the
+typing, so what follows is the agent's.
+
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_field_takes_what_is_typed_only_while_it_is_typed_into`
+
 ### In a drawer, no control means no key
 
 An action answers its key, and stands in the index, only while the view as
@@ -3959,6 +3967,7 @@ not, while the drawer holds the keys, and a letter is never one of them.
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_header_answers_a_click_and_a_key_alike`
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_focused_drawers_action_answers_its_key_and_the_index`
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_key_that_types_is_never_a_drawers_action`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_header_keeps_tab_for_its_tabs_and_its_button_out_of_the_ring`
 
 ---
 

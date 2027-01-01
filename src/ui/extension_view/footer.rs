@@ -47,6 +47,7 @@ pub(super) fn render_footer(
         uze_keys::Scope::Workspace,
         keys.scope,
     ];
+    let typing = keys.scope == uze_keys::Scope::CodeEditing;
     let over_controls = commands.contains(&Command::FocusPrevious);
     let hints = commands
         .iter()
@@ -54,7 +55,11 @@ pub(super) fn render_footer(
         .filter(|command| !(over_controls && CONTROL_KEYS.contains(command)))
         .filter_map(action_of)
         .chain(keys.host.iter().copied())
-        .fold(Hints::new(&scopes), Hints::key);
+        .fold(Hints::new(&scopes), |hints, action| match action {
+            // Esc leaves the field and the surface stays.
+            uze_keys::Action::Dismiss if typing => hints.named(action, "stop typing"),
+            _ => hints.key(action),
+        });
     // Last: the same on every surface, they give way first where the row is
     // narrow, never what the extension itself offers.
     let hints = match over_controls {

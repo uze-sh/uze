@@ -809,6 +809,8 @@ fn open_extension(model: &WorkspaceModel, area: Rect) -> Option<OpenExtension> {
             uze_keys::Scope::Architect
         }
         Owner::Builtin(id) if *id == uze_extensions::spec::CATALOG.id => uze_keys::Scope::Spec,
+        // The keys that answer while a field takes what is typed.
+        _ if model.open_typing() => uze_keys::Scope::CodeEditing,
         _ => uze_keys::Scope::Declared,
     };
     Some(OpenExtension {

@@ -69,15 +69,34 @@ impl WorkspaceModel {
     }
 
     /// What the overlay draws in `space`, with the host's last word from
-    /// its engine, and no footer close: the card's own mark closes it.
+    /// its engine, and no footer close: the card's own mark closes it. While
+    /// a field is typed into, Esc ends that, which no mark says.
     pub(in crate::ui::orchestrator) fn overlay_view(&self, space: Size) -> Option<View> {
         let slot = self.overlay_slot()?;
         let mut view = self.surface_view(slot, space);
-        view.footer.retain(|command| *command != Command::Close);
+        if !self.overlay_typing() {
+            view.footer.retain(|command| *command != Command::Close);
+        }
         if let Some(notice) = &self.overlay_notice {
             view.notice = Some(notice.clone());
         }
         Some(view)
+    }
+
+    /// Whether a field of the overlay takes a letter as text.
+    pub(in crate::ui::orchestrator) fn overlay_typing(&self) -> bool {
+        self.overlay_slot().is_some_and(|slot| self.types_in(slot))
+    }
+
+    /// Text pasted into the overlay, while it takes text.
+    pub(in crate::ui::orchestrator) fn paste_into_overlay(&mut self, text: &str) {
+        let space = self.overlay_space();
+        if let Some(id) = self.open_overlay
+            && let Some((surface, engine)) = self.remembered.declared.slot_engine_mut(id)
+        {
+            engine.paste(&surface, text, space);
+        }
+        self.dirty = true;
     }
 
     /// Hands the overlay's engine a command.

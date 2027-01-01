@@ -178,7 +178,9 @@ Form action="comment" submit="Comment" item="{.}" {
   declares.
 - `Field` is a line of text held as `ui.<id>`: a click (or Enter on it)
   types into it, Esc stops typing, Tab moves to the next control and Shift+Tab
-  to the one before. Choosing a row of a list takes the keyboard back. A list's
+  to the one before. Choosing a row of a list takes the keyboard back. In a
+  drawer it takes letters only while it is typed into, and that ends when the
+  keyboard goes back to the agent. A list's
   `filter="ui.<id>"` keeps the rows whose fields hold what was typed.
 - `Form` draws its fields and a button; Enter in one of its fields or a
   click on the button runs `action` with `form.<id>` of each field, cleaned
@@ -187,7 +189,8 @@ Form action="comment" submit="Comment" item="{.}" {
   `Toggle`s, `Select`s, `Field`s and `Form`s in the order drawn, from the
   chosen row when a list has one, and Enter or Space does what a click does.
   Tab and Shift+Tab move it too where the view has no `Tabs`; in a drawer
-  they and Enter are all it has. A `bar`, `section`, `band` or `status` has
+  they and Enter are all it has, and a button in its `header` is never
+  stopped at, having a key. A `bar`, `section`, `band` or `status` has
   no focus: what they offer needs an action's `key` to be had without a
   mouse.
 - An action reads what it names in `with`, and nothing else:
