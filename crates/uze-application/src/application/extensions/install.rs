@@ -10,7 +10,7 @@ use uze_contract::Identity;
 use uze_core::acquisition::marketplace::Kind;
 use uze_core::capability::extension::{self, Loaded};
 use uze_core::persistence::MutationLock;
-use uze_core::{MaterializedPackage, Result, UzeError};
+use uze_core::{MaterializedPackage, PackageSource, Result, UzeError};
 use uze_workspace::extensions::installed;
 
 use super::consent::refusal;
@@ -100,6 +100,8 @@ impl Extensions<'_> {
         }
         let record = uze_core::state::marketplace_get(&self.0.home, marketplace)?
             .ok_or_else(|| UzeError::UnknownMarketplace(marketplace.clone()))?;
+        // A directory is listed as it is now, not as its mirror was fetched.
+        let recent = recent.filter(|_| !matches!(record.source, PackageSource::Local { .. }));
         MarketplaceRequest::of(&record.source)?.materialize(
             Kind::Extension,
             &extension.id,
@@ -241,6 +243,24 @@ mod tests {
                 .is_empty()
         );
         assert!(!studio.home().installing_dir(&band()).exists());
+    }
+
+    /// A marketplace read where it is lists what its author just committed,
+    /// so installing takes it from there too, however recently it was read.
+    #[test]
+    fn one_committed_to_a_directory_a_moment_ago_is_installed() {
+        let studio = Studio::new("extension-install-fresh");
+        studio.app.extensions().install(&band()).unwrap();
+        uze_testkit::marketplace::stage_extensions(
+            &studio.market,
+            "studio",
+            &["gsd-band", "gsd-panel", "gsd-next"],
+        );
+
+        let next = Identity::parse("gsd-next@studio").unwrap();
+        studio.app.extensions().install(&next).unwrap();
+
+        assert_eq!(studio.app.extensions().installed().len(), 2);
     }
 
     #[test]
