@@ -650,7 +650,7 @@ fn asked_of(offer: &ExtensionReport) -> Vec<Asked> {
 /// `notes · new · 2 grants`: the marked row's heading.
 fn standing_of(offer: &ExtensionReport, everywhere: bool) -> String {
     let standing = match offer.condition {
-        ExtensionCondition::NotInstalled => "not installed",
+        ExtensionCondition::NotInstalled => return "not installed".to_owned(),
         ExtensionCondition::Held => "its update wants more than you allowed",
         ExtensionCondition::NeedsEnabling => "you allowed it on this machine",
         _ => "new",
@@ -715,10 +715,15 @@ fn render_list(
         .clamp(WIDTH.0, WIDTH.1)
         .min(area.width);
     let measure = usize::from(width.saturating_sub(dialog::shell_chrome_width()));
-    let mut intro = "This project recommends them.".to_owned();
+    let alone = open.offers.len() == 1;
+    let mut intro = format!(
+        "This project recommends {}.",
+        if alone { "it" } else { "them" }
+    );
     if open.enables_any() {
         intro.push_str(&format!(
-            " Each runs a script inside the workspace, {}.",
+            " {} runs a script inside the workspace, {}.",
+            if alone { "It" } else { "Each" },
             if open.everywhere {
                 "everywhere an agent stands".to_owned()
             } else {
@@ -727,7 +732,7 @@ fn render_list(
         ));
     }
     if open.offers.iter().any(installs) {
-        intro.push_str(" Installing one runs nothing: you enable it after.");
+        intro.push_str(" Installing runs nothing: enabling comes after.");
     }
     intro.push_str(" What you leave off is not offered here again.");
     let intro = text::fold(&intro, measure);

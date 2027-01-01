@@ -218,6 +218,10 @@ fn a_recommended_extension_is_installed_and_then_asked_about() {
     assert!(screen.contains("Install these extensions?"), "{screen}");
     assert!(screen.contains("adds studio from"), "{screen}");
     assert!(screen.contains("Install 2"), "{screen}");
+    assert!(
+        screen.contains("not installed") && !screen.contains("grants"),
+        "nothing is read of an extension before it is installed\n{screen}"
+    );
     assert!(!screen.contains("where  "), "nothing to enable: {screen}");
 
     driven.press_key(key(crossterm::event::KeyCode::Enter));
