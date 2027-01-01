@@ -376,9 +376,9 @@ pub fn grant_meaning(grant: &str) -> &'static str {
         Some(uze_contract::Grant::Net(_)) => "HTTPS to this host, and no other",
         Some(uze_contract::Grant::OpenUrl(host)) => {
             if uze_contract::web::is_in_another_script(&host) {
-                "a name in another script; opens in your browser when you press, and may carry what it reads"
+                "a name in another script; opens in your browser when you press; the address may carry what it reads"
             } else {
-                "opens in your browser when you press, and may carry what it reads"
+                "opens in your browser when you press; the address may carry what it reads"
             }
         }
         Some(uze_contract::Grant::Resident) => "stays running while open, reads your keys",
@@ -1058,6 +1058,7 @@ mod tests {
         }
         let plain = grant_meaning("open-url:gitlab.com");
         let other_script = grant_meaning("open-url:xn--80ak6aa92e.com");
+        assert!(plain.contains("the address may carry what it reads"), "{plain}");
         assert!(!plain.contains("another script"), "{plain}");
         assert_eq!(other_script, format!("a name in another script; {plain}"));
         assert_ne!(plain, grant_meaning("net:gitlab.com"));
