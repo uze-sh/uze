@@ -40,6 +40,7 @@ pub mod catalogue;
 mod collection;
 mod context;
 mod doctor;
+mod dots;
 pub mod earlier;
 mod extensions;
 mod freshness;

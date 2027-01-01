@@ -17,7 +17,7 @@ use uze_core::{
 };
 
 use crate::{
-    DotsError, Name, Remote, Result,
+    DotsError, MainClone, Name, Remote, Result,
     placed::{self, Node, Placed},
     shown,
 };
@@ -37,8 +37,15 @@ impl Declaration {
         Reader { text, path }.declaration(&root)
     }
 
+    /// The project `clone` is a clone of, by any of its remotes.
+    pub fn project_of(&self, clone: &MainClone) -> Option<(&Name, &Remote)> {
+        self.projects
+            .iter()
+            .find(|(_, remote)| clone.is_of(remote).unwrap_or(false))
+    }
+
     /// The marketplace `plugin` is declared under.
-    pub(crate) fn marketplace_of(&self, plugin: &str) -> Option<&str> {
+    pub fn marketplace_of(&self, plugin: &str) -> Option<&str> {
         self.marketplaces
             .iter()
             .find(|(_, declared)| declared.plugins.iter().any(|held| held == plugin))

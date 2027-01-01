@@ -7,7 +7,7 @@ use uze_core::{
     path::{canonical, same_path},
 };
 
-use crate::{DotsError, Remote, Result, shown};
+use crate::{DotsError, Name, Remote, Result, shown};
 
 /// The main working tree of a repository, which every worktree of it is
 /// known by. Only one holding its own `.git` is one: a submodule, a bare
@@ -29,6 +29,21 @@ impl MainClone {
     pub(crate) fn at(directory: &Path) -> Option<Self> {
         let directory = canonical(directory).ok()?;
         Self::of(&directory).filter(|clone| same_path(&clone.0, &directory))
+    }
+
+    /// The clone in `folder` of the repository `declared` names: the one called
+    /// `name`, or whichever there is.
+    pub fn among(folder: &Path, name: &Name, declared: &Remote) -> Option<Self> {
+        let mut held: Vec<PathBuf> = std::fs::read_dir(folder)
+            .ok()?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.join(".git").is_dir())
+            .collect();
+        let named = folder.join(name.as_str());
+        held.sort_by_key(|path| (*path != named, path.clone()));
+        held.iter()
+            .filter_map(|path| Self::at(path))
+            .find(|clone| clone.is_of(declared).unwrap_or(false))
     }
 
     pub fn path(&self) -> &Path {

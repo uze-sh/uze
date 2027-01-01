@@ -11,7 +11,7 @@ deleting it costs**, never by which module wrote it:
 | bytes | `sources/` | the packages, until they are acquired again |
 | store | `store/` | what each harness reads: its plugins, until they are built again |
 | record | `state/` | the operator: nothing else knows it |
-| authored | the root: `config.toml`, `keys.json`, `themes/` | the operator's own text |
+| authored | the root: `config.toml`, `keys.json`, `themes/`, `dots/` | the operator's own text |
 | generated | `runtime/`, `shims/` | nothing: it is produced again |
 | remembered | `cache/` | nothing: it is observed again |
 

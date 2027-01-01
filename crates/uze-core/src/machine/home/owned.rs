@@ -69,7 +69,10 @@ impl Tier {
             || first == relative_to(home, home.shims_dir())
         {
             Tier::Generated
-        } else if !nested || first == relative_to(home, home.themes_dir()) {
+        } else if !nested
+            || first == relative_to(home, home.themes_dir())
+            || first == relative_to(home, home.dots_dir())
+        {
             Tier::Authored
         } else {
             return None;
@@ -379,6 +382,7 @@ const OWNED: &[OwnedPath] = &[
         Document,
         UzeHome::marketplaces_path,
     ),
+    owned("clones_path", Record, Document, UzeHome::clones_path),
     owned("hosts_path", Record, Document, UzeHome::hosts_path),
     owned("launches_path", Record, Document, UzeHome::launches_path),
     owned("consent_path", Record, Document, UzeHome::consent_path),
@@ -610,6 +614,10 @@ const OWNED: &[OwnedPath] = &[
         UzeHome::mutation_lock_path,
     ),
     owned("config_lock_path", Record, Lock, UzeHome::config_lock_path),
+    owned("clones_lock_path", Record, Lock, UzeHome::clones_lock_path),
+    owned("dots_lock_path", Record, Lock, |home| {
+        home.dots_lock_path("{dots}")
+    }),
     owned(
         "launches_lock_path",
         Record,
@@ -679,6 +687,7 @@ const OWNED: &[OwnedPath] = &[
     )
     .spelled(&["theme-overrides.json"]),
     owned("themes_dir", Authored, Directory, UzeHome::themes_dir),
+    owned("dots_dir", Authored, Opaque, UzeHome::dots_dir),
     // Generated.
     owned("runtime_dir", Generated, Directory, UzeHome::runtime_dir).swept(),
     owned(

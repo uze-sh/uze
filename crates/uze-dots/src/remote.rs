@@ -5,7 +5,7 @@ use uze_core::{
     authored::control_character,
 };
 
-use crate::{DotsError, shown};
+use crate::{DotsError, Name, shown};
 
 /// A repository anybody on the team can reach, as somebody wrote it: HTTPS
 /// or SSH, with no credential in it. Plain HTTP reaches this machine alone.
@@ -74,6 +74,13 @@ impl Remote {
         &self.0
     }
 
+    /// The repository's own name, which `git clone` would give the directory.
+    pub fn name(&self) -> Result<Name, DotsError> {
+        let path = self.0.trim_end_matches('/');
+        let last = path.rsplit(['/', ':']).next().unwrap_or(path);
+        last.strip_suffix(".git").unwrap_or(last).parse()
+    }
+
     /// Whether both name one repository, however each is spelled.
     pub fn same_repository(&self, other: &Self) -> bool {
         forge::canonical(&self.0) == forge::canonical(&other.0)
@@ -122,6 +129,19 @@ fn not_an_address(written: &str) -> Result<Remote, DotsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_repository_names_what_it_is_cloned_as() {
+        for (address, name) in [
+            ("git@h:team/back.git", "back"),
+            ("git@h:back", "back"),
+            ("https://h.example/team/next.js.git/", "next.js"),
+            ("ssh://git@h.example:22/team/back", "back"),
+        ] {
+            let named = Remote::parse(address).unwrap().name().unwrap();
+            assert_eq!(named.as_str(), name, "{address}");
+        }
+    }
 
     #[test]
     fn a_remote_is_an_address_others_reach() {

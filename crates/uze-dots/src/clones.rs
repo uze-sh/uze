@@ -43,6 +43,10 @@ struct Held {
     /// older commit, declares less than the team does.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     undeclared: BTreeMap<Name, PathBuf>,
+    /// Additive: the files a harness would load as its own configuration from
+    /// the solution's directory, each with the digest the person agreed to.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    agreed: BTreeMap<String, String>,
 }
 
 impl Held {
@@ -111,6 +115,28 @@ impl Clones {
             .into_iter()
             .flat_map(|held| &held.projects)
             .map(|(project, clone)| (project, clone.as_path()))
+    }
+
+    /// A clone of the repository `remote` names that belongs to nothing: its
+    /// project is not declared any more, or its solution is gone.
+    pub fn unclaimed(&self, remote: &Remote) -> Option<MainClone> {
+        self.solutions
+            .values()
+            .flat_map(|held| {
+                let orphaned = (!held.path.is_dir()).then_some(&held.projects);
+                orphaned.into_iter().chain([&held.undeclared]).flatten()
+            })
+            .filter_map(|(_, path)| MainClone::at(path))
+            .find(|clone| self.holder(clone).is_none() && clone.is_of(remote).unwrap_or(false))
+    }
+
+    /// Whether the person agreed to each file of `found` as it is now, as
+    /// [`Solution::carried`] answers them.
+    pub fn agreed(&self, solution: &Name, found: &BTreeMap<String, String>) -> bool {
+        let agreed = self.solutions.get(solution).map(|held| &held.agreed);
+        found
+            .iter()
+            .all(|(file, digest)| agreed.and_then(|agreed| agreed.get(file)) == Some(digest))
     }
 
     /// Where each project `declared` names is, for the solution `name`. Ask it
@@ -250,8 +276,10 @@ impl Clones {
             read: sha256(text.as_bytes()),
             projects: BTreeMap::new(),
             undeclared: BTreeMap::new(),
+            agreed: BTreeMap::new(),
         };
         for held in renamed.into_iter().chain(own) {
+            next.agreed = held.agreed;
             let waiting = held.undeclared.into_iter().map(|entry| (entry, false));
             let working = held.projects.into_iter().map(|entry| (entry, true));
             for ((project, clone), had) in waiting.chain(working) {
@@ -337,6 +365,50 @@ impl ClonesRecord {
         }
         self.change(|clones| clones.bring_in_step(&self.dots, solution, &solution.text()?))?;
         Ok(true)
+    }
+
+    /// Brings in step every solution `directory` has to do with: the one it is
+    /// inside, and any that records its clone, for a project declared now or
+    /// before. Nothing is asked of Git where there is no solution.
+    pub fn bring_in_step_at(&self, directory: &Path) -> Result<()> {
+        let inside = Solution::holding(&self.dots, directory)?;
+        let recorded = self.read()?;
+        let clone = (!recorded.solutions.is_empty())
+            .then(|| MainClone::of(directory))
+            .flatten();
+        let recording = recorded
+            .solutions
+            .iter()
+            .filter(|(_, held)| {
+                clone.as_ref().is_some_and(|clone| {
+                    held.projects
+                        .values()
+                        .chain(held.undeclared.values())
+                        .any(|path| same_path(path, clone.path()))
+                })
+            })
+            .filter(|(_, held)| held.path.is_dir())
+            .map(|(name, held)| Solution::at(name.clone(), held.path.clone()));
+        let mut outcome = Ok(());
+        for solution in inside.into_iter().chain(recording) {
+            if let Err(error) = self.bring_in_step(&solution) {
+                outcome = Err(error);
+            }
+        }
+        outcome
+    }
+
+    /// Keeps that the person agreed to `found`, as [`Clones::agreed`] asks it.
+    pub fn agree(&self, solution: &Solution, found: BTreeMap<String, String>) -> Result<()> {
+        self.change(|clones| {
+            if !clones.solutions.contains_key(solution.name()) {
+                clones.bring_in_step(&self.dots, solution, &solution.text()?)?;
+            }
+            if let Some(held) = clones.solutions.get_mut(solution.name()) {
+                held.agreed.extend(found);
+            }
+            Ok(())
+        })
     }
 
     /// Whether [`take`](Self::take) would accept `clone`, asked before the
@@ -608,6 +680,53 @@ projects:
         world.take(&billing, "back", &again).unwrap();
         assert_eq!(world.belonging(&again), project_of("billing", "back"));
         assert_eq!(world.belonging(&back), project_of("acme", "back"));
+    }
+
+    #[test]
+    fn a_clone_that_belongs_to_nothing_is_found_by_its_repository() {
+        let world = World::new("clones-unclaimed");
+        let acme = world.solution("acme", BOTH);
+        let back = world.repository("src/back");
+        world.take(&acme, "back", &back).unwrap();
+        let declared = acme.read().unwrap().projects;
+        let unclaimed = |project: &str| {
+            let clones = world.record.read().unwrap();
+            clones
+                .unclaimed(&declared[&name(project)])
+                .map(|clone| clone.path().to_path_buf())
+        };
+        assert_eq!(unclaimed("back"), None);
+
+        std::fs::write(acme.file(), "projects:\n").unwrap();
+        world.record.bring_in_step_at(&back).unwrap();
+        assert_eq!(unclaimed("back"), Some(back.clone()));
+        assert_eq!(unclaimed("front"), None);
+
+        // Declared again, by a file read in the clone it left.
+        std::fs::write(acme.file(), BOTH).unwrap();
+        world.record.bring_in_step_at(&back).unwrap();
+        assert_eq!(unclaimed("back"), None);
+        assert_eq!(world.belonging(&back), project_of("acme", "back"));
+
+        std::fs::remove_dir_all(acme.root()).unwrap();
+        assert_eq!(unclaimed("back"), Some(back));
+    }
+
+    #[test]
+    fn a_yes_is_for_the_files_as_they_were() {
+        let world = World::new("clones-agreed");
+        let acme = world.solution("acme", BOTH);
+        let found = |digest: &str| BTreeMap::from([("settings".to_owned(), digest.to_owned())]);
+        let agreed = |found| world.record.read().unwrap().agreed(acme.name(), &found);
+        assert!(agreed(BTreeMap::new()));
+        assert!(!agreed(found("one")));
+        world.record.agree(&acme, found("one")).unwrap();
+        assert!(agreed(found("one")));
+        assert!(!agreed(found("two")));
+
+        std::fs::write(acme.file(), "projects:\n").unwrap();
+        world.record.bring_in_step_at(acme.root()).unwrap();
+        assert!(agreed(found("one")));
     }
 
     #[test]

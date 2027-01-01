@@ -377,6 +377,27 @@ impl UzeHome {
         self.state_dir().join("marketplaces.json")
     }
 
+    /// The solutions on this machine, where their projects are cloned and
+    /// where the plugins whose rules they are handed are installed. JSON
+    /// because the rules engine, a shell script, reads it with `jq`. A
+    /// record: a solution's own file names remotes and never a path, so
+    /// nothing else knows where a clone is.
+    pub fn clones_path(&self) -> PathBuf {
+        self.state_dir().join("clones.json")
+    }
+
+    /// The lock a change of that record holds, beside it.
+    pub fn clones_lock_path(&self) -> PathBuf {
+        self.state_dir().join("clones.lock")
+    }
+
+    /// Held by whatever changes one solution or clones for it, for as long as
+    /// that takes. Not inside the solution, which is a repository the person
+    /// commits from. A lock, not a record.
+    pub fn dots_lock_path(&self, name: &str) -> PathBuf {
+        self.state_dir().join("dots").join(format!("{name}.lock"))
+    }
+
     /// The host aliases the operator added, and which one a bare
     /// `owner/repo` resolves against. A record: nothing else knows which
     /// forge a person meant by `work:`.
@@ -576,6 +597,13 @@ impl UzeHome {
     /// `state_dir()`'s sibling under the root rather than a cache.
     pub fn themes_dir(&self) -> PathBuf {
         self.root.join("themes")
+    }
+
+    /// Where the solutions live, one Git repository each, named by the
+    /// solution. What is in one is the team's and the person's, and nothing
+    /// of UZE's sweeps or walks it.
+    pub fn dots_dir(&self) -> PathBuf {
+        self.root.join("dots")
     }
 
     /// The operator's settings — theme, glyphs, notifications — one

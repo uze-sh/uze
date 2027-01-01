@@ -3578,6 +3578,7 @@ dependencies = [
  "tracing-subscriber",
  "uze-contract",
  "uze-core",
+ "uze-dots",
  "uze-git",
  "uze-integrations",
  "uze-keys",

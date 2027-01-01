@@ -1,6 +1,9 @@
 //! Making a solution where there was none.
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use uze_core::{UzeError, persistence::write_atomic_within};
 
@@ -25,6 +28,30 @@ impl Operation<'_> {
     /// nothing yet. Nothing is committed, no remote is added, and a failure
     /// leaves nothing behind.
     pub fn create(&self) -> Result<()> {
+        self.place(make_repository)
+    }
+
+    /// Makes the solution out of the repository `clone` puts at the path it is
+    /// handed. An empty one is given a `dots.yaml` as [`create`](Self::create)
+    /// would, and one that is no solution leaves nothing behind.
+    pub fn bring(&self, clone: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+        self.place(|at| {
+            clone(at)?;
+            let arrived = Solution::at(self.solution().name().clone(), at.to_path_buf());
+            match arrived.read() {
+                Ok(_) => Ok(()),
+                Err(DotsError::NoDeclaration { .. }) if has_no_commit(&arrived)? => {
+                    write_scaffold(at)
+                }
+                Err(error) => Err(error),
+            }
+        })
+    }
+
+    /// Puts at the solution's root what `make` makes, at a path beside it: it
+    /// is renamed once whole. No solution's name starts with a dot, and the
+    /// lock is held, so one found there was cut off half-made.
+    fn place(&self, make: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
         let solution = self.solution();
         let Some(dots) = solution.root().parent() else {
             return Err(DotsError::NoDeclaration {
@@ -38,40 +65,42 @@ impl Operation<'_> {
                 path: taken,
             });
         }
-        // Made beside it and renamed. No solution's name starts with a dot,
-        // and the lock is held, so one found here was cut off half-made.
         let half_made = dots.join(format!(".{}.new", solution.name()));
         if half_made.exists() {
             fs::remove_dir_all(&half_made).map_err(UzeError::write(&half_made))?;
         }
-        let made = make_repository(&half_made).and_then(|()| {
+        let made = make(&half_made).and_then(|()| {
             fs::rename(&half_made, solution.root())
                 .map_err(|error| UzeError::write(solution.root())(error).into())
         });
         if made.is_err() {
             let _ = fs::remove_dir_all(&half_made);
         }
-        made
+        made.map_err(|error| of_the_repository(error, &half_made))
     }
+}
 
-    /// Gives a repository somebody made and left empty the `dots.yaml` of a
-    /// new solution, and answers whether it did. One with commits and no
-    /// `dots.yaml` is no solution.
-    pub fn prepare(&self) -> Result<bool> {
-        let solution = self.solution();
-        match solution.read() {
-            Ok(_) => return Ok(false),
-            Err(DotsError::NoDeclaration { .. }) => {}
-            Err(error) => return Err(error),
-        }
-        let commit = solution.git(&["rev-list", "--all", "--max-count=1"])?;
-        if !commit.trim().is_empty() {
-            return Err(DotsError::NoDeclaration {
-                solution: solution.root().to_path_buf(),
-            });
-        }
-        write_scaffold(solution.root())?;
-        Ok(true)
+fn has_no_commit(solution: &Solution) -> Result<bool> {
+    let commit = solution.git(&["rev-list", "--all", "--max-count=1"])?;
+    Ok(commit.trim().is_empty())
+}
+
+/// A refusal of what was being made, said without the path it was made at,
+/// which is gone by the time it is read.
+fn of_the_repository(refusal: DotsError, half_made: &Path) -> DotsError {
+    match refusal {
+        DotsError::Malformed { path, line, reason } => DotsError::Malformed {
+            path: path
+                .strip_prefix(half_made)
+                .map(Path::to_path_buf)
+                .unwrap_or(path),
+            line,
+            reason,
+        },
+        DotsError::NoDeclaration { .. } => DotsError::NoDeclaration {
+            solution: PathBuf::from("the repository"),
+        },
+        other => other,
     }
 }
 
@@ -97,7 +126,10 @@ mod tests {
     use super::*;
     use crate::{Name, Remote};
     use uze_core::manifest::DeclaredMarketplace;
-    use uze_testkit::{git::isolated_git_in, temp::TempDir};
+    use uze_testkit::{
+        git::{commit_everything_in, isolated_git_in},
+        temp::TempDir,
+    };
 
     fn solution(scratch: &TempDir, name: &str) -> Solution {
         Solution::new(&scratch.join("dots"), name.parse().unwrap())
@@ -182,24 +214,60 @@ mod tests {
         assert_eq!(entries(&scratch.join("dots")), ["acme"]);
     }
 
-    #[test]
-    fn only_an_empty_repository_is_prepared() {
-        let scratch = TempDir::new("dots-prepare");
-        let acme = solution(&scratch, "acme");
-        fs::create_dir_all(acme.root()).unwrap();
-        let prepare = || {
-            acme.begin(&scratch.join("solution.lock"))
-                .unwrap()
-                .prepare()
-        };
-        assert!(matches!(prepare(), Err(DotsError::NotARepository { .. })));
-        isolated_git_in(acme.root(), &["init", "-q", "."]);
-        assert!(prepare().unwrap());
-        assert!(!prepare().unwrap());
+    fn bring(scratch: &TempDir, repository: &Path) -> Result<()> {
+        let source = repository.to_str().unwrap();
+        solution(scratch, "acme")
+            .begin(&scratch.join("solution.lock"))?
+            .bring(|at| {
+                isolated_git_in(
+                    scratch.path(),
+                    &["clone", "-q", source, at.to_str().unwrap()],
+                );
+                Ok(())
+            })
+    }
 
-        fs::remove_file(acme.file()).unwrap();
-        isolated_git_in(acme.root(), &["commit", "-q", "--allow-empty", "-m", "x"]);
-        assert!(matches!(prepare(), Err(DotsError::NoDeclaration { .. })));
-        assert!(!acme.file().exists());
+    #[test]
+    fn a_repository_is_brought_whole_or_not_at_all() {
+        let scratch = TempDir::new("dots-bring");
+        let shared = scratch.join("shared");
+        fs::create_dir_all(&shared).unwrap();
+        isolated_git_in(&shared, &["init", "-q", "."]);
+        isolated_git_in(&shared, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        let refused = bring(&scratch, &shared).unwrap_err().to_string();
+        assert!(
+            refused.starts_with("the repository has no dots.yaml"),
+            "{refused}"
+        );
+        assert!(entries(&scratch.join("dots")).is_empty());
+
+        fs::write(shared.join("dots.yaml"), "project:\n").unwrap();
+        commit_everything_in(&shared);
+        let refused = bring(&scratch, &shared).unwrap_err().to_string();
+        assert!(refused.starts_with("dots.yaml:1: "), "{refused}");
+        assert!(entries(&scratch.join("dots")).is_empty());
+
+        let text = "projects:\n  back:\n    git: git@h:team/back\n";
+        fs::write(shared.join("dots.yaml"), text).unwrap();
+        commit_everything_in(&shared);
+        bring(&scratch, &shared).unwrap();
+        assert_eq!(entries(&scratch.join("dots")), ["acme"]);
+        let acme = solution(&scratch, "acme");
+        assert_eq!(fs::read_to_string(acme.file()).unwrap(), text);
+        assert!(matches!(
+            bring(&scratch, &shared),
+            Err(DotsError::NameTaken { .. })
+        ));
+    }
+
+    #[test]
+    fn an_empty_repository_is_given_what_a_new_one_has() {
+        let scratch = TempDir::new("dots-bring-empty");
+        let shared = scratch.join("shared");
+        fs::create_dir_all(&shared).unwrap();
+        isolated_git_in(&shared, &["init", "-q", "."]);
+        bring(&scratch, &shared).unwrap();
+        let acme = solution(&scratch, "acme");
+        assert_eq!(fs::read_to_string(acme.file()).unwrap(), SCAFFOLD);
     }
 }

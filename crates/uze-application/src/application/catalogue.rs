@@ -33,6 +33,7 @@ use uze_core::{
     state,
 };
 
+use super::dots::clones_record;
 use super::services::Health;
 use super::*;
 
@@ -292,6 +293,7 @@ pub const CATALOGUE: &[HealthCheck] = &[
             "undelivered_path",
             "provisioning_state_path",
             "marketplaces_path",
+            "clones_path",
             "hosts_path",
             "launches_path",
             "consent_path",
@@ -327,6 +329,8 @@ pub const CATALOGUE: &[HealthCheck] = &[
         paths: &[
             "mutation_lock_path",
             "config_lock_path",
+            "clones_lock_path",
+            "dots_lock_path",
             "launches_lock_path",
             "consent_lock_path",
             "extension_store_lock_path",
@@ -353,7 +357,7 @@ pub const CATALOGUE: &[HealthCheck] = &[
     },
     HealthCheck {
         subject: Subject::Authored,
-        paths: &["config_path", "keymap_path", "themes_dir"],
+        paths: &["config_path", "keymap_path", "themes_dir", "dots_dir"],
         artifacts: &[],
         registrations: &[],
         lanes: &[(
@@ -562,7 +566,7 @@ impl Health<'_> {
     /// reader: one unreadable record never hides another.
     fn unreadable_records(&self) -> Vec<HealthFinding> {
         let home = &self.0.home;
-        let reads: [RecordRead<'_>; 8] = [
+        let reads: [RecordRead<'_>; 9] = [
             (
                 "registry_path",
                 "registry",
@@ -588,6 +592,11 @@ impl Health<'_> {
                 "marketplaces_path",
                 "marketplaces",
                 Box::new(|| state::marketplace_list(home).err().map(|e| e.to_string())),
+            ),
+            (
+                "clones_path",
+                "dots",
+                Box::new(|| clones_record(home).read().err().map(|e| e.to_string())),
             ),
             (
                 "undelivered_path",
@@ -953,11 +962,12 @@ mod tests {
     #[test]
     fn doctor_reports_every_check_whichever_record_is_corrupt() {
         type Record = (&'static str, fn(&UzeHome) -> std::path::PathBuf);
-        let records: [Record; 8] = [
+        let records: [Record; 9] = [
             ("registry_path", UzeHome::registry_path),
             ("attachments_path", UzeHome::attachments_path),
             ("provisioning_state_path", UzeHome::provisioning_state_path),
             ("marketplaces_path", UzeHome::marketplaces_path),
+            ("clones_path", UzeHome::clones_path),
             ("undelivered_path", UzeHome::undelivered_path),
             ("hosts_path", UzeHome::hosts_path),
             ("consent_path", UzeHome::consent_path),

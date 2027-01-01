@@ -1,4 +1,5 @@
-//! What can go wrong with a solution, each said so a person can act on it.
+//! What can go wrong with a solution, each said so a person can act on it. A
+//! person knows a solution as "a dots", so that is the word of every message.
 
 use std::path::{Path, PathBuf};
 
@@ -34,7 +35,7 @@ pub enum DotsError {
     #[error("`{solution}` declares no project `{project}`")]
     NotDeclared { solution: Name, project: Name },
     #[error(
-        "{} is already `{project}` of `{solution}`, and a clone is one project of one solution; \
+        "{} is already `{project}` of `{solution}`, and a clone is one project of one dots; \
          clone the repository again for this one",
         clone.display()
     )]
@@ -44,7 +45,7 @@ pub enum DotsError {
         project: Name,
     },
     #[error(
-        "{} is inside {}, which is kept for solutions; clone the project outside it",
+        "{} is inside {}, which is kept for dots; clone the project outside it",
         clone.display(),
         solutions.display()
     )]
@@ -74,12 +75,17 @@ pub enum DotsError {
         /// The addresses of the clone's remotes, fit to be shown.
         found: Vec<String>,
     },
-    #[error("a solution named `{solution}` is already at {}", path.display())]
+    #[error("a dots named `{solution}` is already at {}", path.display())]
     NameTaken { solution: Name, path: PathBuf },
-    #[error("{} is not a Git repository, and a solution is one", solution.display())]
+    #[error("{} is not a Git repository, and a dots is one", solution.display())]
     NotARepository { solution: PathBuf },
     #[error("Git could not answer about {}: {reason}", at.display())]
     Git { at: PathBuf, reason: String },
+    /// What a harness would load from a solution, and nobody can be shown.
+    #[error(
+        "{} holds more than UZE reads of a harness's configuration, or is no file", path.display()
+    )]
+    UnreadableConfiguration { path: PathBuf },
     #[error("a directory whose path is not UTF-8 text cannot be recorded; rename it")]
     UnrecordablePath,
     /// The record is never set aside to start over: nothing could say again

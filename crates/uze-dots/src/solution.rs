@@ -80,7 +80,7 @@ impl Solution {
             Ok(destination) => destination,
             Err(UzeError::ProjectFileEscapes { .. }) => {
                 return refused(
-                    "it is a link that leads out of the solution; replace it with the file itself",
+                    "it is a link that leads out of the repository; replace it with the file itself",
                 );
             }
             Err(error) => return Err(error.into()),
@@ -167,7 +167,7 @@ mod tests {
         std::fs::write(scratch.join("secret"), "token: s3cret\n").unwrap();
         std::os::unix::fs::symlink("../secret", solution.file()).unwrap();
         let message = solution.read().unwrap_err().to_string();
-        assert!(message.contains("out of the solution"), "{message}");
+        assert!(message.contains("out of the repository"), "{message}");
         assert!(!message.contains("s3cret"), "{message}");
 
         std::fs::remove_file(solution.file()).unwrap();
