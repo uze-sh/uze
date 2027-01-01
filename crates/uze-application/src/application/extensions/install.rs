@@ -28,6 +28,17 @@ impl Extensions<'_> {
         self.put(extension, Some(RECENT))
     }
 
+    /// [`Self::install`] of one the project rooted at `project` recommends,
+    /// from the marketplace that project declares: registered first, where
+    /// this machine does not know it.
+    #[tracing::instrument(name = "extensions.install_recommended", skip_all, fields(extension = %extension), err)]
+    pub fn install_recommended(&self, extension: &Identity, project: &Path) -> Result<()> {
+        self.0
+            .project()
+            .register_declared(project, &extension.marketplace)?;
+        self.install(extension)
+    }
+
     /// Brings `extension` to what its marketplace offers now. What was
     /// accepted for it is judged against the new files where it next runs.
     #[tracing::instrument(name = "extensions.update", skip_all, fields(extension = %extension), err)]

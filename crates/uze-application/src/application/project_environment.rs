@@ -1234,6 +1234,40 @@ impl Project<'_> {
         Ok(())
     }
 
+    /// Registers the marketplace the project rooted at `root` declares as
+    /// `marketplace`, unless this machine knows it.
+    pub(crate) fn register_declared(&self, root: &Path, marketplace: &str) -> Result<()> {
+        if marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE {
+            return Ok(());
+        }
+        let source = Self::declared_source(root, marketplace)?;
+        let request = MarketplaceRequest::declared(&source)?;
+        let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
+        self.register_marketplace(marketplace, source, &request.repository.identity)
+    }
+
+    /// Where the project rooted at `root` reads `marketplace` from, while
+    /// this machine does not know it.
+    pub(crate) fn unknown_marketplace(&self, root: &Path, marketplace: &str) -> Option<String> {
+        let known = marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE
+            || uze_core::state::marketplace_get(&self.0.home, marketplace)
+                .ok()?
+                .is_some();
+        if known {
+            return None;
+        }
+        Some(Self::declared_source(root, marketplace).ok()?.display())
+    }
+
+    fn declared_source(root: &Path, marketplace: &str) -> Result<PackageSource> {
+        let manifest = manifest::load(root)?.unwrap_or_default();
+        let declared = manifest
+            .marketplaces
+            .get(marketplace)
+            .ok_or_else(|| UzeError::UnknownMarketplace(marketplace.to_owned()))?;
+        Self::declared_fetch_source(root, marketplace, declared)
+    }
+
     /// Makes sure this machine knows the marketplace, without overruling
     /// what it already knows.
     ///

@@ -2274,7 +2274,8 @@ mod task_service_tests {
         declare(
             &repository,
             "  delivery: push\n  actions:\n    on_change: Commit your work.\n    \
-             on_publish: Open a pull request.\n    on_redy: typo\n",
+             on_publish: Open a pull request.\n    on_redy: typo\n  \
+             recommends: [board@elsewhere]\n",
         );
         let root = repository.root().to_path_buf();
         repository.with_origin(&repository.branch());
@@ -2284,7 +2285,11 @@ mod task_service_tests {
         std::fs::write(slot.join("a.rs"), "").unwrap();
 
         let evaluation = app.workspace().evaluate_tasks(&root, &[]);
-        assert_eq!(evaluation.ignored_actions.len(), 1, "{evaluation:?}");
+        let [action, extension] = evaluation.left_out.as_slice() else {
+            panic!("{:?}", evaluation.left_out);
+        };
+        assert!(action.contains("on_redy"), "{action}");
+        assert!(extension.contains("board@elsewhere"), "{extension}");
         let changed = view_of(&app, &root, &id);
         assert_eq!(changed.state, WorkStateView::Uncommitted);
         assert_eq!(changed.action.as_deref(), Some("Commit your work."));

@@ -455,6 +455,7 @@ mod tests {
             preferences: Vec::new(),
             band_rows: None,
             digest: None,
+            registers: None,
         }
     }
 

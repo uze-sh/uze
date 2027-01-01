@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use uze_core::UzeHome;
 
-/// The `gsd` fixture plugin installed from a marketplace, and a project
-/// whose `agents.yaml` declares it.
+/// Two fixture extensions installed from a marketplace, and a project that
+/// recommends them.
 struct World {
     root: PathBuf,
     home: UzeHome,
@@ -96,7 +96,7 @@ fn band_state(world: &World, project: &Path) -> uze_application::ExtensionState 
 }
 
 /// Several reports of the world's one offer, under other names: what a
-/// project whose plugins bring many extensions offers.
+/// project that recommends many extensions offers.
 fn many(world: &World, names: &[&str]) -> Vec<uze_application::ExtensionReport> {
     let one = world.offers().remove(0);
     names
@@ -110,7 +110,7 @@ fn many(world: &World, names: &[&str]) -> Vec<uze_application::ExtensionReport> 
 }
 
 /// The offer is said once a session, its toast opens the dialog, and the
-/// dialog lists each extension with its plugin and, for the marked one,
+/// dialog lists each extension with its marketplace and, for the marked one,
 /// every grant it wants and what it lets it do.
 #[test]
 fn a_project_offers_its_extensions_once_with_their_grants() {
@@ -136,7 +136,7 @@ fn a_project_offers_its_extensions_once_with_their_grants() {
     let stack = driven.attach.model.toast_stack();
     assert_eq!(stack.len(), 1, "said once: {stack:?}");
     assert!(
-        format!("{stack:?}").contains("extension to enable"),
+        format!("{stack:?}").contains("recommended extension"),
         "{stack:?}"
     );
     assert_eq!(
@@ -166,30 +166,72 @@ fn where_field(screen: &str) -> &str {
         .trim_end()
 }
 
-/// Putting the dialog away answers nothing: no record is written, and the
-/// project offers it again the next time it opens. This session does not
-/// ask again.
+/// Putting the dialog away allows nothing and is remembered: the project
+/// does not offer it again, in this session or the next.
 #[test]
-fn putting_the_offer_away_answers_nothing_and_offers_it_again() {
-    let world = World::new("offer-not-now");
+fn what_is_put_away_is_not_offered_again() {
+    let world = World::new("offer-put-away");
     let mut driven = driven(WorkspaceModel::default(), &world.home);
     driven
         .attach
         .model
         .extensions_offered(world.project.clone(), world.offers());
     driven.attach.model.review_extensions();
+    let screen = frame_rows_at(&mut driven.attach.model, Rect::new(0, 0, 120, 40)).join("\n");
+    assert!(
+        screen.contains("not offered here again"),
+        "said before it is so: {screen}"
+    );
     driven.press_key(key(crossterm::event::KeyCode::Esc));
     assert!(driven.attach.model.extension_offer.is_none(), "closed");
-    assert!(
-        !driven.attach.model.offers_waiting(),
-        "not again this session"
-    );
-    std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(world.offers().len(), 1, "offered again at the next opening");
+    assert!(!driven.attach.model.offers_waiting());
+    wait_for_toast(&mut driven, "put away");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !world.offers().is_empty() {
+        assert!(Instant::now() < deadline, "still offered");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(matches!(
         band_state(&world, &world.project),
         uze_application::ExtensionState::NeedsConsent { .. }
     ));
+}
+
+/// One the machine lacks is installed by the answer, from the marketplace
+/// the project declares, and then offered again to be enabled: nothing of
+/// it ran or was allowed on the way.
+#[test]
+fn a_recommended_extension_is_installed_and_then_asked_about() {
+    let world = World::new("offer-install");
+    let app = world.app();
+    app.marketplace().remove("studio").unwrap();
+    let here = app.extensions().place_here(&world.project).unwrap();
+    let offers = app.extensions().offers(&here);
+    assert_eq!(offers.len(), 2, "both are missing: {offers:?}");
+    let mut driven = driven(WorkspaceModel::default(), &world.home).on_a_roomy_terminal();
+    driven
+        .attach
+        .model
+        .extensions_offered(world.project.clone(), offers);
+    driven.attach.model.review_extensions();
+    let screen = frame_rows_at(&mut driven.attach.model, Rect::new(0, 0, 120, 40)).join("\n");
+    assert!(screen.contains("Install these extensions?"), "{screen}");
+    assert!(screen.contains("adds studio from"), "{screen}");
+    assert!(screen.contains("Install 2"), "{screen}");
+    assert!(!screen.contains("where  "), "nothing to enable: {screen}");
+
+    driven.press_key(key(crossterm::event::KeyCode::Enter));
+    wait_for_toast(&mut driven, "2 extensions installed");
+    assert!(matches!(
+        band_state(&world, &world.project),
+        uze_application::ExtensionState::NeedsConsent { .. }
+    ));
+    driven.attach.model.review_extensions();
+    let screen = frame_rows_at(&mut driven.attach.model, Rect::new(0, 0, 120, 40)).join("\n");
+    assert!(
+        screen.contains("Enable GSD in"),
+        "only the one that runs something is left to ask about: {screen}"
+    );
 }
 
 /// The dialog's Enable is its Enter: a click consents and enables the
@@ -288,7 +330,7 @@ fn several_extensions_are_chosen_in_one_list_and_answered_once() {
     let answer = model.answer_extension_offer(true).expect("answered");
     assert_eq!(
         answer
-            .enable
+            .taken
             .iter()
             .map(|offer| offer.name.as_str())
             .collect::<Vec<_>>(),
@@ -298,10 +340,8 @@ fn several_extensions_are_chosen_in_one_list_and_answered_once() {
 
     model.absorb_extension_offer(ExtensionOfferResolution {
         project: world.project.clone(),
-        everywhere: false,
         enabled: vec!["alpha".to_owned(), "beta".to_owned()],
-        kept_here: Vec::new(),
-        failed: Vec::new(),
+        ..Default::default()
     });
     let stack = format!("{:?}", model.toast_stack());
     assert!(stack.contains("2 extensions enabled"), "one toast: {stack}");
@@ -386,7 +426,7 @@ fn a_client_started_in_an_agents_pane_cannot_enable_an_extension() {
         .extensions_offered(world.project.clone(), world.offers());
     driven.attach.model.review_extensions();
     driven.press_key(key(crossterm::event::KeyCode::Enter));
-    wait_for_toast(&mut driven, "extension not enabled");
+    wait_for_toast(&mut driven, "extension failed");
     assert!(matches!(
         band_state(&world, &world.project),
         uze_application::ExtensionState::NeedsConsent { .. }
@@ -429,13 +469,13 @@ fn an_offer_asks_about_programs_on_one_step_of_their_own() {
         "{programs}"
     );
     assert!(
-        programs.contains("Cancel leaves these off and enables the rest."),
+        programs.contains("Cancel leaves these off and goes on with the rest."),
         "{programs}"
     );
     let answer = model.answer_extension_offer(false).expect("the rest");
     assert_eq!(
         answer
-            .enable
+            .taken
             .iter()
             .map(|offer| offer.name.as_str())
             .collect::<Vec<_>>(),
@@ -449,7 +489,7 @@ fn an_offer_asks_about_programs_on_one_step_of_their_own() {
     assert_eq!(
         model
             .answer_extension_offer(true)
-            .map(|answer| answer.enable.len()),
+            .map(|answer| answer.taken.len()),
         Some(2),
         "allowing the programs answers for both"
     );
@@ -568,7 +608,7 @@ fn an_extension_kept_to_the_project_is_named_when_everywhere_was_answered() {
             everywhere: true,
             enabled: names(enabled),
             kept_here: names(kept_here),
-            failed: Vec::new(),
+            ..Default::default()
         });
         frame_rows_at(&mut model, Rect::new(0, 0, 80, 24)).join("\n")
     };

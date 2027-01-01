@@ -310,14 +310,14 @@ pub(super) fn spawn_extension_places(
     });
 }
 
-/// What a project offers to enable where it opens.
+/// What a project offers where it opens.
 pub(super) struct ExtensionOffersRead {
     pub(super) project: PathBuf,
     pub(super) offers: Vec<uze_application::ExtensionReport>,
 }
 
-/// Asks, for each directory first seen, which extensions of the plugins
-/// its project declares wait for the operator there. Off the frame: it
+/// Asks, for each directory first seen, which extensions its project
+/// recommends wait for the operator there. Off the frame: it
 /// reads and digests every installed extension's files.
 pub(super) fn spawn_extension_offers(
     home: &UzeHome,
@@ -352,8 +352,9 @@ pub(super) fn spawn_extension_offers(
 }
 
 /// Answers the workspace's offer of a project's extensions: each chosen is
-/// consented to when it must be, then enabled where the answer said. Off
-/// the frame, since each writes a record.
+/// installed, or consented to when it must be and then enabled where the
+/// answer said, and each put away is remembered so. Off the frame, since
+/// each writes a record and installing may clone.
 pub(super) fn spawn_extension_offer_answer(
     home: &UzeHome,
     answer: OfferAnswer,
@@ -366,20 +367,19 @@ pub(super) fn spawn_extension_offer_answer(
         let _span = tracing::info_span!(parent: &parent, "tui.extension_offer").entered();
         let OfferAnswer {
             project,
-            enable,
+            taken,
+            put_away,
             everywhere,
         } = answer;
         let mut resolution = ExtensionOfferResolution {
             project: project.clone(),
             everywhere,
-            enabled: Vec::new(),
-            kept_here: Vec::new(),
-            failed: Vec::new(),
+            ..Default::default()
         };
         let app = match tui_application(home) {
             Ok(app) => app,
             Err(error) => {
-                resolution.failed = enable
+                resolution.failed = taken
                     .iter()
                     .map(|offer| (offer.identity().to_string(), error.to_string()))
                     .collect();
@@ -388,11 +388,44 @@ pub(super) fn spawn_extension_offer_answer(
             }
         };
         let extensions = app.extensions();
+        for offer in &put_away {
+            // One that cannot be remembered is offered again, and no worse.
+            if let Err(error) = extensions.decline_offer(&offer.identity(), &project) {
+                tracing::warn!(extension = %offer.identity(), %error, "an offer put away was not recorded");
+            }
+        }
+        let (install, enable): (Vec<_>, Vec<_>) = taken.into_iter().partition(installs);
+        for offer in &install {
+            let identity = offer.identity();
+            let installed = answered_or(
+                || {
+                    extensions
+                        .install_recommended(&identity, &project)
+                        .map_err(|error| error.to_string())
+                },
+                Err("installing failed".to_owned()),
+            );
+            match installed {
+                Ok(()) => resolution.installed.push(offer.name.clone()),
+                Err(reason) => resolution.failed.push((identity.to_string(), reason)),
+            }
+        }
+        if !resolution.installed.is_empty()
+            && let Some(here) = extensions.place_here(&project)
+        {
+            resolution.then = extensions
+                .offers(&here)
+                .into_iter()
+                .filter(|then| {
+                    !installs(then) && install.iter().any(|one| one.identity() == then.identity())
+                })
+                .collect();
+        }
         for offer in &enable {
             let identity = offer.identity();
             let answered = answered_or(
                 || {
-                    if offer.condition != uze_application::ExtensionCondition::NeedsEnabling {
+                    if consents(offer) {
                         extensions
                             .consent(
                                 &identity,
@@ -420,7 +453,14 @@ pub(super) fn spawn_extension_offer_answer(
                     .push((offer.identity().to_string(), reason)),
             }
         }
-        if !resolution.enabled.is_empty() || !resolution.kept_here.is_empty() {
+        if [
+            &resolution.installed,
+            &resolution.enabled,
+            &resolution.kept_here,
+        ]
+        .iter()
+        .any(|changed| !changed.is_empty())
+        {
             // The workspace asks the extensions' sources again once it
             // looks again.
             crate::ui::extension_switch::plugins_changed();

@@ -103,7 +103,8 @@ fn condition_said(condition: ExtensionCondition) -> String {
         ExtensionCondition::Enabled | ExtensionCondition::Consented => {
             format!("{} {said}", progress::success_icon())
         }
-        ExtensionCondition::NeedsConsent
+        ExtensionCondition::NotInstalled
+        | ExtensionCondition::NeedsConsent
         | ExtensionCondition::NeedsEnabling
         | ExtensionCondition::Held => format!("{} {said}", progress::warning_icon()),
         ExtensionCondition::Broken => format!("{} {said}", progress::error_icon()),

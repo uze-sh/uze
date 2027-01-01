@@ -31,9 +31,13 @@ pub(crate) enum TrustGrant {
 }
 
 /// What is done to an extension as a whole, whatever it asks to run.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ExtensionVerb {
-    Install,
+    /// From the marketplace the project at `recommended_by` declares, when
+    /// one recommends it.
+    Install {
+        recommended_by: Option<PathBuf>,
+    },
     Update,
     Remove,
 }
@@ -369,7 +373,7 @@ pub(crate) fn dispatch(
         Intent::AddMarketplace(source) => add_marketplace(source, home, sender, model),
         Intent::Extension(verb, identity) => {
             let doing = match verb {
-                ExtensionVerb::Install => "Installing",
+                ExtensionVerb::Install { .. } => "Installing",
                 ExtensionVerb::Update => "Updating",
                 ExtensionVerb::Remove => "Removing",
             };
@@ -378,9 +382,11 @@ pub(crate) fn dispatch(
                 move |app| {
                     let extensions = app.extensions();
                     let done = match verb {
-                        ExtensionVerb::Install => {
-                            extensions.install(&identity).map(|()| "Installed")
+                        ExtensionVerb::Install { recommended_by } => match recommended_by {
+                            Some(project) => extensions.install_recommended(&identity, &project),
+                            None => extensions.install(&identity),
                         }
+                        .map(|()| "Installed"),
                         ExtensionVerb::Update => extensions.update(&identity).map(|()| "Updated"),
                         ExtensionVerb::Remove => extensions.remove(&identity).map(|()| "Removed"),
                     }?;
@@ -920,6 +926,10 @@ fn load_refresh_data(home: UzeHome, context: &Context) -> Result<RefreshData> {
     // other ordering (whatever `list_plugins` returns) untouched within
     // each of the two groups.
     plugins.sort_by_key(|plugin| !plugin.source.starts_with("embedded:"));
+    let recommended = here
+        .as_ref()
+        .map(|here| app.extensions().recommended(&here.root))
+        .unwrap_or_default();
     Ok(RefreshData {
         read_for: context.clone(),
         plugins_revision: 0,
@@ -927,12 +937,9 @@ fn load_refresh_data(home: UzeHome, context: &Context) -> Result<RefreshData> {
         doctor: Some(snapshot.doctor),
         marketplace_plugins: snapshot.marketplace_plugins,
         marketplaces: snapshot.marketplaces,
-        declared_extensions: app.extensions().summaries()?,
+        declared_extensions: app.extensions().summaries(&recommended.extensions)?,
         extension_standings: app.extensions().reports(here.as_ref()),
-        recommended: here
-            .as_ref()
-            .map(|here| app.extensions().recommended(&here.root))
-            .unwrap_or_default(),
+        recommended,
         extension_project: here.map(|here| here.root),
         builtin_preferences: uze_extensions::registry::ExtensionRegistry::builtin()
             .all()

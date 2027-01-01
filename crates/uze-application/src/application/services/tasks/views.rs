@@ -428,9 +428,9 @@ pub struct Evaluation {
     /// Their state's instruction is what the client sends; this names
     /// who, never what to say.
     pub arrived: Vec<String>,
-    /// What the project wrote under `workspace.actions` that asks nothing,
-    /// each said as the reason it was left out.
-    pub ignored_actions: Vec<String>,
+    /// What the project wrote under `workspace.actions` that asks nothing and
+    /// under `workspace.recommends` that names no extension, each said as the reason it was left out.
+    pub left_out: Vec<String>,
     /// Why the repository's recorded tasks could not be read, when they
     /// could not be.
     ///

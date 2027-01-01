@@ -602,7 +602,12 @@ impl TuiModel {
         if let Some(ExtensionEntry::Declared(summary)) = self.selected_extension() {
             let identity = summary.identity.clone();
             let verb = match action {
-                Action::InstallPlugin => ExtensionVerb::Install,
+                Action::InstallPlugin => ExtensionVerb::Install {
+                    recommended_by: self
+                        .extension_project
+                        .clone()
+                        .filter(|_| self.recommended(&identity)),
+                },
                 Action::UpdatePlugin => ExtensionVerb::Update,
                 _ => {
                     self.ask(Confirmation::RemoveExtension(identity), Some(1));

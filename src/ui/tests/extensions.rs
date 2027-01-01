@@ -342,6 +342,7 @@ fn standing(condition: uze_application::ExtensionCondition) -> uze_application::
         preferences: Vec::new(),
         band_rows: None,
         digest: Some("sha256:shown".to_owned()),
+        registers: None,
     }
 }
 
@@ -1699,6 +1700,7 @@ fn an_extension_to_install_says_its_places_its_gap_and_who_recommends_it() {
     extension.linked = false;
     extension.unmet = vec!["std@cardinal".to_owned()];
     let identity = extension.identity.clone();
+    model.extension_project = Some(std::path::PathBuf::from(PROJECT));
     assert!(!screen_of(&model).contains("Recommended"));
     model.recommended.extensions = vec![identity.clone()];
     let screen = screen_of(&model);
@@ -1715,7 +1717,12 @@ fn an_extension_to_install_says_its_places_its_gap_and_who_recommends_it() {
     );
     assert_eq!(
         model.apply_key(key(KeyCode::Enter)),
-        Intent::Extension(crate::ui::worker::ExtensionVerb::Install, identity)
+        Intent::Extension(
+            crate::ui::worker::ExtensionVerb::Install {
+                recommended_by: model.extension_project.clone()
+            },
+            identity
+        )
     );
 }
 

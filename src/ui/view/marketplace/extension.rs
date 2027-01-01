@@ -88,6 +88,7 @@ fn state(model: &TuiModel, extension: ExtensionEntry<'_>) -> Span<'static> {
 /// stands, coloured by whether the operator has something to answer.
 fn standing_word(standing: &ExtensionReport) -> Option<Span<'static>> {
     let (word, token) = match standing.condition {
+        Condition::NotInstalled => return Some(available()),
         Condition::NeedsConsent => ("Needs consent", Token::StateWarning),
         Condition::Held => ("Held", Token::StateWarning),
         Condition::NeedsEnabling => ("Not enabled here", Token::TextDim),
@@ -361,6 +362,7 @@ fn unread_status(reading: bool) -> Status {
 fn standing_status(standing: &ExtensionReport, over_an_agent: bool) -> Option<Status> {
     let warning = Token::StateWarning;
     Some(match standing.condition {
+        Condition::NotInstalled => return None,
         Condition::NeedsConsent | Condition::NeedsEnabling | Condition::Held if !over_an_agent => {
             Status::new(
                 warning,

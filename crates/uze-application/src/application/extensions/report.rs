@@ -18,6 +18,9 @@ use crate::application::services::Extensions;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ExtensionCondition {
+    /// Recommended by the project asked about and not on this machine. Only
+    /// [`Extensions::offers`] says it: what is installed never does.
+    NotInstalled,
     /// Runs nothing and reaches nothing: draws from its fixtures.
     FixturesOnly,
     /// Runs code nobody on this machine accepted.
@@ -38,6 +41,7 @@ impl ExtensionCondition {
     /// What a person reads for it.
     pub fn said(self) -> &'static str {
         match self {
+            Self::NotInstalled => "not installed",
             Self::FixturesOnly => "runs nothing",
             Self::NeedsConsent => "needs consent",
             Self::NeedsEnabling => "needs enabling here",
@@ -50,7 +54,10 @@ impl ExtensionCondition {
 
     /// Whether the operator has something to answer for it here.
     pub fn awaits_the_operator(self) -> bool {
-        matches!(self, Self::NeedsConsent | Self::NeedsEnabling | Self::Held)
+        matches!(
+            self,
+            Self::NotInstalled | Self::NeedsConsent | Self::NeedsEnabling | Self::Held
+        )
     }
 }
 
@@ -119,6 +126,10 @@ pub struct ExtensionReport {
     /// [`Extensions::consent`], so consent covers what was shown.
     #[serde(skip)]
     pub digest: Option<String>,
+    /// Where its marketplace is read from, when the project declares one
+    /// this machine does not know: installing it registers that.
+    #[serde(skip)]
+    pub registers: Option<String>,
 }
 
 /// One preference as the Marketplace lists and edits it.
@@ -305,6 +316,32 @@ fn band_rows(manifest: &uze_contract::Manifest) -> Option<u8> {
 }
 
 impl ExtensionReport {
+    /// `identity` standing at `condition`, with nothing more known of it.
+    fn named(identity: &Identity, condition: ExtensionCondition) -> Self {
+        Self {
+            name: Clean::label(&identity.id).into_string(),
+            id: identity.id.clone(),
+            marketplace: identity.marketplace.clone(),
+            grants: Vec::new(),
+            condition,
+            new_grants: Vec::new(),
+            enabled_in: Vec::new(),
+            enabled_everywhere: false,
+            reaches_agents: false,
+            updated_at: None,
+            needs_checkout: Vec::new(),
+            checkout_refused: None,
+            offer_declined: false,
+            errors: Vec::new(),
+            programs: Vec::new(),
+            confined: None,
+            preferences: Vec::new(),
+            band_rows: None,
+            digest: None,
+            registers: None,
+        }
+    }
+
     pub fn identity(&self) -> Identity {
         Identity {
             marketplace: self.marketplace.clone(),
@@ -380,29 +417,9 @@ impl Extensions<'_> {
             .map(|installed| {
                 let identity = installed.identity.clone();
                 let key = identity.to_string();
-                let mut report = ExtensionReport {
-                    name: Clean::label(&identity.id).into_string(),
-                    id: identity.id.clone(),
-                    marketplace: identity.marketplace.clone(),
-                    grants: Vec::new(),
-                    condition: ExtensionCondition::Broken,
-                    new_grants: Vec::new(),
-                    enabled_in: Vec::new(),
-                    enabled_everywhere: false,
-                    reaches_agents: false,
-                    updated_at: None,
-                    needs_checkout: Vec::new(),
-                    checkout_refused: None,
-                    offer_declined: project.is_some_and(|project| {
-                        consent::offer_declined(&self.0.home, &key, project)
-                    }),
-                    errors: Vec::new(),
-                    programs: Vec::new(),
-                    confined: None,
-                    preferences: Vec::new(),
-                    band_rows: None,
-                    digest: None,
-                };
+                let mut report = ExtensionReport::named(&identity, ExtensionCondition::Broken);
+                report.offer_declined = project
+                    .is_some_and(|project| consent::offer_declined(&self.0.home, &key, project));
                 let load = match self.load(&installed) {
                     Ok(load) => load,
                     Err(diagnostics) => {
@@ -500,21 +517,55 @@ impl Extensions<'_> {
 
     /// What the workspace offers where a project opens, `here` being where an
     /// agent stands in it: each extension the project recommends that is not
-    /// enabled there, unless the operator put the offer away there before.
+    /// installed or not enabled there, unless the operator put the offer away
+    /// there before.
     #[tracing::instrument(name = "extensions.offers", skip_all)]
     pub fn offers(&self, here: &ExtensionPlace) -> Vec<ExtensionReport> {
-        let recommended = self.recommended(&here.root);
-        self.reports(Some(here))
-            .into_iter()
-            .filter(|report| {
-                recommended.extensions.contains(&report.identity())
-                    && report.condition.awaits_the_operator()
-                    && !report.offer_declined
-            })
-            .collect()
+        let recommended = self.recommended(&here.root).extensions;
+        if recommended.is_empty() {
+            return Vec::new();
+        }
+        let mut offers = self.reports(Some(here));
+        for identity in &recommended {
+            if !offers.iter().any(|report| report.identity() == *identity) {
+                offers.push(self.to_install(identity, &here.root));
+            }
+        }
+        offers.retain(|offer| {
+            recommended.contains(&offer.identity())
+                && offer.condition.awaits_the_operator()
+                && !offer.offer_declined
+        });
+        offers
     }
 
-    /// Records that the operator put away the offer to enable `identity`
+    /// `identity`, which `project` recommends and this machine lacks, as its
+    /// marketplace describes it: by name alone while no marketplace here
+    /// offers it.
+    fn to_install(&self, identity: &Identity, project: &Path) -> ExtensionReport {
+        let mut offer = ExtensionReport::named(identity, ExtensionCondition::NotInstalled);
+        offer.offer_declined =
+            consent::offer_declined(&self.0.home, &identity.to_string(), project);
+        offer.registers = self
+            .0
+            .project()
+            .unknown_marketplace(project, &identity.marketplace);
+        let listing = self
+            .0
+            .marketplace()
+            .offered(|marketplace| marketplace == identity.marketplace)
+            .ok()
+            .and_then(|mut offered| offered.pop()?.listings.extensions.remove(&identity.id));
+        if let Some(listing) = listing {
+            if !listing.name.is_empty() {
+                offer.name = listing.name;
+            }
+            offer.grants = listing.wants;
+        }
+        offer
+    }
+
+    /// Records that the operator put away the offer of `identity`
     /// in the project rooted at `project`: the workspace does not make it
     /// there again, and the Marketplace still does.
     #[tracing::instrument(name = "extensions.decline_offer", skip_all, fields(extension = %identity), err)]
@@ -720,9 +771,9 @@ mod tests {
     }
 
     #[test]
-    fn the_offer_is_made_where_the_plugin_is_declared_until_it_is_put_away() {
+    fn the_offer_is_made_where_it_is_recommended_until_it_is_put_away() {
         let world = World::new("report-offers");
-        assert!(offered(&world).is_empty(), "the project declares nothing");
+        assert!(offered(&world).is_empty(), "the project recommends nothing");
 
         recommend_the_band(&world);
         assert_eq!(offered(&world), ["gsd-band@studio"]);
@@ -739,6 +790,57 @@ mod tests {
             "not again after it was put away"
         );
         assert!(report_of(&world, Some(&world.checkout)).offer_declined);
+    }
+
+    /// One the machine lacks is offered with what its catalogue says it asks
+    /// for, and is as quiet once put away.
+    #[test]
+    fn a_recommended_extension_that_is_not_installed_is_offered() {
+        let world = World::new("report-offer-missing");
+        recommend_the_band(&world);
+        let extensions = world.app.extensions();
+        extensions.remove(&world.band()).unwrap();
+
+        let offers = extensions.offers(&world.stands(&world.checkout));
+        let [offer] = offers.as_slice() else {
+            panic!("{offers:?}");
+        };
+        assert_eq!(offer.condition, ExtensionCondition::NotInstalled);
+        assert_eq!(offer.name, "GSD");
+        assert_eq!(offer.grants, ["read:checkout"]);
+        assert_eq!(offer.registers, None, "its marketplace is known");
+
+        extensions
+            .decline_offer(&world.band(), &world.checkout)
+            .unwrap();
+        assert!(offered(&world).is_empty());
+    }
+
+    /// A project that means another repository by a name this machine knows
+    /// installs from neither.
+    #[test]
+    fn a_recommendation_never_overrules_the_marketplace_this_machine_knows() {
+        let world = World::new("report-offer-conflict");
+        let extensions = world.app.extensions();
+        extensions.remove(&world.band()).unwrap();
+        fs::write(
+            world.checkout.join("agents.yaml"),
+            "workspace:\n  recommends: [gsd-band@studio]\nmarketplaces:\n  studio:\n    git: https://example.com/other.git\n",
+        )
+        .unwrap();
+
+        let refused = extensions.install_recommended(&world.band(), &world.checkout);
+
+        assert!(
+            matches!(refused, Err(uze_core::UzeError::MarketplaceConflict { .. })),
+            "{refused:?}"
+        );
+        assert!(
+            extensions
+                .reports(None)
+                .iter()
+                .all(|report| report.id != "gsd-band")
+        );
     }
 
     #[test]

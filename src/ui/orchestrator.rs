@@ -1791,9 +1791,9 @@ struct Remembered {
     /// Every repository's tasks as last evaluated, keyed by its primary
     /// checkout. Display state: the truth is Git and the task store.
     tasks: BTreeMap<PathBuf, Vec<AgentView>>,
-    /// What each project's `workspace.actions` left out, as last said, so
+    /// What each project's `workspace:` left out, as last said, so
     /// an unchanged set is not said again on every evaluation.
-    ignored_actions: BTreeMap<PathBuf, Vec<String>>,
+    left_out: BTreeMap<PathBuf, Vec<String>>,
     /// The branch checked out at each evaluation key (see
     /// [`evaluation_key`]) — the primary's for every slot of a repository,
     /// a directory's own outside any slot. Read for an agent outside any

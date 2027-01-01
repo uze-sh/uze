@@ -103,7 +103,7 @@ on "cancel" must not save first.
   by a file outside a checkout. What the operator pressed is never absent:
   it fails, with the reason alone in the toast, whose detail is one line of
   48 columns: "this folder is not a Git checkout", with no path before it.
-  The sentence with the path is the Extensions screen's and the CLI's.
+  The sentence with the path is the Marketplace's and the CLI's.
 
 **Moving between agents:**
 - A surface belongs to the agent it was opened on: its own tab and the
@@ -521,7 +521,7 @@ on "cancel" must not save first.
   management modal's, `<mark> uze`, in every form of the sidebar, as
   the bar's one button: filled in the accent at rest (`Button::solid`, one
   column of air each side), lifted a little under the pointer; the one item of the bar that is not muted);
-  an extension that is told nothing (it needs consent or enabling) draws no item of its own, since its reason is the same sentence for every one: the bar counts them in one warning (`<attention mark> N issues`, in the warning hue) beside the door, and its click opens the Extensions screen on the first; the management modal's header is its tabs alone, since its name stands in the bar's door; items are parted by one faint dot with a space on each side (`text.separator`
+  an extension that is told nothing (it needs consent or enabling) draws no item of its own, since its reason is the same sentence for every one: the bar counts them in one warning (`<attention mark> N issues`, in the warning hue) beside the door, and its click opens the Marketplace on the first; the management modal's header is its tabs alone, since its name stands in the bar's door; items are parted by one faint dot with a space on each side (`text.separator`
   in `text.faint`), never a rule or a bare gap; what a plugin
   adds fills it, and a bundled item with nothing to say (the review's
   comments) still draws nothing in it, never an empty cell. An item is
@@ -571,11 +571,11 @@ on "cancel" must not save first.
 - A plugin's section in the sidebar is drawn flat, its header its own
   title, as the sidebar's own sections are: no strip naming its extension
   and plugin above it. A band has no mark naming it either: a muted name
-  at its end reads as a button. Whose it is belongs to the Extensions screen and the
+  at its end reads as a button. Whose it is belongs to the Marketplace and the
   inspector; a clash between extensions is resolved by id, never shown. A
   view and an overlay are headed by the title their extension
   gave them, a drawer by that or by what its view's header holds, muted, on no strip of its own: never the extension's id, its
-  plugin or its marketplace, which belong to the Extensions screen, a
+  plugin or its marketplace, which belong to the Marketplace, a
   consent and a question about what it would do to an agent.
 - A release is said at two moments, once each. Installed and not
   running: the restart at the right end of the bar under the agent area,
@@ -590,8 +590,8 @@ on "cancel" must not save first.
   nothing to show takes no row.
 - A surface whose extension is withheld (it needs consent, enabling here,
   or its update is held) says why in one row inset as a list's rows are,
-  with `review` at its far end, and the whole row opens the Extensions
-  screen on that extension. A state the person can act on is never a
+  with `review` at its far end, and the whole row opens the Marketplace
+  on that extension. A state the person can act on is never a
   bare warning they have to go find the answer to.
 - Who vouches and who controls are two seals, as an editor's
   marketplace keeps them: `Bundled` for what ships inside uze and is
@@ -600,17 +600,22 @@ on "cancel" must not save first.
   what uze publishes in its marketplace and the operator installs and
   removes like any other. A third party's wears neither. Only a bundled
   plugin refuses removal, and says why.
-- Marketplace says what a package brings; Extensions says what runs.
-  Each links to the other and neither repeats the other's actions. A
-  package's tree lists the extensions it declares as a kind like any
-  other (`extensions 1`, its rows carrying no status, since whether one
-  runs is the Extensions screen's to say), and `⊘` stands only under a
-  package that brings nothing at all. Enter on one, or its panel's `open
-  Extensions`, opens the Extensions screen on it; a declared extension's
-  drawer names its plugin on its `from` line, a link that opens the
-  Marketplace on that plugin unfolded on the extension. A way across is a
-  link and an index entry (`Show plugin`, `Show extension`), never a
-  drawer button beside the actions.
+- One screen answers what can be had and what runs: the Marketplace. An
+  extension is installed, allowed, enabled, set up, updated and removed from
+  the card it was found on, with no change of screen. A menu of kinds and, under
+  `from`, of marketplaces stands beside the cards, and across over them where
+  there is no room. Nothing folds: one marketplace chosen narrows the cards
+  and is what the drawer describes, its source and its actions, and with all
+  of them each is a heading over its own cards.
+- A card's foot says the one thing its kind is chosen by: a plugin's counts
+  what it brings (`3 skills · 1 agent`, leaving out what it has none of), an
+  extension's names the places it takes (`view · sidebar`), and its drawer
+  lights those places on a small map of the workspace. A project's
+  recommendation is a mark on the card (`Recommended`), installed or not.
+- What something needs and this machine lacks is named in its drawer with
+  the command that brings it, typed into a shell by a click. uze never installs
+  it on its own.
+- Nothing to update says so: `Everything is up to date`, in the cards' room.
 - A plugin never writes an icon glyph either: it names one with `Icon`
   and the host draws it in the operator's glyph set, as UZE's own chrome
   names a `Symbol`. The check refuses a Nerd Font codepoint or a
@@ -646,7 +651,9 @@ on "cancel" must not save first.
   scrolls), and the marked row's detail keeps a fixed height, so moving
   the cursor never resizes the dialog.
 - Putting a question away answers nothing unless the question says so: an
-  offer put away is made again the next time, never refused for good.
+  offer put away is made again the next time, never refused for good. What a
+  project recommends is the exception, and its dialog says so: what is left
+  off is not offered there again, and the Marketplace still marks it.
 
 **Skip choices with one answer:**
 - With one harness, launch it directly.
@@ -860,7 +867,7 @@ operator rather than assume.
   (a small star pulsing, in the default theme); the CLI's is
   `progress::spinner`. Never hand-pick frames.
 - The creatures are the `bits` built-in extension, on by default and
-  switched like any built-in (the Extensions screen, `uze config
+  switched like any built-in (the Marketplace, `uze config
   extension bits off`, `[extensions] bits = false`). What a
   creature does (its poses, stories and greetings, a pure function of
   seed, mood and tick) is the extension's, in
@@ -1011,7 +1018,7 @@ operator rather than assume.
 - A surface's header shows its capitalised name, muted, or what its author
   puts in the header's regions (a drawer's `title` and `trailing`), and
   nothing else of UZE's: never a strip, a second heading style or a
-  statement about who made it, which the consent and the Extensions screen
+  statement about who made it, which the consent and the Marketplace
   say. Paths and branches go in the bottom decoration.
 - On a header's row the control is the segmented one (`widget::segmented`):
   the row stands on the raised card, whose ground is the chosen chip's own.
@@ -1102,11 +1109,6 @@ Use the `src/progress.rs` helpers and never hand-format:
   the doors to its surfaces are drawn lowercase by the host, whatever the
   plugin wrote. Everything else it draws (text, headings, badges, a
   choice's value, its data) keeps the case the plugin gave it.
-- A package that carries only workspace extensions is an extension, not a
-  plugin, wherever a report names what it changed: `1 extension installed
-  on this machine only`, `1 plugin and 1 extension updated`
-  (`progress::count_packages`). Only a package a harness receives is a
-  plugin.
 - "uze" is lowercase, and a sentence shouldn't start with it.
 - Don't claim more than the product does, and don't repeat a claim
   everywhere.

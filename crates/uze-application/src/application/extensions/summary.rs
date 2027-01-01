@@ -45,11 +45,12 @@ impl ExtensionSummary {
 
 impl Extensions<'_> {
     /// Every extension a known marketplace offers, in its catalogue's
-    /// order, then each installed one that no catalogue lists any more. The
+    /// order, then each installed one that no catalogue lists any more, then
+    /// each `recommended` one this machine knows by name alone. The
     /// installed are compiled (from the cache when nothing changed) to say
     /// what they are or why they cannot run.
     #[tracing::instrument(name = "extensions.summaries", skip_all, err)]
-    pub fn summaries(&self) -> uze_core::Result<Vec<ExtensionSummary>> {
+    pub fn summaries(&self, recommended: &[Identity]) -> uze_core::Result<Vec<ExtensionSummary>> {
         let mut installed: BTreeMap<Identity, InstalledExtension> = self
             .installed()
             .into_iter()
@@ -78,6 +79,11 @@ impl Extensions<'_> {
         }
         for (identity, here) in installed {
             out.push(self.summarize(identity, None, Some(&here), &plugins));
+        }
+        for identity in recommended {
+            if !out.iter().any(|summary| summary.identity == *identity) {
+                out.push(self.summarize(identity.clone(), None, None, &plugins));
+            }
         }
         Ok(out)
     }
@@ -156,7 +162,7 @@ mod tests {
         world
             .app
             .extensions()
-            .summaries()
+            .summaries(&[])
             .unwrap()
             .into_iter()
             .find(|summary| summary.identity == identity)
@@ -203,6 +209,26 @@ mod tests {
         assert!(broken.installed);
         assert_eq!(broken.listing.name, "gsd-band");
         assert!(broken.errors[0].contains("99"), "{:?}", broken.errors);
+    }
+
+    /// What a project recommends from a marketplace this machine does not know
+    /// is listed by name, so an offer put away is still found.
+    #[test]
+    fn one_recommended_from_an_unknown_marketplace_is_listed_by_name() {
+        let world = World::new("summary-recommended");
+        let recommended =
+            ["board@elsewhere", "gsd-band@studio"].map(|id| Identity::parse(id).unwrap());
+        let listed = world.app.extensions().summaries(&recommended).unwrap();
+        let board: Vec<_> = listed
+            .iter()
+            .filter(|summary| summary.identity == recommended[0])
+            .collect();
+        assert_eq!(board.len(), 1);
+        assert!(!board[0].installed && board[0].listing.name == "board");
+        let known = listed
+            .iter()
+            .filter(|summary| summary.identity == recommended[1]);
+        assert_eq!(known.count(), 1, "one known already is not listed again");
     }
 
     /// One its marketplace lists no more stays on the list: it still runs,
