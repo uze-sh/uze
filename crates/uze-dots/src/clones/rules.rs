@@ -43,10 +43,10 @@ impl Clones {
                 plugins: self.personal.clone(),
             },
             (Some(holder), None) => Handed {
-                dots: holder
-                    .project
-                    .is_some()
-                    .then(|| holder.dots.root().to_path_buf()),
+                dots: holder.project.is_some().then(|| {
+                    let dots = &holder.dots;
+                    (dots.name().to_string(), dots.root().to_path_buf())
+                }),
                 plugins: self.dots[holder.dots.name()].rules.clone(),
             },
             (Some(_), Some(_)) => Handed::default(),
@@ -203,10 +203,11 @@ mod tests {
                 .map(|clones| clones.handed(&world.checkout))
                 .unwrap_or_default();
             let own = uze_core::rules::discover(&world.checkout).unwrap();
+            let handed = handed.read(&own);
             let found: Vec<String> = own
                 .rules
                 .iter()
-                .chain(handed.read(&own).rules())
+                .chain(handed.from.iter().flat_map(|(_, rules)| rules))
                 .map(|rule| rule.path.clone())
                 .collect();
             assert_eq!(found, world.expected, "{}", case.name);

@@ -12,31 +12,24 @@ use crate::store::PackageId;
 /// What is handed over beside a checkout's own rules.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Handed {
-    /// The dots whose rules reach the checkout; none in a checkout of
-    /// the dots itself, where they are its own.
-    pub dots: Option<PathBuf>,
+    /// The name and directory of the dots whose rules reach the
+    /// checkout; none in a checkout of the dots itself, where they are
+    /// its own.
+    pub dots: Option<(String, PathBuf)>,
     /// The folder each plugin's rules are in.
     pub plugins: BTreeMap<PackageId, PathBuf>,
 }
 
-/// The rules [`Handed`] comes to, in the order they are handed over.
+/// The rules [`Handed`] comes to.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct HandedRules {
-    pub dots: Vec<Rule>,
-    pub plugins: Vec<(PackageId, Vec<Rule>)>,
+    /// Who each rule is from, a dots' name or a plugin's identity, in
+    /// the order they are handed over.
+    pub from: Vec<(String, Vec<Rule>)>,
     /// The plugins left out because the checkout holds their rules as
     /// copies, which are its own.
     pub copied: Vec<PackageId>,
     pub not_rules: Vec<NotARuleFile>,
-}
-
-impl HandedRules {
-    /// Every rule, the dots' before the plugins'.
-    pub fn rules(&self) -> impl Iterator<Item = &Rule> {
-        self.dots
-            .iter()
-            .chain(self.plugins.iter().flat_map(|(_, rules)| rules))
-    }
 }
 
 impl Handed {
@@ -44,18 +37,21 @@ impl Handed {
     /// is gone holds none.
     pub fn read(&self, own: &ProjectRules) -> HandedRules {
         let mut found = HandedRules::default();
-        if let Some(dots) = &self.dots {
-            found.dots = rules_in(&dots.join(RULES_DIR), &mut found.not_rules);
+        let take = |from: &str, folder: &Path, found: &mut HandedRules| {
+            let rules = rules_in(folder, &mut found.not_rules);
+            if !rules.is_empty() {
+                found.from.push((from.to_owned(), rules));
+            }
+        };
+        if let Some((name, root)) = &self.dots {
+            take(name, &root.join(RULES_DIR), &mut found);
         }
         for (id, folder) in &self.plugins {
             if own.holds_copies_of(id) {
                 found.copied.push(id.clone());
                 continue;
             }
-            let rules = rules_in(folder, &mut found.not_rules);
-            if !rules.is_empty() {
-                found.plugins.push((id.clone(), rules));
-            }
+            take(id.as_str(), folder, &mut found);
         }
         found
     }

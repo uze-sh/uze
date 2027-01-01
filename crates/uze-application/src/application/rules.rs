@@ -221,7 +221,11 @@ impl Project<'_> {
                     rules: rules.into_iter().map(RuleSummary::from).collect(),
                 })
                 .collect(),
-            copied: handed.copied,
+            copied: handed
+                .copied
+                .iter()
+                .map(|id| id.as_str().to_owned())
+                .collect(),
             not_rules: handed
                 .not_rules
                 .into_iter()
@@ -256,55 +260,23 @@ pub fn launch_rules(home: &UzeHome, path: &Path) -> Option<LaunchRules> {
     (by_glob || !carried.is_empty()).then_some(LaunchRules { carried, by_glob })
 }
 
-/// What reaches a checkout from outside it, by who it is from.
-#[derive(Default)]
-struct HandedHere {
-    from: Vec<(String, Vec<rules::Rule>)>,
-    copied: Vec<String>,
-    not_rules: Vec<rules::NotARuleFile>,
-}
-
 /// The rules of the checkout `path` is in, and those it is handed. As for the
 /// rules engine, a directory outside every repository is handed none, and so
 /// is every one while the clones record does not read.
-fn read_at(home: &UzeHome, path: &Path) -> Result<(rules::ProjectRules, HandedHere)> {
+fn read_at(home: &UzeHome, path: &Path) -> Result<(rules::ProjectRules, rules::HandedRules)> {
     let own = rules::discover(&rules::checkout_root(path)?)?;
     if !own.root.join(".git").exists() {
-        return Ok((own, HandedHere::default()));
+        return Ok((own, rules::HandedRules::default()));
     }
     let handed = match clones_record(home).read() {
         Ok(clones) => clones.handed(&own.root),
         Err(error) => {
-            tracing::warn!(%error, "no dots' or plugin's rules reach this checkout");
+            tracing::warn!(%error, "no rules from outside this checkout reach it");
             rules::Handed::default()
         }
     };
-    let found = handed.read(&own);
-    let dots = handed
-        .dots
-        .as_deref()
-        .and_then(Path::file_name)
-        .map(|name| name.to_string_lossy().into_owned())
-        .filter(|_| !found.dots.is_empty());
-    let here = HandedHere {
-        from: dots
-            .map(|name| (name, found.dots))
-            .into_iter()
-            .chain(
-                found
-                    .plugins
-                    .into_iter()
-                    .map(|(id, rules)| (id.as_str().to_owned(), rules)),
-            )
-            .collect(),
-        copied: found
-            .copied
-            .iter()
-            .map(|id| id.as_str().to_owned())
-            .collect(),
-        not_rules: found.not_rules,
-    };
-    Ok((own, here))
+    let handed = handed.read(&own);
+    Ok((own, handed))
 }
 
 #[cfg(test)]
