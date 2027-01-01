@@ -29,3 +29,12 @@
 - [x] 5.4 RED `declared_keys.rs::a_paste_goes_where_a_letter_does`
 - [x] 5.5 RED `declared_keys.rs::a_drawer_typed_into_is_drawn_by_a_heavy_edge`, and the rule in the design system
 - [x] 5.6 `declared_keys.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
+
+## 6. What the person did not end
+
+- [x] 6.1 RED `declared_cut_short.rs::what_is_typed_for_a_field_that_went_is_for_nothing_else`, and what ends the wait
+- [x] 6.2 RED `input_tests.rs::a_field_is_typed_into_while_it_is_drawn_whatever_else_its_row_says`, and `naming_the_controls_reads_each_item_once`
+- [x] 6.3 RED `input_tests.rs::enter_in_a_field_sends_no_form_the_frame_did_not_show`
+- [x] 6.4 RED `declared_gestures.rs::a_drawer_under_the_spaces_card_answers_neither_a_key_nor_a_press`, and everything in front said by `Front`
+- [x] 6.5 `declared_cut_short.rs::a_burst_does_what_its_events_do_a_frame_apart`, the loop and the tests taking input through one function
+- [x] 6.6 The random walk reads the frames alone, over every kind of surface

@@ -33,6 +33,12 @@ so neither answers for the other once there are more or fewer. Its position
 is never part of it: focus follows an item that moves and ends with one that
 goes, and never slides to a neighbour.
 
+A `Field` is known by where its text is kept instead: its state key, the
+`id`s of the rows it stands in and the form that sends it, with what it runs.
+Two rows that hold one field show one text, so the rest of a row may change
+under it. Each item is read through at most once a build, and only when it
+has no `id` or two controls share a name.
+
 Focus stops only where the last frame drew a target. The painter notes a
 control and registers its hit in one place, so a control its row has no room
 for is in neither.
@@ -88,13 +94,34 @@ refresh, a surface opened again or keys lent again resume nothing.
   (`WorkspaceModel::takes_text`), and the scopes a key is read in come from
   the same answer. What stands over a surface takes both or neither.
 - A key that arrives after the keys moved waits for the frame that shows
-  where, so Enter runs only what was drawn focused.
+  where, so Enter runs only what was drawn focused. Enter in a form's field
+  is held to the same: the form in sight, as drawn, and not a tree that just
+  landed.
 
-### D8 — The Enter after a focused control went does nothing
+### D8 — What was meant for something that went is for nothing else
 
-A control that had focus and went leaves the next Enter with nothing to
-press: it was meant for what the person saw. That one Enter does nothing. The
-one after it presses the chosen row, as does one after choosing a row.
+A control that had focus and went leaves the Enter on its way with nothing
+to press: it was meant for what the person saw. It does nothing, and any
+other key pressed first says the person has seen it go.
+
+Typing is longer than one key. When it ends and the person did not end it,
+what they type on is for the field they were in: text, what edits it, and
+Enter go nowhere until a gesture that is not text, or a second with no key.
+The host holds this (`orchestrator/cut_short.rs`), not the engine, since the
+surface itself may be what went and the keys would be the agent's: it
+compares what took the last thing typed with what takes text now, before each
+event and after each frame. Esc ends the wait and does nothing else, since it
+was to stop the typing, and would otherwise close the surface or interrupt
+the agent. The second is counted on the clock every engine is told.
+
+The person ended it themselves with Esc, a press elsewhere, a key that is no
+field's, or by scrolling a drawer's field away, which the engine tells from
+rows an answer put above it. What comes in front of the surface takes its own
+keys.
+
+Rejected: sending the text to the agent once the field is gone, which is
+where a drawer's keys go back to. A half-typed filter would be half a prompt,
+and its Enter would send it.
 
 ### D9 — A drawer shows that it is typed into on its edge
 
@@ -103,7 +130,19 @@ row from a narrow surface for as long as it is open. Its hairline is the
 accent while it holds the keys, and heavy while a field of it is typed into:
 a change of weight, which reads in any theme and moves no cell.
 
+### D10 — One answer to what is in front
+
+`WorkspaceModel::front` ranks everything the client can stand in front of
+the person, as it is drawn, and every question of the kind follows from it:
+the scopes and who performs an action, which modal a press and the wheel go
+to, whether the sidebar and a drawer answer, and who reads raw input. Each
+used to keep a list, and a card missing from one left the drawer under it
+answering Esc.
+
 ## Risks / Trade-offs
+
+- Somebody who types on without looking up loses what they typed after the
+  field went. It is the cost of it reaching nothing.
 
 - An item with no `id` is known by all it holds, so focus ends when any of
   it changes. An `id` in the data keeps it.

@@ -19,7 +19,14 @@ all three.
   was triggered.
 - A `Field` of an overlay or a drawer takes what is typed. It was drawn with
   its caret and no letter reached it.
-- While a field is typed into, the hint bar says what Esc does there.
+- While a field is typed into, the hint bar says what Esc does there, and a
+  drawer, which has none, draws its edge heavy.
+- A paste goes wherever a letter would.
+- Focus and typing last while what they are on is drawn, and end for good
+  with it. What was typed for a field that went is for nothing else until the
+  person shows they saw it go.
+- What stands in front of a surface, a card of the space's included, takes
+  every key and press before it.
 
 A view with no controls keeps every cell and key it had. Nothing persisted,
 no protocol version and no manifest grammar changes.
@@ -44,5 +51,8 @@ None.
   `Button` and `Toggle`, `Sight`), `declared/{bind,input,action}.rs`; Code,
   Review and Spec answer the new command.
 - `crates/uze-keys`: Space on a declared surface, Shift+Tab while typing.
-- `src/ui/extension_view/{tree,footer}.rs`, `src/ui/orchestrator/declared.rs`.
+- `src/ui/extension_view/{tree,footer}.rs`, `src/ui/widget/{drawer,surface,form}.rs`.
+- `src/ui/orchestrator/{front,cut_short}.rs`, which say what is in front and
+  what is for nothing, and `declared.rs`, `declared/` and `session/`, which
+  ask them.
 - The component catalog, the author Skill's reference and a journey.

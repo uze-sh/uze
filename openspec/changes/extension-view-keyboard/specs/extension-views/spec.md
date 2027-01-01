@@ -27,8 +27,8 @@ control does, once it is in sight. It SHALL be drawn focused.
 Focus SHALL stop only at a control the frame has a click target for. A
 repeated control SHALL be known by its row's item, never by its position.
 When the control or its item goes, focus SHALL end and never move to a
-neighbour, and the next Enter SHALL do nothing. Pressing a button with the
-pointer SHALL leave no control focused.
+neighbour, and an Enter with no other key since SHALL do nothing. Pressing a
+button with the pointer SHALL leave no control focused.
 
 #### Scenario: A row that no longer offers it
 - **WHEN** Enter runs a row's focused button, the answer takes that button away, and the operator presses Enter again
@@ -101,15 +101,50 @@ would.
 Typing SHALL end when its field leaves the view, its surface closes or loses
 the keys, and in a drawer when the field goes out of sight. Nothing that
 comes back later SHALL resume it: the field, the surface or the keys. Only a
-click on a field or a key on the focused one SHALL start it.
+click on a field, a key on the focused one, or Tab from a field typed into to
+the next SHALL start it. A field SHALL be the same one while its text, its
+row's `id` and its form's action are, whatever else the data says.
 
 #### Scenario: A refresh takes the field and brings it back
 - **WHEN** a drawer's field is typed into, one answer removes it and the next brings it back, and the operator types a letter
-- **THEN** the letter reaches the agent's pane and the field stays as it was
+- **THEN** the field stays as it was and nothing else hears the letter
+
+#### Scenario: A refresh that changes the row
+- **WHEN** a field repeated by a row without an `id` is typed into and an answer changes another field of that row
+- **THEN** the next letter goes into the same field
 
 #### Scenario: Opened again
 - **WHEN** an overlay is closed while typed into and opened again
 - **THEN** none of its fields is typed into
+
+### Requirement: What was typed for a field that went is for nothing else
+When typing ends with no gesture of the person's, as when an answer, a
+resize or another compile takes the field or changes its form's action, text
+and Enter SHALL reach nothing: no action, no chosen row, no agent. That SHALL
+last until a gesture that is not text, of which Esc SHALL do nothing more, or
+one second with no key. Typing the person ended SHALL hold nothing back.
+
+#### Scenario: A letter that is an action's key
+- **WHEN** a view's field is typed into, an answer removes it, and the operator types a letter that is the key of one of the view's actions
+- **THEN** the action does not run, and after an arrow the same letter runs it
+
+#### Scenario: Enter beside the agent
+- **WHEN** a drawer's field is typed into, an answer removes it, and the operator presses Enter
+- **THEN** the agent's pane receives nothing
+
+#### Scenario: Scrolled away by the person
+- **WHEN** the operator scrolls a drawer's field out of sight and types a letter
+- **THEN** the letter reaches the agent's pane
+
+### Requirement: Enter in a form's field sends the form on screen
+Enter in a field of a form SHALL send it only while the form's button is in
+sight as the last frame drew it. Out of sight, Enter SHALL only bring it into
+sight with focus on it. On a tree that just landed, Enter SHALL do nothing
+and leave the typing as it is.
+
+#### Scenario: The button under the edge
+- **WHEN** a form's field is typed into with its button out of sight, and the operator presses Enter twice
+- **THEN** the first brings the button into sight and the second sends the form once
 
 ### Requirement: A drawer's field takes nothing meant for the agent
 A drawer SHALL take a letter only while it holds the keys and one of its

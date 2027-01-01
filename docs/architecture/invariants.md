@@ -3951,11 +3951,18 @@ and what fits the room it gave up is drawn.
 A field is typed into once the person opened it there, and only while it is
 drawn with its caret and its surface holds the keys. Whatever breaks that
 ends the typing for good: the field, the surface or the keys coming back
-resume nothing. A paste goes where a letter does, and what is no field's is
-the pane's, once. In a view or an overlay, where no pane waits, a letter
-brings a field scrolled away back into sight and goes into it.
+resume nothing, and only Tab moves it to another field. A paste goes where a
+letter does, and what is no field's is the pane's, once. In a view or an
+overlay, where no pane waits, a letter brings a field scrolled away back into
+sight and goes into it.
 
-> `src/ui/orchestrator/tests/declared_keys.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
+What is typed for a field that went with no gesture of the person's reaches
+nothing, Enter included: no action, no chosen row, no pane. A gesture that is
+not text, or a second with no key, ends that.
+
+> `src/ui/orchestrator/tests/declared_walks.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::what_is_typed_for_a_field_that_went_is_for_nothing_else`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::typing_the_person_ended_holds_nothing_back`
 > `src/ui/orchestrator/tests/declared_keys.rs::a_field_that_went_is_not_typed_into_when_it_is_back`
 > `src/ui/orchestrator/tests/declared_keys.rs::a_paste_goes_where_a_letter_does`
 > `src/ui/orchestrator/tests/declared_keys.rs::a_drawer_typed_into_is_drawn_by_a_heavy_edge`

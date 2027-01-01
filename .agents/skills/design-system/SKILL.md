@@ -68,6 +68,10 @@ on "cancel" must not save first.
   end, and only a click or a key of the person's starts them again. A click on
   a button leaves no control focused. Enter presses the control drawn
   focused, and nothing when that one just went.
+- What the person typed for a field that went on its own (an answer, a
+  resize) is for nothing else: no letter of it is an action's key or the
+  agent's, and its Enter presses nothing, until they show they saw it go (an
+  arrow, a click, Esc, a second of no key).
 - A value longer than its box shows its end while it is typed into, where the
   caret is.
 - A dialog's bottom border is a hint bar too: its keys answer a click as

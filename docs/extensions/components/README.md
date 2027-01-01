@@ -529,7 +529,7 @@ Properties: [`Log`](../reference.md#log).
 
 ## Input
 
-Source: [`showcase/input.uze`](../../../plugins/showcase/extensions/showcase/input.uze). Every one of them answers a click, and the keyboard in a view and in an overlay: → moves to the next one and ← to the one before, around at either end, and Enter or Space does what a click does. From a row chosen with ↑↓, → goes to that row's own. Where a view has no `Tabs`, Tab and Shift+Tab move the same way. A drawer that holds the keys answers only Tab, Shift+Tab and Enter, since the rest are the agent's. A button in a drawer's header is never stopped at: it has its `key`.
+Source: [`showcase/input.uze`](../../../plugins/showcase/extensions/showcase/input.uze). Every one of them answers a click, and the keyboard in a view and in an overlay: → moves to the next one and ← to the one before, around at either end, and Enter or Space does what a click does. From a row chosen with ↑↓, → goes to that row's own. Where a view has no `Tabs`, Tab and Shift+Tab move the same way. Give each repeated item an `id`, so what the keyboard is on stays with its item when the data changes. A drawer that holds the keys answers only Tab, Shift+Tab and Enter, since the rest are the agent's. A button in a drawer's header is never stopped at: it has its `key`.
 
 ### `Button`
 
