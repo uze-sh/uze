@@ -564,7 +564,7 @@ type Make<'a, T> = fn(&mut Builder<'a>, &'a Compiled, &mut Scopes<'a>, &mut Trac
 /// A form being built.
 struct FormBuilt {
     node: usize,
-    /// What it is known by as a control: its key and what it runs.
+    /// What it is known by as a control ([`form_named`]).
     named: String,
     /// The fields found in it so far, by id and key.
     fields: Vec<(String, String)>,
@@ -1124,7 +1124,7 @@ fn make_node<'a>(
         NodeName::Form => {
             builder.forms.push(FormBuilt {
                 node: id,
-                named: form_named(builder, node),
+                named: form_named(node),
                 fields: Vec::new(),
             });
             children = builder.expand(&node.children, scopes, &mut trace.children, make_node);
@@ -1871,11 +1871,12 @@ fn control_label(label: String) -> String {
     label.to_lowercase()
 }
 
-/// What a form is known by as a control: where it keeps its state and what
-/// it runs, since a composed tree may put another where it stood.
-fn form_named(builder: &Builder<'_>, node: &Compiled) -> String {
+/// What a form is known by as a control: its `id` and what it runs, never
+/// where it stands, since a composed tree may put rows above it or another
+/// form in its place.
+fn form_named(node: &Compiled) -> String {
     let action = literal(node, "action").unwrap_or_default();
-    format!("{}:{action}", builder.key(node))
+    format!("{}:{action}", literal(node, "id").unwrap_or_default())
 }
 
 /// A form: its own button, which sends `fields` to its `action`.
@@ -1887,7 +1888,7 @@ fn form<'a>(
     fields: Vec<(String, String)>,
 ) -> NodeKind {
     let item = builder.prop(node, scopes, "item");
-    builder.control(id, &form_named(builder, node), item.as_ref());
+    builder.control(id, &form_named(node), item.as_ref());
     let item = item.map_or(Value::Null, Cow::into_owned);
     let action = literal(node, "action").unwrap_or_default();
     builder.acts.insert(

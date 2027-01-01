@@ -1030,6 +1030,13 @@ fn a_field_is_typed_into_while_it_is_drawn_whatever_else_its_row_says() {
 /// it is another form, and nothing more goes into it.
 #[test]
 fn a_form_that_sends_to_another_action_ends_the_typing_in_it() {
+    let under_a_row = |tree: Result<Value, String>| {
+        let mut tree = tree?;
+        let row = json!({ "type": "Text", "args": ["a row"] });
+        let children = tree["children"].as_array_mut().unwrap();
+        children.insert(0, row);
+        Ok(tree)
+    };
     let mut compiled = extension(compiled_view(
         vec![n(NodeName::Text).arg("a view").item()],
         Vec::new(),
@@ -1052,6 +1059,8 @@ fn a_form_that_sends_to_another_action_ends_the_typing_in_it() {
     engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
     engine.set_data(super::tests::SOURCE, shown("say", "two"));
     assert!(engine.typing(VIEW), "the same form");
+    engine.set_data(super::tests::SOURCE, under_a_row(shown("say", "two")));
+    assert!(engine.typing(VIEW), "the same form, lower");
     engine.set_data(super::tests::SOURCE, shown("shout", "two"));
     assert!(!engine.typing(VIEW));
 }
