@@ -83,6 +83,18 @@ a harness reads (ADR-041).
   body and any secret on its stdin, never in argv or the environment. A
   secret is read only there, from `uze_platform::secrets`, and scrubbed from
   every answer.
+- An extension's page is opened by a press and by nothing else.
+  `uze_contract::web::WebAddress` is the one validator, run on the finished
+  address; `contract::Opening`, the only thing that opens one, is made from a
+  `Gesture`, and `src/ui/gesture.rs` is the one place that makes a gesture,
+  from a terminal's event. What is pressed is what the frame drew: an address
+  that changed, or appeared, under 300 ms before the press opens nothing
+  (`src/ui/orchestrator/declared/pages.rs`). Consent is asked of the record
+  on a thread at each opening (`Extensions::may_open`) and a record that
+  cannot be read opens nothing. The page goes out through
+  `uze_platform::desktop`, called by `src/ui/worker.rs` alone, whose opener
+  is a recorder under test: no test starts a real one. The terminal's own
+  link (OSC 8) is the host's, written by `src/ui/hyperlink.rs` alone.
 - An extension reaches an agent only through the bridge
   (`src/ui/orchestrator/declared/{bridge,agent}.rs`): it is told what
   agents did through `Extension::agent_events`/`agents` under

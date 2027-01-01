@@ -434,8 +434,8 @@ A source asks again on a clock (`every "30s"`, while a surface showing it is
 in view), when files beneath a path of the checkout change, when the
 checkout's branch, head or working tree changes, or when an agent starts or
 finishes a turn or a tool. An action is what a person can do on a surface: call a script
-function, ask a source again, copy, open a file of the checkout, open another
-surface, or type a prompt into an agent, which the workspace shows first and
+function, ask a source again, copy, open a file of the checkout, open a page
+in the browser, open another surface, or type a prompt into an agent, which the workspace shows first and
 sends only to an agent that is ready. Inputs (`Field`, `Select`, `Form`) and
 preferences the operator sets in the Marketplace feed both.
 
@@ -455,6 +455,7 @@ Each grant in `wants` is one line of that question:
 | `agent:observe` | See the workspace's agents and what they do |
 | `agent:prompt` | Type a prompt into an agent, shown first |
 | `net:<host>` | Fetch from that one host, over HTTPS |
+| `open-url:<host>` | Open pages of that one site in your browser, when you press |
 | `mcp:<server>/<tool>` | Call one tool of an MCP server a plugin delivers |
 | `resident` | Keep its script running while it is shown |
 
@@ -479,6 +480,41 @@ needs "review@my-market"
   confine programs; `uze doctor` says how this machine does.
   [How a program is confined →](/docs/concepts/security#how-a-program-is-confined)
 
+### Opening a page
+
+A text with `href` is a link, and an action can do `open-url`:
+
+```kdl
+Text "{title}" href="https://gitlab.com/{project}/-/issues/{number}"
+
+action "open" label="Open in the browser" on="issues" key="ctrl-g" {
+    open-url "https://gitlab.com/{project}/-/issues/{number}"
+}
+```
+
+Use `href` when a word on the screen is the name of the page, and `open-url`
+when a button, a row or a key opens it. Both need `open-url:gitlab.com` in
+`wants`.
+
+- Write the site in the address, as above, and let the data fill what comes
+  after it. A lone `{url}` takes a whole address from the data, of any site
+  you were granted; the check points it out in a note.
+- Values are filled as they are, so encode a space or a `#` in the source.
+- Only `https://` addresses of a granted site open, by its full name, with no
+  port and no user name. Any other leaves plain text, or the action says why.
+- A grant takes one site by its full name: no wildcard, no address in
+  numbers and no name of your own network.
+
+A link opens with a click, or with `Enter` once the arrows or `Tab` reach it.
+While it is pointed at or chosen, the foot of the surface names its site, and
+`ctrl+y` copies the address. Each press opens one page, and the message that
+follows shows the address. Over SSH no browser is started: the message offers
+the address to copy.
+
+Nothing opens a page but your press. A script, an answer or a clock never
+does, and the address can carry what the extension reads, which the question
+on the Extensions screen says.
+
 ### Check, test and iterate
 
 ```bash
@@ -495,7 +531,8 @@ with, refuses a script that calls a host function its grants do not give it,
 binds each view to its fixture, and runs every `tests/*.test.kdl`. Each
 finding names its file, line and column, and how to fix it.
 
-A test runs nothing the extension ships, so it passes the same on any machine.
+A test runs nothing the extension ships and opens no page, so it passes the same
+on any machine.
 It opens a surface, feeds it a fixture, then clicks, presses keys and expects
 text or an action. `snapshot` keeps the cells it drew, as text and colour
 roles rather than colours, so a theme change never breaks it. A snapshot
