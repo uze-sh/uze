@@ -118,7 +118,10 @@ pub enum DotsError {
         "{} holds more than uze reads of a harness's configuration, or is no file", path.display()
     )]
     UnreadableConfiguration { path: PathBuf },
-    #[error("a directory whose path is not UTF-8 text cannot be recorded; rename it")]
+    #[error(
+        "a directory whose path is not UTF-8 text, or has a line break or another control \
+         character in it, cannot be recorded; rename it"
+    )]
     UnrecordablePath,
     /// The record is never set aside to start over: nothing could say again
     /// what was in it.

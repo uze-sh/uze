@@ -93,6 +93,14 @@ impl Default for Clones {
     }
 }
 
+/// Whether the rules engine, which reads the record as lines, takes `path`.
+fn is_recordable(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .to_str()
+            .is_some_and(|text| !text.chars().any(char::is_control))
+}
+
 /// The dots a directory is in, and the project, or none in the
 /// dots' own directory.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -122,6 +130,20 @@ fn is_clone_of(path: &Path, declared: &Remote) -> Option<bool> {
 }
 
 impl Clones {
+    /// One path that is not recordable costs every checkout its rules, so a
+    /// record with one is neither written nor read.
+    fn is_recordable(&self) -> bool {
+        self.dots
+            .values()
+            .flat_map(|held| {
+                std::iter::once(&held.path)
+                    .chain(held.projects.values())
+                    .chain(held.rules.values())
+            })
+            .chain(self.personal.values())
+            .all(|path| is_recordable(path))
+    }
+
     /// Every project of `dots` this machine has a clone of. It may have
     /// moved since.
     pub fn of(&self, dots: &Name) -> impl Iterator<Item = (&Name, &Path)> {
@@ -227,6 +249,9 @@ impl Clones {
         clone: &MainClone,
     ) -> Result<()> {
         let path = clone.path();
+        if !is_recordable(path) {
+            return Err(DotsError::UnrecordablePath);
+        }
         // A dots may be a link to a directory kept elsewhere.
         let recorded = self.dots.values().map(|held| held.path.clone());
         if let Some(dots) = canonical(shelf)
@@ -486,6 +511,9 @@ impl ClonesRecord {
         change(&mut clones)?;
         clones.take_rules(&self.store.installed_rules()?);
         if climbed || clones != before {
+            if !clones.is_recordable() {
+                return Err(DotsError::UnrecordablePath);
+            }
             let mut bytes =
                 serde_json::to_vec_pretty(&clones).map_err(|_| DotsError::UnrecordablePath)?;
             bytes.push(b'\n');
@@ -495,12 +523,25 @@ impl ClonesRecord {
     }
 
     fn carried(&self) -> Result<Carried<Clones>> {
-        uze_document::read(&self.path).map_err(|error| match error {
+        let carried = uze_document::read::<Clones>(&self.path).map_err(|error| match error {
             DocumentError::Unreadable { .. } => DotsError::UnreadableRecord {
                 reason: error.to_string(),
             },
             other => UzeError::from(other).into(),
-        })
+        })?;
+        match carried {
+            Carried::Current(clones) | Carried::Climbed { record: clones, .. }
+                if !clones.is_recordable() =>
+            {
+                Err(DotsError::UnreadableRecord {
+                    reason: format!(
+                        "{} holds a relative path, or one with a control character in it",
+                        self.path.display()
+                    ),
+                })
+            }
+            carried => Ok(carried),
+        }
     }
 }
 
@@ -808,6 +849,42 @@ projects:
             ));
         }
         assert!(!world.scratch.join("state/clones.json").exists());
+    }
+
+    /// The rules engine refuses the whole record over one such path.
+    // Windows allows no control character in a name.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_the_rules_engine_refuses_is_never_recorded() {
+        let world = World::new("clones-control");
+        let acme = world.dots("acme", BOTH);
+        world
+            .take(&acme, "back", &world.repository("src/back"))
+            .unwrap();
+        let before = world.bytes();
+        let directory = world.repository("odd\u{1b}/front");
+        let clone = MainClone::of(&directory).unwrap();
+        let remote = clone.remote().unwrap();
+        let judged = world
+            .record
+            .admits(acme.name(), &name("front"), &remote, &clone);
+        for refused in [judged, world.take(&acme, "front", &directory)] {
+            assert!(
+                matches!(refused, Err(DotsError::UnrecordablePath)),
+                "{refused:?}"
+            );
+        }
+
+        // A dots is recorded where its link leads.
+        let kept = world.repository("odd\u{1b}/kept");
+        std::fs::write(kept.join("dots.yaml"), BOTH).unwrap();
+        std::os::unix::fs::symlink(&kept, world.scratch.join("dots/kept")).unwrap();
+        let linked = Dots::new(&world.scratch.join("dots"), name("kept"));
+        assert!(matches!(
+            world.record.bring_in_step(&linked),
+            Err(DotsError::UnrecordablePath)
+        ));
+        assert_eq!(world.bytes(), before);
     }
 
     #[test]
