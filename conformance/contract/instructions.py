@@ -20,12 +20,12 @@ record naming the agent, UZE's own launcher):
   slot's `AGENTS.md`, never the primary's, and hold the instructions to
   their last sentence; the subagent's own request (its
   task in a message of its own, not only in the call that spawned it)
-  carries the instructions too.
+  carries the instructions too. The same process then starts a new
+  conversation, whose turn spawns a subagent, and compacts it: the first
+  request of the turn after each carries the instructions, once, and so
+  does the subagent.
 - An agent in the operator's checkout: its request carries the
   instructions and states the project's root as the working directory.
-  The same process then starts a new conversation, whose turn spawns a
-  subagent, and compacts it: the first request of the turn after each
-  carries the instructions, once, and so does the subagent.
 
 Both read the provider's structural summary, never the pane and never
 UZE's report. What a model does with the instructions is not measured.
@@ -51,7 +51,8 @@ from . import continuity
 #: What the static provider answers the operator's turn with.
 STATIC_ANSWER = "UZE_CONFORMANCE_OK"
 SPAWN_PROMPT = f"{INSTRUCTIONS['spawn']} delegate this to a subagent"
-CLEARED_PROMPT = f"{INSTRUCTIONS['cleared_turn']} start over"
+#: Spawns too: the provider's trigger is in it.
+CLEARED_PROMPT = f"{INSTRUCTIONS['cleared_turn']} {SPAWN_PROMPT}"
 
 
 def _records():
@@ -140,19 +141,30 @@ def assert_contract(cfg, prov_ip, bindings):
 
 
 def _slot(world, bindings):
+    driver = copy.copy(bindings)
+    # A turn with no call scripted ends with the static answer.
+    driver.final_markers = tuple({*bindings.final_markers, STATIC_ANSWER})
     mode, env = bindings.sequence([_spawn_call(bindings)], SPAWN_PROMPT)
     prov_ip = start_provider(world, mode, env)
     out = {"ready": False, "turn": None}
-    with bindings.relaunch_in(
+    with driver.relaunch_in(
         world, prov_ip, continuity.SLOT, slot_prelude(bindings)
     ) as tui:
-        plain, ready = bindings.prepare(tui)
+        plain, ready = driver.prepare(tui)
         out["ready"] = bool(ready)
         out["plain"] = plain[-160:].replace("\n", " ")
         if ready:
-            out["turn"] = bindings.hook_turn(tui, SPAWN_PROMPT)
+            out["turn"] = driver.hook_turn(tui, SPAWN_PROMPT)
             tui.snapshot("instructions-slot-turn", out["turn"].plain)
             tui.snapshot("instructions-slot-after", tui.collect(reads=4))
+            driver.clear(tui)
+            out["cleared"] = driver.hook_turn(tui, CLEARED_PROMPT)
+            tui.snapshot("instructions-slot-cleared", out["cleared"].plain)
+            driver.compact(tui)
+            out["compacted"] = driver.hook_turn(
+                tui, f"{INSTRUCTIONS['compacted_turn']} and then?"
+            )
+            tui.snapshot("instructions-slot-compacted", out["compacted"].plain)
     out["requests"] = [r.get("summary", {}) for r in provider_struct(world)]
     _record(world, "instructions-slot", out["requests"])
     return out
@@ -160,11 +172,9 @@ def _slot(world, bindings):
 
 def _primary(world, bindings):
     driver = copy.copy(bindings)
-    # A turn with no call scripted ends with the static answer.
-    driver.final_markers = tuple({*bindings.final_markers, STATIC_ANSWER})
-    mode, env = bindings.sequence([_spawn_call(bindings)], CLEARED_PROMPT)
-    prov_ip = start_provider(world, mode, env)
-    out = {"ready": False, "turn": None}
+    driver.final_markers = (STATIC_ANSWER,)
+    prov_ip = start_provider(world, "static")
+    out = {"ready": False}
     with driver.relaunch_in(
         world, prov_ip, continuity.PROJECT, primary_prelude(bindings)
     ) as tui:
@@ -172,16 +182,8 @@ def _primary(world, bindings):
         out["ready"] = bool(ready)
         out["plain"] = plain[-160:].replace("\n", " ")
         if ready:
-            out["turn"] = driver.hook_turn(tui, f"{INSTRUCTIONS['turn']} carry on")
-            tui.snapshot("instructions-primary-turn", out["turn"].plain)
-            driver.clear(tui)
-            out["cleared"] = driver.hook_turn(tui, CLEARED_PROMPT)
-            tui.snapshot("instructions-primary-cleared", out["cleared"].plain)
-            driver.compact(tui)
-            out["compacted"] = driver.hook_turn(
-                tui, f"{INSTRUCTIONS['compacted_turn']} and then?"
-            )
-            tui.snapshot("instructions-primary-compacted", out["compacted"].plain)
+            turn = driver.hook_turn(tui, f"{INSTRUCTIONS['turn']} carry on")
+            tui.snapshot("instructions-primary-turn", turn.plain)
     out["requests"] = [r.get("summary", {}) for r in provider_struct(world)]
     _record(world, "instructions-primary", out["requests"])
     return out
@@ -250,12 +252,11 @@ def _assert_slot(bindings, out):
     if not _assert_ready("instructions-slot", out):
         return
     requests = out["requests"]
+    before, since = _around_the_clear(requests)
     parent = [
-        r
-        for r in requests
-        if _own_turn(r, "spawn") and not _own_turn(r, "subagent_turn")
+        r for r in before if _own_turn(r, "spawn") and not _own_turn(r, "subagent_turn")
     ]
-    subagent = [r for r in requests if _own_turn(r, "subagent_turn")]
+    subagent = [r for r in before if _own_turn(r, "subagent_turn")]
     told = any(_carries(r, "lead") for r in parent)
     check(
         "instructions-reach-the-model",
@@ -308,6 +309,8 @@ def _assert_slot(bindings, out):
         f"{sum(_carries(r, 'slot_agents_md') for r in subagent)} the slot's AGENTS.md",
         measured=bool(subagent),
     )
+    _assert_a_new_conversation(bindings, out, since)
+    _assert_a_compacted_one(bindings, out)
 
 
 def _assert_primary(bindings, out):
@@ -327,13 +330,23 @@ def _assert_primary(bindings, out):
         f"the agent's requests state {stated} as the working directory; it works in "
         f"{continuity.PROJECT}",
     )
-    _assert_a_new_conversation(bindings, out)
-    _assert_a_compacted_one(bindings, out)
 
 
-def _assert_a_new_conversation(bindings, out):
-    turn = [r for r in out["requests"] if _carries(r, "cleared_turn")]
-    carried_over = [r for r in turn if _carries(r, "turn")]
+def _around_the_clear(requests):
+    """The requests before the turn after `/clear`, and those from it on."""
+    at = next(
+        (i for i, r in enumerate(requests) if _carries(r, "cleared_turn")),
+        len(requests),
+    )
+    return requests[:at], requests[at:]
+
+
+def _assert_a_new_conversation(bindings, out, since):
+    turn = [r for r in since if _carries(r, "cleared_turn")]
+    # The turn before it is the one that carried the spawn prompt alone.
+    carried_over = [
+        r for r in turn if r["instruction_prompts"].get(INSTRUCTIONS["spawn"])
+    ]
     check(
         "instructions-clear-starts-a-conversation",
         bool(turn) and not carried_over,
@@ -349,8 +362,6 @@ def _assert_a_new_conversation(bindings, out):
         f"{turn.index(first) + 1 if first else 'none'} of those that carry it, which "
         f"carry the instructions {counts} times",
     )
-    # A provider that scripts every turn has had one spawned before it too.
-    since = out["requests"][out["requests"].index(turn[0]) :] if turn else []
     subagent = [r for r in since if _own_turn(r, "subagent_turn")]
     counts = [r["instruction_count"] for r in subagent]
     declared.presence(

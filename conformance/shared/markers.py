@@ -231,7 +231,11 @@ def summary(body):
         # turn's own requests from a side call about it (a title).
         "instruction_prompts": {
             m: opens_a_message(body, m)
-            for m in (INSTRUCTIONS["cleared_turn"], INSTRUCTIONS["compacted_turn"])
+            for m in (
+                INSTRUCTIONS["spawn"],
+                INSTRUCTIONS["cleared_turn"],
+                INSTRUCTIONS["compacted_turn"],
+            )
             if m in body
         },
         "working_directories": sorted(
