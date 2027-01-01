@@ -3615,12 +3615,14 @@ asked, and the last name given is the one that stands.
 
 A delivery signs, right before it pushes or merges, each commit that has no
 signature, and writes nothing else of it again. It works on objects and one
-ref, never on the checkout: a key that fails leaves the branch as it was, and
-what an agent does meanwhile is kept.
+ref, never on the checkout: a key or a push that fails leaves the branch as it
+was. What an agent commits after the gate began is kept and not delivered.
 
 > `crates/uze-workspace/src/landing/tests/signing.rs::unsigned_commits_already_on_the_target_are_signed_before_they_land`
 > `crates/uze-workspace/src/landing/tests/signing.rs::a_merge_keeps_what_only_it_holds`
 > `crates/uze-workspace/src/landing/tests/signing.rs::a_key_that_fails_delivers_nothing_and_leaves_the_branch_as_it_was`
+> `crates/uze-workspace/src/landing/tests/signing.rs::a_push_that_fails_after_signing_leaves_the_branch_as_it_was`
+> `crates/uze-workspace/src/landing/tests/signing.rs::a_commit_made_while_the_gate_runs_is_not_delivered`
 > `crates/uze-workspace/src/landing/tests/signing.rs::a_branch_moved_while_the_key_was_waited_for_is_not_delivered`
 > `crates/uze-workspace/src/landing/tests/signing.rs::what_an_agent_leaves_in_its_checkout_meanwhile_is_kept`
 

@@ -90,9 +90,8 @@ pub enum DeliveryFailure {
     /// A commit that would not come out of signing as it went in.
     Unsignable {
         commit: String,
-        reason: String,
     },
-    /// The agent moved its branch while the commits were being signed.
+    /// The agent moved its branch after the commits the gate checked.
     Moved,
     Git(String),
 }
@@ -124,11 +123,9 @@ impl fmt::Display for DeliveryFailure {
             ),
             Self::NoRemote => formatter.write_str("the repository has no `origin` remote"),
             Self::Unsigned => formatter.write_str("signing failed; unlock your key, deliver again"),
-            Self::Unsignable { commit, reason } => write!(
-                formatter,
-                "cannot sign {} ({reason}); sign it yourself",
-                &commit[..7]
-            ),
+            Self::Unsignable { commit } => {
+                write!(formatter, "cannot sign {}; sign it yourself", &commit[..7])
+            }
             Self::Moved => formatter.write_str("the agent moved its branch; deliver again"),
             Self::Git(reason) => formatter.write_str(reason),
         }

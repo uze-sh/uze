@@ -66,6 +66,7 @@ pub(super) fn deliver_locked(
     }
     let carried = checkout::tip_of(primary, &isolation.branch);
     rebase_in_slot(primary, &slot, state, isolation, &tip)?;
+    let checked = checkout::tip_of(primary, &isolation.branch);
     for step in gate {
         // A gate with no spelling for this platform refuses delivery: it
         // cannot be run, and work it never checked must not land.
@@ -89,12 +90,12 @@ pub(super) fn deliver_locked(
     }
     match policy.completion {
         CompletionBehavior::Merge => {
-            let overlap = overlapping_files(primary, &tip, &isolation.branch);
+            let overlap = overlapping_files(primary, &tip, &checked);
             if !overlap.is_empty() {
                 *state = WorkState::Ready;
                 return Err(DeliveryFailure::Overlap { files: overlap });
             }
-            let landing = signed(&slot, &isolation.branch, &tip, SIGNATURE_WAIT)
+            let landing = signed(&slot, &isolation.branch, &checked, &tip, SIGNATURE_WAIT)
                 .inspect_err(|_| *state = WorkState::Ready)?;
             fast_forward(primary, &isolation.target, &landing).map_err(|reason| {
                 *state = WorkState::Ready;
@@ -106,9 +107,22 @@ pub(super) fn deliver_locked(
             })
         }
         CompletionBehavior::Push => {
-            let landing = signed(&slot, &isolation.branch, &tip, SIGNATURE_WAIT)
+            let landing = signed(&slot, &isolation.branch, &checked, &tip, SIGNATURE_WAIT)
                 .inspect_err(|_| *state = WorkState::Ready)?;
-            let published = publish(primary, isolation, policy.vocabulary, &carried, landing)?;
+            let branch = isolation.branch.clone();
+            let published = publish(
+                primary,
+                isolation,
+                policy.vocabulary,
+                &carried,
+                landing.clone(),
+            )
+            .inspect_err(|_| {
+                // The remote still holds what the branch held, and the
+                // signed commits do not descend from it. An agent that
+                // moved the branch since keeps it where it is.
+                let _ = move_branch(&slot, &branch, &landing, &checked);
+            })?;
             *state = WorkState::Ready;
             Ok(published)
         }

@@ -28,32 +28,29 @@ struct Commit {
     extra: Option<String>,
 }
 
-/// The commit of `branch` to deliver onto `target`. Where the person signs,
-/// each commit `target` lacks that has no signature is given one, with every
-/// commit above it, and `branch` is moved onto the result.
+/// The commit to deliver onto `target` for `checked`, the tip of `branch`
+/// the gate ran on. Where the person signs, each commit `target` lacks that
+/// has no signature is given one, with every commit above it, and `branch`
+/// is moved onto the result.
 pub(super) fn signed(
     slot: &Path,
     branch: &str,
+    checked: &str,
     target: &str,
     wait: Duration,
 ) -> Result<String, DeliveryFailure> {
-    let tip = checkout::tip_of(slot, branch);
-    // Pushed, no commit at all would delete the branch on the remote.
-    if tip.is_empty() {
-        return Err(DeliveryFailure::Git(format!("`{branch}` has no commit")));
+    if checked.is_empty() || checkout::tip_of(slot, branch) != checked {
+        return Err(DeliveryFailure::Moved);
     }
     if !asks_for_signatures(slot)? {
-        return Ok(tip);
+        return Ok(checked.to_owned());
     }
-    let range = format!("{target}..{tip}");
-    let walked = stored(
-        slot,
-        &["rev-list", "--topo-order", "--reverse", &range],
-        b"",
-    )?;
+    let range = format!("{target}..{checked}");
+    let walk = ["rev-list", "--topo-order", "--reverse", &range];
+    let walked = raw(slot, &walk, &[], b"", wait).map_err(DeliveryFailure::Git)?;
     let ids = String::from_utf8_lossy(&walked);
     let mut rewritten: HashMap<&str, String> = HashMap::new();
-    for (id, mut commit) in ids.lines().zip(commits(slot, &walked)?) {
+    for (id, mut commit) in ids.lines().zip(commits(slot, &walked, wait)?) {
         let parents = commit.parents.clone();
         for parent in &mut commit.parents {
             if let Some(new) = rewritten.get(parent.as_str()) {
@@ -64,27 +61,39 @@ pub(super) fn signed(
             rewritten.insert(id, sign(slot, id, commit, wait)?);
         }
     }
-    let Some(landing) = rewritten.remove(tip.as_str()) else {
-        return Ok(tip);
+    let Some(landing) = rewritten.remove(checked) else {
+        return Ok(checked.to_owned());
     };
-    // A rebase the agent began meanwhile ends by moving the branch from the
-    // commit it started at, and would fail on one moved under it.
+    move_branch(slot, branch, checked, &landing)?;
+    Ok(landing)
+}
+
+/// Moves `branch` from `from` to `to`, two commits of one tree, and only if
+/// it is still there. A rebase the agent began meanwhile ends by moving the
+/// branch from the commit it started at, and would fail on one moved under
+/// it.
+pub(super) fn move_branch(
+    slot: &Path,
+    branch: &str,
+    from: &str,
+    to: &str,
+) -> Result<(), DeliveryFailure> {
     if paused_rebase(slot).is_some() {
         return Err(DeliveryFailure::Moved);
     }
     let reference = format!("refs/heads/{branch}");
     git(
         slot,
-        &["update-ref", "-m", "uze: sign", &reference, &landing, &tip],
+        &["update-ref", "-m", "uze: sign", &reference, to, from],
     )
     .map_err(|reason| {
-        if checkout::tip_of(slot, branch) == tip {
+        if checkout::tip_of(slot, branch) == from {
             DeliveryFailure::Git(reason)
         } else {
             DeliveryFailure::Moved
         }
     })?;
-    Ok(landing)
+    Ok(())
 }
 
 /// A setting Git cannot read is an error and never a "no", which would
@@ -96,13 +105,14 @@ fn asks_for_signatures(slot: &Path) -> Result<bool, DeliveryFailure> {
         .map_err(DeliveryFailure::Git)
 }
 
-/// Writes `commit` with the person's signature. It is written without one
-/// first and read back, so whatever Git would change or refuse is known
-/// before the key is asked for, and what fails after that is the key.
+/// Writes `commit` with the person's signature, and reads it back: one that
+/// Git changed in any other way is not the commit the gate checked.
 fn sign(slot: &Path, id: &str, commit: Commit, wait: Duration) -> Result<String, DeliveryFailure> {
-    let unsignable = |reason: &str| DeliveryFailure::Unsignable {
-        commit: id.to_owned(),
-        reason: reason.to_owned(),
+    let unsignable = |reason: &str| {
+        tracing::warn!(commit = id, reason, "a commit cannot be signed unchanged");
+        DeliveryFailure::Unsignable {
+            commit: id.to_owned(),
+        }
     };
     if let Some(header) = &commit.extra {
         return Err(unsignable(header));
@@ -118,28 +128,23 @@ fn sign(slot: &Path, id: &str, commit: Commit, wait: Duration) -> Result<String,
         "i18n.commitEncoding={}",
         commit.encoding.as_deref().unwrap_or("UTF-8")
     );
-    let write = |signature: &str| {
-        let mut args = vec!["-c", &encoding, "commit-tree", signature];
-        for parent in &commit.parents {
-            args.extend(["-p", parent]);
-        }
-        args.push(&commit.tree);
-        raw(slot, &args, &environment, &commit.message, wait)
-            .map(|written| String::from_utf8_lossy(&written).trim().to_owned())
-    };
-    let plain = write("--no-gpg-sign")
-        .map_err(|reason| unsignable(reason.lines().next().unwrap_or("Git refuses it")))?;
-    let unsigned = Commit {
-        signed: false,
-        ..commit.clone()
-    };
-    if commits(slot, plain.as_bytes())? != [unsigned] {
-        return Err(unsignable("Git alters it"));
+    let mut args = vec!["-c", &encoding, "commit-tree", "--gpg-sign"];
+    for parent in &commit.parents {
+        args.extend(["-p", parent]);
     }
-    write("--gpg-sign").map_err(|reason| {
+    args.push(&commit.tree);
+    let written = raw(slot, &args, &environment, &commit.message, wait).map_err(|reason| {
         tracing::warn!(commit = id, %reason, "a commit could not be signed");
         DeliveryFailure::Unsigned
-    })
+    })?;
+    let expected = Commit {
+        signed: true,
+        ..commit.clone()
+    };
+    if commits(slot, &written, wait)? != [expected] {
+        return Err(unsignable("Git alters it"));
+    }
+    Ok(String::from_utf8_lossy(&written).trim().to_owned())
 }
 
 /// The name, the email and the date Git wrote as `Name <email> seconds zone`.
@@ -150,8 +155,9 @@ fn authorship(author: &[u8]) -> Option<(&str, &str, &str)> {
 }
 
 /// The commits `ids` names, one on each line, in its order.
-fn commits(slot: &Path, ids: &[u8]) -> Result<Vec<Commit>, DeliveryFailure> {
-    let listing = stored(slot, &["cat-file", "--batch"], ids)?;
+fn commits(slot: &Path, ids: &[u8], wait: Duration) -> Result<Vec<Commit>, DeliveryFailure> {
+    let listing =
+        raw(slot, &["cat-file", "--batch"], &[], ids, wait).map_err(DeliveryFailure::Git)?;
     let mut rest = listing.as_slice();
     let mut commits = Vec::new();
     while let Some((entry, body)) = split_at_byte(rest, b'\n') {
@@ -200,10 +206,6 @@ impl Commit {
 fn split_at_byte(bytes: &[u8], byte: u8) -> Option<(&[u8], &[u8])> {
     let at = bytes.iter().position(|found| *found == byte)?;
     Some((&bytes[..at], &bytes[at + 1..]))
-}
-
-fn stored(slot: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u8>, DeliveryFailure> {
-    raw(slot, args, &[], input, SIGNATURE_WAIT).map_err(DeliveryFailure::Git)
 }
 
 /// Git over the commits as they are stored and as a push sends them,

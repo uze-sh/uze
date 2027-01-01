@@ -48,6 +48,14 @@ that signing would change SHALL be named and not written again.
 - **WHEN** an agent commits on its branch before the signed commits replace it
 - **THEN** its commit is kept, nothing is delivered, and the reason says to deliver again
 
+#### Scenario: The agent commits while the gate runs
+- **WHEN** an agent commits on its branch while the gate runs, with signing on or off
+- **THEN** its commit is kept, nothing is delivered, and the reason says to deliver again
+
+#### Scenario: The push fails after signing
+- **WHEN** the signed commits cannot be pushed
+- **THEN** the branch is back on the commits it held, and a later delivery can still land
+
 #### Scenario: The agent edits while the key is waited for
 - **WHEN** an agent stages, edits or adds files during the wait
 - **THEN** they are as it left them, whether or not the signature is made

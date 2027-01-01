@@ -67,20 +67,24 @@ person.
   `--no-gpg-sign`. A branch that follows its target keeps its commits unsigned until it is delivered,
   and the key is asked for only when the person delivers.
 
-- **The branch is moved only from the tip that was read.** An agent that committed, or began a
-  rebase, meanwhile keeps what it did; nothing is delivered, and delivering again signs it all. An
-  agent's own commit that meets the move is refused by Git in the same way, and is made by running it
-  again.
+- **What is delivered is what the gate checked.** The tip is read once, after the rebase. Where the
+  branch is elsewhere when the gate has passed, or when the signed commits are to replace it, the
+  agent moved it: what it did is kept, nothing is delivered, and delivering again checks it all. This
+  holds with signing off too. An agent's own commit that meets the move is refused by Git in the same
+  way, and is made by running it again.
+
+- **A push that fails moves the branch back.** The remote can hold the unsigned commits the agent
+  pushed, which the signed ones do not descend from. Left signed, the branch would be refused there
+  from then on.
 
 - **The commit delivered is the signed one, by its id.** The push, the fast-forward, the tip recorded
   as published and the one a request is looked up by use it, and not the branch's name, which an
   agent can move after the signature.
 
-- **Each commit is written without a signature first, and read back.** If Git refuses it, or changes
-  anything in it, the delivery names the commit, before the key is asked for. So what fails
-  afterwards is the key, and no words of Git's or the key's are read to know it. A header that
-  cannot be written, such as `mergetag`, is refused before that, and so is an author that is not
-  UTF-8.
+- **Each signed commit is read back**, and compared with the one it stands for in everything but the
+  signature. If Git changed anything, the delivery names the commit. A header that cannot be
+  written, such as `mergetag`, is refused before the key is asked for, and so is an author that is
+  not UTF-8. The reason goes to the log: the person's next step is the same.
 
 - **Commits are read as they are stored**, with replacements and grafts off, since a push sends them
   so.

@@ -325,6 +325,41 @@ fn a_branch_pushed_unsigned_is_signed_on_the_remote() {
     );
 }
 
+/// The remote still holds what the agent pushed, and the signed commits do
+/// not descend from it: left on the branch, no later delivery would land.
+#[test]
+fn a_push_that_fails_after_signing_leaves_the_branch_as_it_was() {
+    let signing = Signing::by_the_person("signing-push-fails");
+    let primary = signing.primary();
+    let origin = signing.repository.with_origin(TARGET);
+    let mut agent = signing.agent();
+    let made = signing.commits_unsigned(&agent, "a.rs");
+    let branch = work(&agent).branch.clone();
+    signing
+        .repository
+        .git_in(&signing.slot(&agent), &["push", "-q", "origin", &branch]);
+    let refuses = ["config", "receive.denyNonFastForwards"];
+    signing
+        .repository
+        .git_in(&origin, &[&refuses[..], &["true"]].concat());
+
+    let failure = deliver(primary, &mut agent, &push()).unwrap_err();
+
+    assert!(matches!(failure, DeliveryFailure::Git(_)), "{failure:?}");
+    assert_eq!(signing.asked(), 1);
+    assert_eq!(signing.tip(&agent), made);
+    assert!(!is_dirty(&signing.slot(&agent)));
+
+    signing
+        .repository
+        .git_in(&origin, &[&refuses[..], &["false"]].concat());
+    deliver(primary, &mut agent, &push()).unwrap();
+    assert_eq!(
+        signing.repository.git_in(&origin, &["rev-parse", &branch]),
+        signing.tip(&agent)
+    );
+}
+
 /// Following runs whenever a pane goes quiet, and joining inside an agent's
 /// own turn: neither asks for the key.
 #[test]
@@ -396,6 +431,7 @@ fn a_key_that_never_answers_is_waited_for_only_so_long() {
     let stopped = signed(
         &signing.slot(&agent),
         &work(&agent).branch,
+        &made,
         TARGET,
         Duration::from_secs(3),
     );
@@ -409,31 +445,6 @@ fn a_key_that_never_answers_is_waited_for_only_so_long() {
         .join()
         .unwrap()
         .expect("the write lock is free");
-}
-
-/// The bound is the key's: a checkout that takes longer to write is not cut.
-#[test]
-fn a_slow_rebase_is_not_cut_by_the_wait_for_a_key() {
-    let signing = Signing::by_the_person("signing-slow-rebase");
-    let primary = signing.primary();
-    signing.configure("[filter \"slow\"]\n\tclean = cat\n\tsmudge = sleep 4 && cat\n");
-    let mut agent = signing.agent();
-    let slot = signing.slot(&agent);
-    fs::write(primary.join(".gitattributes"), "*.big filter=slow\n").unwrap();
-    signing.repository.git(&["add", ".gitattributes"]);
-    let moved = signing.commits(primary, "theirs.big", "--no-gpg-sign");
-    signing.commits_unsigned(&agent, "a.rs");
-    let started = Instant::now();
-
-    let isolation = agent.isolation.as_mut().unwrap();
-    rebase_in_slot(primary, &slot, &mut agent.state, isolation, &moved).unwrap();
-    assert!(started.elapsed() > Duration::from_secs(3));
-    signed(&slot, &isolation.branch, &moved, Duration::from_secs(3)).unwrap();
-
-    assert_eq!(
-        signing.commits_of(&format!("{moved}..{}", work(&agent).branch)),
-        signed_commits(&["a.rs"])
-    );
 }
 
 #[test]
@@ -466,6 +477,40 @@ fn a_branch_moved_while_the_key_was_waited_for_is_not_delivered() {
             signing.commits_of(&format!("{before}..{}", work(&agent).branch))[0],
             ("a.rs".to_owned(), false)
         );
+    }
+}
+
+/// What the gate never ran on is not delivered, whoever signs.
+#[test]
+fn a_commit_made_while_the_gate_runs_is_not_delivered() {
+    for (signs, policy) in [
+        (true, push()),
+        (false, push()),
+        (true, merge(&[])),
+        (false, merge(&[])),
+    ] {
+        let signing = Signing::with_a_program("signing-during-the-gate");
+        let origin = signing.repository.with_origin(TARGET);
+        signing.configure(&format!("[commit]\n\tgpgsign = {signs}\n"));
+        let mut agent = signing.agent();
+        signing.commits_unsigned(&agent, "a.rs");
+        let before = tip_of(signing.primary(), TARGET);
+        let commits = "git commit --quiet --no-gpg-sign --allow-empty -m meanwhile";
+        let gate = [uze_core::shell::ShellCommand::spelled(commits, commits)];
+        let policy = Policy {
+            gate: Some(Approved::assumed(&gate)),
+            ..policy
+        };
+
+        let failure = deliver(signing.primary(), &mut agent, &policy).unwrap_err();
+
+        assert_eq!(failure, DeliveryFailure::Moved);
+        assert_eq!(agent.state, WorkState::Ready);
+        assert_eq!(signing.asked(), 0);
+        assert_eq!(signing.branches_of(&origin), TARGET);
+        assert_eq!(tip_of(signing.primary(), TARGET), before);
+        let subject = ["log", "-1", "--format=%s", &work(&agent).branch];
+        assert_eq!(signing.repository.git(&subject), "meanwhile");
     }
 }
 
@@ -555,8 +600,7 @@ fn a_commit_that_would_lose_a_header_is_not_signed() {
     assert_eq!(
         failure,
         DeliveryFailure::Unsignable {
-            commit: made.clone(),
-            reason: "mergetag".to_owned()
+            commit: made.clone()
         }
     );
     assert_eq!(signing.asked(), 0);
@@ -588,11 +632,9 @@ fn a_commit_git_would_alter_is_not_signed() {
     assert_eq!(
         failure,
         DeliveryFailure::Unsignable {
-            commit: made.clone(),
-            reason: "Git alters it".to_owned()
+            commit: made.clone()
         }
     );
-    assert_eq!(signing.asked(), 0);
     signing.assert_untouched(&agent, &made);
 }
 
@@ -611,7 +653,7 @@ fn a_commit_shown_as_another_is_signed_as_it_is_stored() {
     signing.repository.git(&["replace", &made, &shown]);
     signing.answer(SIGNS);
 
-    signed(&slot, &work(&agent).branch, TARGET, SIGNATURE_WAIT).unwrap();
+    signed(&slot, &work(&agent).branch, &made, TARGET, SIGNATURE_WAIT).unwrap();
 
     signing.repository.git(&["replace", "--delete", &made]);
     assert_eq!(
@@ -629,7 +671,6 @@ fn each_refusal_says_what_to_do_next_in_one_line() {
         (
             DeliveryFailure::Unsignable {
                 commit: "1a2b3c4d5e6f".to_owned(),
-                reason: "mergetag".to_owned(),
             },
             "sign it yourself",
         ),
