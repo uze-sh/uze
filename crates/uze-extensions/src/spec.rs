@@ -621,10 +621,11 @@ impl SpecView {
 
     fn step_subject(&mut self, forward: bool) {
         let subjects = self.subjects();
+        let Some(at) = subjects.iter().position(|subject| *subject == self.subject) else {
+            return;
+        };
         let by = if forward { 1 } else { subjects.len() - 1 };
-        if let Some(at) = subjects.iter().position(|subject| *subject == self.subject) {
-            self.switch_subject(subjects[(at + by) % subjects.len()]);
-        }
+        self.switch_subject(subjects[(at + by) % subjects.len()]);
     }
 
     fn show(&mut self, showing: Showing) {
