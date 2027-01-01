@@ -3199,3 +3199,17 @@ fn a_comment_on_every_line_of_a_diff_is_found() {
     let rows: Vec<Row> = cells.iter().map(surface::row_of).collect();
     assert_eq!(surface::locate(&rows, &cells), Some(cells.len() - 1));
 }
+
+/// Two parts, so the one before is the other one.
+#[test]
+fn going_back_a_part_is_going_to_the_other() {
+    let mut view = reviewing();
+    let opened = view.focus;
+    handle_command(&mut view, Command::FocusNext, SPACE);
+    let other = view.focus;
+    assert_ne!(other, opened);
+    for part in [opened, other] {
+        handle_command(&mut view, Command::FocusPrevious, SPACE);
+        assert_eq!(view.focus, part);
+    }
+}

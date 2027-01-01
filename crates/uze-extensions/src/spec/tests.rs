@@ -2225,6 +2225,10 @@ fn tab_steps_through_the_subjects_round_their_end() {
     );
     handle_command(&mut state, Command::FocusNext, space());
     assert_eq!(active(&state), ["Changes"]);
+    handle_command(&mut state, Command::FocusPrevious, space());
+    assert_eq!(active(&state), ["Specs"], "and back round it");
+    handle_command(&mut state, Command::FocusPrevious, space());
+    assert_eq!(active(&state), ["Changes"]);
     handle_mouse(&mut state, Some(ViewHit::SelectSubject(1)), space());
     assert_eq!(active(&state), ["Specs"]);
     handle_mouse(&mut state, Some(ViewHit::SelectSubject(1)), space());
