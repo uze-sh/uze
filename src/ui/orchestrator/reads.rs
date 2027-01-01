@@ -515,6 +515,33 @@ pub(super) fn spawn_memory_proposals(home: &UzeHome, sender: mpsc::Sender<Propos
 }
 
 /// Accepts or discards a proposed machine fact, off the frame.
+/// What came of one page a surface was pressed for.
+#[derive(Debug)]
+pub(super) struct PageResolution {
+    pub(super) identity: uze_application::ExtensionIdentity,
+    pub(super) address: uze_contract::WebAddress,
+    pub(super) answer: crate::ui::worker::PageAnswer,
+}
+
+/// Opens the page `asked` names, where the operator's record still says it
+/// may.
+pub(super) fn spawn_page(home: &UzeHome, asked: PageAsked, sender: mpsc::Sender<PageResolution>) {
+    let PageAsked {
+        identity,
+        place,
+        opening,
+    } = asked;
+    let address = opening.address().clone();
+    let told = identity.clone();
+    crate::ui::worker::open_page(home, identity, place, opening, move |answer| {
+        let _ = sender.send(PageResolution {
+            identity: told,
+            address,
+            answer,
+        });
+    });
+}
+
 pub(super) fn spawn_proposal_answer(
     home: &UzeHome,
     name: String,

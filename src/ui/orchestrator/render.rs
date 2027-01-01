@@ -744,6 +744,7 @@ fn render_extension(
     let OpenExtension { view, scope, tag } = open;
     let (scope, tag) = (*scope, *tag);
     let host_keys = footer_host_keys(model);
+    let page = model.page_named_on(tag);
     let mut view_hits = Vec::new();
     metrics.surface = Some(crate::ui::graphics::in_slot(tag, || {
         crate::ui::extension_view::render(
@@ -769,6 +770,7 @@ fn render_extension(
                 scope,
                 hovered: model.hovered_hint(),
                 host: &host_keys,
+                page: page.as_ref(),
             },
             match &model.selection {
                 Some(Selection::Text(marking)) => Some(marking),

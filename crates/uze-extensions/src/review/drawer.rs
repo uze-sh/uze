@@ -91,6 +91,7 @@ pub(crate) fn item(record: &ReviewRecord) -> Option<View> {
                 spans: vec![Span::new(format!("{number} {word}"), role)],
                 truncate: false,
                 still: true,
+                link: None,
             },
         ),
     ];
@@ -153,6 +154,7 @@ pub(crate) fn drawer(record: &ReviewRecord, agent: bool, notice: Option<&Span>) 
                     ],
                     truncate: true,
                     still: false,
+                    link: None,
                 },
             )];
             let mut row = Node::new(next(), NodeKind::Stack { gap: 0 });

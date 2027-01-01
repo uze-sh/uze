@@ -261,6 +261,7 @@ fn a_tab_switches_what_is_drawn_and_a_save_in_the_working_tree_is_what_compiles_
             act: NodeAct::Tab(1),
         },
         SPACE,
+        None,
     );
     let root = board(&engine);
     assert!(

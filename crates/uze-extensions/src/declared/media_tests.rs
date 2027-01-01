@@ -129,7 +129,7 @@ fn a_click_in_a_region_runs_its_action_with_its_item() {
         unreachable!()
     };
     assert_eq!(regions.len(), 2);
-    engine.hit(VIEW, act(cells.id, NodeAct::Region(1)), SPACE);
+    engine.hit(VIEW, act(cells.id, NodeAct::Region(1)), SPACE, None);
     let pressed = engine
         .recorded()
         .last()

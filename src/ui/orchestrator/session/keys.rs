@@ -149,6 +149,9 @@ impl Attach<'_> {
         if let Some(flow) = self.resident_key(chord) {
             return flow;
         }
+        if copies_an_address(chord) && self.model.page_named().is_some() {
+            return self.act(Action::CopyAddress, viewport);
+        }
         if let Some(flow) = self.drawer_key(key, chord) {
             return flow;
         }
@@ -274,6 +277,10 @@ impl Attach<'_> {
             // swallow it.
             Action::PauseAgentWrites => {
                 self.model.toggle_agent_writes();
+                return Flow::Continue;
+            }
+            Action::CopyAddress => {
+                self.model.copy_the_page();
                 return Flow::Continue;
             }
             Action::OpenActionIndex if self.model.action_index.is_none() => {
@@ -604,6 +611,14 @@ fn is_the_pause(chord: Chord) -> bool {
     matches!(
         uze_keys::active().resolve(chord, &PAUSE_STACK),
         Resolution::Act(Action::PauseAgentWrites)
+    )
+}
+
+/// Whether `chord` copies the address of the page being named.
+fn copies_an_address(chord: Chord) -> bool {
+    matches!(
+        uze_keys::active().resolve(chord, &[Scope::Link]),
+        Resolution::Act(Action::CopyAddress)
     )
 }
 

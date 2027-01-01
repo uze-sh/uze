@@ -610,42 +610,7 @@ pub(super) fn manage_route(driven: &Driven<'_>) -> crate::ui::model::Route {
         .route
 }
 
-/// The keystroke a chord is: the inverse of `keys::chord_of`, so a test
-/// can press what the keymap says rather than a key typed by hand.
-pub(super) fn key_event(chord: uze_keys::Chord) -> crossterm::event::KeyEvent {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    use uze_keys::Key;
-    let code = match chord.key {
-        Key::Char(character) => KeyCode::Char(character),
-        Key::F(number) => KeyCode::F(number),
-        Key::Enter => KeyCode::Enter,
-        Key::Esc => KeyCode::Esc,
-        Key::Tab => KeyCode::Tab,
-        Key::Space => KeyCode::Char(' '),
-        Key::Backspace => KeyCode::Backspace,
-        Key::Delete => KeyCode::Delete,
-        Key::Insert => KeyCode::Insert,
-        Key::Up => KeyCode::Up,
-        Key::Down => KeyCode::Down,
-        Key::Left => KeyCode::Left,
-        Key::Right => KeyCode::Right,
-        Key::Home => KeyCode::Home,
-        Key::End => KeyCode::End,
-        Key::PageUp => KeyCode::PageUp,
-        Key::PageDown => KeyCode::PageDown,
-    };
-    let mut modifiers = KeyModifiers::NONE;
-    if chord.mods.ctrl {
-        modifiers |= KeyModifiers::CONTROL;
-    }
-    if chord.mods.alt {
-        modifiers |= KeyModifiers::ALT;
-    }
-    if chord.mods.shift {
-        modifiers |= KeyModifiers::SHIFT;
-    }
-    KeyEvent::new(code, modifiers)
-}
+pub(super) use crate::ui::keys::key_event;
 
 /// The sidebar drawn once, among `identities`: what it looks like, as
 /// cells and as text, and what the frame recorded while drawing it —

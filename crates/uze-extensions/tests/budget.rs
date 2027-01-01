@@ -238,3 +238,48 @@ fn a_loaded_gallery_extension_holds_under_a_mebibyte() {
         );
     }
 }
+
+/// A link is a control like a button, and judging its address never comes to
+/// more than binding it does, however many there are.
+#[test]
+fn binding_five_hundred_links_keeps_to_the_budget() {
+    let root = uze_testkit::temp::scratch("budget-links");
+    let bind = |name: &str, control: &str| {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("extension.kdl"),
+            "protocol 1\nid \"full\"\nname \"Full\"\ndescription \"Full\"\nsurface \"full\" slot=\"drawer\" view=\"full.uze\" source=\"rows\"\nsource \"rows\" { fixture \"rows.json\"; }\nwants \"open-url:gitlab.com\"\naction \"next\" label=\"Next\" on=\"full\" { refresh \"rows\"; }\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("rows.json"), "[]").unwrap();
+        std::fs::write(
+            dir.join("full.uze"),
+            format!("<view>\nList each=\".\" {{ {control}; }}\n</view>\n"),
+        )
+        .unwrap();
+        let identity = Identity {
+            marketplace: "gallery".to_owned(),
+            plugin: name.to_owned(),
+            id: "full".to_owned(),
+        };
+        let compiled = uze_core::capability::extension::compile(identity, &dir)
+            .unwrap_or_else(|diagnostics| panic!("{diagnostics:?}"));
+        let mut engine = DeclaredExtension::new(compiled, "en");
+        engine.allow_sites(engine.compiled().manifest.sites());
+        let rows = (0..500)
+            .map(|n| serde_json::json!({ "n": n, "url": format!("https://gitlab.com/a/b/{n}") }))
+            .collect();
+        engine.set_data("rows".to_owned(), Ok(serde_json::Value::Array(rows)));
+        let best = best_build(&engine, "full");
+        (best, engine.pages("full").len())
+    };
+    let (links, pages) = bind("links", r#"Text "{n}" href="{url}""#);
+    let (buttons, none) = bind("buttons", r#"Button "{n}" action="next" item="{.}""#);
+    assert_eq!((pages, none), (500, 0), "each is a link");
+    assert!(
+        links < buttons * 3 + BINDING_TARGET,
+        "{links:?} over {buttons:?}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}

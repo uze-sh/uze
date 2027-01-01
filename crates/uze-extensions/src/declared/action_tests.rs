@@ -67,7 +67,7 @@ fn press(engine: &mut DeclaredExtension, row: usize) -> Outcome {
         .filter(|node| matches!(node.kind, NodeKind::Button { .. }))
         .map(|node| node.id)
         .collect();
-    engine.hit(VIEW, act(buttons[row], NodeAct::Press), SPACE)
+    engine.hit(VIEW, act(buttons[row], NodeAct::Press), SPACE, None)
 }
 
 /// Runs what the engine asks now and hands each answer back, answering
@@ -157,10 +157,14 @@ fn a_confirmed_action_asks_with_its_arguments_attributed_and_runs_only_once_acce
     assert_eq!(asked.confirm, "Archive");
     assert!(!asked.on_confirm, "the keyboard starts on the way out");
     assert!(engine.queued.is_empty(), "nothing runs until accepted");
-    assert_eq!(engine.press(VIEW, "go"), Outcome::Stay, "nor while asking");
+    assert_eq!(
+        engine.press(VIEW, "go", None),
+        Outcome::Stay,
+        "nor while asking"
+    );
 
     assert_eq!(
-        engine.command(VIEW, Command::Close, SPACE),
+        engine.command(VIEW, Command::Close, SPACE, None),
         Outcome::Stay,
         "esc answers no, and the view stays"
     );
@@ -168,12 +172,12 @@ fn a_confirmed_action_asks_with_its_arguments_attributed_and_runs_only_once_acce
     assert!(engine.jobs().is_empty());
 
     press(&mut engine, 0);
-    engine.command(VIEW, Command::FocusNext, SPACE);
+    engine.command(VIEW, Command::FocusNext, SPACE, None);
     assert!(engine.asking(VIEW).expect("asking").on_confirm);
-    engine.command(VIEW, Command::FocusPrevious, SPACE);
+    engine.command(VIEW, Command::FocusPrevious, SPACE, None);
     assert!(!engine.asking(VIEW).expect("asking").on_confirm, "and back");
-    engine.command(VIEW, Command::FocusPrevious, SPACE);
-    let outcome = engine.command(VIEW, Command::Activate, SPACE);
+    engine.command(VIEW, Command::FocusPrevious, SPACE, None);
+    let outcome = engine.command(VIEW, Command::Activate, SPACE, None);
     assert!(matches!(&outcome, Outcome::Notice(span) if span.text == "Archive…"));
     let (asked, _) = ask_all(&mut engine, answered(Value::Null));
     assert_eq!(asked.len(), 1);
@@ -184,7 +188,7 @@ fn a_confirmed_action_asks_with_its_arguments_attributed_and_runs_only_once_acce
 
     press(&mut engine, 0);
     assert_eq!(
-        engine.hit(VIEW, ViewHit::Answer(false), SPACE),
+        engine.hit(VIEW, ViewHit::Answer(false), SPACE, None),
         Outcome::Stay
     );
     assert!(engine.jobs().is_empty(), "a click on cancel runs nothing");
@@ -196,7 +200,7 @@ fn a_confirmed_action_pressed_in_a_section_asks_in_its_view() {
     go.confirm = Some("Again?".to_owned());
     let mut engine = board(vec![go]);
     engine.close(VIEW);
-    let outcome = engine.act_on(SECTION, "go", Value::Null);
+    let outcome = engine.act_on(SECTION, "go", Value::Null, None);
     assert_eq!(outcome, Outcome::Show(VIEW.to_owned()));
     assert_eq!(
         engine.asking(VIEW).expect("asked in the view").title,
@@ -291,7 +295,7 @@ fn a_short_copy_is_copied_and_a_long_one_asks_first() {
     assert_eq!(asked.title, "Copy 2 lines?");
     assert_eq!(asked.body, "one\ntwo");
     assert_eq!(
-        engine.hit(VIEW, ViewHit::Answer(true), SPACE),
+        engine.hit(VIEW, ViewHit::Answer(true), SPACE, None),
         Outcome::Copy("one\ntwo".to_owned())
     );
 
@@ -353,9 +357,9 @@ fn a_key_runs_the_action_on_the_selected_row() {
     );
     engine.open(VIEW, &checkout("/work/a"));
     let list = first(&tree(&engine), |kind| matches!(kind, NodeKind::List { .. }));
-    engine.hit(VIEW, act(list.id, NodeAct::Row(1)), SPACE);
+    engine.hit(VIEW, act(list.id, NodeAct::Row(1)), SPACE, None);
     assert_eq!(
-        engine.press(VIEW, "go"),
+        engine.press(VIEW, "go", None),
         Outcome::Copy("billing".to_owned())
     );
 }
@@ -384,7 +388,7 @@ fn a_click_on_a_row_of_a_list_with_an_action_runs_it_on_that_row() {
     engine.open(VIEW, &checkout("/work/a"));
     let list = first(&tree(&engine), |kind| matches!(kind, NodeKind::List { .. }));
     assert_eq!(
-        engine.hit(VIEW, act(list.id, NodeAct::Row(1)), SPACE),
+        engine.hit(VIEW, act(list.id, NodeAct::Row(1)), SPACE, None),
         Outcome::Copy("billing".to_owned())
     );
 }
@@ -426,7 +430,7 @@ fn a_key_on_no_row_runs_nothing_that_reads_the_row() {
         Does::OpenPath("{item.path}".to_owned()),
     ] {
         let mut engine = list_without_a_selection(vec![action("go", does.clone())]);
-        assert_eq!(engine.press(VIEW, "go"), select_first, "{does:?}");
+        assert_eq!(engine.press(VIEW, "go", None), select_first, "{does:?}");
     }
 
     let mut archive = action(
@@ -438,7 +442,7 @@ fn a_key_on_no_row_runs_nothing_that_reads_the_row() {
     );
     archive.confirm = Some("Archive {item.name}?".to_owned());
     let mut engine = list_without_a_selection(vec![archive]);
-    assert_eq!(engine.press(VIEW, "go"), select_first);
+    assert_eq!(engine.press(VIEW, "go", None), select_first);
     assert!(engine.asking(VIEW).is_none(), "nothing is asked");
     let (asked, _) = ask_all(&mut engine, answered(json!({ "rows": [] })));
     assert!(
@@ -456,7 +460,7 @@ fn a_key_on_no_row_runs_nothing_that_reads_the_row() {
         },
     )]);
     assert!(
-        matches!(engine.press(VIEW, "go"), Outcome::Notice(_)),
+        matches!(engine.press(VIEW, "go", None), Outcome::Notice(_)),
         "a script that names no row runs on none"
     );
 }
@@ -468,7 +472,7 @@ fn a_copy_of_nothing_never_reaches_the_clipboard() {
         Does::Clipboard("{ui.missing}".to_owned()),
     )]);
     assert_eq!(
-        engine.press(VIEW, "go"),
+        engine.press(VIEW, "go", None),
         Outcome::Failed {
             title: "Go did not run".to_owned(),
             detail: "there is nothing to copy".to_owned(),
@@ -505,7 +509,7 @@ fn a_sources_input_resolves_its_references_and_a_change_asks_again() {
     );
 
     let tabs = first(&tree(&engine), |kind| matches!(kind, NodeKind::Tabs { .. }));
-    engine.hit(VIEW, act(tabs.id, NodeAct::Tab(1)), SPACE);
+    engine.hit(VIEW, act(tabs.id, NodeAct::Tab(1)), SPACE, None);
     let (asked, _) = ask_all(&mut engine, answered(json!({})));
     assert_eq!(asked.len(), 1, "a new input is a new question");
     assert_eq!(asked[0].input["tab"], "done");
@@ -538,15 +542,15 @@ fn an_action_on_rows_answered_for_the_previous_checkout_is_refused() {
     let list = first(&section.tree.expect("a tree"), |kind| {
         matches!(kind, NodeKind::List { .. })
     });
-    engine.hit(SECTION, act(list.id, NodeAct::Row(0)), SPACE);
+    engine.hit(SECTION, act(list.id, NodeAct::Row(0)), SPACE, None);
     assert_eq!(
-        engine.press(SECTION, "go"),
+        engine.press(SECTION, "go", None),
         Outcome::Copy("auth".to_owned())
     );
 
     engine.focus(Some(&checkout("/work/b")));
     assert_eq!(
-        engine.press(SECTION, "go"),
+        engine.press(SECTION, "go", None),
         Outcome::Failed {
             title: "Go did not run".to_owned(),
             detail: "the rows are still the previous checkout's".to_owned(),
@@ -559,7 +563,7 @@ fn an_action_on_rows_answered_for_the_previous_checkout_is_refused() {
     );
     engine.section(SECTION, false);
     assert_eq!(
-        engine.press(SECTION, "go"),
+        engine.press(SECTION, "go", None),
         Outcome::Copy("billing".to_owned())
     );
 }
@@ -614,7 +618,7 @@ fn a_section_action_that_asks_first_asks_in_the_first_view() {
     go.on = SECTION.to_owned();
     go.confirm = Some("Again?".to_owned());
     let mut engine = board(vec![go]);
-    let outcome = engine.act_on(SECTION, "go", Value::Null);
+    let outcome = engine.act_on(SECTION, "go", Value::Null, None);
     assert_eq!(outcome, Outcome::Show(VIEW.to_owned()));
     assert_eq!(
         engine.asking(VIEW).expect("asked in the view").title,

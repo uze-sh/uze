@@ -72,13 +72,6 @@ thread_local! {
 /// Notes the glyphs `areas` hold as those of a link to `address`.
 /// `known_by` is what the link is known by from one frame to the next beside
 /// its address: two links to one address are two.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "a view's painter calls it once a link is a control of the view"
-    )
-)]
 pub(crate) fn stamp(
     buffer: &mut Buffer,
     areas: &[Rect],

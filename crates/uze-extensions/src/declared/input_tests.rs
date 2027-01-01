@@ -118,7 +118,7 @@ fn is_form(kind: &NodeKind) -> bool {
 
 fn type_text(engine: &mut DeclaredExtension, text: &str) {
     for character in text.chars() {
-        engine.command(VIEW, Command::Type(character), SPACE);
+        engine.command(VIEW, Command::Type(character), SPACE, None);
     }
 }
 
@@ -153,7 +153,12 @@ fn a_select_starts_on_its_first_choice_and_steps_by_click_or_key() {
     assert!(!texts(&tree(&engine)).contains(&"oldest first".to_owned()));
 
     // A click on `›` steps on, and focuses it.
-    engine.hit(VIEW, act(select.id, NodeAct::Step { forward: true }), SPACE);
+    engine.hit(
+        VIEW,
+        act(select.id, NodeAct::Step { forward: true }),
+        SPACE,
+        None,
+    );
     assert_eq!(engine.ui(VIEW).unwrap()["sort"], "old");
     assert!(texts(&tree(&engine)).contains(&"oldest first".to_owned()));
     assert!(matches!(
@@ -166,13 +171,14 @@ fn a_select_starts_on_its_first_choice_and_steps_by_click_or_key() {
     ));
 
     // Enter on it steps on as the click does, around to the first.
-    engine.command(VIEW, Command::Activate, SPACE);
+    engine.command(VIEW, Command::Activate, SPACE, None);
     assert_eq!(engine.ui(VIEW).unwrap()["sort"], "new");
     // `‹` steps back, around to the last.
     engine.hit(
         VIEW,
         act(select.id, NodeAct::Step { forward: false }),
         SPACE,
+        None,
     );
     assert_eq!(engine.ui(VIEW).unwrap()["sort"], "old");
 }
@@ -183,7 +189,7 @@ fn a_select_starts_on_its_first_choice_and_steps_by_click_or_key() {
 fn a_select_option_is_chosen_outright() {
     let mut engine = inputs(Vec::new());
     let select = node_of(&engine, is_select, 0);
-    engine.hit(VIEW, act(select.id, NodeAct::Choose(1)), SPACE);
+    engine.hit(VIEW, act(select.id, NodeAct::Choose(1)), SPACE, None);
     assert_eq!(engine.ui(VIEW).unwrap()["sort"], "old");
     assert!(matches!(
         node_of(&engine, is_select, 0).kind,
@@ -193,7 +199,7 @@ fn a_select_option_is_chosen_outright() {
             ..
         }
     ));
-    engine.hit(VIEW, act(select.id, NodeAct::Choose(9)), SPACE);
+    engine.hit(VIEW, act(select.id, NodeAct::Choose(9)), SPACE, None);
     assert_eq!(engine.ui(VIEW).unwrap()["sort"], "old");
 }
 
@@ -224,7 +230,7 @@ fn walked(engine: &mut DeclaredExtension, commands: &[Command]) -> Vec<String> {
     commands
         .iter()
         .map(|command| {
-            engine.command(VIEW, *command, SPACE);
+            engine.command(VIEW, *command, SPACE, None);
             focused(engine).unwrap_or_default()
         })
         .collect()
@@ -309,7 +315,7 @@ fn enter_on_a_focused_toggle_or_button_does_what_a_click_on_it_does() {
     let mut engine = controls(false);
     walked(&mut engine, &[Command::FocusNext, Command::Activate]);
     assert_eq!(engine.ui(VIEW).unwrap()["regions"], "true");
-    engine.command(VIEW, Command::Activate, SPACE);
+    engine.command(VIEW, Command::Activate, SPACE, None);
     assert_eq!(engine.ui(VIEW).unwrap()["regions"], "false");
 
     // The buttons of a list's rows are one each, though the view writes
@@ -323,7 +329,7 @@ fn enter_on_a_focused_toggle_or_button_does_what_a_click_on_it_does() {
             "deploy billing"
         ]
     );
-    engine.command(VIEW, Command::Activate, SPACE);
+    engine.command(VIEW, Command::Activate, SPACE, None);
     assert_eq!(pressed(&engine), [("deploy".into(), json!("billing"))]);
 }
 
@@ -338,7 +344,7 @@ fn focus_starts_at_the_row_chosen_last() {
         walked(&mut engine, &[Command::FocusNext]),
         ["logs of billing"]
     );
-    engine.command(VIEW, Command::SelectNext, SPACE);
+    engine.command(VIEW, Command::SelectNext, SPACE, None);
     assert_eq!(focused(&engine), None, "a row takes the keys back");
     assert_eq!(
         walked(&mut engine, &[Command::FocusPrevious]),
@@ -365,14 +371,14 @@ fn tab_moves_focus_only_where_there_are_no_tabs() {
 fn a_click_focuses_a_toggle_and_never_a_button() {
     let mut engine = controls(false);
     let toggle = node_of(&engine, |kind| matches!(kind, NodeKind::Toggle { .. }), 0);
-    engine.hit(VIEW, act(toggle.id, NodeAct::Toggle), SPACE);
+    engine.hit(VIEW, act(toggle.id, NodeAct::Toggle), SPACE, None);
     assert_eq!(focused(&engine).as_deref(), Some("regions"));
 
     let mut engine = controls(false);
     let button = node_of(&engine, |kind| matches!(kind, NodeKind::Button { .. }), 1);
-    engine.hit(VIEW, act(button.id, NodeAct::Press), SPACE);
+    engine.hit(VIEW, act(button.id, NodeAct::Press), SPACE, None);
     assert_eq!(focused(&engine), None);
-    engine.command(VIEW, Command::Activate, SPACE);
+    engine.command(VIEW, Command::Activate, SPACE, None);
     assert_eq!(pressed(&engine).len(), 1, "the click alone");
 }
 
@@ -386,7 +392,7 @@ fn nothing_in_a_section_takes_focus() {
         first(&root, |kind| matches!(kind, NodeKind::Toggle { .. }))
     };
     let id = toggle(&engine).id;
-    engine.hit(SECTION, act(id, NodeAct::Toggle), SPACE);
+    engine.hit(SECTION, act(id, NodeAct::Toggle), SPACE, None);
     assert!(matches!(
         toggle(&engine).kind,
         NodeKind::Toggle {
@@ -411,7 +417,7 @@ fn the_footer_names_the_keys_of_the_controls_while_they_answer() {
     walked(&mut engine, &[Command::FocusPrevious]);
     assert_eq!(footer(&engine), over, "something to press");
     let field = node_of(&engine, is_field, 0);
-    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE, None);
     assert_eq!(footer(&engine), over[..1], "the arrows are the field's");
 
     let plain = only(vec![n(NodeName::Text).arg("no control").item()]);
@@ -423,7 +429,7 @@ fn a_field_takes_text_while_typed_into_and_filters_its_list() {
     let mut engine = inputs(Vec::new());
     assert!(!engine.typing(VIEW));
     let field = node_of(&engine, is_field, 0);
-    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE, None);
     assert!(engine.typing(VIEW), "a press on a field types into it");
 
     type_text(&mut engine, "BIL");
@@ -441,22 +447,28 @@ fn a_field_takes_text_while_typed_into_and_filters_its_list() {
     assert!(shown.contains(&"billing".to_owned()), "{shown:?}");
     assert!(!shown.contains(&"auth".to_owned()), "{shown:?}");
 
-    engine.command(VIEW, Command::EraseBack, SPACE);
-    engine.command(VIEW, Command::EraseBack, SPACE);
-    engine.command(VIEW, Command::EraseBack, SPACE);
+    engine.command(VIEW, Command::EraseBack, SPACE, None);
+    engine.command(VIEW, Command::EraseBack, SPACE, None);
+    engine.command(VIEW, Command::EraseBack, SPACE, None);
     assert!(texts(&tree(&engine)).contains(&"auth".to_owned()));
 
     // Esc stops typing and leaves the view open; the next Esc closes it.
-    assert_eq!(engine.command(VIEW, Command::Close, SPACE), Outcome::Stay);
+    assert_eq!(
+        engine.command(VIEW, Command::Close, SPACE, None),
+        Outcome::Stay
+    );
     assert!(!engine.typing(VIEW));
-    assert_eq!(engine.command(VIEW, Command::Close, SPACE), Outcome::Close);
+    assert_eq!(
+        engine.command(VIEW, Command::Close, SPACE, None),
+        Outcome::Close
+    );
 }
 
 #[test]
 fn what_is_typed_is_one_line_bounded_and_without_control_characters() {
     let mut engine = inputs(Vec::new());
     let field = node_of(&engine, is_field, 0);
-    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE, None);
     for (pasted, held) in [
         ("au\u{1b}[31mth\nsecond line", "auth"),
         ("\rsecond", "auth"),
@@ -477,13 +489,18 @@ fn what_is_typed_is_one_line_bounded_and_without_control_characters() {
 fn a_press_elsewhere_ends_the_typing() {
     let mut engine = inputs(Vec::new());
     let field = node_of(&engine, is_field, 0);
-    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE, None);
     let select = node_of(&engine, is_select, 0);
-    engine.hit(VIEW, act(select.id, NodeAct::Step { forward: true }), SPACE);
+    engine.hit(
+        VIEW,
+        act(select.id, NodeAct::Step { forward: true }),
+        SPACE,
+        None,
+    );
     assert!(!engine.typing(VIEW));
 
     let field = node_of(&engine, is_field, 0);
-    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE, None);
     assert!(engine.typing(VIEW));
     engine.missed(VIEW, SPACE);
     assert!(!engine.typing(VIEW), "a press on nothing ends it too");
@@ -493,11 +510,11 @@ fn a_press_elsewhere_ends_the_typing() {
 fn a_form_sends_the_fields_its_action_reads_cleaned() {
     let mut engine = inputs(vec![script("comment", &["form.*", "ui.sort"])]);
     let comment = node_of(&engine, is_field, 1);
-    engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE);
+    engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE, None);
     tree(&engine);
     type_text(&mut engine, "looks good");
     // Enter in a form's field sends the form.
-    let sent = engine.command(VIEW, Command::Newline, SPACE);
+    let sent = engine.command(VIEW, Command::Newline, SPACE, None);
     assert!(matches!(sent, Outcome::Notice(_)), "{sent:?}");
     assert!(!engine.typing(VIEW));
     let (asked, _) = run_jobs(&mut engine, answered(Value::Null));
@@ -520,11 +537,11 @@ fn a_form_is_no_control_for_its_actions_key() {
     let mut engine = inputs(vec![script("comment", &["form.*"])]);
     engine.compiled.manifest.surfaces[0].slot = uze_contract::Slot::Drawer;
     assert!(!engine.answers(VIEW, "comment"));
-    engine.press(VIEW, "comment");
+    engine.press(VIEW, "comment", None);
     assert!(run_jobs(&mut engine, answered(Value::Null)).0.is_empty());
 
     let form = node_of(&engine, is_form, 0);
-    engine.hit(VIEW, act(form.id, NodeAct::Press), SPACE);
+    engine.hit(VIEW, act(form.id, NodeAct::Press), SPACE, None);
     let (asked, _) = run_jobs(&mut engine, answered(Value::Null));
     assert_eq!(asked[0].input["form"]["tone"], "kind");
 }
@@ -533,7 +550,7 @@ fn a_form_is_no_control_for_its_actions_key() {
 fn a_form_sends_only_what_its_action_names() {
     let mut engine = inputs(vec![script("comment", &["form.tone"])]);
     let form = node_of(&engine, is_form, 0);
-    engine.hit(VIEW, act(form.id, NodeAct::Press), SPACE);
+    engine.hit(VIEW, act(form.id, NodeAct::Press), SPACE, None);
     let (asked, _) = run_jobs(&mut engine, answered(Value::Null));
     assert_eq!(
         asked[0].input,
@@ -543,7 +560,7 @@ fn a_form_sends_only_what_its_action_names() {
     // An action that reads none of the form is not run, and says why.
     let mut engine = inputs(vec![script("comment", &[])]);
     let form = node_of(&engine, is_form, 0);
-    let said = engine.hit(VIEW, act(form.id, NodeAct::Press), SPACE);
+    let said = engine.hit(VIEW, act(form.id, NodeAct::Press), SPACE, None);
     assert!(
         matches!(&said, Outcome::Notice(span) if span.text.contains("reads none of the form")),
         "{said:?}"
@@ -584,7 +601,7 @@ fn two_step(prompt: &str) -> DeclaredExtension {
 fn a_two_step_action_fills_its_prompt_from_the_answer_on_the_gesture() {
     let mut engine = two_step("Review {answer.file}");
     assert!(engine.unattended.is_empty());
-    let ran = engine.press(VIEW, "review");
+    let ran = engine.press(VIEW, "review", None);
     assert!(matches!(ran, Outcome::Notice(_)), "{ran:?}");
     let answer = answered(json!({ "file": "src/auth.rs\u{1b}[2J" }));
     let (asked, outcomes) = run_jobs(&mut engine, answer);
@@ -611,7 +628,7 @@ fn a_two_step_action_fills_its_prompt_from_the_answer_on_the_gesture() {
 #[test]
 fn an_answer_that_leaves_the_prompt_empty_sends_nothing() {
     let mut engine = two_step("{answer.file}");
-    engine.press(VIEW, "review");
+    engine.press(VIEW, "review", None);
     let (_, outcomes) = run_jobs(&mut engine, answered(json!({})));
     assert!(
         matches!(&outcomes[0], Outcome::Failed { detail, .. } if detail.contains("nothing to say")),
@@ -622,7 +639,7 @@ fn an_answer_that_leaves_the_prompt_empty_sends_nothing() {
 #[test]
 fn a_failed_first_step_sends_no_prompt() {
     let mut engine = two_step("Review {answer.file}");
-    engine.press(VIEW, "review");
+    engine.press(VIEW, "review", None);
     let failed = Answer::Failed {
         reason: "exit 1".into(),
         trace: Vec::new(),
@@ -656,6 +673,7 @@ fn a_select_stepped_back_from_its_first_choice_lands_on_its_last() {
         VIEW,
         act(select.id, NodeAct::Step { forward: false }),
         SPACE,
+        None,
     );
     assert_eq!(engine.ui(VIEW).unwrap()["size"], "l");
 }
@@ -665,14 +683,14 @@ fn tab_while_typing_types_into_the_next_field_and_back() {
     let field = |id: &str| n(NodeName::Field).arg(id).literal("id", json!(id)).item();
     let mut engine = only(vec![field("first"), field("second")]);
     let first = node_of(&engine, is_field, 0);
-    engine.hit(VIEW, act(first.id, NodeAct::Edit), SPACE);
-    engine.command(VIEW, Command::FocusNext, SPACE);
+    engine.hit(VIEW, act(first.id, NodeAct::Edit), SPACE, None);
+    engine.command(VIEW, Command::FocusNext, SPACE, None);
     assert!(engine.typing(VIEW), "still typing");
     type_text(&mut engine, "x");
     assert_eq!(engine.ui(VIEW).unwrap().get("first"), None);
     assert_eq!(engine.ui(VIEW).unwrap()["second"], "x");
 
-    engine.command(VIEW, Command::FocusPrevious, SPACE);
+    engine.command(VIEW, Command::FocusPrevious, SPACE, None);
     assert!(engine.typing(VIEW), "and back, still typing");
     type_text(&mut engine, "y");
     assert_eq!(engine.ui(VIEW).unwrap()["first"], "y");
@@ -687,7 +705,7 @@ fn enter_on_a_focused_form_sends_it() {
         node_of(&engine, is_form, 0).kind,
         NodeKind::Form { focused: true, .. }
     ));
-    let sent = engine.command(VIEW, Command::Activate, SPACE);
+    let sent = engine.command(VIEW, Command::Activate, SPACE, None);
     assert!(matches!(sent, Outcome::Notice(_)), "{sent:?}");
 }
 
@@ -724,24 +742,24 @@ fn enter_acts_on_the_row_chosen_after_an_input_was_focused() {
             .map(|recorded| recorded.item["name"].clone())
             .collect()
     };
-    engine.command(VIEW, Command::FocusNext, SPACE);
-    engine.command(VIEW, Command::SelectNext, SPACE);
+    engine.command(VIEW, Command::FocusNext, SPACE, None);
+    engine.command(VIEW, Command::SelectNext, SPACE, None);
     assert!(matches!(
         node_of(&engine, is_field, 0).kind,
         NodeKind::Field { focused: false, .. }
     ));
-    engine.command(VIEW, Command::SelectNext, SPACE);
-    engine.command(VIEW, Command::Activate, SPACE);
+    engine.command(VIEW, Command::SelectNext, SPACE, None);
+    engine.command(VIEW, Command::Activate, SPACE, None);
     assert_eq!(opened(&engine), [json!("billing")]);
     assert!(
         !engine.typing(VIEW),
         "the filter was not taken to type into"
     );
 
-    engine.command(VIEW, Command::FocusNext, SPACE);
+    engine.command(VIEW, Command::FocusNext, SPACE, None);
     let list = node_of(&engine, |kind| matches!(kind, NodeKind::List { .. }), 0);
-    engine.hit(VIEW, act(list.id, NodeAct::Row(0)), SPACE);
-    engine.command(VIEW, Command::Activate, SPACE);
+    engine.hit(VIEW, act(list.id, NodeAct::Row(0)), SPACE, None);
+    engine.command(VIEW, Command::Activate, SPACE, None);
     assert_eq!(
         opened(&engine),
         [json!("billing"), json!("auth"), json!("auth")],
@@ -749,8 +767,8 @@ fn enter_acts_on_the_row_chosen_after_an_input_was_focused() {
     );
 
     // Focused again, the field is what Enter acts on.
-    engine.command(VIEW, Command::FocusNext, SPACE);
-    engine.command(VIEW, Command::Activate, SPACE);
+    engine.command(VIEW, Command::FocusNext, SPACE, None);
+    engine.command(VIEW, Command::Activate, SPACE, None);
     assert!(engine.typing(VIEW));
     assert_eq!(opened(&engine).len(), 3);
 }
@@ -767,15 +785,15 @@ fn the_tab_keys_move_the_headers_tabs_first() {
     for region in [Region::HeaderTitle, Region::HeaderTrailing] {
         let mut engine = headed(vec![(region, in_header())], body());
         engine.set_data(super::tests::SOURCE, Ok(json!({})));
-        engine.command(VIEW, Command::NextView, SPACE);
+        engine.command(VIEW, Command::NextView, SPACE, None);
         assert_eq!(chosen(&engine, "head").as_deref(), Some("b"));
         assert_eq!(chosen(&engine, "body"), None);
-        engine.command(VIEW, Command::PreviousView, SPACE);
+        engine.command(VIEW, Command::PreviousView, SPACE, None);
         assert_eq!(chosen(&engine, "head").as_deref(), Some("a"));
     }
     let mut engine = headed(Vec::new(), body());
     engine.set_data(super::tests::SOURCE, Ok(json!({})));
-    engine.command(VIEW, Command::NextView, SPACE);
+    engine.command(VIEW, Command::NextView, SPACE, None);
     assert_eq!(chosen(&engine, "body").as_deref(), Some("b"));
 }
 
@@ -786,9 +804,9 @@ fn enter_that_sends_a_form_from_its_field_leaves_focus_on_the_form() {
     let mut engine = inputs(vec![script("comment", &["form.*"])]);
     tree(&engine);
     let comment = node_of(&engine, is_field, 1);
-    engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE);
+    engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE, None);
     tree(&engine);
-    engine.command(VIEW, Command::Newline, SPACE);
+    engine.command(VIEW, Command::Newline, SPACE, None);
     assert_eq!(focused(&engine).as_deref(), Some("comment"));
     assert!(!engine.typing(VIEW));
 }
@@ -831,7 +849,7 @@ fn focus_stops_only_where_the_last_frame_drew_a_target() {
     };
     frame(&engine, no_deploys);
     let walk = |engine: &mut DeclaredExtension| {
-        engine.command(VIEW, Command::FocusNext, SPACE);
+        engine.command(VIEW, Command::FocusNext, SPACE, None);
         let root = frame(engine, no_deploys);
         nodes(&root).into_iter().find_map(|node| match &node.kind {
             NodeKind::Button { label, focused, .. } | NodeKind::Toggle { label, focused, .. } => {
@@ -847,11 +865,11 @@ fn focus_stops_only_where_the_last_frame_drew_a_target() {
     );
 
     frame(&engine, roomy);
-    engine.command(VIEW, Command::FocusNext, SPACE);
-    engine.command(VIEW, Command::FocusNext, SPACE);
+    engine.command(VIEW, Command::FocusNext, SPACE, None);
+    engine.command(VIEW, Command::FocusNext, SPACE, None);
     frame(&engine, roomy);
     frame(&engine, no_deploys);
-    engine.command(VIEW, Command::Activate, SPACE);
+    engine.command(VIEW, Command::Activate, SPACE, None);
     assert!(
         pressed(&engine).is_empty(),
         "it lost its room, and the keys"
@@ -864,14 +882,14 @@ fn enter_waits_for_the_frame_that_shows_what_it_presses() {
     let mut engine = controls(false);
     tree(&engine);
     for _ in 0..2 {
-        engine.command(VIEW, Command::FocusNext, SPACE);
+        engine.command(VIEW, Command::FocusNext, SPACE, None);
     }
     assert!(engine.keys_moved(VIEW));
-    engine.command(VIEW, Command::Activate, SPACE);
+    engine.command(VIEW, Command::Activate, SPACE, None);
     assert!(pressed(&engine).is_empty());
     tree(&engine);
     assert!(!engine.keys_moved(VIEW));
-    engine.command(VIEW, Command::Activate, SPACE);
+    engine.command(VIEW, Command::Activate, SPACE, None);
     assert_eq!(pressed(&engine), [("logs".into(), json!("auth"))]);
 }
 
@@ -888,7 +906,7 @@ fn a_rows_control_is_known_by_what_its_row_holds() {
         walked(&mut engine, &[Command::FocusNext; 4]);
         engine.set_data(super::tests::SOURCE, rows(after));
         tree(&engine);
-        engine.command(VIEW, Command::Activate, SPACE);
+        engine.command(VIEW, Command::Activate, SPACE, None);
         pressed(&engine)
             .first()
             .map(|(_, name)| name.as_str().unwrap().to_owned())
@@ -950,7 +968,7 @@ fn a_composed_button_is_known_by_what_it_runs_and_hands_over() {
         assert!(focused(&engine).is_some());
         engine.set_data(super::tests::SOURCE, shown(after));
         assert_eq!(focused(&engine), None, "another stands where it was");
-        engine.command(VIEW, Command::Activate, SPACE);
+        engine.command(VIEW, Command::Activate, SPACE, None);
         assert!(engine.recorded().is_empty());
     }
 }
@@ -962,7 +980,7 @@ fn a_surface_opened_again_has_nothing_focused_nor_typed_into() {
     let mut engine = inputs(Vec::new());
     tree(&engine);
     let field = node_of(&engine, is_field, 0);
-    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE, None);
     assert!(engine.typing(VIEW));
     let checkout = checkout("/work/a");
     engine.open(VIEW, &checkout);
@@ -995,7 +1013,7 @@ fn typed_across(about: Option<&str>, before: &Value, after: &Value) -> (bool, St
     let mut engine = fields_in_rows(about);
     engine.set_data(super::tests::SOURCE, rows(before));
     let field = node_of(&engine, is_field, 0);
-    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE, None);
     type_text(&mut engine, "a");
     engine.set_data(super::tests::SOURCE, rows(after));
     type_text(&mut engine, "b");
@@ -1081,7 +1099,7 @@ fn a_forms_button_and_its_field_part_with_it_together() {
         let mut engine = fields_in_rows(Some("{about}"));
         engine.set_data(super::tests::SOURCE, shown("a", "one"));
         let field = node_of(&engine, is_field, 0);
-        engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+        engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE, None);
         engine.set_data(super::tests::SOURCE, shown(name, about));
         assert_eq!(engine.typing(VIEW), same, "{name}, {about}");
     }
@@ -1117,7 +1135,7 @@ fn a_form_that_sends_to_another_action_ends_the_typing_in_it() {
     };
     engine.set_data(super::tests::SOURCE, shown("say", "one"));
     let field = node_of(&engine, is_field, 0);
-    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE, None);
     engine.set_data(super::tests::SOURCE, shown("say", "two"));
     assert!(engine.typing(VIEW), "the same form");
     engine.set_data(super::tests::SOURCE, under_a_row(shown("say", "two")));
@@ -1150,7 +1168,7 @@ fn a_press_on_a_field_asks_for_it_in_sight() {
     let comment = node_of(&engine, is_field, 1);
     frame(&engine, |_| Some(true));
     assert!(!brings(&engine));
-    engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE);
+    engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE, None);
     assert!(brings(&engine));
 }
 
@@ -1161,21 +1179,21 @@ fn enter_in_a_field_sends_no_form_the_frame_did_not_show() {
     let typing = || {
         let mut engine = inputs(vec![script("comment", &["form.*"])]);
         let comment = node_of(&engine, is_field, 1);
-        engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE);
+        engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE, None);
         engine
     };
     let asked = |engine: &mut DeclaredExtension| run_jobs(engine, answered(Value::Null)).0.len();
     let but_the_form = |node: &view::Node| Some(!is_form(&node.kind));
     let mut engine = typing();
     frame(&engine, but_the_form);
-    engine.command(VIEW, Command::Newline, SPACE);
+    engine.command(VIEW, Command::Newline, SPACE, None);
     assert_eq!(asked(&mut engine), 0, "only brought into sight");
     assert_eq!(focused(&engine).as_deref(), Some("comment"));
-    engine.command(VIEW, Command::Activate, SPACE);
+    engine.command(VIEW, Command::Activate, SPACE, None);
     assert_eq!(asked(&mut engine), 1, "once it is seen");
 
     let mut engine = typing();
-    engine.command(VIEW, Command::Newline, SPACE);
+    engine.command(VIEW, Command::Newline, SPACE, None);
     assert_eq!(asked(&mut engine), 0, "no frame showed the typing");
     assert!(engine.typing(VIEW));
 
@@ -1186,13 +1204,13 @@ fn enter_in_a_field_sends_no_form_the_frame_did_not_show() {
         ..Default::default()
     };
     engine.measured(VIEW, hidden);
-    engine.command(VIEW, Command::Newline, SPACE);
+    engine.command(VIEW, Command::Newline, SPACE, None);
     assert_eq!(asked(&mut engine), 0, "its text is out of sight");
     assert!(brings(&engine) && engine.typing(VIEW));
 
     let mut engine = typing();
     frame(&engine, |node| (!is_form(&node.kind)).then_some(true));
-    engine.command(VIEW, Command::Newline, SPACE);
+    engine.command(VIEW, Command::Newline, SPACE, None);
     assert_eq!(asked(&mut engine), 0, "no room for its button");
 }
 
@@ -1223,10 +1241,10 @@ fn any_other_key_ends_the_wait_for_an_enter_meant_for_what_went() {
         if other.is_some() {
             Extension::another_key(&mut engine, VIEW);
         }
-        engine.command(VIEW, Command::Activate, SPACE);
+        engine.command(VIEW, Command::Activate, SPACE, None);
         assert_eq!(pressed(&engine).len(), usize::from(other.is_some()));
         if other.is_none() {
-            engine.command(VIEW, Command::Activate, SPACE);
+            engine.command(VIEW, Command::Activate, SPACE, None);
             assert_eq!(pressed(&engine).len(), 1, "one Enter, no more");
         }
     }

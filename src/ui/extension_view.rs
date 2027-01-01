@@ -37,6 +37,7 @@ mod geometry;
 mod header;
 mod lines;
 mod navigator;
+pub(crate) mod page;
 mod picture;
 mod prose;
 mod section;
@@ -152,6 +153,9 @@ pub(crate) struct FooterKeys<'a> {
     /// name, after them: a declared view's own actions and its inspector,
     /// which no engine draws.
     pub(crate) host: &'a [uze_keys::Action],
+    /// The page what is pointed at or focused here opens, said at the
+    /// footer's far end while nothing else is.
+    pub(crate) page: Option<&'a uze_contract::WebAddress>,
 }
 
 /// Where the host holds the navigator this frame: the width it was
@@ -710,6 +714,7 @@ fn render_board(
     // along, so while there is one it has the caption's place.
     let trailing = match (&view.notice, &view.content) {
         (Some(notice), _) => Some(styled(notice)),
+        _ if keys.page.is_some() => None,
         (None, Content::Lines { heading, .. }) if !heading.is_empty() => Some(TextSpan::styled(
             heading.clone(),
             theme::fg(Token::TextMuted),

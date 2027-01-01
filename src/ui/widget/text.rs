@@ -141,6 +141,19 @@ pub(crate) fn elide_head(text: &str, width: usize) -> String {
     kept
 }
 
+/// `text` cut to `width` columns in the middle, keeping as much of its end
+/// as of its start.
+pub(crate) fn elide_middle(text: &str, width: usize) -> String {
+    if columns(text) <= width {
+        return text.to_owned();
+    }
+    let room = width.saturating_sub(theme::width(Symbol::Ellipsis) as usize);
+    let end = tail_within(text, room / 2);
+    let mut start = elide(text, width - columns(end));
+    start.push_str(end);
+    start
+}
+
 /// A file name cut to `width` columns in the middle, keeping its
 /// extension: `a_very_long_na….rs` still says what kind of file it is,
 /// which a cut at the end throws away first.

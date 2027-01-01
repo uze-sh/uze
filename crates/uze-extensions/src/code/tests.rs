@@ -3104,10 +3104,10 @@ mod hosted {
         view.load_selection(None);
         settle_hosted(&mut extension, &machine);
         assert!(!extension.typing(SURFACE));
-        extension.command(SURFACE, Command::Edit, space());
+        extension.command(SURFACE, Command::Edit, space(), None);
         assert!(extension.typing(SURFACE), "a letter is text now");
         extension.paste(SURFACE, "two ", space());
-        extension.command(SURFACE, Command::Type('!'), space());
+        extension.command(SURFACE, Command::Type('!'), space(), None);
         assert_eq!(extension.text(SURFACE, 0..1), ["two !one"]);
     }
 
@@ -3142,14 +3142,14 @@ mod hosted {
         assert_eq!(section.rows.len(), 2, "the first commit and this one");
         assert!(extension.jobs().is_empty(), "fresh, not read again");
         let Outcome::OpenCommit { project, hash } =
-            extension.hit(TIMELINE, ViewHit::SelectItem(0), space())
+            extension.hit(TIMELINE, ViewHit::SelectItem(0), space(), None)
         else {
             panic!("a commit asks for its account");
         };
         assert_eq!(project, root);
         assert!(!hash.is_empty());
         assert_eq!(
-            extension.hit(TIMELINE, ViewHit::SelectItem(5), space()),
+            extension.hit(TIMELINE, ViewHit::SelectItem(5), space(), None),
             Outcome::Stay,
             "a row past the history is nothing"
         );
@@ -3309,7 +3309,7 @@ mod hosted {
         let machine = FakeMachine::default().with_file("/w/a.txt", "a\n");
         let mut extension = opened(FILES, "/w");
         settle_hosted(&mut extension, &machine);
-        extension.command(SURFACE, Command::OpenMenu, space());
+        extension.command(SURFACE, Command::OpenMenu, space(), None);
         assert!(extension.hover(SURFACE, Some(ViewHit::MenuEntry(1))));
         assert!(!extension.hover(SURFACE, Some(ViewHit::MenuEntry(1))));
         assert!(extension.code_view().unwrap().menu.is_some());

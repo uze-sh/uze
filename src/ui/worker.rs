@@ -1400,6 +1400,55 @@ pub(crate) fn open_link(url: String, answered: impl FnOnce(String, WebPage) + Se
     });
 }
 
+/// What came of a page a plugin's surface was pressed for.
+#[derive(Debug)]
+pub(crate) enum PageAnswer {
+    Asked(WebPage),
+    /// Nothing was opened, by what the operator's record says now.
+    Refused(uze_application::SiteAnswer),
+}
+
+/// Opens the page of `opening` for the extension `identity`, where the
+/// operator's record says at that moment that it may, asked from `place`.
+pub(crate) fn open_page(
+    home: &UzeHome,
+    identity: uze_application::ExtensionIdentity,
+    place: PathBuf,
+    opening: uze_extensions::contract::Opening,
+    answered: impl FnOnce(PageAnswer) + Send + 'static,
+) {
+    use uze_application::SiteAnswer;
+    let home = home.clone();
+    let parent = tracing::Span::current();
+    let open = page_opener();
+    thread::spawn(move || {
+        let _span = tracing::info_span!(parent: &parent, "tui.open_page").entered();
+        let address = opening.address();
+        let may = || match tui_application(home) {
+            Ok(app) => app.extensions().may_open(&identity, &place, address.host()),
+            Err(_) => SiteAnswer::Unreadable,
+        };
+        answered(match answered_or(may, SiteAnswer::Unreadable) {
+            SiteAnswer::MayOpen => {
+                PageAnswer::Asked(answered_or(|| open(address.as_str()), WebPage::NoBrowser))
+            }
+            refused => PageAnswer::Refused(refused),
+        });
+    });
+}
+
+#[cfg(not(test))]
+fn page_opener() -> Opener {
+    open_in_browser
+}
+
+/// Under test a page is written down when it would have opened, for the
+/// test that started the thread to read.
+#[cfg(test)]
+fn page_opener() -> impl Fn(&str) -> WebPage + Send {
+    opened::recorder()
+}
+
 /// What opens a page, and answers with what came of it.
 type Opener = fn(&str) -> WebPage;
 
@@ -1426,9 +1475,41 @@ fn opener_of(url: &str) -> Opener {
 #[cfg(test)]
 pub(crate) mod opened {
     use std::cell::RefCell;
+    use std::sync::{Arc, Mutex};
+
+    use super::WebPage;
 
     thread_local! {
+        static PAGES: Arc<Mutex<Pages>> = Arc::default();
         static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    #[derive(Default)]
+    struct Pages {
+        opened: Vec<String>,
+        answer: Option<WebPage>,
+    }
+
+    pub(super) fn recorder() -> impl Fn(&str) -> WebPage + Send {
+        let pages = PAGES.with(Arc::clone);
+        move |url| {
+            let mut pages = pages.lock().unwrap();
+            pages.opened.push(url.to_owned());
+            pages
+                .answer
+                .clone()
+                .unwrap_or_else(|| WebPage::Opened("a test".to_owned()))
+        }
+    }
+
+    /// Every page opened for what this thread pressed, since last read.
+    pub(crate) fn pages() -> Vec<String> {
+        PAGES.with(|pages| std::mem::take(&mut pages.lock().unwrap().opened))
+    }
+
+    /// What the machine answers from now on to a page this thread opens.
+    pub(crate) fn answer_pages(answer: WebPage) {
+        PAGES.with(|pages| pages.lock().unwrap().answer = Some(answer));
     }
 
     pub(super) fn ask(url: &str) {

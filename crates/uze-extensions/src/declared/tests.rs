@@ -224,6 +224,7 @@ pub(super) fn frame(
                     | NodeKind::Select { .. }
                     | NodeKind::Field { .. }
                     | NodeKind::Form { .. }
+                    | NodeKind::Text { link: Some(_), .. }
             )
         })
         .filter_map(|node| {
@@ -419,7 +420,7 @@ fn show_compares_a_ui_value_and_the_first_tab_is_the_default() {
     );
 
     assert_eq!(
-        extension.hit(VIEW, act(tabs.id, NodeAct::Tab(1)), SPACE),
+        extension.hit(VIEW, act(tabs.id, NodeAct::Tab(1)), SPACE, None),
         Outcome::Stay
     );
     assert_eq!(texts(&tree(&extension)), ["log", "either", "log"]);
@@ -707,13 +708,14 @@ fn a_pressed_button_records_its_action_with_the_item_and_runs_nothing() {
             focused: false,
         }
     );
-    let outcome = extension.hit(VIEW, act(button.id, NodeAct::Press), SPACE);
+    let outcome = extension.hit(VIEW, act(button.id, NodeAct::Press), SPACE, None);
     assert!(matches!(&outcome, Outcome::Notice(span) if span.text == "next recorded, not run"));
     let expected = RecordedAction {
         surface: VIEW.into(),
         action: "next".into(),
         item: json!({ "phase": "12", "skill": "x" }),
         declared: false,
+        opens: None,
     };
     assert_eq!(extension.recorded(), std::slice::from_ref(&expected));
     assert_eq!(extension.trace(VIEW).expect("a trace").recorded, [expected]);
@@ -736,17 +738,17 @@ fn a_key_on_a_declared_action_runs_it_where_it_is_offered() {
     }];
     let mut extension = DeclaredExtension::new(compiled, "en");
     assert_eq!(
-        extension.press(SECTION, "refresh"),
+        extension.press(SECTION, "refresh", None),
         Outcome::Stay,
         "not offered there"
     );
     assert_eq!(
-        extension.press(VIEW, "missing"),
+        extension.press(VIEW, "missing", None),
         Outcome::Stay,
         "not declared"
     );
     assert!(extension.recorded().is_empty());
-    assert_eq!(extension.press(VIEW, "refresh"), Outcome::Stay);
+    assert_eq!(extension.press(VIEW, "refresh", None), Outcome::Stay);
     assert_eq!(
         extension.recorded(),
         [RecordedAction {
@@ -754,6 +756,7 @@ fn a_key_on_a_declared_action_runs_it_where_it_is_offered() {
             action: "refresh".into(),
             item: Value::Null,
             declared: true,
+            opens: None,
         }]
     );
 }
@@ -782,7 +785,7 @@ fn a_toggle_flips_its_ui_value_from_the_declared_default() {
             on: true
         }
     );
-    extension.hit(VIEW, act(toggle.id, NodeAct::Toggle), SPACE);
+    extension.hit(VIEW, act(toggle.id, NodeAct::Toggle), SPACE, None);
     assert_eq!(extension.ui(VIEW).expect("ui state")["detail"], "false");
     let root = tree(&extension);
     assert_eq!(texts(&root), ["shown"]);
@@ -815,7 +818,7 @@ fn a_list_repeats_its_rows_and_holds_its_selection() {
             gap: 0,
         }
     );
-    extension.hit(VIEW, act(list.id, NodeAct::Row(1)), SPACE);
+    extension.hit(VIEW, act(list.id, NodeAct::Row(1)), SPACE, None);
     assert!(matches!(
         first(&tree(&extension), is_list).kind,
         NodeKind::List {
@@ -823,10 +826,10 @@ fn a_list_repeats_its_rows_and_holds_its_selection() {
             ..
         }
     ));
-    extension.hit(VIEW, act(list.id, NodeAct::Row(2)), SPACE);
-    extension.hit(VIEW, act(list.id, NodeAct::Row(7)), SPACE);
+    extension.hit(VIEW, act(list.id, NodeAct::Row(2)), SPACE, None);
+    extension.hit(VIEW, act(list.id, NodeAct::Row(7)), SPACE, None);
     assert_eq!(extension.ui(VIEW).expect("ui state")["phase"], "1");
-    extension.command(VIEW, Command::SelectPrevious, SPACE);
+    extension.command(VIEW, Command::SelectPrevious, SPACE, None);
     assert_eq!(extension.ui(VIEW).expect("ui state")["phase"], "0");
 
     let empty = hosted(items, json!({ "phases": [] }));
@@ -870,10 +873,10 @@ fn a_table_with_an_action_hands_it_the_item_of_the_row() {
     let mut pressed = hosted(vec![table(Some("run"), Some("open"))], data.clone());
     let drawn = first(&tree(&pressed), is_table);
     assert_eq!(chosen(&pressed), (true, None));
-    pressed.hit(VIEW, act(drawn.id, NodeAct::Row(2)), SPACE);
+    pressed.hit(VIEW, act(drawn.id, NodeAct::Row(2)), SPACE, None);
     assert_eq!(chosen(&pressed), (true, Some(2)));
-    pressed.command(VIEW, Command::SelectPrevious, SPACE);
-    pressed.command(VIEW, Command::Activate, SPACE);
+    pressed.command(VIEW, Command::SelectPrevious, SPACE, None);
+    pressed.command(VIEW, Command::Activate, SPACE, None);
     let recorded: Vec<(&str, &serde_json::Value)> = pressed
         .recorded()
         .iter()
@@ -890,14 +893,14 @@ fn a_table_with_an_action_hands_it_the_item_of_the_row() {
 
     // With an `id` alone its rows are chosen and nothing runs.
     let mut only_named = hosted(vec![table(Some("run"), None)], data.clone());
-    only_named.command(VIEW, Command::SelectNext, SPACE);
-    only_named.command(VIEW, Command::Activate, SPACE);
+    only_named.command(VIEW, Command::SelectNext, SPACE, None);
+    only_named.command(VIEW, Command::Activate, SPACE, None);
     assert_eq!(chosen(&only_named), (true, Some(0)));
     assert!(only_named.recorded().is_empty());
 
     // One that names neither takes no key from the list under it.
     let mut inert = hosted(vec![table(None, None), list], data);
-    inert.command(VIEW, Command::SelectNext, SPACE);
+    inert.command(VIEW, Command::SelectNext, SPACE, None);
     assert_eq!(chosen(&inert), (false, None));
     assert_eq!(inert.ui(VIEW).expect("ui state")["picked"], "0");
 }
@@ -1177,10 +1180,13 @@ fn each_slot_answers_only_as_itself() {
     assert_eq!(view.title[0].text, "GSD");
     assert!(view.navigator.is_none());
     assert_eq!(
-        extension.command(VIEW, Command::Close, SPACE),
+        extension.command(VIEW, Command::Close, SPACE, None),
         Outcome::Close
     );
-    assert_eq!(extension.hit(VIEW, ViewHit::Close, SPACE), Outcome::Close);
+    assert_eq!(
+        extension.hit(VIEW, ViewHit::Close, SPACE, None),
+        Outcome::Close
+    );
     assert!(extension.view("nowhere", SPACE).is_none());
     assert!(extension.trace("nowhere").is_none());
 }
@@ -1209,7 +1215,7 @@ fn a_drawer_answers_a_tree_view_as_a_view_does() {
 #[test]
 fn a_forgotten_surface_starts_over() {
     let mut extension = hosted(tabbed(), json!({}));
-    extension.command(VIEW, Command::NextView, SPACE);
+    extension.command(VIEW, Command::NextView, SPACE, None);
     assert!(extension.ui(VIEW).is_some_and(|ui| !ui.is_empty()));
     extension.forget(VIEW);
     assert!(extension.ui(VIEW).is_none());
@@ -1254,7 +1260,7 @@ fn the_page_keys_scroll_by_the_rows_drawn_and_stop_at_both_ends() {
     let mut extension = hosted(vec![n(NodeName::Text).arg("line").item()], json!({}));
     let mut after = |rows, command| {
         extension.measured(VIEW, rows);
-        extension.command(VIEW, command, SPACE);
+        extension.command(VIEW, command, SPACE, None);
         match extension.view(VIEW, SPACE).expect("a view").content {
             Content::Tree { scroll, .. } => scroll,
             other => panic!("{other:?}"),
@@ -1289,17 +1295,17 @@ fn tabbed() -> Vec<Item> {
 #[test]
 fn next_and_previous_view_cycle_the_first_tabs() {
     let mut extension = hosted(tabbed(), json!({}));
-    extension.command(VIEW, Command::PreviousView, SPACE);
+    extension.command(VIEW, Command::PreviousView, SPACE, None);
     assert_eq!(texts(&tree(&extension)), ["c"]);
-    extension.command(VIEW, Command::NextView, SPACE);
-    extension.command(VIEW, Command::NextView, SPACE);
+    extension.command(VIEW, Command::NextView, SPACE, None);
+    extension.command(VIEW, Command::NextView, SPACE, None);
     assert_eq!(texts(&tree(&extension)), ["b"]);
 }
 
 #[test]
 fn a_place_carries_the_ui_state_and_a_newer_compile_keeps_the_ids_it_still_has() {
     let mut extension = hosted(tabbed(), json!({}));
-    extension.command(VIEW, Command::NextView, SPACE);
+    extension.command(VIEW, Command::NextView, SPACE, None);
     let place = extension.place(VIEW).expect("a place");
     let mut reopened = hosted(tabbed(), json!({}));
     reopened.resume(VIEW, place);
@@ -1322,7 +1328,7 @@ fn memory_carries_the_recorded_actions() {
     let button = first(&tree(&extension), |kind| {
         matches!(kind, NodeKind::Button { .. })
     });
-    extension.hit(VIEW, act(button.id, NodeAct::Press), SPACE);
+    extension.hit(VIEW, act(button.id, NodeAct::Press), SPACE, None);
     let memory = extension.memory().expect("memory");
     let mut again = hosted(items, json!({}));
     again.restore_memory(memory);
@@ -1838,7 +1844,7 @@ fn a_composed_answer_draws_itself_and_holds_back_a_hasty_click() {
         .expect("the composed button is drawn")
         .id;
     assert_eq!(
-        extension.hit(VIEW, act(button, NodeAct::Press), SPACE),
+        extension.hit(VIEW, act(button, NodeAct::Press), SPACE, None),
         Outcome::Stay,
         "a click as the tree lands is held back"
     );
@@ -1847,7 +1853,7 @@ fn a_composed_answer_draws_itself_and_holds_back_a_hasty_click() {
         visible: &[],
         happened: &[],
     });
-    let copied = extension.hit(VIEW, act(button, NodeAct::Press), SPACE);
+    let copied = extension.hit(VIEW, act(button, NodeAct::Press), SPACE, None);
     assert!(
         format!("{copied:?}").contains("auth"),
         "the action ran on its item: {copied:?}"
@@ -1915,7 +1921,7 @@ fn the_arrows_walk_a_list_from_its_first_row_and_stop_on_its_last() {
     let data = json!({ "phases": [{ "name": "a" }, { "name": "b" }, { "name": "c" }] });
     let mut extension = hosted(items, data);
     let selected = |extension: &mut DeclaredExtension| {
-        extension.command(VIEW, Command::SelectNext, SPACE);
+        extension.command(VIEW, Command::SelectNext, SPACE, None);
         extension.ui(VIEW).expect("ui state")["phase"].clone()
     };
     assert_eq!(
@@ -1987,7 +1993,7 @@ fn a_click_is_read_against_the_room_its_view_was_drawn_in() {
         matches!(kind, NodeKind::Button { .. })
     });
     assert_eq!(
-        extension.hit(VIEW, act(button.id, NodeAct::Press), SPACE),
+        extension.hit(VIEW, act(button.id, NodeAct::Press), SPACE, None),
         Outcome::Copy(SPACE.width.to_string())
     );
 }
@@ -2463,14 +2469,14 @@ fn a_scroll_gives_up_the_row_an_arrow_was_bringing_into_sight() {
         |extension: &DeclaredExtension| sight(extension).is_some_and(|sight| sight.bring);
     extension.measured(VIEW, rows(1, 2));
     assert!(!bringing(&extension));
-    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.command(VIEW, Command::SelectNext, SPACE, None);
     assert!(bringing(&extension));
     extension.scroll(VIEW, ScrollTarget::Content, ScrollDirection::Down, SPACE);
     assert!(!bringing(&extension), "the wheel");
-    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.command(VIEW, Command::SelectNext, SPACE, None);
     extension.scroll_to(VIEW, 1, SPACE);
     assert!(!bringing(&extension), "the scrollbar");
-    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.command(VIEW, Command::SelectNext, SPACE, None);
     extension.measured(VIEW, rows(1, 2));
     assert!(!bringing(&extension), "and the frame that showed it");
 }
@@ -2514,13 +2520,13 @@ fn enter_as_a_composed_tree_lands_is_held_back() {
     extension.set_data(SOURCE, list("old"));
     pass(&mut extension, start + RELAYOUT_GUARD);
     assert_eq!(texts(&tree(&extension)), ["old"], "the tree is drawn");
-    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.command(VIEW, Command::SelectNext, SPACE, None);
     extension.measured(VIEW, rows(0, 0));
     extension.set_data(SOURCE, list("new"));
-    extension.command(VIEW, Command::Activate, SPACE);
+    extension.command(VIEW, Command::Activate, SPACE, None);
     assert!(extension.recorded().is_empty(), "the row was just replaced");
     pass(&mut extension, start + RELAYOUT_GUARD * 2);
-    extension.command(VIEW, Command::Activate, SPACE);
+    extension.command(VIEW, Command::Activate, SPACE, None);
     assert_eq!(extension.recorded().len(), 1, "and then it runs, once");
 }
 
@@ -2570,22 +2576,22 @@ fn enter_in_a_form_waits_out_the_guard_of_the_tree_that_landed() {
     pass(&mut extension, start + RELAYOUT_GUARD);
     // The field first, then the form's button.
     tree(&extension);
-    extension.command(VIEW, Command::FocusNext, SPACE);
+    extension.command(VIEW, Command::FocusNext, SPACE, None);
     tree(&extension);
-    extension.command(VIEW, Command::Activate, SPACE);
+    extension.command(VIEW, Command::Activate, SPACE, None);
     assert!(extension.typing(VIEW));
-    extension.command(VIEW, Command::Type('x'), SPACE);
+    extension.command(VIEW, Command::Type('x'), SPACE, None);
 
     extension.set_data(SOURCE, form("new"));
     tree(&extension);
-    extension.command(VIEW, Command::Activate, SPACE);
+    extension.command(VIEW, Command::Activate, SPACE, None);
     assert!(
         extension.recorded().is_empty(),
         "the form was just replaced"
     );
     assert!(extension.typing(VIEW));
     pass(&mut extension, start + RELAYOUT_GUARD * 2);
-    extension.command(VIEW, Command::Activate, SPACE);
+    extension.command(VIEW, Command::Activate, SPACE, None);
     assert_eq!(extension.recorded().len(), 1, "and then it is sent, once");
     assert!(!extension.typing(VIEW));
 }
@@ -2634,7 +2640,7 @@ fn the_keys_leave_a_list_that_ran_out_of_rows() {
             })
             .collect()
     };
-    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.command(VIEW, Command::SelectNext, SPACE, None);
     assert_eq!(chosen(&extension), [None, Some(0), None], "past the empty");
     let second = nodes(&tree(&extension))
         .into_iter()
@@ -2642,12 +2648,12 @@ fn the_keys_leave_a_list_that_ran_out_of_rows() {
         .nth(2)
         .expect("three lists")
         .id;
-    extension.hit(VIEW, act(second, NodeAct::Row(0)), SPACE);
+    extension.hit(VIEW, act(second, NodeAct::Row(0)), SPACE, None);
 
     extension.set_data(SOURCE, data(json!([])));
-    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.command(VIEW, Command::SelectNext, SPACE, None);
     assert_eq!(chosen(&extension), [None, Some(1), None], "still walked");
-    extension.command(VIEW, Command::Activate, SPACE);
+    extension.command(VIEW, Command::Activate, SPACE, None);
     let opened: Vec<Value> = extension
         .recorded()
         .iter()
@@ -2715,7 +2721,7 @@ fn a_header_is_bound_before_its_body_in_one_id_space() {
     assert!(nodes(&body).iter().all(|node| node.id > 1), "{body:#?}");
     assert_eq!(texts(&body), ["phases"]);
 
-    extension.hit(VIEW, act(1, NodeAct::Tab(1)), SPACE);
+    extension.hit(VIEW, act(1, NodeAct::Tab(1)), SPACE, None);
     assert_eq!(texts(&tree(&extension)), ["log"]);
     assert_eq!(
         active_tab(&header_of(&extension).unwrap().trailing[1]),
@@ -2751,7 +2757,7 @@ fn an_idless_control_in_a_header_never_shares_state_with_the_bodys_first() {
         vec![tabs(None, &["a", "b"]).item()],
     );
     extension.set_data(SOURCE, Ok(json!({})));
-    extension.hit(VIEW, act(0, NodeAct::Tab(1)), SPACE);
+    extension.hit(VIEW, act(0, NodeAct::Tab(1)), SPACE, None);
     assert_eq!(active_tab(&header_of(&extension).unwrap().trailing[0]), "b");
     let body = first(&tree(&extension), |kind| {
         matches!(kind, NodeKind::Tabs { .. })
@@ -2856,7 +2862,12 @@ fn literal_tabs_draw_and_answer_before_the_first_answer() {
     assert_eq!(waiting.trailing.len(), 1, "{waiting:#?}");
     assert_eq!(active_tab(&waiting.trailing[0]), "phases");
     assert!(matches!(tree(&extension).kind, NodeKind::Notice { .. }));
-    extension.hit(VIEW, act(waiting.trailing[0].id, NodeAct::Tab(1)), SPACE);
+    extension.hit(
+        VIEW,
+        act(waiting.trailing[0].id, NodeAct::Tab(1)),
+        SPACE,
+        None,
+    );
     extension.set_data(SOURCE, Ok(json!({ "late": 1 })));
     let bound = header_of(&extension).expect("a row");
     assert_eq!(bound.trailing.len(), 4);
@@ -2952,7 +2963,7 @@ fn a_drawer_answers_an_action_while_it_shows_a_control_for_it() {
             .collect();
         for action in all {
             let before = extension.recorded().len();
-            extension.press(VIEW, action);
+            extension.press(VIEW, action, None);
             let ran = extension.recorded().len() > before;
             assert_eq!(ran, said.contains(&action), "{action}");
         }
@@ -2966,7 +2977,7 @@ fn a_drawer_answers_an_action_while_it_shows_a_control_for_it() {
         Ok(json!({ "next": { "id": 1 }, "rows": ["a", "b"] })),
     );
     assert_eq!(answers(&mut drawer), ["sync", "start"]);
-    drawer.command(VIEW, Command::SelectNext, SPACE);
+    drawer.command(VIEW, Command::SelectNext, SPACE, None);
     // `stop` acts on a row too, but the view has a control for it.
     let chosen = ["sync", "start", "take", "read", "copy", "call"];
     assert_eq!(answers(&mut drawer), chosen, "with a row to hand over");

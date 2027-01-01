@@ -21,7 +21,9 @@ use uze_application::{
     InstalledExtension, SourceData,
 };
 use uze_contract::Clean;
-use uze_extensions::contract::{Entry, Extension, Opaque, Outcome, SurfaceInfo, SurfaceSlot};
+use uze_extensions::contract::{
+    Entry, Extension, Gesture, Opaque, Outcome, SurfaceInfo, SurfaceSlot,
+};
 use uze_extensions::declared::{
     Absence, DataState, DeclaredExtension, NO_ROOM, NODE_CAP, RecordedAction, TraceEntry, TraceNode,
 };
@@ -37,6 +39,7 @@ mod events;
 mod inspector;
 mod notify;
 mod overlay;
+mod pages;
 pub(super) mod place;
 mod raw;
 mod status;
@@ -46,6 +49,7 @@ pub(super) use drawer::*;
 pub(super) use events::*;
 pub(super) use inspector::*;
 pub(super) use notify::*;
+pub(super) use pages::*;
 pub(super) use raw::raw_key;
 pub(super) use status::*;
 
@@ -141,7 +145,7 @@ pub(super) trait Hosted: Extension {
     fn forget(&mut self, _surface: &str) {}
     /// One of its declared actions, asked for by a key or the index while
     /// `surface` is in front. Nothing by default: a built-in declares none.
-    fn press(&mut self, _surface: &str, _action: &str) -> Outcome {
+    fn press(&mut self, _surface: &str, _action: &str, _gesture: Option<Gesture>) -> Outcome {
         Outcome::Stay
     }
 
@@ -202,8 +206,8 @@ impl Hosted for DeclaredExtension {
         DeclaredExtension::forget(self, surface);
     }
 
-    fn press(&mut self, surface: &str, action: &str) -> Outcome {
-        DeclaredExtension::press(self, surface, action)
+    fn press(&mut self, surface: &str, action: &str, gesture: Option<Gesture>) -> Outcome {
+        DeclaredExtension::press(self, surface, action, gesture)
     }
 
     fn answers(&self, surface: &str, action: &str) -> bool {
@@ -1164,12 +1168,15 @@ impl WorkspaceModel {
         };
         let id = slot.id;
         let local = uze_keys::extension::local(action);
+        let reached = self.reached_by_key(id);
+        let gesture = self.gesture.take();
         let outcome = self
             .remembered
             .declared
             .slot_engine_mut(id)
-            .map(|(surface, engine)| engine.press(&surface, &local))
+            .map(|(surface, engine)| engine.press(&surface, &local, gesture))
             .unwrap_or(Outcome::Stay);
+        let outcome = self.once_seen(id, reached, outcome);
         follow(self, outcome);
     }
 
@@ -1352,6 +1359,11 @@ impl WorkspaceModel {
                 target,
                 line,
             } => self.open_path_for(self.open_slot, label, &project, &target, line),
+            Outcome::OpenUrl(opening) => {
+                if let Some(id) = self.open_slot {
+                    self.open_page(id, opening);
+                }
+            }
             Outcome::Copy(text) => self.copy_answered_by(text, self.open_slot),
             Outcome::Toast(text) => {
                 if let Some(owner) = self.slot_in_pane().map(|slot| slot.owner.clone()) {
@@ -1400,6 +1412,7 @@ impl WorkspaceModel {
                 target,
                 line,
             } => self.open_path_for(Some(id), label, &project, &target, line),
+            Outcome::OpenUrl(opening) => self.open_page(id, opening),
             Outcome::Copy(text) => self.copy_answered_by(text, Some(id)),
             Outcome::Toast(text) => {
                 if let Some(owner) = self
@@ -1517,12 +1530,15 @@ impl WorkspaceModel {
         if command == Command::OpenMenu {
             self.menu_at = None;
         }
+        let reached = self.reached_by_key(id);
+        let gesture = self.gesture.take();
         let outcome = self
             .remembered
             .declared
             .slot_engine_mut(id)
-            .map(|(surface, engine)| engine.command(&surface, command, space))
+            .map(|(surface, engine)| engine.command(&surface, command, space, gesture))
             .unwrap_or(Outcome::Stay);
+        let outcome = self.once_seen(id, reached, outcome);
         self.follow_surface(outcome);
     }
 
@@ -1535,12 +1551,14 @@ impl WorkspaceModel {
             self.dirty = true;
             return;
         }
+        let gesture = self.gesture.take();
         let outcome = self
             .remembered
             .declared
             .slot_engine_mut(id)
-            .map(|(surface, engine)| engine.hit(&surface, hit, space))
+            .map(|(surface, engine)| engine.hit(&surface, hit, space, gesture))
             .unwrap_or(Outcome::Stay);
+        let outcome = self.once_seen(id, Reached::At(hit), outcome);
         if let Outcome::Show(surface) = &outcome {
             self.show_surface(id, surface);
             self.dirty = true;

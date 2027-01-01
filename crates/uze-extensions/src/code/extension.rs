@@ -20,7 +20,7 @@ use super::{
     scroll_to, text, timeline, timeline_section, unanswered, view,
 };
 use crate::contract::{
-    Checkout, Entry, Extension, Job, Lanes, Opaque, Outcome, SurfaceInfo, SurfaceSlot,
+    Checkout, Entry, Extension, Gesture, Job, Lanes, Opaque, Outcome, SurfaceInfo, SurfaceSlot,
 };
 use crate::view::{Command, Layout, ScrollDirection, ScrollTarget, Section, Size, View, ViewHit};
 
@@ -446,7 +446,13 @@ impl Extension for CodeExtension {
             .map(|(_, timeline)| timeline_section(timeline, collapsed, 0))
     }
 
-    fn command(&mut self, surface: &str, command: Command, space: Size) -> Outcome {
+    fn command(
+        &mut self,
+        surface: &str,
+        command: Command,
+        space: Size,
+        _gesture: Option<Gesture>,
+    ) -> Outcome {
         self.view_mut(surface).map_or(Outcome::Stay, |state| {
             outcome(handle_command(state, command, space))
         })
@@ -454,7 +460,13 @@ impl Extension for CodeExtension {
 
     /// On the timeline, a commit asks for its account; the fold of the
     /// header is the host's.
-    fn hit(&mut self, surface: &str, hit: ViewHit, space: Size) -> Outcome {
+    fn hit(
+        &mut self,
+        surface: &str,
+        hit: ViewHit,
+        space: Size,
+        _gesture: Option<Gesture>,
+    ) -> Outcome {
         if surface == TIMELINE {
             let ViewHit::SelectItem(index) = hit else {
                 return Outcome::Stay;

@@ -75,6 +75,7 @@ impl Extension for Board {
                     )],
                     truncate: true,
                     still: false,
+                    link: None,
                 },
             ),
         ];
@@ -110,7 +111,13 @@ impl Extension for Board {
         })
     }
 
-    fn command(&mut self, _surface: &str, command: Command, _space: Size) -> Outcome {
+    fn command(
+        &mut self,
+        _surface: &str,
+        command: Command,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         match command {
             Command::Close => Outcome::Close,
             Command::NextView => {
@@ -128,7 +135,13 @@ impl Extension for Board {
         }
     }
 
-    fn hit(&mut self, _surface: &str, hit: ViewHit, _space: Size) -> Outcome {
+    fn hit(
+        &mut self,
+        _surface: &str,
+        hit: ViewHit,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         if let ViewHit::Node {
             node: 1,
             act: NodeAct::Tab(index),
@@ -1683,11 +1696,23 @@ impl Extension for Fetcher {
         None
     }
 
-    fn command(&mut self, _surface: &str, _command: Command, _space: Size) -> Outcome {
+    fn command(
+        &mut self,
+        _surface: &str,
+        _command: Command,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         Outcome::Stay
     }
 
-    fn hit(&mut self, _surface: &str, _hit: ViewHit, _space: Size) -> Outcome {
+    fn hit(
+        &mut self,
+        _surface: &str,
+        _hit: ViewHit,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         Outcome::Stay
     }
 

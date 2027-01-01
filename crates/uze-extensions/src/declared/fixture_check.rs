@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use uze_contract::{
     AddressRefused, Binding, CompiledExtension, CompiledView, Does, Item, NodeName, Span,
-    WebAddress,
 };
 
 use super::bind::Act;
@@ -72,6 +71,9 @@ pub fn fixture_gaps(
         };
         for choices in tab_choices(view) {
             let mut engine = DeclaredExtension::new(compiled.clone(), locale);
+            // What the operator would be asked to allow: an author is told of
+            // an address no answer of theirs would open.
+            engine.allow_sites(compiled.manifest.sites());
             for (source, data) in fixtures {
                 engine.set_data(source.clone(), Ok(data.clone()));
             }
@@ -121,7 +123,6 @@ impl DeclaredExtension {
                 built.acts.values().flat_map(handed_over).collect()
             })
             .unwrap_or_default();
-        let sites = self.compiled.manifest.sites();
         handed
             .into_iter()
             .filter_map(|(action, item)| {
@@ -130,9 +131,9 @@ impl DeclaredExtension {
                     return None;
                 };
                 let scope = self.reading_scope(surface, declared, &item, &Value::Null);
-                let address = self.resolve_scoped(surface, template, &scope);
-                let why = WebAddress::read(&address, &sites).err()?;
-                (!address.is_empty()).then_some((action, why))
+                let why = self.address_of(surface, template, &scope).err()?;
+                let given = !self.resolve_scoped(surface, template, &scope).is_empty();
+                given.then_some((action, why))
             })
             .collect()
     }
@@ -154,6 +155,7 @@ fn handed_over(act: &Act) -> Vec<(String, Value)> {
             .map(|item| (action.clone(), item.clone()))
             .collect(),
         Act::Rows { action: None, .. }
+        | Act::Link { .. }
         | Act::OnChosen { .. }
         | Act::Tabs { .. }
         | Act::Toggle { .. }

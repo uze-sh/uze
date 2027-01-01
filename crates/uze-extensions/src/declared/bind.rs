@@ -63,6 +63,8 @@ pub(super) enum Act {
     Toggle { key: String, on: bool },
     /// Pressing records `action` with the `item` it would receive.
     Button { action: String, item: Value },
+    /// Pressing opens the page at `address`, as it was bound.
+    Link { address: WebAddress },
     /// Pressing records `action` on the row chosen in the surface, as the
     /// action's key does.
     OnChosen { action: String },
@@ -113,6 +115,7 @@ impl Act {
             Self::Rows { action: own, .. } => chosen.is_some() && own.as_deref() == Some(action),
             // A key has none of what a form holds: it is sent through itself.
             Self::Form { .. }
+            | Self::Link { .. }
             | Self::Tabs { .. }
             | Self::Toggle { .. }
             | Self::Select { .. }
@@ -121,8 +124,8 @@ impl Act {
     }
 }
 
-/// A node focus stops at: a `Button`, a `Toggle`, a `Select`, a `Field`
-/// or the button of a `Form`.
+/// A node focus stops at: a link, a `Button`, a `Toggle`, a `Select`, a
+/// `Field` or the button of a `Form`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Control {
     pub node: usize,
@@ -771,17 +774,24 @@ impl<'a> Builder<'a> {
             .map(|field| Absence::Missing { field })
     }
 
-    /// Why `node`'s `href` makes no link of it, when it has one that does
-    /// not: its text is drawn all the same.
-    fn not_a_link(&self, node: &Compiled, scopes: &[&'a Value]) -> Option<Absence> {
+    /// The page `node`'s `href` makes a link to, when it has one. Where it
+    /// makes none the text is drawn all the same, and `trace` says why.
+    fn link(
+        &self,
+        node: &Compiled,
+        scopes: &[&'a Value],
+        trace: &mut TraceNode,
+    ) -> Option<WebAddress> {
         let binding = node.props.get(HREF)?;
         if let Some(field) = self.env.missing(scopes, binding) {
-            return Some(Absence::Missing { field });
+            trace.absent(Absence::Missing { field });
+            return None;
         }
         let address = scalar_text(self.env.bind(scopes, binding)?.as_ref());
         WebAddress::read(&address, self.lookup.sites)
-            .err()
-            .map(|why| Absence::NotALink { why })
+            .map_err(|why| trace.absent(Absence::NotALink { why }))
+            .ok()
+            .filter(|_| self.takes_controls())
     }
 
     fn unmet(&self, condition: &Condition, scopes: &[&'a Value]) -> Option<Absence> {
@@ -845,6 +855,24 @@ impl<'a> Builder<'a> {
             name,
             about: About::Items(about),
         });
+    }
+
+    /// Notes node `id` as a link to `address`, which is part of what focus
+    /// knows it by: another address is another link.
+    fn linked(&mut self, id: usize, node: &Compiled, address: WebAddress) -> Box<view::Link> {
+        let key = self.key(node);
+        self.control(id, &format!("{key}:{}", address.as_str()), None);
+        self.acts.insert(
+            id,
+            Act::Link {
+                address: address.clone(),
+            },
+        );
+        Box::new(view::Link {
+            address,
+            known_by: 0,
+            focused: false,
+        })
     }
 
     /// What `item`, handed over by a control here, is known by. `None` for
@@ -1127,9 +1155,6 @@ fn make_node<'a>(
         trace.absent(Absence::Misplaced);
         return None;
     }
-    if let Some(why) = builder.not_a_link(node, scopes) {
-        trace.absent(why);
-    }
     let id = builder.id();
     let mut children = Vec::new();
     let kind = match node.name {
@@ -1206,7 +1231,7 @@ fn make_node<'a>(
                 gap: builder.count_prop(node, scopes, "gap"),
             }
         }
-        _ => leaf(builder, node, scopes, id),
+        _ => leaf(builder, node, scopes, id, trace),
     };
     let mut built = view::Node::new(id, kind);
     built.grow = builder.flag_prop(node, scopes, "grow");
@@ -1274,7 +1299,7 @@ fn make_entry<'a>(
         return None;
     }
     let id = builder.id();
-    Some(view::Node::new(id, leaf(builder, node, scopes, id)))
+    Some(view::Node::new(id, leaf(builder, node, scopes, id, trace)))
 }
 
 fn leaf<'a>(
@@ -1282,15 +1307,22 @@ fn leaf<'a>(
     node: &'a Compiled,
     scopes: &Scopes<'a>,
     id: usize,
+    trace: &mut TraceNode,
 ) -> NodeKind {
     match node.name {
         NodeName::Text => {
+            let address = builder.link(node, scopes, trace);
             let truncate = builder.flag_prop(node, scopes, "truncate");
             let said = match truncate {
                 true => builder.clean_label(node, scopes),
                 false => builder.paragraph(node, scopes),
             };
-            let mut span = view::Span::clean(said, builder.role_prop(node, scopes));
+            let toned = address.is_none() || node.props.contains_key("role");
+            let role = match toned {
+                true => builder.role_prop(node, scopes),
+                false => Role::Secondary,
+            };
+            let mut span = view::Span::clean(said, role);
             span.bold = builder.flag_prop(node, scopes, "strong");
             NodeKind::Text {
                 spans: vec![span],
@@ -1298,6 +1330,7 @@ fn leaf<'a>(
                 still: builder
                     .prop(node, scopes, "marquee")
                     .is_some_and(|value| !as_flag(&value)),
+                link: address.map(|address| builder.linked(id, node, address)),
             }
         }
         NodeName::Badge => NodeKind::Badge {

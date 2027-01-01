@@ -1181,12 +1181,12 @@ mod hosted {
     #[test]
     fn a_command_reaches_the_board_it_names_and_no_other() {
         let mut extension = opened_on(&two());
-        extension.command("elsewhere", Command::NextView, SPACE);
+        extension.command("elsewhere", Command::NextView, SPACE, None);
         assert_eq!(
             selected_of(extension.view(SURFACE, SPACE).unwrap()),
             ["First"]
         );
-        extension.command(SURFACE, Command::NextView, SPACE);
+        extension.command(SURFACE, Command::NextView, SPACE, None);
         assert_eq!(
             selected_of(extension.view(SURFACE, SPACE).unwrap()),
             ["Second"]
@@ -1230,7 +1230,7 @@ mod hosted {
     #[test]
     fn a_press_that_misses_shuts_an_open_list() {
         let mut extension = opened_on(&two());
-        extension.command(SURFACE, Command::ChooseItem, SPACE);
+        extension.command(SURFACE, Command::ChooseItem, SPACE, None);
         let choosing = |extension: &ArchitectExtension| {
             extension
                 .view(SURFACE, SPACE)
@@ -1252,7 +1252,7 @@ mod hosted {
     #[test]
     fn the_source_on_show_is_copied_as_text() {
         let mut extension = opened_on(&two());
-        extension.hit(SURFACE, ViewHit::SelectMode(2), SPACE);
+        extension.hit(SURFACE, ViewHit::SelectMode(2), SPACE, None);
         assert_eq!(extension.text(SURFACE, 0..1), ["flowchart LR"]);
     }
 

@@ -138,7 +138,10 @@ impl Attach<'_> {
             return Flow::Continue;
         }
         self.model.tell_another_key(&event);
+        self.model.gesture = crate::ui::gesture::of(&event);
         let flow = self.route(event.clone(), viewport, now);
+        self.model.gesture = None;
+        self.open_pages();
         self.model.follow_the_typing(&event);
         self.model.notice_arrivals();
         flow

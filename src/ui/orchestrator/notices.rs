@@ -77,16 +77,41 @@ impl WorkspaceModel {
         detail: impl Into<String>,
         offer: Option<(String, WorkspaceHit)>,
     ) {
-        let (text, detail) = (text.into(), detail.into());
+        let stays = offer.is_some();
+        self.raise(kind, text.into(), detail.into(), offer, stays);
+    }
+
+    /// Raises an outcome that leaves on its own clock though it offers
+    /// something: what it offers is a convenience, and nothing waits on it.
+    pub(super) fn raise_passing_toast(
+        &mut self,
+        kind: crate::ui::widget::ToastKind,
+        text: impl Into<String>,
+        detail: impl Into<String>,
+        offer: (String, WorkspaceHit),
+    ) {
+        self.raise(kind, text.into(), detail.into(), Some(offer), false);
+    }
+
+    fn raise(
+        &mut self,
+        kind: crate::ui::widget::ToastKind,
+        text: String,
+        detail: String,
+        offer: Option<(String, WorkspaceHit)>,
+        stays: bool,
+    ) {
         // A pass that keeps finding the same fault says it once: the toast
         // already up gets its clock back rather than a twin that would
         // push everything else off the stack.
-        if offer.is_none()
-            && let Some(standing) = self.remembered.toasts.iter_mut().find(|toast| {
-                toast.kind == kind && !toast.stays && toast.text == text && toast.detail == detail
-            })
-        {
+        if let Some(standing) = self.remembered.toasts.iter_mut().find(|toast| {
+            toast.kind == kind
+                && toast.stays == stays
+                && toast.text == text
+                && toast.detail == detail
+        }) {
             standing.raised = Instant::now();
+            standing.offer = offer;
             self.dirty = true;
             return;
         }
@@ -101,7 +126,7 @@ impl WorkspaceModel {
             text,
             detail,
             raised: Instant::now(),
-            stays: offer.is_some(),
+            stays,
             offer,
         });
         self.dirty = true;

@@ -17,7 +17,10 @@ pub(super) fn render_footer_row(
     trailing: Option<TextSpan<'static>>,
 ) -> Vec<(Rect, uze_keys::Action)> {
     let Some(trailing) = trailing else {
-        return render_footer(frame, footer, commands, keys);
+        return match keys.page {
+            Some(address) => render_beside_a_page(frame, footer, commands, keys, address),
+            None => render_footer(frame, footer, commands, keys),
+        };
     };
     let width = (trailing.width() as u16).min(footer.width / 2);
     let hints = Rect {
@@ -31,6 +34,25 @@ pub(super) fn render_footer_row(
         Paragraph::new(line).alignment(ratatui::layout::Alignment::Right),
         Rect::new(footer.right() - width, footer.y, width, 1),
     );
+    targets
+}
+
+/// The keys, and at the other end the page one of them opens.
+fn render_beside_a_page(
+    frame: &mut ratatui::Frame<'_>,
+    footer: Rect,
+    commands: &[Command],
+    keys: FooterKeys<'_>,
+    address: &uze_contract::WebAddress,
+) -> Vec<(Rect, uze_keys::Action)> {
+    let notice = page::PageNotice::of(address, keys.hovered);
+    let width = notice.room_in(footer.width);
+    let hints = Rect {
+        width: footer.width.saturating_sub(width + FOOTER_GAP),
+        ..footer
+    };
+    let mut targets = render_footer(frame, hints, commands, keys);
+    targets.extend(notice.render(frame, Rect::new(footer.right() - width, footer.y, width, 1)));
     targets
 }
 

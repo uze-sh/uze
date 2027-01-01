@@ -111,6 +111,7 @@ fn words(id: usize, said: &str, role: Role) -> Node {
             spans: vec![Span::new(said, role)],
             truncate: true,
             still: false,
+            link: None,
         },
     )
 }
@@ -206,6 +207,7 @@ fn a_crowded_row_wraps_its_widest_text_and_keeps_the_last_whole() {
                 spans: vec![Span::new(said, role)],
                 truncate: false,
                 still: false,
+                link: None,
             },
         )
     };
@@ -263,6 +265,7 @@ fn text_that_does_not_fit_elides_with_the_house_ellipsis_or_wraps() {
                 spans: vec![Span::new("one two three", Role::Default)],
                 truncate: false,
                 still: false,
+                link: None,
             },
         );
         assert_eq!(
@@ -2024,6 +2027,7 @@ fn a_text_a_row_squeezes_to_nothing_takes_no_rows_and_folds_nothing_away() {
             spans: vec![Span::new("GSD · v1.23 Assistente do lojista", Role::Muted)],
             truncate: false,
             still: false,
+            link: None,
         },
     ));
     let header = row(
@@ -2722,6 +2726,7 @@ fn a_cut_line_slides_under_the_pointer_after_a_pause_unless_it_is_still() {
                 )],
                 truncate: true,
                 still,
+                link: None,
             },
         )
     };
@@ -2784,6 +2789,7 @@ fn a_cut_line_in_a_row_leaves_the_click_to_the_row() {
                 )],
                 truncate: true,
                 still: false,
+                link: None,
             },
         )],
     );
@@ -3266,6 +3272,7 @@ fn a_choosable_tables_last_row_is_reached_where_its_cells_wrap() {
             spans: vec![Span::new(format!("row {nth:02} wraps on"), Role::Default)],
             truncate: false,
             still: false,
+            link: None,
         };
         cell
     };

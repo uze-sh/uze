@@ -17,6 +17,8 @@
 //! extension needs the same primitive. One extension wanting a widget is a
 //! special case; two are evidence.
 
+use uze_contract::WebAddress;
+
 /// The space the host has for the view. Advisory: the extension uses it to
 /// decide how much to produce, not where to put it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -72,6 +74,17 @@ pub enum Role {
 /// selection is exactly the drift [`Role`] exists to prevent.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
+
+/// What makes a link of a [`NodeKind::Text`]: a press on it, or Enter while
+/// it has the keys, opens the page.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Link {
+    pub address: WebAddress,
+    /// The same from one frame to the next while it is the same link, and no
+    /// other link's.
+    pub known_by: u64,
+    pub focused: bool,
+}
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Span {
@@ -732,6 +745,8 @@ pub enum NodeKind {
         /// A cut line that never slides: by default one the pointer rests
         /// on slides sideways to show all of itself.
         still: bool,
+        /// The page a press on the text opens, when it is a link.
+        link: Option<Box<Link>>,
     },
     /// A short label set apart from the text around it.
     Badge {

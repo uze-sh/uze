@@ -56,6 +56,7 @@ mod extension_switch;
 /// drives its surfaces; run by `uze agent extension check`.
 pub mod extension_test;
 mod extension_view;
+mod gesture;
 mod graphics;
 mod hit;
 mod hyperlink;
