@@ -2170,6 +2170,38 @@ fn answer_of(drawer: &mut Drawer<'_>, data: uze_application::SourceData) {
     drawer.driven.frame();
 }
 
+/// The source of the drawer's extension withheld, as a consent not given
+/// yet leaves one: only a source on the workspace's agents is withheld by
+/// the host itself, so `mail` is one, drawn from what the test hands it.
+fn withhold_it(drawer: &mut Drawer<'_>) {
+    let declared = &mut drawer.driven.attach.model.remembered.declared;
+    let (_, engine) = declared.slot_engine_mut(drawer.slot).expect("hosted");
+    engine.workspace_sources_withheld(Some("needs your review"));
+    drawer.driven.frame();
+}
+
+/// [`headed`], its source one the operator has to allow.
+fn headed_by_consent<'a>(
+    root: &std::path::Path,
+    home: &'a uze_application::UzeHome,
+    (place, view): (&str, &str),
+    count: usize,
+) -> Drawer<'a> {
+    let declared = MANIFEST
+        .replace("slot=\"drawer\"", &format!("slot=\"drawer\"{place}"))
+        .replace("fixture \"fixtures/mail.json\";", "agents;")
+        .replace(
+            "wants \"clipboard\"",
+            "wants \"clipboard\" \"agent:observe\"",
+        )
+        + SYNC;
+    let data = mail(count);
+    let model = hosting_declared(root, home, &declared, &[("inbox.uze", view)], &data);
+    let mut drawer = Drawer::open(model, home, 40);
+    answer_of(&mut drawer, Ok(data));
+    drawer
+}
+
 #[test]
 fn a_fitted_drawer_measures_its_header() {
     let root = uze_testkit::temp::scratch("gestures-header-fit");
@@ -2204,11 +2236,104 @@ fn a_fitted_drawer_measures_its_header() {
     assert_eq!(card_of(&drawer), bare, "and hidden again");
     let _ = std::fs::remove_dir_all(root);
 
+    // Withheld until the operator allows it: one row of the host's more,
+    // over the one that says why in the place of the one row of mail.
+    let root = uze_testkit::temp::scratch("gestures-header-fit-withheld");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = headed_by_consent(&root, &home, (fit, &hidden), 1);
+    assert_eq!(card_of(&drawer), bare);
+    withhold_it(&mut drawer);
+    let withheld = card_of(&drawer);
+    assert_eq!(withheld.height, bare.height + 1, "exactly the title's row");
+    assert!(on_screen(&mut drawer.driven, "Inbox").is_some());
+    assert!(on_screen(&mut drawer.driven, "needs your review").is_some());
+    let before = builds(&drawer);
+    drawer.driven.frame();
+    assert!(builds(&drawer) <= before + 1, "asked once");
+    answer_of(&mut drawer, Ok(mail(1)));
+    assert_eq!(card_of(&drawer), bare, "allowed, and hidden again");
+    assert!(on_screen(&mut drawer.driven, "Inbox").is_none());
+    let _ = std::fs::remove_dir_all(root);
+
     let root = uze_testkit::temp::scratch("gestures-header-fit-titled");
     let home = uze_application::UzeHome::at(root.join("uze"));
     let titled = hidden.replace("title #false", "title \"Post\"");
     let drawer = headed(&root, &home, (fit, &titled), 1);
     assert_eq!(card_of(&drawer).height, bare.height + 1, "exactly one row");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// What the drawer's door on the bar says, its extension enabled here.
+fn door_of(drawer: &mut Drawer<'_>) -> String {
+    let declared = &mut drawer.driven.attach.model.remembered.declared;
+    for hosted in declared.extensions.values_mut() {
+        hosted.per_project = false;
+    }
+    drawer.driven.frame();
+    let buffer = drawer.buffer();
+    let slot = drawer.slot;
+    let door = drawer
+        .driven
+        .hit(|hit| *hit == WorkspaceHit::ToggleDrawer(slot));
+    (door.left()..door.right())
+        .map(|x| buffer[(x, door.y)].symbol())
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Whatever a view writes for a title, what the host names the surface by
+/// is the manifest's: its door, and what heads it while it is withheld.
+#[test]
+fn a_written_title_is_never_what_the_host_calls_the_surface() {
+    for written in ["title \"Post\"", "title #false"] {
+        let root = uze_testkit::temp::scratch("gestures-header-named");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let view = TITLED.replace("title \"Post\"", written);
+        let mut drawer = headed_by_consent(&root, &home, ("", &view), 3);
+        assert!(!drawer.rows()[0].contains("Inbox"), "{written}");
+        assert_eq!(door_of(&mut drawer), "inbox", "{written}");
+
+        withhold_it(&mut drawer);
+        let rows = drawer.rows();
+        assert_eq!(rows[0].trim(), "Inbox", "{written}: {rows:#?}");
+        let says = rows.iter().any(|row| row.contains("needs your review"));
+        assert!(says, "{written}: {rows:#?}");
+        assert!(!rows.iter().any(|row| row.contains("Post")), "{rows:#?}");
+        assert_eq!(listed(&drawer), [""; 0], "{written}: nothing to run");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// What the row had no room for is told to the engine, whose account of the
+/// view the inspector draws.
+#[test]
+fn the_inspector_is_told_what_a_header_had_no_room_for() {
+    let root = uze_testkit::temp::scratch("gestures-header-told");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let long = TITLED.replace(
+        "Button \"Sync\"",
+        "Button \"Synchronise every single mailbox again\"",
+    );
+    let mut drawer = headed(&root, &home, ("", &long), 3);
+    let absent = |drawer: &Drawer<'_>| -> bool {
+        let declared = &drawer.driven.attach.model.remembered.declared;
+        let slot = declared.slot(drawer.slot).unwrap();
+        let inspected = declared.engine(&slot.owner).unwrap().inspect("inbox");
+        let without_room = format!("absent: {}", uze_extensions::declared::NO_ROOM);
+        inspected
+            .nodes
+            .iter()
+            .any(|node| node.contains(&without_room))
+    };
+    assert!(!absent(&drawer), "it fits");
+    drawer.driven.attach.model.dock_width = Some(46);
+    drawer.driven.frame();
+    assert!(on_screen(&mut drawer.driven, "synchronise").is_none());
+    assert!(absent(&drawer), "and is said to have left");
+    drawer.driven.attach.model.dock_width = Some(80);
+    drawer.driven.frame();
+    assert!(!absent(&drawer), "until it fits again");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -2260,9 +2385,18 @@ fn a_hidden_title_leaves_the_hosts_parts() {
         hairline(&mut drawer),
         crate::ui::theme::color(Token::Accent)
     );
-    let slot = drawer.slot;
-    let named = drawer.driven.attach.model.remembered.declared.slot(slot);
-    assert_eq!(named.unwrap().surface.title, "Inbox");
+    assert_eq!(door_of(&mut drawer), "inbox", "its door");
+
+    // The index names its action by the manifest's label.
+    drawer.key("f1");
+    for letter in ["s", "y", "n", "c"] {
+        drawer.key(letter);
+    }
+    assert!(
+        on_screen(&mut drawer.driven, "Sync").is_some(),
+        "the index lists it"
+    );
+    drawer.key("esc");
 
     // Nothing good to draw: the host's title and its reason, no control.
     answer_of(&mut drawer, Err("no answer".to_owned()));
@@ -2275,7 +2409,7 @@ fn a_hidden_title_leaves_the_hosts_parts() {
     drawer.driven.frame();
     assert!(drawer.driven.attach.model.open_drawer().is_none(), "closed");
     let room = Rect::new(0, 0, 200, 60);
-    drawer.driven.attach.model.toggle_drawer(slot, room);
+    drawer.driven.attach.model.toggle_drawer(drawer.slot, room);
     drawer.driven.frame();
     press_the_second_row(&mut drawer);
     drawer.key("esc");
