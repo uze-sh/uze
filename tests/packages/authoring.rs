@@ -1590,3 +1590,61 @@ fn an_address_handed_over_whole_is_noted_and_fails_nothing() {
         "{output}"
     );
 }
+
+/// A test presses a link and an action that opens a page as the person
+/// would, and reads the address back: the browser the machine names is never
+/// started.
+#[test]
+fn a_link_pressed_in_a_test_is_recorded_and_opens_nothing() {
+    let pressed = |link: &str| {
+        drawn_at(
+            "pressed",
+            "46 30",
+            &format!(
+                "    click \"ref\"\n    expect-action \"open-url\" opens=\"{link}\"\n    press \"ctrl+g\"\n    expect-action \"page\" opens=\"https://gitlab.com/page\""
+            ),
+        )
+    };
+    let drawer = Drawer::new(
+        "authoring-link-pressed",
+        "Text \"body\"\nText \"ref\" href=\"https://gitlab.com/{path}\"\nButton \"Page\" action=\"page\"",
+        r#"{ "path": "a/b?c=d" }"#,
+        &pressed("https://gitlab.com/a/b?c=d"),
+    );
+    wanting(
+        &drawer,
+        "open-url:gitlab.com",
+        "action \"page\" label=\"Page\" on=\"board\" key=\"ctrl-g\" { open-url \"https://gitlab.com/page\"; }\n",
+    );
+    let opened = drawer.root.join("opened.jsonl");
+    let browser =
+        uze_testkit::fake_harness::FakeHarness::browser(&drawer.root.join("bin"), &opened);
+    let check = || {
+        let ran = uze(&drawer.root)
+            .args(["agent", "plugin", "check"])
+            .arg(&drawer.plugin)
+            .env("BROWSER", browser.path())
+            .output()
+            .unwrap();
+        let said = [ran.stdout, ran.stderr].concat();
+        (
+            ran.status.success(),
+            String::from_utf8_lossy(&said).into_owned(),
+        )
+    };
+    let (passed, output) = check();
+    assert!(passed, "{output}");
+    assert!(output.contains("1 test passed"), "{output}");
+
+    let test = drawer.extension.join("tests/board.test.kdl");
+    fs::write(test, pressed("https://gitlab.com/a")).unwrap();
+    let (passed, output) = check();
+    assert!(!passed, "another address is another page: {output}");
+    assert!(
+        output.contains("opens=\"https://gitlab.com/a/b?c=d\""),
+        "{output}"
+    );
+    assert!(!opened.exists(), "{:?}", fs::read_to_string(&opened));
+    assert!(browser.command().arg("heard").status().unwrap().success());
+    assert_eq!(fs::read_to_string(&opened).unwrap(), "[\"heard\"]\n");
+}
