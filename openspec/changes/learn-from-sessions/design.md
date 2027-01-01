@@ -138,3 +138,32 @@ state: open, fixed, discarded.
 - **Findings depend on the reader.** Two models may name the same pattern
   differently. Counts are recomputed by uze from the extraction, never
   taken from the model.
+
+## References
+
+What the decisions above draw on, and which part each one informs:
+
+- Sumers, Yao, Narasimhan, Griffiths, *Cognitive Architectures for Language
+  Agents* (2023), <https://arxiv.org/abs/2309.02427>: episodic, semantic and
+  procedural memory. Here: session records, findings, skills and rules.
+- Park et al., *Generative Agents: Interactive Simulacra of Human Behavior*
+  (2023), <https://arxiv.org/abs/2304.03442>: reflection, rereading raw
+  observations into higher-level conclusions. Here: the reading itself.
+- Packer et al., *MemGPT: Towards LLMs as Operating Systems* (2023),
+  <https://arxiv.org/abs/2310.08560>: a small core always in context, the
+  rest fetched on demand. Here: open question 1.
+- Lin et al., *Sleep-time Compute: Beyond Inference Scaling at Test-time*
+  (2025), <https://arxiv.org/abs/2504.13171>: work done on context while
+  nobody is waiting. Here: open question 2.
+- Beyer et al., *Site Reliability Engineering*, chapter 5, "Eliminating
+  Toil", <https://sre.google/sre-book/eliminating-toil/>: manual, repeated,
+  automatable work that arrives as an interruption. Here: what a friction
+  is, and why it is fixed at the cause.
+- Tamkin et al., *Clio: Privacy-Preserving Insights into Real-World AI Use*
+  (2024), <https://arxiv.org/abs/2412.13678>: patterns across conversations
+  without exposing the conversations. Here: keeping findings, not messages.
+- Judy Kay's work on scrutable user models: a model of the user that the
+  user can inspect and correct. Here: findings as readable, erasable text.
+- Shneiderman, *The Eyes Have It: A Task by Data Type Taxonomy for
+  Information Visualizations* (1996): overview first, zoom and filter,
+  then details on demand. Here: how findings are shown to the operator.
