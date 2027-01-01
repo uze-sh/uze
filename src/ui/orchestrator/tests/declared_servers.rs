@@ -21,40 +21,55 @@ done
 fn band() -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "studio".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     }
 }
 
-/// The `gsd` fixture plugin delivering a server its band calls, installed,
-/// consented to and enabled in `place`.
+/// The `gsd-band` fixture calling a server an installed plugin delivers,
+/// installed, consented to and enabled in `place`.
 fn a_band_with_a_server(root: &Path, home: &UzeHome, place: &Path) {
-    let written = root.join("written");
-    uze_testkit::fixtures::copy_tree(&uze_testkit::fixtures::canonical("gsd"), &written);
-    let manifest = written.join("extensions/gsd-band/extension.kdl");
+    let tracker = root.join("tracker");
+    std::fs::create_dir_all(&tracker).unwrap();
+    let written = root.join("written/gsd-band");
+    uze_testkit::fixtures::copy_tree(&uze_testkit::fixtures::extension("gsd-band"), &written);
+    let manifest = written.join("extension.kdl");
     let text = std::fs::read_to_string(&manifest).unwrap();
     let files = [
         (
             manifest,
-            text.replace("wants \"read:checkout\"", "wants \"mcp:rtc/sheet\""),
+            text.replace(
+                "wants \"read:checkout\"",
+                "wants \"mcp:rtc/sheet\"\nmcp \"rtc\" plugin=\"tracker@tools\"",
+            ),
         ),
         (
-            written.join("extensions/gsd-band/state.uze"),
+            written.join("state.uze"),
             "<script>\nfn answer(input, context) { #{ data: mcp(\"rtc\", \"sheet\", #{}) } }\n</script>\n"
                 .to_owned(),
         ),
         (
-            written.join("mcp.json"),
+            tracker.join("plugin.json"),
+            r#"{"name":"tracker"}"#.to_owned(),
+        ),
+        (
+            tracker.join("mcp.json"),
             r#"{"mcpServers":{"rtc":{"command":"/bin/sh","args":["${PLUGIN_ROOT}/server.sh"]}}}"#
                 .to_owned(),
         ),
-        (written.join("server.sh"), SERVER.to_owned()),
+        (tracker.join("server.sh"), SERVER.to_owned()),
     ];
     for (file, text) in files {
         std::fs::write(file, text).unwrap();
     }
-    installed_from_a_market(root, home, "gsd", written);
+    installed_from_a_market(root, home, &[&written]);
+    let tools = root.join("tools");
+    let listed = r#"{"name":"tools","plugins":[{"name":"tracker","source":"./plugins/tracker"}]}"#;
+    uze_testkit::marketplace::stage(&tools, listed, &[("tracker".to_owned(), tracker)]);
     let app = UzeApplication::new(home.clone(), Vec::new());
+    app.marketplace().add(&tools.display().to_string()).unwrap();
+    app.marketplace()
+        .install_plugin("tracker@tools", &uze_application::AlwaysTrust)
+        .unwrap();
     let extensions = app.extensions();
     let shown = extensions.digest(&band()).unwrap();
     extensions

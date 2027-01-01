@@ -1,6 +1,6 @@
-//! The showcase plugin, the page that catalogs it and the extension contract
+//! The `showcase` and `surfaces` extensions, the page that catalogs them and the extension contract
 //! say the same thing: a component that joins the contract is shown and
-//! documented in the same change, and the page's snippets are the plugin's
+//! documented in the same change, and the page's snippets are their
 //! source.
 
 use std::collections::BTreeSet;
@@ -12,7 +12,7 @@ use uze_contract::component::{BlockKind, Component};
 
 use crate::layering::repository_root;
 
-const PLUGIN: &str = "plugins/showcase/extensions";
+const EXTENSIONS: [&str; 2] = ["extensions/showcase", "extensions/surfaces"];
 const PAGE: &str = "docs/extensions/components/README.md";
 const MEDIA: &str = "docs/extensions/components/media";
 
@@ -22,12 +22,11 @@ fn read(path: &Path) -> String {
         .replace("\r\n", "\n")
 }
 
-/// Every `.kdl` and `.uze` file the showcase's extensions are made of, its
-/// tests left out.
+/// Every `.kdl` and `.uze` file the two are made of, their tests left out.
 fn sources() -> Vec<String> {
     let mut sources = Vec::new();
-    for extension in std::fs::read_dir(repository_root().join(PLUGIN)).unwrap() {
-        for file in std::fs::read_dir(extension.unwrap().path()).unwrap() {
+    for extension in EXTENSIONS {
+        for file in std::fs::read_dir(repository_root().join(extension)).unwrap() {
             let path = file.unwrap().path();
             if matches!(
                 path.extension().and_then(|extension| extension.to_str()),
@@ -82,7 +81,7 @@ fn the_showcase_shows_every_component_of_the_contract() {
         .collect();
     assert!(
         missing.is_empty(),
-        "{missing:?} joined the contract's catalog and no screen of {PLUGIN} shows them: add each \
+        "{missing:?} joined the contract's catalog and no screen of {EXTENSIONS:?} shows them: add each \
          to the screen of its family, a scene to .demo/components/record.py and a section to {PAGE}"
     );
 }
@@ -93,7 +92,7 @@ fn the_showcase_stands_in_every_slot() {
     for slot in Slot::NAMES {
         assert!(
             sources.contains(&format!("slot=\"{slot}\"")),
-            "no surface of {PLUGIN} stands in the `{slot}` slot"
+            "no surface of {EXTENSIONS:?} stands in the `{slot}` slot"
         );
     }
 }
@@ -110,7 +109,7 @@ fn the_showcase_and_its_page_show_every_region() {
         let fills = |nodes: &BTreeSet<String>| nodes.contains(directive) && nodes.contains(name);
         assert!(
             fills(&shown),
-            "no surface of {PLUGIN} fills its {}",
+            "no surface of {EXTENSIONS:?} fills its {}",
             spec.region.label()
         );
         assert!(
@@ -158,7 +157,7 @@ fn every_snippet_of_the_catalog_page_is_the_showcases_source() {
     for snippet in snippets {
         assert!(
             sources.iter().any(|source| holds(source, &snippet)),
-            "{PAGE} shows KDL that is not in {PLUGIN}, so its recording shows something else:\n\
+            "{PAGE} shows KDL that is not in {EXTENSIONS:?}, so its recording shows something else:\n\
              {snippet}"
         );
     }

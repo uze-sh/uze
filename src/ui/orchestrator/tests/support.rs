@@ -207,37 +207,26 @@ pub(super) fn two_agents_with_shells() -> (WorkspaceModel, TabId, TabId) {
     (model, first, second)
 }
 
-/// `plugin`'s files in `written` staged as the one plugin of a marketplace
+/// The extensions in `written`, a directory each, offered by a marketplace
 /// under `root`, linked to its working tree and installed from it; answers
 /// where the marketplace stands.
 pub(super) fn installed_from_a_market(
     root: &Path,
     home: &UzeHome,
-    plugin: &str,
-    written: PathBuf,
+    written: &[impl AsRef<Path>],
 ) -> PathBuf {
     let market = root.join("market");
-    let manifest = serde_json::json!({
-        "name": "studio",
-        "plugins": [{
-            "name": plugin,
-            "source": format!("./plugins/{plugin}"),
-            "description": "A plugin.",
-        }],
-    });
-    uze_testkit::marketplace::stage(
-        &market,
-        &manifest.to_string(),
-        &[(plugin.to_owned(), written)],
-    );
+    uze_testkit::marketplace::stage_written_extensions(&market, "studio", written);
     let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
     app.marketplace()
         .add(&market.display().to_string())
         .unwrap();
     app.marketplace().link("studio", &market).unwrap();
-    app.marketplace()
-        .install_plugin(&format!("{plugin}@studio"), &uze_application::AlwaysTrust)
-        .unwrap();
+    for extension in written {
+        let id = extension.as_ref().file_name().unwrap().to_string_lossy();
+        let identity = uze_application::ExtensionIdentity::parse(&format!("{id}@studio")).unwrap();
+        app.extensions().install(&identity).unwrap();
+    }
     market
 }
 

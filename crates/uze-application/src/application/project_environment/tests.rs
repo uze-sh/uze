@@ -130,7 +130,6 @@ fn update_report(outcomes: Vec<UpdateOutcome>) -> UpdateReport {
     UpdateReport {
         scope: UpdateScope::Project,
         outcomes,
-        extensions: Vec::new(),
         rules: Vec::new(),
     }
 }
@@ -184,7 +183,6 @@ fn an_install_report_names_each_harness_a_plugin_could_not_reach() {
         reconciled: false,
         undelivered: vec![(PLUGIN.to_owned(), failed_delivery())],
         rules: Vec::new(),
-        extensions: Vec::new(),
     }));
     let undelivered: Vec<&str> = report.undelivered().map(|(plugin, _)| plugin).collect();
     assert_eq!(undelivered, [PLUGIN]);
@@ -276,7 +274,7 @@ impl World {
     fn add_built_in(&self, app: &UzeApplication) -> AddPluginReport {
         app.project()
             .add(
-                "workspace",
+                "pingpong",
                 built_in(),
                 &self.project,
                 &AlwaysTrust,
@@ -655,7 +653,7 @@ fn adding_a_built_in_plugin_declares_it_and_installs_this_uzes_bytes() {
     let report = app
         .project()
         .add(
-            "workspace",
+            "pingpong",
             built_in(),
             &world.project,
             &AlwaysTrust,
@@ -666,7 +664,7 @@ fn adding_a_built_in_plugin_declares_it_and_installs_this_uzes_bytes() {
     assert!(report.declared);
     assert_eq!(
         world.declared(),
-        [("workspace".to_owned(), built_in().to_owned())]
+        [("pingpong".to_owned(), built_in().to_owned())]
     );
     let plan = app.project().plan(&world.project).unwrap();
     assert!(
@@ -684,7 +682,7 @@ fn adding_a_built_in_plugin_declares_it_and_installs_this_uzes_bytes() {
         update.outcomes
     );
 
-    let removed = app.project().remove("workspace", &world.project).unwrap();
+    let removed = app.project().remove("pingpong", &world.project).unwrap();
     assert!(
         matches!(removed, RemoveProjectPluginReport::Removed { .. }),
         "{removed:?}"
@@ -697,13 +695,13 @@ fn a_built_in_plugin_another_marketplace_already_answers_for_is_refused() {
     let world = World::new("project-built-in-mismatch");
     fs::write(
         world.project.join("agents.yaml"),
-        format!("marketplaces:\n  {MARKET}:\n    path: ../market\n    plugins: [workspace]\n"),
+        format!("marketplaces:\n  {MARKET}:\n    path: ../market\n    plugins: [pingpong]\n"),
     )
     .unwrap();
     let app = world.machine("home");
 
     let refused = app.project().add(
-        "workspace",
+        "pingpong",
         built_in(),
         &world.project,
         &AlwaysTrust,
@@ -722,7 +720,7 @@ fn install_settles_a_declared_built_in_plugin_and_says_so_once() {
     fs::write(
         world.project.join("agents.yaml"),
         format!(
-            "marketplaces:\n  {}:\n    plugins:\n      - workspace\n",
+            "marketplaces:\n  {}:\n    plugins:\n      - pingpong\n",
             built_in()
         ),
     )
@@ -733,7 +731,7 @@ fn install_settles_a_declared_built_in_plugin_and_says_so_once() {
 
     assert!(
         matches!(&report, InstallReport::Installed(done)
-            if done.plugins == ["workspace"]),
+            if done.plugins == ["pingpong"]),
         "{report:?}"
     );
     let again = app.project().install(&world.project, &AlwaysTrust).unwrap();
@@ -1188,7 +1186,7 @@ fn a_machine_whose_built_in_bytes_are_not_this_uzes_is_brought_to_them() {
         .list()
         .unwrap()
         .into_iter()
-        .find(|plugin| plugin.id == "workspace@uze")
+        .find(|plugin| plugin.id == "pingpong@uze")
         .expect("the built-in plugin is installed")
         .store_path;
     let manifest = stored.join("plugin.json");
@@ -1199,7 +1197,7 @@ fn a_machine_whose_built_in_bytes_are_not_this_uzes_is_brought_to_them() {
     fs::set_permissions(&manifest, permissions).unwrap();
     fs::write(
         &manifest,
-        b"{\"name\": \"workspace\", \"description\": \"another build\"}",
+        b"{\"name\": \"pingpong\", \"description\": \"another build\"}",
     )
     .unwrap();
 
@@ -1207,7 +1205,7 @@ fn a_machine_whose_built_in_bytes_are_not_this_uzes_is_brought_to_them() {
 
     assert!(
         matches!(&report, InstallReport::Installed(done)
-            if done.updated == ["workspace"]),
+            if done.updated == ["pingpong"]),
         "{report:?}"
     );
     let now = app
@@ -1215,7 +1213,7 @@ fn a_machine_whose_built_in_bytes_are_not_this_uzes_is_brought_to_them() {
         .list()
         .unwrap()
         .into_iter()
-        .find(|plugin| plugin.id == "workspace@uze")
+        .find(|plugin| plugin.id == "pingpong@uze")
         .unwrap()
         .store_path;
     assert_eq!(fs::read(now.join("plugin.json")).unwrap(), original);

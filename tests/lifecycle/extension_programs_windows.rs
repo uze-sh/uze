@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use uze_application::{Asker, ExtensionIdentity, ExtensionRunner, UzeApplication};
 use uze_contract::{Answer, Asking, Question};
-use uze_core::{UzeHome, trust::AlwaysTrust};
+use uze_core::UzeHome;
 use uze_testkit::temp::TestEnvironment;
 
 const MARKET: &str = "proving";
@@ -51,14 +51,8 @@ struct World {
 impl World {
     fn new(label: &str) -> Self {
         let env = TestEnvironment::isolated();
-        let plugin = env.root().join("plugin");
-        let extension = plugin.join("extensions/probe");
+        let extension = env.root().join("written/probe");
         fs::create_dir_all(&extension).unwrap();
-        fs::write(
-            plugin.join("plugin.json"),
-            r#"{"name": "probe", "description": "Probe."}"#,
-        )
-        .unwrap();
         fs::write(extension.join("extension.kdl"), MANIFEST).unwrap();
         fs::write(
             extension.join("board.uze"),
@@ -66,23 +60,16 @@ impl World {
         )
         .unwrap();
         let market = env.root().join("market");
-        let manifest = serde_json::json!({
-            "name": MARKET,
-            "plugins": [{ "name": "probe", "source": "./plugins/probe", "description": "Probe." }],
-        });
-        uze_testkit::marketplace::stage(
-            &market,
-            &manifest.to_string(),
-            &[("probe".to_owned(), plugin)],
-        );
+        uze_testkit::marketplace::stage_written_extensions(&market, MARKET, &[&extension]);
         let home = UzeHome::at(&env.uze_home);
         let app = UzeApplication::new(home.clone(), Vec::new());
         app.marketplace()
             .add(&market.display().to_string())
             .expect("the marketplace registers");
-        app.marketplace()
-            .install_plugin(&format!("probe@{MARKET}"), &AlwaysTrust)
-            .expect("the probe plugin installs");
+        let probe = ExtensionIdentity::parse(&format!("probe@{MARKET}")).unwrap();
+        app.extensions()
+            .install(&probe)
+            .expect("the probe installs");
         // A checkout outside the system's temporary directory, which no
         // extension may read: Cargo's own scratch for integration tests.
         let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -95,13 +82,6 @@ impl World {
         let outside = base.join("outside");
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("id_ed25519"), "PRIVATE KEY\n").unwrap();
-        let probe = app
-            .extensions()
-            .installed()
-            .into_iter()
-            .find(|extension| extension.identity.id == "probe")
-            .expect("the probe is installed")
-            .identity;
         app.extensions()
             .consent(
                 &probe,

@@ -416,7 +416,6 @@ mod tests {
     fn one_read_is_out_at_a_time_and_what_no_build_wants_is_let_go() {
         let identity = Identity {
             marketplace: "m".to_owned(),
-            plugin: "p".to_owned(),
             id: "e".to_owned(),
         };
         let mut shelf = Shelf::default();
@@ -541,7 +540,6 @@ mod tests {
     fn a_read_has_the_room_the_other_pictures_held_leave() {
         let identity = Identity {
             marketplace: "m".to_owned(),
-            plugin: "p".to_owned(),
             id: "e".to_owned(),
         };
         let held = MediaKey::Image("held.png".to_owned());

@@ -25,7 +25,7 @@ impl WorkspaceModel {
             .filter_map(|slot| {
                 let identity = slot.owner.declared()?;
                 let name = uze_keys::extension::action_name(
-                    &crate::keymap::extension_owner(identity),
+                    &identity.to_string(),
                     &format!("{OPEN}{}", slot.surface.id),
                 );
                 let id = uze_keys::extension::intern(&name);
@@ -59,7 +59,7 @@ impl WorkspaceModel {
                 && slot
                     .owner
                     .declared()
-                    .is_some_and(|identity| crate::keymap::extension_owner(identity) == owner)
+                    .is_some_and(|identity| identity.to_string() == owner)
         });
         match door.map(|slot| (slot.id, slot.is_overlay())) {
             Some((id, true)) => self.open_overlay(id),

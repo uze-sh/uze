@@ -1,12 +1,12 @@
-//! The operator's consent to the extensions plugins declare: which grants
+//! The operator's consent to the extensions installed here: which grants
 //! they accepted for which code, and the places each extension is
 //! enabled in, a project or a folder that is in none (`extension-platform` D5).
 //!
-//! One record for the machine, `state/extensions.json`, keyed by the
-//! extension's identity `plugin@marketplace/id`: consent is given once per
+//! One record for the machine, `state/extensions/consent.json`, keyed by the
+//! extension's identity `id@marketplace`: consent is given once per
 //! machine, because the code is the same wherever it runs, and enabling is
-//! per place or everywhere. A same-named extension of another plugin, or the
-//! same plugin from another marketplace, is a different key and shares nothing.
+//! per place or everywhere. A same-named extension of another marketplace is a
+//! different key and shares nothing.
 //!
 //! Grants are kept as the words a manifest spells them with, so a grant a
 //! newer build knows reads here as one this build does not, never as none.
@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use uze_core::path::Canonical as _;
+use uze_core::{capability::extension::Identity, path::Canonical as _};
 
 use crate::{Result, UzeError, home::UzeHome, persistence::write_atomic};
 
@@ -114,11 +114,6 @@ impl Wants {
             ..Self::default()
         }
     }
-}
-
-/// The key an extension's consent is recorded under.
-pub fn identity_key(plugin: &str, marketplace: &str, id: &str) -> String {
-    format!("{plugin}@{marketplace}/{id}")
 }
 
 /// What an extension's current files and grants are, against its record.
@@ -375,36 +370,22 @@ pub fn disable(home: &UzeHome, key: &str, project: &Path) -> Result<bool> {
     })
 }
 
-/// Forgets every extension of `plugin` from `marketplace`, as the plugin
-/// leaves the machine, and names the keys forgotten.
-pub fn forget_plugin(home: &UzeHome, plugin: &str, marketplace: &str) -> Result<Vec<String>> {
-    let prefix = identity_key(plugin, marketplace, "");
-    let declined_any = uze_document::read::<ExtensionsRecord>(&home.consent_path())
+/// Forgets what was answered about `key`, as its extension leaves the
+/// machine: the consent, and the offers put away.
+pub(super) fn forget(home: &UzeHome, key: &str) -> Result<()> {
+    let known = uze_document::read::<ExtensionsRecord>(&home.consent_path())
         .ok()
         .and_then(uze_document::Carried::record)
         .is_some_and(|record| {
-            record
-                .offers_declined
-                .keys()
-                .any(|key| key.starts_with(&prefix))
+            record.extensions.contains_key(key) || record.offers_declined.contains_key(key)
         });
-    if !declined_any && !consents(home).keys().any(|key| key.starts_with(&prefix)) {
-        return Ok(Vec::new());
+    if !known {
+        return Ok(());
     }
     rewrite_record(home, |record| {
-        let forgotten: Vec<String> = record
-            .extensions
-            .keys()
-            .filter(|key| key.starts_with(&prefix))
-            .cloned()
-            .collect();
-        for key in &forgotten {
-            record.extensions.remove(key);
-        }
-        record
-            .offers_declined
-            .retain(|key, _| !key.starts_with(&prefix));
-        Ok(forgotten)
+        record.extensions.remove(key);
+        record.offers_declined.remove(key);
+        Ok(())
     })
 }
 
@@ -434,7 +415,12 @@ pub fn offer_declined(home: &UzeHome, key: &str, project: &Path) -> bool {
         .is_some_and(|projects| projects.contains(&canonical(project)))
 }
 
-/// The record as `state/extensions.json` holds it.
+/// The record as `state/extensions/consent.json` holds it.
+///
+/// Shape 1 keyed an extension by the plugin that carried it,
+/// `plugin@marketplace/id`. Nothing says which extension of today's that
+/// was, and a consent is never guessed: the step up drops those, and the
+/// operator is asked again.
 #[derive(Debug, Deserialize, Serialize)]
 struct ExtensionsRecord {
     schema_version: u32,
@@ -460,8 +446,27 @@ impl Default for ExtensionsRecord {
 /// A record: only the operator's answers say it, and nothing on the
 /// machine can derive them again.
 impl uze_document::Shaped for ExtensionsRecord {
-    const SHAPE: u32 = uze_document::FIRST_SHAPE;
+    const SHAPE: u32 = 2;
     const KIND: &'static str = "extension consents";
+
+    fn ladder() -> uze_document::Ladder {
+        &[uze_document::Step {
+            from: 1,
+            to: 2,
+            lasts: uze_document::earlier::Lasts::Unbounded,
+            climb: |mut document| {
+                for answers in ["extensions", "offers_declined"] {
+                    if let Some(answers) = document
+                        .get_mut(answers)
+                        .and_then(serde_json::Value::as_object_mut)
+                    {
+                        answers.retain(|key, _| Identity::parse(key).is_some());
+                    }
+                }
+                Ok(document)
+            },
+        }]
+    }
 }
 
 /// One read-modify-write of the record under its lock. A record this build
@@ -530,7 +535,7 @@ mod tests {
         Wants::grants(names(grants))
     }
 
-    const BAND: &str = "gsd@acme/gsd-band";
+    const BAND: &str = "gsd-band@acme";
 
     #[test]
     fn programs_accepted_unconfined_are_asked_again_on_any_update() {
@@ -620,7 +625,7 @@ mod tests {
 
         let written: serde_json::Value =
             serde_json::from_slice(&std::fs::read(home.consent_path()).unwrap()).unwrap();
-        assert_eq!(written["schema_version"], 1);
+        assert_eq!(written["schema_version"], 2);
         assert!(
             written["extensions"][BAND].get("exec_paths").is_none(),
             "a field this change does not fill is not written"
@@ -628,7 +633,7 @@ mod tests {
     }
 
     #[test]
-    fn a_same_named_extension_of_another_plugin_is_a_stranger() {
+    fn a_same_named_extension_of_another_marketplace_is_a_stranger() {
         let (home, project) = home("consent-stranger");
         accept(
             &home,
@@ -640,13 +645,9 @@ mod tests {
         )
         .unwrap();
         enable(&home, BAND, &project).unwrap();
-        for stranger in [
-            identity_key("evil", "acme", "gsd-band"),
-            identity_key("gsd", "other", "gsd-band"),
-        ] {
-            assert_eq!(consent(&home, &stranger), None, "{stranger}");
-            assert!(enable(&home, &stranger, &project).is_err(), "{stranger}");
-        }
+        let stranger = "gsd-band@other";
+        assert_eq!(consent(&home, stranger), None);
+        assert!(enable(&home, stranger, &project).is_err());
     }
 
     #[test]
@@ -979,21 +980,47 @@ mod tests {
     }
 
     #[test]
-    fn forgetting_a_plugin_forgets_its_extensions_only() {
+    fn forgetting_an_extension_forgets_it_alone() {
         let (home, _) = home("consent-forget");
-        let notes = identity_key("gsd", "acme", "notes");
-        let other = identity_key("gsd-extra", "acme", "gsd-band");
-        for key in [BAND, notes.as_str(), other.as_str()] {
+        for key in [BAND, "gsd-band-extra@acme"] {
             accept(&home, key, &grants(&[]), "sha256:a", 1, None).unwrap();
         }
-        let forgotten = forget_plugin(&home, "gsd", "acme").unwrap();
-        assert_eq!(forgotten, [BAND.to_owned(), notes.clone()]);
+        forget(&home, BAND).unwrap();
         assert_eq!(
             consents(&home).into_keys().collect::<Vec<_>>(),
-            [other],
-            "a plugin whose name starts the same is another plugin"
+            ["gsd-band-extra@acme"]
         );
-        assert!(forget_plugin(&home, "gsd", "acme").unwrap().is_empty());
+        forget(&home, BAND).unwrap();
+    }
+
+    /// The record as beta.23 wrote it, for an extension its plugin carried.
+    #[test]
+    fn a_consent_given_to_a_plugins_extension_is_asked_again() {
+        let (home, project) = home("consent-by-plugin");
+        std::fs::create_dir_all(home.consent_path().parent().unwrap()).unwrap();
+        std::fs::write(
+            home.consent_path(),
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version": 1,
+                "extensions": {
+                    "gsd@acme/gsd-band": {
+                        "accepted_grants": ["read:checkout"],
+                        "accepted_digest": "sha256:a",
+                        "accepted_at": 1,
+                        "enabled_in": [project],
+                    }
+                },
+                "offers_declined": { "gsd@acme/gsd-band": [project] },
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        assert!(consents(&home).is_empty());
+        accept(&home, BAND, &grants(&[]), "sha256:b", 2, None).unwrap();
+        let written = std::fs::read_to_string(home.consent_path()).unwrap();
+        assert!(!written.contains("gsd@acme/gsd-band"), "{written}");
+        assert!(consent(&home, BAND).unwrap().enabled_in.is_empty());
     }
 
     #[test]
@@ -1024,7 +1051,7 @@ mod tests {
     fn a_newer_builds_record_is_left_alone() {
         let (home, _) = home("consent-newer");
         std::fs::create_dir_all(home.consent_path().parent().unwrap()).unwrap();
-        let newer = br#"{"schema_version": 2, "extensions": {}}"#;
+        let newer = br#"{"schema_version": 3, "extensions": {}}"#;
         std::fs::write(home.consent_path(), newer).unwrap();
 
         assert!(accept(&home, BAND, &grants(&[]), "sha256:a", 1, None).is_err());
@@ -1075,7 +1102,7 @@ mod tests {
         assert!(!offer_declined(&home, BAND, &other));
         assert_eq!(consent(&home, BAND), None, "declining is no consent");
 
-        forget_plugin(&home, "gsd", "acme").unwrap();
+        forget(&home, BAND).unwrap();
         assert!(!offer_declined(&home, BAND, &project));
     }
 }

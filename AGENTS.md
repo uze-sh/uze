@@ -26,7 +26,7 @@ one official plugin, and beside it `workspace` (the `gsd`, `focus` and
 `example`): `pingpong`, one of every capability, and `showcase`, one of
 every component an extension can draw, recorded in
 `docs/extensions/components/`. Each is checked by
-`every_plugin_of_the_repositorys_marketplace_checks_clean`.
+`every_entry_of_the_repositorys_marketplace_checks_clean`.
 
 ## Commands
 

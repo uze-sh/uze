@@ -18,7 +18,6 @@ use uze_extensions::declared::COALESCE;
 fn identity() -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "market".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     }
 }
@@ -56,6 +55,7 @@ fn compiled(every: Option<Duration>, refresh_on: Vec<EventName>) -> CompiledExte
                 title: None,
                 applies_when: None,
             }],
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: vec![source],
             actions: Vec::new(),
@@ -279,7 +279,7 @@ fn an_extension_without_refresh_on_has_nothing_watched() {
             uze_extensions::code::CATALOG.id.to_owned(),
             uze_extensions::spec::CATALOG.id.to_owned(),
             uze_extensions::review::CATALOG.id.to_owned(),
-            super::switch_id(&identity()),
+            identity().to_string(),
         ]
         .into(),
     );

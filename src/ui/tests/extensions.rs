@@ -115,7 +115,6 @@ fn declared(errors: &[&str]) -> uze_application::DeclaredExtensionSummary {
     uze_application::DeclaredExtensionSummary {
         identity: uze_application::ExtensionIdentity {
             marketplace: "market".to_owned(),
-            plugin: "gsd".to_owned(),
             id: "gsd-band".to_owned(),
         },
         linked: true,
@@ -161,7 +160,7 @@ fn a_declared_extension_is_listed_after_the_built_ins_with_whose_it_is() {
     let rows = super::support::buffer_rows(&terminal);
     let screen = rows.join("\n");
     assert!(screen.contains("1 from plugins"), "{screen}");
-    assert!(screen.contains("gsd@market/gsd-band · linked"), "{screen}");
+    assert!(screen.contains("gsd-band@market · linked"), "{screen}");
     assert!(screen.contains("Board · view"), "the drawer: {screen}");
     assert!(screen.contains("Band · sidebar section"), "{screen}");
     assert!(!screen.contains("last compile"), "{screen}");
@@ -247,14 +246,12 @@ fn a_declared_extension_that_failed_says_so_on_its_card_and_in_its_drawer() {
     // card says only that it is off.
     model
         .disabled_extensions
-        .insert(crate::ui::extension_switch::declared_id(
-            &declared(&[]).identity,
-        ));
+        .insert(declared(&[]).identity.to_string());
     let (terminal, _) = super::support::drawn_at(&model, 140, 40);
     let rows = super::support::buffer_rows(&terminal);
     assert!(
         rows.iter()
-            .any(|row| row.contains("gsd@market/gsd-band") && row.contains("Disabled")),
+            .any(|row| row.contains("gsd-band@market") && row.contains("Disabled")),
         "{rows:#?}"
     );
 }
@@ -267,18 +264,18 @@ fn enter_switches_a_declared_extension_by_its_identity() {
     assert_eq!(
         model.apply_key(enter),
         Intent::SwitchExtension {
-            id: "gsd@market/gsd-band".to_owned(),
+            id: "gsd-band@market".to_owned(),
             name: "GSD".to_owned(),
             enabled: false,
         }
     );
     model
         .disabled_extensions
-        .insert("gsd@market/gsd-band".to_owned());
+        .insert("gsd-band@market".to_owned());
     assert_eq!(
         model.apply_key(enter),
         Intent::SwitchExtension {
-            id: "gsd@market/gsd-band".to_owned(),
+            id: "gsd-band@market".to_owned(),
             name: "GSD".to_owned(),
             enabled: true,
         }
@@ -286,10 +283,10 @@ fn enter_switches_a_declared_extension_by_its_identity() {
 }
 
 #[test]
-fn the_filter_finds_a_declared_extension_by_its_plugin() {
+fn the_filter_finds_a_declared_extension_by_its_marketplace() {
     let mut model = listing_a_declared_extension(&[]);
     model.remembered.extension_screen.selected = 0;
-    model.remembered.extension_screen.filter = "gsd@market".to_owned();
+    model.remembered.extension_screen.filter = "band@market".to_owned();
     assert_eq!(
         model.extension_visible_indices(),
         vec![model.extensions.len()]
@@ -332,7 +329,7 @@ fn clicking_the_drawers_switch_on_a_declared_extension_is_pressing_its_key() {
     assert_eq!(
         intent,
         Intent::SwitchExtension {
-            id: "gsd@market/gsd-band".to_owned(),
+            id: "gsd-band@market".to_owned(),
             name: "GSD".to_owned(),
             enabled: false,
         }
@@ -342,7 +339,6 @@ fn clicking_the_drawers_switch_on_a_declared_extension_is_pressing_its_key() {
 fn standing(condition: uze_application::ExtensionCondition) -> uze_application::ExtensionReport {
     uze_application::ExtensionReport {
         id: "gsd-band".to_owned(),
-        plugin: "gsd".to_owned(),
         marketplace: "market".to_owned(),
         name: "GSD".to_owned(),
         grants: vec!["read:checkout".to_owned()],
@@ -416,7 +412,7 @@ fn an_extension_that_needs_consent_says_so_and_shows_its_grants() {
     assert!(
         screen
             .lines()
-            .any(|row| row.contains("gsd@market/gsd-band") && row.contains("Needs consent")),
+            .any(|row| row.contains("gsd-band@market") && row.contains("Needs consent")),
         "{screen}"
     );
     assert!(screen.contains("grants"), "{screen}");
@@ -442,7 +438,7 @@ fn enabling_an_unconsented_extension_asks_with_its_grants_first() {
     assert_eq!(model.apply_key(enter), Intent::None, "nothing recorded yet");
     let screen = screen_of(&model);
     assert!(screen.contains("Allow GSD to run?"), "{screen}");
-    assert!(screen.contains("gsd@market"), "{screen}");
+    assert!(screen.contains("gsd-band@market"), "{screen}");
     assert!(
         screen.contains("Runs a script everywhere"),
         "this screen answers for the machine: {screen}"
@@ -547,7 +543,7 @@ fn a_held_extension_names_what_its_update_wants_and_asks_for_it() {
     assert!(
         screen
             .lines()
-            .any(|row| row.contains("gsd@market/gsd-band") && row.contains("Held")),
+            .any(|row| row.contains("gsd-band@market") && row.contains("Held")),
         "{screen}"
     );
     assert!(screen.contains("clipboard, not allowed yet"), "{screen}");
@@ -1539,7 +1535,7 @@ fn moving_a_status_row_orders_the_sidebars_header_and_a_click_is_the_action() {
     let screen = screen_of(&model);
     assert!(screen.contains("Load · sidebar header row"), "{screen}");
     let selected = model.selected_extension().expect("a selection").id();
-    assert_eq!(selected, "gsd@market/gsd-band");
+    assert_eq!(selected, "gsd-band@market");
     assert!(
         offered_button(&model, uze_keys::Action::MoveItemDown).is_none(),
         "already the last"
@@ -1557,10 +1553,7 @@ fn moving_a_status_row_orders_the_sidebars_header_and_a_click_is_the_action() {
         Rect::new(0, 0, 220, 44),
     );
     assert_eq!(clicked, Intent::None);
-    let moved = vec![
-        "gsd@market/gsd-band".to_owned(),
-        "gsd@market/gpu-meter".to_owned(),
-    ];
+    let moved = vec!["gsd-band@market".to_owned(), "gpu-meter@market".to_owned()];
     assert_eq!(model.status_order, moved);
     assert_eq!(model.management_layout().status_order, moved, "kept");
     assert!(
@@ -1571,10 +1564,7 @@ fn moving_a_status_row_orders_the_sidebars_header_and_a_click_is_the_action() {
     model.move_selected_status(false);
     assert_eq!(
         model.status_order,
-        vec![
-            "gsd@market/gpu-meter".to_owned(),
-            "gsd@market/gsd-band".to_owned(),
-        ],
+        vec!["gpu-meter@market".to_owned(), "gsd-band@market".to_owned(),],
         "Move down, as the key would"
     );
 }
@@ -1623,7 +1613,7 @@ fn revealing_an_extension_selects_it_now_or_once_the_list_holds_it() {
     model.reveal_extension(gpu.clone());
     assert_eq!(
         model.selected_extension().expect("a selection").id(),
-        "gsd@market/gpu-meter"
+        "gpu-meter@market"
     );
 
     let held = std::mem::take(&mut model.declared_extensions);
@@ -1634,111 +1624,8 @@ fn revealing_an_extension_selects_it_now_or_once_the_list_holds_it() {
     model.reveal_pending();
     assert_eq!(
         model.selected_extension().expect("a selection").id(),
-        "gsd@market/gpu-meter"
+        "gpu-meter@market"
     );
-}
-
-/// The drawer names the plugin an extension comes with, and that line is
-/// the way to it: hovered it lights, clicked it opens the Marketplace on
-/// that plugin, unfolded on the extension, as the index's entry does.
-#[test]
-fn clicking_the_drawers_plugin_line_is_the_index_entry_that_shows_the_plugin() {
-    let start = || {
-        let mut model = listing_a_declared_extension(&[]);
-        model.remembered.marketplace_plugins =
-            vec![super::support::marketplace_plugin("market", "gsd", true)];
-        model
-    };
-    let mut clicked = start();
-    let (terminal, hits) = super::support::drawn_at(&clicked, 140, 40);
-    let (rect, _) = *hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::OfferedAction(uze_keys::Action::ShowPlugin))
-        .expect("the plugin line is a target");
-    let row = &super::support::buffer_rows(&terminal)[rect.y as usize];
-    assert!(row.contains("from") && row.contains("gsd@market"), "{row}");
-    clicked.hits = hits;
-    let at = |kind| MouseEvent {
-        kind,
-        column: rect.x + 1,
-        row: rect.y,
-        modifiers: KeyModifiers::NONE,
-    };
-    clicked.apply_mouse(at(MouseEventKind::Moved), Rect::new(0, 0, 140, 40));
-    assert_eq!(clicked.hovered_offer, Some(uze_keys::Action::ShowPlugin));
-    let lit = super::support::drawn(&clicked);
-    let resting = super::support::drawn(&start());
-    let cell = |buffer: &ratatui::buffer::Buffer| {
-        // The drawn buffer is 100 wide; find the line there.
-        let rows: Vec<String> = (0..buffer.area.height)
-            .map(|y| {
-                (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect()
-            })
-            .collect();
-        let y = rows
-            .iter()
-            .position(|row| row.contains("from") && row.contains("gsd@market"))
-            .expect("the plugin line");
-        let x = rows[y].find("gsd@market").unwrap();
-        let x = rows[y][..x].chars().count() as u16;
-        buffer[(x, y as u16)].fg
-    };
-    assert_ne!(cell(&lit), cell(&resting), "the hover lights the line");
-    assert_eq!(
-        cell(&lit),
-        crate::ui::theme::color(crate::ui::theme::Token::TextBright)
-    );
-    clicked.apply_mouse(
-        at(MouseEventKind::Down(MouseButton::Left)),
-        Rect::new(0, 0, 140, 40),
-    );
-
-    let mut pressed = start();
-    let scopes = pressed.scopes();
-    assert!(
-        pressed
-            .action_index_rows(&scopes, "")
-            .iter()
-            .any(|(action, _)| *action == uze_keys::Action::ShowPlugin),
-        "the keyboard's way across is the index"
-    );
-    pressed.act(uze_keys::Action::ShowPlugin);
-
-    for model in [&mut clicked, &mut pressed] {
-        assert_eq!(model.route, Route::Plugins);
-        assert_eq!(
-            model
-                .selected_marketplace_plugin()
-                .map(|plugin| plugin.name)
-                .as_deref(),
-            Some("gsd")
-        );
-        assert!(model.expanded_plugins.contains("gsd@market"));
-        // Its contents arrive, and the keyboard stands on the extension.
-        model
-            .plugin_extensions
-            .insert("gsd@market".to_owned(), vec![declared(&[]).identity]);
-        assert_eq!(
-            model.plugin_tree_cursor(),
-            crate::ui::model::PluginTreeRow::Extension(0, declared(&[]).identity)
-        );
-    }
-}
-
-/// A built-in comes with no plugin: nothing leads to the Marketplace.
-#[test]
-fn a_built_in_extension_links_to_no_plugin() {
-    let mut model = listing_a_declared_extension(&[]);
-    model.remembered.extension_screen.selected = 0;
-    let (_, hits) = super::support::drawn_at(&model, 140, 40);
-    assert!(
-        !hits
-            .iter()
-            .any(|(_, hit)| *hit == Hit::OfferedAction(uze_keys::Action::ShowPlugin))
-    );
-    assert_eq!(model.selected_link(), None);
 }
 
 /// The Extensions screen on the review, its preference read as on.

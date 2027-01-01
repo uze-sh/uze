@@ -38,6 +38,9 @@ pub struct Manifest {
     /// a call may take, by server.
     #[serde(default)]
     pub mcp: Vec<McpDecl>,
+    /// The plugins it names as needed, each `<plugin>@<marketplace>`.
+    #[serde(default)]
+    pub needs: Vec<String>,
 }
 
 /// An icon an extension declares, in every glyph set the operator may
@@ -85,6 +88,16 @@ pub struct SpriteState {
 }
 
 impl Manifest {
+    /// Every plugin it relies on, once: those it names and those its MCP
+    /// servers come from.
+    pub fn needed_plugins(&self) -> BTreeSet<&str> {
+        self.needs
+            .iter()
+            .chain(self.mcp.iter().map(|decl| &decl.plugin))
+            .map(String::as_str)
+            .collect()
+    }
+
     pub fn sprite(&self, id: &str) -> Option<&SpriteDecl> {
         self.sprites.iter().find(|sprite| sprite.id == id)
     }
@@ -205,9 +218,8 @@ pub struct ExecDecl {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct McpDecl {
     pub server: String,
-    /// The installed plugin that delivers it, `<plugin>@<marketplace>`;
-    /// the extension's own plugin when absent.
-    pub plugin: Option<String>,
+    /// The plugin that delivers it, `<plugin>@<marketplace>`.
+    pub plugin: String,
     /// How long one call may take, at most [`MCP_TIMEOUT_MAX`]; the host's
     /// [`MCP_TIMEOUT`] when absent.
     pub timeout: Option<Duration>,
@@ -1237,6 +1249,7 @@ mod tests {
             id: "meter".into(),
             name: "Meter".into(),
             description: String::new(),
+            needs: Vec::new(),
             wants: Vec::new(),
             surfaces: Vec::new(),
             sources: vec![

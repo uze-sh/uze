@@ -72,7 +72,7 @@ fn a_reserved_or_malformed_id_is_refused() {
         Some("write `id \"gsd-band\"`")
     );
     let elsewhere = refusals(&GSD.replace("\"gsd-band\"", "\"other\""));
-    assert!(elsewhere[0].message.contains("extensions/gsd-band/"));
+    assert!(elsewhere[0].message.contains("offered as `gsd-band`"));
 }
 
 #[test]
@@ -1176,7 +1176,7 @@ fn an_mcp_server_is_named_with_its_plugin_and_time_and_used_by_a_grant() {
         manifest.mcp,
         [uze_contract::McpDecl {
             server: "rtc".into(),
-            plugin: Some("std@cardinal".into()),
+            plugin: "std@cardinal".into(),
             timeout: Some(std::time::Duration::from_secs(300)),
         }]
     );

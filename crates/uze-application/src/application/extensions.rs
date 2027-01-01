@@ -1,6 +1,6 @@
 //! The workspace's extensions as this machine has them: which ones the
-//! operator switched off, the declared ones installed plugins carry —
-//! where their files are and what they compile to — what the operator
+//! operator switched off, the declared ones installed here — how each comes
+//! and goes, where its files are and what they compile to — what the operator
 //! accepted for each and where it is enabled, the checkout one may
 //! read, and the runner that answers their sources. What an extension draws is the client's.
 
@@ -18,6 +18,7 @@ mod compiled;
 mod consent;
 mod costs;
 mod fetch;
+mod install;
 mod installed;
 mod mcp;
 mod place;
@@ -37,11 +38,10 @@ pub(crate) use compiled::CompiledViews;
 pub use compiled::{ExtensionLoad, FIXTURE_LIMIT, SourceData, extension_stamp};
 pub use consent::{
     Asker, Consented, ExtensionConsent, ExtensionStanding, ExtensionState, ProgramPin, Switched,
-    confinement, consent_key, enabled_per_project,
+    confinement, enabled_per_project,
 };
 pub use costs::{MeasuredCost, MeasuredCosts, bytes_text};
 pub use installed::InstalledExtension;
-pub(crate) use installed::declared_in;
 pub(crate) use mcp::DeliveredPackages;
 pub use place::ExtensionPlace;
 pub(crate) use program::{ExtensionPictures, ExtensionScratch};

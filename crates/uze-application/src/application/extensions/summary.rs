@@ -120,7 +120,6 @@ mod tests {
         InstalledExtension {
             identity: Identity {
                 marketplace: "market".to_owned(),
-                plugin: "gsd".to_owned(),
                 id: "gsd-band".to_owned(),
             },
             dir: PathBuf::from("/market/plugins/gsd/extensions/gsd-band"),
@@ -152,6 +151,7 @@ mod tests {
                     surface("board", Slot::View, Some("Board")),
                     surface("band", Slot::Section, None),
                 ],
+                needs: Vec::new(),
                 wants: Vec::new(),
                 sources: Vec::new(),
                 actions: Vec::new(),

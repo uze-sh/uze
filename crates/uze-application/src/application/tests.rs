@@ -2153,18 +2153,15 @@ fn an_official_plugin_uze_does_not_bundle_is_removed_and_stays_removed() {
     let root = uze_testkit::temp::scratch("official-unbundled-remove");
     let app = UzeApplication::new(UzeHome::at(&root), Vec::new());
     app.marketplace()
-        .install_plugin("workspace@uze", &uze_core::trust::AlwaysTrust)
+        .install_plugin("pingpong@uze", &uze_core::trust::AlwaysTrust)
         .unwrap();
 
-    app.plugins().remove("workspace").unwrap();
-    assert!(
-        app.package_by_name("workspace").is_err(),
-        "workspace is gone"
-    );
+    app.plugins().remove("pingpong").unwrap();
+    assert!(app.package_by_name("pingpong").is_err(), "pingpong is gone");
 
     app.ensure_default_plugins().unwrap();
     assert!(
-        app.package_by_name("workspace").is_err(),
+        app.package_by_name("pingpong").is_err(),
         "seeding the defaults does not bring it back"
     );
     fs::remove_dir_all(root).unwrap();
@@ -3116,56 +3113,6 @@ fn building_the_application_leaves_a_record_where_the_floor_release_reads_it() {
     let _app = UzeApplication::new(home.clone(), Vec::new());
 
     assert!(home.retired_launches_path().is_file());
-}
-
-/// A package carrying only workspace extensions is one, and is named among
-/// the extensions; a package carrying something a harness reads is a
-/// plugin, and is not.
-#[test]
-fn a_package_of_extensions_only_is_an_extension() {
-    let root = uze_testkit::temp::scratch("package-kind");
-    let app = UzeApplication::new(UzeHome::at(&root), vec![Box::new(SymlinkIntegration)]);
-    for source in [fixture(), uze_testkit::fixtures::canonical("gsd")] {
-        app.plugins()
-            .add(
-                uze_core::PackageSource::local(source),
-                &uze_core::trust::AlwaysTrust,
-            )
-            .unwrap();
-    }
-    let listed = app.plugins().list().unwrap();
-    let kind_of = |name: &str| {
-        listed
-            .iter()
-            .find(|plugin| plugin.id.starts_with(name))
-            .unwrap_or_else(|| panic!("{name} is listed: {listed:?}"))
-            .kind
-    };
-    assert_eq!(kind_of("gsd"), PackageKind::Extension);
-    assert_eq!(kind_of("uze-agent-skill-conformance"), PackageKind::Plugin);
-
-    let extensions =
-        app.extensions_among(["uze-agent-skill-conformance", "gsd", "not-installed"].into_iter());
-    assert_eq!(extensions, ["gsd"]);
-
-    let plugin = app
-        .plugins()
-        .inspect_in("uze-agent-skill-conformance", None, None)
-        .unwrap();
-    assert!(
-        plugin.extensions.is_empty(),
-        "another package's extensions are not this one's: {:?}",
-        plugin.extensions
-    );
-    let board = app.plugins().inspect_in("gsd", None, None).unwrap();
-    assert!(!board.extensions.is_empty(), "its own extensions are");
-    assert!(
-        board
-            .extensions
-            .iter()
-            .all(|report| report.plugin_id() == board.plugin.id)
-    );
-    fs::remove_dir_all(root).unwrap();
 }
 
 /// Narrowed to one harness, an inspection carries that harness's delivery

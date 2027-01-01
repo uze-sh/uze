@@ -14,6 +14,7 @@ pub(crate) fn run_agent(app: &UzeApplication, action: AgentAction) -> Result<()>
         AgentAction::Context { action } => run_context(app, action),
         AgentAction::Market { action } => run_agent_market(app, action),
         AgentAction::Plugin { action } => run_agent_plugin(app, action),
+        AgentAction::Extension { action } => super::extension::run(app, action),
         AgentAction::Review { action } => {
             run_agent_review(app, action);
             Ok(())
@@ -262,7 +263,7 @@ pub(crate) fn run_agent_market(app: &UzeApplication, action: AgentMarketAction) 
         }
         AgentMarketAction::Check { path, format } => {
             let report = app.project().check(&path, true)?;
-            emit(format, &report, |report| render_check(report, true, &[]));
+            emit(format, &report, |report| render_check(report, true));
             if !report.is_clean() {
                 return Err(uze_application::UzeError::LifecycleBlocked(format!(
                     "check failed ({})",
@@ -295,7 +296,11 @@ pub(crate) fn run_agent_plugin(app: &UzeApplication, action: AgentPluginAction) 
                     uze::earlier::INSTRUCTIONS_REFUSAL.to_owned(),
                 ));
             }
-            let scaffolded_extension = extension.clone();
+            if extension.is_some() {
+                return Err(uze_application::UzeError::MarketplaceScaffold(
+                    uze::earlier::EXTENSION_REFUSAL.to_owned(),
+                ));
+            }
             let report = with_spinner(&format!("Scaffolding plugin {name}..."), || {
                 app.project().create_plugin(
                     &market,
@@ -307,19 +312,9 @@ pub(crate) fn run_agent_plugin(app: &UzeApplication, action: AgentPluginAction) 
                         mcp,
                         agent,
                         rules,
-                        extension,
                     },
                 )
             })?;
-            if let Some(id) = scaffolded_extension {
-                // The scaffolded test takes a snapshot; it is recorded now,
-                // from the files just written, so the first check passes.
-                let dir = report.root.join("extensions").join(&id);
-                let checked = app
-                    .extensions()
-                    .check_extension(&dir, &uze_application::ExtensionOverlay::new());
-                uze::ui::extension_test::run_tests(app, &checked, true);
-            }
             emit(format, &report, |report| {
                 format!(
                     "{}{}\n",
@@ -339,88 +334,27 @@ pub(crate) fn run_agent_plugin(app: &UzeApplication, action: AgentPluginAction) 
                 )
             });
         }
-        AgentPluginAction::Check {
-            path,
-            update_snapshots,
-            run,
-            checkout,
-            format,
-        } => {
+        AgentPluginAction::Check { path, format } => {
             let report = app.project().check(&path, false)?;
-            let mut extensions = app.extensions().check(&path);
-            let mut runs = uze::ui::extension_test::Runs::new();
-            let rehearsals = if run {
-                let checkout = match checkout {
-                    Some(checkout) => checkout,
-                    None => cwd()?,
-                };
-                super::extension_check::rehearse_scripts(app, &mut extensions, &checkout)
-            } else {
-                super::extension_check::Rehearsals::new()
-            };
-            for extension in &mut extensions {
-                super::extension_check::bind_fixtures(extension);
-                let run = uze::ui::extension_test::run_tests(app, extension, update_snapshots);
-                extension.errors.extend(run.failures.iter().cloned());
-                runs.insert(extension.id.clone(), run);
-            }
-            let checked = PluginCheckReport {
-                report: &report,
-                extensions: &extensions,
-                runs: &rehearsals,
-            };
-            emit(format, &checked, |checked| {
-                format!(
-                    "{}{}",
-                    render_check(checked.report, false, checked.extensions),
-                    super::extension_check::render_extensions(
-                        checked.extensions,
-                        &runs,
-                        checked.runs
-                    )
-                )
-            });
-            let problems = report.findings.len()
-                + extensions
-                    .iter()
-                    .map(|extension| extension.errors.len())
-                    .sum::<usize>();
-            if problems > 0 {
+            emit(format, &report, |report| render_check(report, false));
+            if !report.is_clean() {
                 return Err(uze_application::UzeError::LifecycleBlocked(format!(
                     "check failed ({})",
-                    count(problems, "problem")
+                    count(report.findings.len(), "problem")
                 )));
             }
         }
-        AgentPluginAction::Lsp => super::lsp::serve(app)?,
     }
     Ok(())
 }
 
-/// A plugin check's answer for a program: the plugin's report, and each
-/// extension it carries when it carries any, so a plugin without one reads
-/// as it always has.
-#[derive(serde::Serialize)]
-pub(crate) struct PluginCheckReport<'a> {
-    #[serde(flatten)]
-    report: &'a uze_application::ValidationReport,
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    extensions: &'a [uze_application::CheckedExtension],
-    /// What `--run` ran, by extension id.
-    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    runs: &'a super::extension_check::Rehearsals,
-}
-
 /// The check's answer: what it would deliver, and every finding, located.
-/// Each extension the plugin carries is a row of what it delivers; what is
-/// wrong with one is said under its id, after this.
 pub(crate) fn render_check(
     report: &uze_application::ValidationReport,
     as_marketplace: bool,
-    extensions: &[uze_application::CheckedExtension],
 ) -> String {
     let mut text = String::new();
-    if report.is_clean() && extensions.iter().all(|extension| extension.is_clean()) {
+    if report.is_clean() {
         let standard = report
             .agent_plugins
             .as_ref()
@@ -445,12 +379,6 @@ pub(crate) fn render_check(
             let (kind, name) = delivered_as(identity);
             vec![progress::label(kind), name]
         })
-        .chain(extensions.iter().map(|extension| {
-            vec![
-                progress::label("extension"),
-                uze_contract::Clean::label(&extension.id).into_string(),
-            ]
-        }))
         .collect();
     if !rows.is_empty() {
         text.push_str(&progress::aligned_rows(rows));
@@ -486,8 +414,11 @@ pub(crate) fn render_check(
 
 /// A delivered capability's identity (`package:lint@local:hooks.json:guard`)
 /// as the kind and name a person recognises; an identity of any other
-/// shape — a marketplace check lists plugins — is its own name.
+/// shape — a marketplace check lists its entries — is its own name.
 pub(crate) fn delivered_as(identity: &str) -> (&'static str, String) {
+    if let Some(id) = identity.strip_prefix("extension:") {
+        return ("extension", id.to_owned());
+    }
     let Some(rest) = identity.strip_prefix("package:") else {
         return ("plugin", identity.to_owned());
     };

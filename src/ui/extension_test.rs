@@ -9,8 +9,6 @@
 
 mod snapshot;
 
-use std::collections::BTreeMap;
-
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -730,15 +728,12 @@ impl Stage {
     }
 }
 
-/// The extensions' tests a check runs, by extension id.
-pub type Runs = BTreeMap<String, TestRun>;
-
 /// What a test's click on `text` reaches on `surface`, drawn at `size` in
 /// the dark theme: for proving a test and the workspace agree.
 #[cfg(test)]
 pub(crate) fn hit_for_text(
     compiled: &uze_contract::CompiledExtension,
-    data: BTreeMap<String, serde_json::Value>,
+    data: std::collections::BTreeMap<String, serde_json::Value>,
     surface: &str,
     (width, height): (u16, u16),
     text: &str,
@@ -748,7 +743,7 @@ pub(crate) fn hit_for_text(
         engine: DeclaredExtension::new(compiled.clone(), DEFAULT_LOCALE),
         surface: surface.to_owned(),
         slot,
-        owner: crate::keymap::extension_owner(&compiled.identity),
+        owner: compiled.identity.to_string(),
         footer: vec![Action::ToggleInspector],
         theme: ThemeName::Dark,
         width,

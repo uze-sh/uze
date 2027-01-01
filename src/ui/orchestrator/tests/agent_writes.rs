@@ -729,7 +729,6 @@ fn only_a_bundled_extensions_attended_prompt_may_go_over_an_unknown_line() {
     };
     let plugin = Owner::Declared(uze_application::ExtensionIdentity {
         marketplace: "market".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     });
     assert!(write(Owner::Builtin("review"), false).may_go_over_unknown_line());

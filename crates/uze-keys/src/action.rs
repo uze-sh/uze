@@ -37,7 +37,7 @@ macro_rules! actions {
             /// overview and choose a tab of the strip behind it.
             SelectSection(u8),
             /// An action a plugin's extension declares, named
-            /// `ext.<plugin>@<marketplace>/<id>.<action>` and live only
+            /// `ext.<id>@<marketplace>.<action>` and live only
             /// while that extension's surface is in front. Never in
             /// [`ALL_ACTIONS`]: what plugins declare is not this build's
             /// vocabulary. See [`crate::extension`].
@@ -206,14 +206,6 @@ actions! {
         "Resolve again", "Find the selected extension's programs again on this machine";
     EditPreferences => "edit-preferences", false,
         "Preferences", "Set the selected extension's preferences";
-
-    // --- Management, from one screen to its sibling ---------------------
-    ShowExtension => "show-extension", false,
-        "Show extension",
-        "Show the extension the selected plugin declares on the Extensions screen, where \
-         whether it runs is decided";
-    ShowPlugin => "show-plugin", false,
-        "Show plugin", "Show the plugin the selected extension comes with on the Marketplace";
 
     // --- Management, things done to a project ---------------------------
     InstallProjectEnvironment => "install-project-environment", false,

@@ -490,7 +490,7 @@ fn render_programs(
         .collect();
     let mut body = crate::ui::overlay::programs_lines(&programs, confined);
     let subject = match owing.as_slice() {
-        [one] => one.attribution(),
+        [one] => one.identity().to_string(),
         many => format!("{} programs of {} extensions", programs.len(), many.len()),
     };
     if open.chosen_count() > owing.len() {
@@ -686,10 +686,10 @@ fn render_list(
             frame.render_widget(Paragraph::new(line), Rect::new(body.x, y, body.width, 1));
         }
     };
-    let plugins: std::collections::BTreeSet<(&str, &str)> = open
+    let markets: std::collections::BTreeSet<&str> = open
         .offers
         .iter()
-        .map(|offer| (offer.plugin.as_str(), offer.marketplace.as_str()))
+        .map(|offer| offer.marketplace.as_str())
         .collect();
     let subject = if whole {
         "all it asks for".to_owned()
@@ -702,11 +702,11 @@ fn render_list(
             } else {
                 "extensions"
             },
-            plugins.len(),
-            if plugins.len() == 1 {
-                "plugin"
+            markets.len(),
+            if markets.len() == 1 {
+                "marketplace"
             } else {
-                "plugins"
+                "marketplaces"
             }
         );
         if count > 1 {
@@ -845,10 +845,7 @@ fn render_rows(
         let mark_hit = WorkspaceHit::ExtensionOfferMark(index);
         let mark = crate::ui::widget::form::check(open.chosen[index], lit.0 == Some(mark_hit));
         let name = text::elide(&offer.name, name_width);
-        let attribution = text::elide(
-            &format!("{}@{}", offer.plugin, offer.marketplace),
-            attribution_width,
-        );
+        let attribution = text::elide(&offer.identity().to_string(), attribution_width);
         let gap = usize::from(row.width).saturating_sub(
             cursor_width + 2 + name_width + 2 + text::columns(&attribution) + tag_width,
         );
@@ -988,7 +985,7 @@ fn render_whole(
         ),
         Span::styled(offer.name.clone(), theme::fg_bold(Token::TextBright)),
         Span::styled(
-            format!(" · {}", offer.attribution()),
+            format!(" · {}", offer.identity()),
             theme::fg(Token::TextMuted),
         ),
     ]);

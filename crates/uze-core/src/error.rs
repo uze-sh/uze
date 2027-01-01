@@ -177,6 +177,13 @@ pub enum UzeError {
     MarketplaceSubpathEscapes { subpath: String },
     #[error("unknown UZE package `{0}`")]
     UnknownPackage(String),
+    /// A name handed to what installs plugins that its marketplace lists as
+    /// an extension.
+    #[error(
+        "`{name}@{marketplace}` is an extension, not a plugin: it is installed, updated and \
+         removed in the workspace's Marketplace (`uze workspace`)"
+    )]
+    IsAnExtension { name: String, marketplace: String },
     #[error("no task `{0}` is recorded for this repository")]
     UnknownTask(String),
     #[error("cannot resume task: {0}")]

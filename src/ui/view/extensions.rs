@@ -230,7 +230,7 @@ fn seal(label: &'static str) -> Badge {
     }
 }
 
-/// `gsd@market/gsd-band`, and `· linked` when its author works on it
+/// `gsd-band@market`, and `· linked` when its author works on it
 /// here.
 fn identity_caption(summary: &uze_application::DeclaredExtensionSummary) -> String {
     if summary.linked {
@@ -274,7 +274,6 @@ fn render_extension_drawer(
     let DrawerBody {
         lines,
         preference_rows,
-        plugin_line,
     } = drawer_body(model, extension, standing, editing, usize::from(body.width));
     // What the last compile refused stands at the foot of the body, as it
     // does over a plugin's own surface while its author saves.
@@ -347,12 +346,6 @@ fn render_extension_drawer(
         Paragraph::new(lines).scroll((u16::try_from(first).unwrap_or(u16::MAX), 0)),
         text_area,
     );
-    if let Some(y) = plugin_line.and_then(on_screen) {
-        hits.push((
-            Rect::new(body.x, y, body.width, 1),
-            Hit::OfferedAction(uze_keys::Action::ShowPlugin),
-        ));
-    }
     // Each part of a control before its row, so a click on one is not
     // taken for choosing the row.
     for placed in preference_rows {
@@ -411,12 +404,11 @@ fn render_extension_drawer(
     );
 }
 
-/// What the drawer's body says, folded to `width`: its lines, where each
-/// preference's row stands among them, and the line naming its plugin.
+/// What the drawer's body says, folded to `width`: its lines, and where
+/// each preference's row stands among them.
 struct DrawerBody {
     lines: Vec<Line<'static>>,
     preference_rows: Vec<PlacedPreference>,
-    plugin_line: Option<usize>,
 }
 
 fn drawer_body(
@@ -427,7 +419,6 @@ fn drawer_body(
     width: usize,
 ) -> DrawerBody {
     let mut grid = Grid::new(width);
-    let mut plugin_line = None;
 
     grid.lines.push(super::section_label("extension"));
     grid.lines.push(Line::from(Span::styled(
@@ -446,20 +437,7 @@ fn drawer_body(
             grid.field("opens", extension.usage, Token::TextSecondary);
         }
         ExtensionEntry::Declared(summary) => {
-            // The plugin it comes with, a click away on the Marketplace:
-            // what the package brings is said there, what runs is said
-            // here.
-            let link = if model.hovered_offer == Some(uze_keys::Action::ShowPlugin) {
-                Token::TextBright
-            } else {
-                Token::TextMuted
-            };
-            plugin_line = Some(grid.lines.len());
-            let plugin = format!(
-                "{}@{}",
-                summary.identity.plugin, summary.identity.marketplace
-            );
-            grid.field("from", &plugin, link);
+            grid.field("from", &summary.identity.marketplace, Token::TextMuted);
             if summary.linked {
                 grid.field("", "linked · redrawn on every save", Token::TextMuted);
             }
@@ -490,7 +468,6 @@ fn drawer_body(
     DrawerBody {
         lines: grid.lines,
         preference_rows,
-        plugin_line,
     }
 }
 

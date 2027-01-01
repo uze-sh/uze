@@ -4,6 +4,13 @@
 
 use uze_document::earlier::Earlier;
 
+/// Takes off the machine what this crate no longer reads. Run where
+/// [`uze_core::earlier::carry_all`] is, and never beside a client of an
+/// earlier release, which still reads it.
+pub fn forget_what_plugins_carried(home: &crate::home::UzeHome) {
+    crate::extensions::earlier::forget_what_plugins_carried(home);
+}
+
 /// This crate's entries: its records' ladder rungs, then its own.
 pub fn earlier() -> Vec<Earlier> {
     let mut entries = Vec::new();
@@ -17,6 +24,7 @@ pub fn earlier() -> Vec<Earlier> {
     entries.extend(crate::task::rungs());
     entries.extend(crate::conversation::rungs());
     entries.extend(crate::extensions::consent::rungs());
+    entries.extend(crate::extensions::installed::rungs());
     entries.extend(crate::checkout::earlier::earlier());
     entries
 }

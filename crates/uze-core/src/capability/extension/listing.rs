@@ -17,6 +17,9 @@ pub struct Listing {
     pub surfaces: Vec<ListedSurface>,
     /// What it would ask to reach, as a manifest spells each grant.
     pub wants: Vec<String>,
+    /// The plugins it relies on, each `<plugin>@<marketplace>`.
+    #[serde(default)]
+    pub needs: Vec<String>,
 }
 
 /// One surface of a [`Listing`].
@@ -60,6 +63,11 @@ impl From<&Manifest> for Listing {
                 .wants
                 .iter()
                 .map(|grant| grant.name().into_owned())
+                .collect(),
+            needs: manifest
+                .needed_plugins()
+                .into_iter()
+                .map(str::to_owned)
                 .collect(),
         }
     }

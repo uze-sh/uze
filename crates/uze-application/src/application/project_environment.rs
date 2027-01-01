@@ -536,6 +536,7 @@ impl Project<'_> {
         })?;
         let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
         let Some(manifest) = manifest::load(&canonical)? else {
+            self.0.marketplace().refuse_an_extension(plugin)?;
             return Ok(RemoveProjectPluginReport::NothingDeclared);
         };
         // `name@marketplace` is how the plugin was added, so it is also how
@@ -549,6 +550,7 @@ impl Project<'_> {
             .marketplace_of(name)
             .filter(|declared| asked.is_none_or(|asked| asked == *declared))
         else {
+            self.0.marketplace().refuse_an_extension(plugin)?;
             return Ok(RemoveProjectPluginReport::NotDeclared {
                 plugin: plugin.to_owned(),
             });
@@ -646,6 +648,7 @@ impl Project<'_> {
         if let Some(wanted) = plugin
             && declared.is_empty()
         {
+            self.0.marketplace().refuse_an_extension(wanted)?;
             return Err(UzeError::PluginNotUsedByProject {
                 plugin: wanted.to_owned(),
             });
@@ -666,115 +669,140 @@ impl Project<'_> {
             None,
         );
 
-        // No mutation lock here: `Plugins::update` takes one per plugin and
-        // it is not reentrant.
         let mut outcomes = Vec::new();
         let mut rules = Vec::new();
         let checkout = (scope == UpdateScope::Project).then(|| checkout_of(root));
-        let follow = |name: &str, marketplace: &str, previous| match &checkout {
-            Some(checkout) => self.follow_rules(checkout, name, marketplace, previous),
-            None => Ok(None),
-        };
         for (name, marketplace, request) in declared {
-            let previous_rules = self.installed_rules(&name, &marketplace);
-            if marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE {
-                outcomes.push(self.update_built_in(name.clone(), authority)?);
-                rules.extend(follow(&name, &marketplace, previous_rules)?);
+            if let Some(gone) = SkippedPlugin::once_carrying_extensions(&name, &marketplace) {
+                outcomes.push(UpdateOutcome::Held {
+                    plugin: name,
+                    reason: gone.reason,
+                });
                 continue;
             }
-            let (fetch_source, request) = request?;
-            {
-                let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
-                self.register_marketplace(
-                    &marketplace,
-                    fetch_source,
-                    &request.repository.identity,
-                )?;
-            }
-
-            let qualified = format!("{name}@{marketplace}");
-            let before = self.installed_revision(&qualified);
-            // The first resolution after `uze market unlink` puts back the
-            // commit held before the link.
-            if let Ok(installed) = self.0.package_by_name(&qualified)
-                && let Some(restoration) = self.0.plugins().restore_pinned(
-                    &installed,
-                    authority,
-                    crate::application::marketplace::Fetch::Allowed,
-                )
-            {
-                outcomes.push(restored_outcome(name, restoration)?);
-                continue;
-            }
-            // Replacing, not installing over: the Store is idempotent by
-            // origin, so installing again hands back what is already held.
-            // `replace_with` is the path that replaces, and it puts the
-            // installed revision back if the new one cannot be delivered.
-            let (installed_id, deliveries) = if self.0.package_by_name(&qualified).is_ok() {
-                let materialized = request.materialize(
-                    Kind::Plugin,
-                    &name,
-                    super::marketplace::MirrorAt {
-                        home: &self.0.home,
-                        marketplace: &marketplace,
-                        recent: None,
-                        fetched: &self.0.mirrors_fetched,
-                        catalogues: &self.0.marketplace_catalogues,
-                    },
-                )?;
-                match self.0.plugins().replace_with(
-                    &qualified,
-                    materialized,
-                    authority,
-                    SourceOrigin::Project,
-                ) {
-                    Ok(UpdatePluginReport::Updated {
-                        plugin, deliveries, ..
-                    }) => (plugin.id, deliveries),
-                    Ok(UpdatePluginReport::Blocked { .. }) => {
-                        outcomes.push(UpdateOutcome::Held {
-                            plugin: name,
-                            reason: "managed state has drifted; nothing was changed".to_owned(),
-                        });
-                        continue;
-                    }
-                    Err(UzeError::TrustRequired { detail, .. }) => {
-                        outcomes.push(UpdateOutcome::Held {
-                            plugin: name,
-                            reason: format!(
-                                "the newer revision asks to execute something new ({detail}); \
-                                 confirm it explicitly"
-                            ),
-                        });
-                        continue;
-                    }
-                    Err(error) => return Err(error),
+            match self.update_one(checkout.as_deref(), &name, &marketplace, request, authority) {
+                Ok((outcome, copies)) => {
+                    outcomes.push(outcome);
+                    rules.extend(copies);
                 }
-            } else {
-                let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
-                let report = self.resolve_and_install(
-                    &name,
-                    &marketplace,
-                    &request,
-                    authority,
-                    &uze_core::naming::NoNameCollisionAuthority,
-                    SourceOrigin::Project,
-                )?;
-                (report.plugin.id, report.deliveries)
-            };
-
-            outcomes.push(self.outcome_of_update(name.clone(), &installed_id, &before, deliveries));
-            rules.extend(follow(&name, &marketplace, previous_rules)?);
+                // One named is refused; among the rest it is theirs to say.
+                Err(error @ UzeError::IsAnExtension { .. }) if plugin.is_none() => {
+                    outcomes.push(UpdateOutcome::Held {
+                        plugin: name,
+                        reason: error.to_string(),
+                    });
+                }
+                Err(error) => return Err(error),
+            }
         }
 
         Ok(UpdateReport {
             scope,
-            extensions: self
-                .0
-                .extensions_among(outcomes.iter().map(UpdateOutcome::plugin)),
             outcomes,
             rules,
         })
+    }
+
+    /// One declared plugin brought to where its declaration points now, and
+    /// what following it did to its copies in `checkout`. Takes no mutation
+    /// lock of its own around `Plugins::update`, which takes one.
+    fn update_one(
+        &self,
+        checkout: Option<&Path>,
+        name: &str,
+        marketplace: &str,
+        request: Result<(PackageSource, MarketplaceRequest)>,
+        authority: &dyn TrustAuthority,
+    ) -> Result<(UpdateOutcome, Option<RuleCopies>)> {
+        let previous_rules = self.installed_rules(name, marketplace);
+        let follow = |previous| match checkout {
+            Some(checkout) => self.follow_rules(checkout, name, marketplace, previous),
+            None => Ok(None),
+        };
+        if marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE {
+            let outcome = self.update_built_in(name.to_owned(), authority)?;
+            let rules = follow(previous_rules)?;
+            return Ok((outcome, rules));
+        }
+        let held = |reason: String| {
+            Ok((
+                UpdateOutcome::Held {
+                    plugin: name.to_owned(),
+                    reason,
+                },
+                None,
+            ))
+        };
+        let (fetch_source, request) = request?;
+        {
+            let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
+            self.register_marketplace(marketplace, fetch_source, &request.repository.identity)?;
+        }
+
+        let qualified = format!("{name}@{marketplace}");
+        let before = self.installed_revision(&qualified);
+        // The first resolution after `uze market unlink` puts back the
+        // commit held before the link.
+        if let Ok(installed) = self.0.package_by_name(&qualified)
+            && let Some(restoration) = self.0.plugins().restore_pinned(
+                &installed,
+                authority,
+                crate::application::marketplace::Fetch::Allowed,
+            )
+        {
+            return Ok((restored_outcome(name.to_owned(), restoration)?, None));
+        }
+        // Replacing, not installing over: the Store is idempotent by
+        // origin, so installing again hands back what is already held.
+        // `replace_with` is the path that replaces, and it puts the
+        // installed revision back if the new one cannot be delivered.
+        let (installed_id, deliveries) = if self.0.package_by_name(&qualified).is_ok() {
+            let materialized = request.materialize(
+                Kind::Plugin,
+                name,
+                super::marketplace::MirrorAt {
+                    home: &self.0.home,
+                    marketplace,
+                    recent: None,
+                    fetched: &self.0.mirrors_fetched,
+                    catalogues: &self.0.marketplace_catalogues,
+                },
+            )?;
+            match self.0.plugins().replace_with(
+                &qualified,
+                materialized,
+                authority,
+                SourceOrigin::Project,
+            ) {
+                Ok(UpdatePluginReport::Updated {
+                    plugin, deliveries, ..
+                }) => (plugin.id, deliveries),
+                Ok(UpdatePluginReport::Blocked { .. }) => {
+                    return held("managed state has drifted; nothing was changed".to_owned());
+                }
+                Err(UzeError::TrustRequired { detail, .. }) => {
+                    return held(format!(
+                        "the newer revision asks to execute something new ({detail}); confirm \
+                         it explicitly"
+                    ));
+                }
+                Err(error) => return Err(error),
+            }
+        } else {
+            let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
+            let report = self.resolve_and_install(
+                name,
+                marketplace,
+                &request,
+                authority,
+                &uze_core::naming::NoNameCollisionAuthority,
+                SourceOrigin::Project,
+            )?;
+            (report.plugin.id, report.deliveries)
+        };
+        let outcome = self.outcome_of_update(name.to_owned(), &installed_id, &before, deliveries);
+        let rules = follow(previous_rules)?;
+        Ok((outcome, rules))
     }
 
     /// The machine half of `update`, stated explicitly by `-m` or taken
@@ -793,7 +821,13 @@ impl Project<'_> {
         authority: &dyn TrustAuthority,
     ) -> Result<UpdateReport> {
         let targets: Vec<String> = match plugin {
-            Some(wanted) => vec![self.0.package_by_name(wanted)?.id.as_str().to_owned()],
+            Some(wanted) => match self.0.package_by_name(wanted) {
+                Ok(package) => vec![package.id.as_str().to_owned()],
+                Err(error) => {
+                    self.0.marketplace().refuse_an_extension(wanted)?;
+                    return Err(error);
+                }
+            },
             None => self
                 .0
                 .installed_packages()
@@ -833,14 +867,17 @@ impl Project<'_> {
                         ),
                     });
                 }
+                Err(error @ UzeError::IsAnExtension { .. }) if plugin.is_none() => {
+                    outcomes.push(UpdateOutcome::Held {
+                        reason: format!("{error}; `uze remove {id} -m` takes this copy off"),
+                        plugin: id,
+                    });
+                }
                 Err(error) => return Err(error),
             }
         }
         Ok(UpdateReport {
             scope: UpdateScope::Machine,
-            extensions: self
-                .0
-                .extensions_among(outcomes.iter().map(UpdateOutcome::plugin)),
             outcomes,
             rules: Vec::new(),
         })
@@ -1075,7 +1112,6 @@ impl Project<'_> {
             .map(String::as_str)
             .collect();
         InstalledProject {
-            extensions: self.0.extensions_among(moved.iter().copied()),
             revisions: moved
                 .iter()
                 .filter_map(|plugin| {
@@ -1173,14 +1209,25 @@ impl Project<'_> {
         let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
         for (plugin, source, (marketplace, request)) in reachable {
             self.register_marketplace(&marketplace, source, &request.repository.identity)?;
-            let report = self.resolve_and_install(
+            let installed = self.resolve_and_install(
                 plugin,
                 &marketplace,
                 &request,
                 authority,
                 &uze_core::naming::NoNameCollisionAuthority,
                 SourceOrigin::Project,
-            )?;
+            );
+            let report = match installed {
+                Err(UzeError::IsAnExtension { .. }) => {
+                    progress.skipped.push(SkippedPlugin::extensions(
+                        plugin,
+                        &marketplace,
+                        &[plugin],
+                    ));
+                    continue;
+                }
+                installed => installed?,
+            };
             progress.record_undelivered(plugin, &report.deliveries);
             progress.installed.push(plugin.to_owned());
         }
@@ -1341,7 +1388,22 @@ impl Project<'_> {
             .declared_plugins()
             .filter(|(_, declared)| *declared == marketplace);
         for (plugin, _) in declared {
-            match self.settle_built_in(plugin, authority)? {
+            if let Some(gone) = SkippedPlugin::once_carrying_extensions(plugin, marketplace) {
+                progress.skipped.push(gone);
+                continue;
+            }
+            let settled = match self.settle_built_in(plugin, authority) {
+                Err(UzeError::IsAnExtension { .. }) => {
+                    progress.skipped.push(SkippedPlugin::extensions(
+                        plugin,
+                        marketplace,
+                        &[plugin],
+                    ));
+                    continue;
+                }
+                settled => settled?,
+            };
+            match settled {
                 SettledBuiltIn::Installed(report) => {
                     progress.record_undelivered(plugin, &report.deliveries);
                     progress.installed.push(plugin.to_owned());
@@ -1655,10 +1717,6 @@ pub enum UpdateScope {
 pub struct UpdateReport {
     pub scope: UpdateScope,
     pub outcomes: Vec<UpdateOutcome>,
-    /// The plugins among `outcomes`, named as they are there, that carry
-    /// only workspace extensions.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub extensions: Vec<String>,
     /// What happened to each updated plugin's copies in the checkout; only
     /// plugins with something to say.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1794,10 +1852,6 @@ pub struct InstalledProject {
     /// only plugins with something to say.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<RuleCopies>,
-    /// The plugins among `plugins` and `updated` that carry only
-    /// workspace extensions.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub extensions: Vec<String>,
 }
 
 impl InstalledProject {
@@ -1835,6 +1889,36 @@ pub struct SkippedPlugin {
     pub plugin: String,
     pub marketplace: String,
     pub reason: String,
+}
+
+impl SkippedPlugin {
+    /// `plugin`, when it is an official package that left the catalogue for
+    /// the extensions it carried.
+    fn once_carrying_extensions(plugin: &str, marketplace: &str) -> Option<Self> {
+        if marketplace != uze_core::manifest::BUILT_IN_MARKETPLACE {
+            return None;
+        }
+        super::earlier::extensions_once_in(plugin)
+            .map(|carried| Self::extensions(plugin, marketplace, carried))
+    }
+
+    /// One declared under `plugins:` that is an extension, or that only
+    /// carried the extensions `recommended` now names.
+    fn extensions(plugin: &str, marketplace: &str, recommended: &[&str]) -> Self {
+        let list = recommended
+            .iter()
+            .map(|id| format!("{id}@{marketplace}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        Self {
+            plugin: plugin.to_owned(),
+            marketplace: marketplace.to_owned(),
+            reason: format!(
+                "not a plugin; the workspace installs extensions. Take it from `plugins:` and \
+                 list `recommends: [{list}]` under `workspace:` to offer it"
+            ),
+        }
+    }
 }
 
 #[cfg(test)]

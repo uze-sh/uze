@@ -13,13 +13,22 @@ pub const INSTRUCTIONS_REFUSAL: &str = "`--instructions` is gone: a plugin's AGE
      longer delivered. A plugin speaks to every agent of a project that declares it through a \
      rule with `trigger: always_on`; scaffold one with `--rules`";
 
+/// What `uze agent plugin create --extension` answers.
+pub const EXTENSION_REFUSAL: &str = "`--extension` is gone: a marketplace lists extensions \
+     apart from its plugins. Create one with `uze agent extension create <id> --market <name>`";
+
 /// The binary's entries.
 pub fn earlier() -> Vec<Earlier> {
-    vec![Earlier {
-        name: "the retired --instructions flag of plugin scaffolding",
-        // Refused whenever it is passed; nothing on a machine holds it.
+    // Each is refused whenever it is passed; nothing on a machine holds it.
+    [
+        "the retired --instructions flag of plugin scaffolding",
+        "the retired --extension flag of plugin scaffolding",
+    ]
+    .map(|name| Earlier {
+        name,
         lasts: Lasts::Unbounded,
         spelled: &[],
         site: file!(),
-    }]
+    })
+    .into()
 }

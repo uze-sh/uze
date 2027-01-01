@@ -1,5 +1,6 @@
 //! The authoring scaffold's budget, named by `src/command_performance.rs`
-//! for `agent plugin create`.
+//! for `agent plugin create` and for `agent extension create`, which writes
+//! its files and its entry the same way.
 //!
 //! Its own test target for the reason `uze-application`'s `performance.rs`
 //! gives: a wall clock inside the crate's lib-test binary measures the

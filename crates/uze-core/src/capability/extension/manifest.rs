@@ -14,6 +14,7 @@ mod check;
 mod grants;
 mod icon;
 mod mcp;
+mod needs;
 mod source;
 pub mod sprite;
 
@@ -42,6 +43,7 @@ const NODES: &[&str] = &[
     "sprite",
     "icon",
     "mcp",
+    "needs",
 ];
 /// What later changes of `extension-platform` add to a manifest, with
 /// the change that brings each.
@@ -121,10 +123,11 @@ impl Decoded {
     }
 }
 
-/// Decodes the manifest of the extension found under `extensions/<dir_id>/`.
+/// Decodes the manifest of the extension offered as `offered`, which its `id`
+/// has to be.
 /// `None` when it declares a protocol this build does not speak: nothing
 /// else in it can be read with confidence then.
-pub fn decode(document: &KdlDocument, dir_id: &str, report: &mut Report<'_>) -> Option<Decoded> {
+pub fn decode(document: &KdlDocument, offered: &str, report: &mut Report<'_>) -> Option<Decoded> {
     let protocol = protocol(document, report)?;
     let mut decoded = Decoded {
         manifest: Manifest {
@@ -141,6 +144,7 @@ pub fn decode(document: &KdlDocument, dir_id: &str, report: &mut Report<'_>) -> 
             sprites: Vec::new(),
             icons: Vec::new(),
             mcp: Vec::new(),
+            needs: Vec::new(),
         },
         surface_places: Vec::new(),
         source_places: Vec::new(),
@@ -169,7 +173,7 @@ pub fn decode(document: &KdlDocument, dir_id: &str, report: &mut Report<'_>) -> 
                 let parts = entries(node, report);
                 refuse_extra(node, &parts, 1, &[], false, report);
             }
-            "id" => decoded.manifest.id = id(node, dir_id, report).unwrap_or_default(),
+            "id" => decoded.manifest.id = id(node, offered, report).unwrap_or_default(),
             "name" => {
                 decoded.manifest.name = text(node, report)
                     .map(|name| Clean::label(&name).into_string())
@@ -248,6 +252,19 @@ pub fn decode(document: &KdlDocument, dir_id: &str, report: &mut Report<'_>) -> 
                     } else {
                         decoded.manifest.mcp.push(decl);
                         decoded.mcp_places.push(node.offset());
+                    }
+                }
+            }
+            "needs" => {
+                if let Some(plugin) = needs::decode(node, report) {
+                    if decoded.manifest.needs.contains(&plugin) {
+                        report.on(
+                            node,
+                            format!("`needs \"{plugin}\"` is declared twice"),
+                            None,
+                        );
+                    } else {
+                        decoded.manifest.needs.push(plugin);
                     }
                 }
             }
@@ -382,7 +399,7 @@ fn string_args(node: &KdlNode, report: &mut Report<'_>) -> Vec<(String, usize)> 
         .collect()
 }
 
-fn id(node: &KdlNode, dir_id: &str, report: &mut Report<'_>) -> Option<String> {
+fn id(node: &KdlNode, offered: &str, report: &mut Report<'_>) -> Option<String> {
     let id = text(node, report)?;
     if !is_valid_id(&id) {
         let lowered = id.to_ascii_lowercase();
@@ -404,11 +421,11 @@ fn id(node: &KdlNode, dir_id: &str, report: &mut Report<'_>) -> Option<String> {
         );
         return None;
     }
-    if id != dir_id {
+    if id != offered {
         report.on(
             node,
-            format!("declares the id `{id}` from the directory `extensions/{dir_id}/`"),
-            Some("name the directory after the id".to_owned()),
+            format!("declares the id `{id}`, and is offered as `{offered}`"),
+            Some("the catalogue entry, the directory and the id are one name".to_owned()),
         );
     }
     Some(id)

@@ -184,7 +184,6 @@ mod tests {
     fn identity() -> Identity {
         Identity {
             marketplace: "studio".to_owned(),
-            plugin: "gsd".to_owned(),
             id: "gsd-band".to_owned(),
         }
     }

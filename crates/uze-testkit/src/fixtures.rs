@@ -64,6 +64,11 @@ pub fn canonical(name: impl AsRef<Path>) -> PathBuf {
     root().join("canonical").join(name)
 }
 
+/// The extension `id` in `tests/_fixtures/canonical/extensions/`.
+pub fn extension(id: impl AsRef<Path>) -> PathBuf {
+    canonical("extensions").join(id)
+}
+
 /// `tests/_fixtures/foreign/<vendor>/<name>`.
 pub fn foreign(vendor: impl AsRef<Path>, name: impl AsRef<Path>) -> PathBuf {
     root().join("foreign").join(vendor).join(name)

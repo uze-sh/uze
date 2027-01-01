@@ -118,7 +118,10 @@ fn main() {
         .unwrap_or_else(|error| usage_error(error.format(&mut Cli::command())));
     if let Err(error) = run(cli, &leaf) {
         progress::error(&error.to_string(), hint_for(&error).as_deref());
-        std::process::exit(1);
+        // The command was asked for something it is not for, like one
+        // clap refuses.
+        let usage = matches!(error, uze_application::UzeError::IsAnExtension { .. });
+        std::process::exit(if usage { 2 } else { 1 });
     }
     std::process::exit(EXIT_CODE.load(std::sync::atomic::Ordering::Relaxed));
 }
@@ -685,10 +688,7 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             harness,
             format,
         } => {
-            let place = app.extensions().place_here(&cwd()?);
-            let report = app
-                .plugins()
-                .inspect_in(&plugin, harness.as_deref(), place.as_ref())?;
+            let report = app.plugins().inspect_on(&plugin, harness.as_deref())?;
             emit(format, &report, |report| render_inspection(report, verbose));
         }
         Command::Status {

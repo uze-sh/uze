@@ -408,7 +408,6 @@ mod tests {
         assert_eq!(host.delivery_target(root), None);
         let identity = uze_contract::Identity {
             marketplace: "market".to_owned(),
-            plugin: "gsd".to_owned(),
             id: "gsd".to_owned(),
         };
         assert!(host.media(&identity, "pet.png").is_err());

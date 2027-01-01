@@ -643,16 +643,25 @@ marketplace pointing elsewhere is still drift.
 > `crates/uze-integrations/src/claude/plugin.rs::recorded_state_tests::a_plugin_switched_off_in_claude_is_matched_and_a_moved_marketplace_is_drift`
 > `crates/uze-application/src/application/tests.rs::an_update_keeps_a_plugin_the_person_switched_off_switched_off`
 
-### A package of extensions only never touches a harness
+### A plugin with nothing for a harness never touches one
 
-A package that carries nothing a harness reads is stored and found
-by the workspace, and delivered to no harness on install, update, setup or
-removal. What an earlier build delivered of one is taken back off through
-its receipts, and an artifact someone changed since stays with its receipt.
+A plugin that carries nothing a harness reads is stored and delivered to no
+harness on install, update, setup or removal. What an earlier build
+delivered of one is taken back off through its receipts, and an artifact
+someone changed since stays with its receipt.
 
-> `tests/lifecycle/extension_only.rs::a_plugin_of_extensions_only_is_stored_and_found_but_reaches_no_harness`
-> `tests/lifecycle/extension_only.rs::an_update_takes_off_what_an_earlier_build_delivered`
-> `tests/lifecycle/extension_only.rs::delivering_again_takes_off_only_what_still_matches_its_receipt`
+> `tests/lifecycle/nothing_to_deliver.rs::a_plugin_with_nothing_for_a_harness_is_stored_and_reaches_none`
+> `tests/lifecycle/nothing_to_deliver.rs::what_an_earlier_release_delivered_of_one_is_taken_off`
+> `tests/lifecycle/nothing_to_deliver.rs::what_someone_edited_since_stays_with_its_receipt`
+
+### An extension never reaches the package manager
+
+The workspace alone installs, updates and removes an extension. Installing
+one runs nothing of it, accepts nothing for it, writes no receipt and adds
+nothing to the Store; every root verb given one refuses and changes nothing.
+
+> `crates/uze-application/src/application/extensions/install.rs::tests::installing_records_where_it_came_from_and_accepts_nothing`
+> `tests/cli/extensions.rs::a_plugin_verb_given_an_extension_names_the_workspace`
 
 ### A file the operator owns keeps its link and its mode
 
@@ -3276,12 +3285,13 @@ A remembered answer is one directory's, in one checkout and one place.
 
 ### The identity keys the record
 
-A consent is recorded by `plugin@marketplace/id`. An extension of the
-same id in another plugin, or in the same plugin from another marketplace,
-is a stranger: it inherits neither the consent nor the projects it was
-enabled in.
+A consent is recorded by `<id>@<marketplace>`. An extension of the same id
+from another marketplace is a stranger: it inherits neither the consent nor
+the projects it was enabled in, and neither does one that a plugin carried
+before an extension was an entry of its own.
 
-> `crates/uze-workspace/src/extensions/consent.rs::tests::a_same_named_extension_of_another_plugin_is_a_stranger`
+> `crates/uze-workspace/src/extensions/consent.rs::tests::a_same_named_extension_of_another_marketplace_is_a_stranger`
+> `crates/uze-workspace/src/extensions/consent.rs::tests::a_consent_given_to_a_plugins_extension_is_asked_again`
 > `crates/uze-workspace/src/extensions/consent.rs::tests::enabling_belongs_to_one_project`
 
 ### What runs is what was digested
@@ -3468,7 +3478,7 @@ had.
 > `src/ui/extension_view/tree/tests.rs::a_head_changes_no_cell_where_nothing_scrolls`
 > `src/ui/extension_view/tree/tests.rs::a_table_lines_its_cells_up_under_their_headings`
 > `crates/uze-extensions/src/declared/tests.rs::a_table_with_an_action_hands_it_the_item_of_the_row`
-> `tests/packages/authoring.rs::every_fixture_plugins_extensions_check_clean`
+> `tests/packages/authoring.rs::every_fixture_extension_checks_clean`
 
 ### A head never puts a row out of reach
 
@@ -3515,7 +3525,7 @@ answer.
 > `crates/uze-script/src/fetch.rs::tests::a_secret_is_named_never_given`
 > `crates/uze-application/src/application/extensions/fetch.rs::tests::the_secret_goes_on_stdin_and_comes_back_scrubbed`
 > `crates/uze-application/src/application/extensions/fetch.rs::tests::an_unset_secret_or_an_ungranted_host_requests_nothing`
-> `crates/uze-workspace/src/extensions/secrets.rs::tests::a_secret_is_kept_out_of_the_config_file_and_leaves_with_its_plugin`
+> `crates/uze-workspace/src/extensions/secrets.rs::tests::a_secret_is_kept_out_of_the_config_file_and_leaves_with_its_extension`
 
 ## Harness conformance (`assert-one-capability-contract`)
 

@@ -14,16 +14,33 @@
       "name": "pingpong",
       "source": "./plugins/pingpong",
       "category": "example"
+    }
+  ],
+  "extensions": [
+    {
+      "name": "gsd",
+      "source": "./extensions/gsd",
+      "category": "productivity"
+    },
+    {
+      "name": "focus",
+      "source": "./extensions/focus",
+      "category": "productivity"
+    },
+    {
+      "name": "contributions",
+      "source": "./extensions/contributions",
+      "category": "productivity"
     },
     {
       "name": "showcase",
-      "source": "./plugins/showcase",
+      "source": "./extensions/showcase",
       "category": "example"
     },
     {
-      "name": "workspace",
-      "source": "./plugins/workspace",
-      "category": "productivity"
+      "name": "surfaces",
+      "source": "./extensions/surfaces",
+      "category": "example"
     }
   ]
 }

@@ -394,7 +394,18 @@ impl MarketplaceManifest {
         self.entries(kind)
             .iter()
             .find(|entry| entry.name == name)
-            .ok_or_else(|| UzeError::UnknownPackage(name.to_owned()))
+            .ok_or_else(|| {
+                let extension =
+                    kind == Kind::Plugin && self.extensions.iter().any(|entry| entry.name == name);
+                if extension {
+                    UzeError::IsAnExtension {
+                        name: name.to_owned(),
+                        marketplace: self.name.clone(),
+                    }
+                } else {
+                    UzeError::UnknownPackage(name.to_owned())
+                }
+            })
     }
 }
 

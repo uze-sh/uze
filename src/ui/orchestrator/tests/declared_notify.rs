@@ -21,7 +21,6 @@ const ROOT: &str = "/repo";
 fn identity() -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "proving".to_owned(),
-        plugin: "gpu".to_owned(),
         id: "gpu-meter".to_owned(),
     }
 }
@@ -53,6 +52,7 @@ fn compiled(wants: Vec<uze_contract::Grant>) -> CompiledExtension {
                 title: None,
                 applies_when: None,
             }],
+            needs: Vec::new(),
             wants,
             sources: vec![uze_contract::SourceDecl::new(
                 "load",

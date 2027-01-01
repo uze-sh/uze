@@ -425,7 +425,6 @@ mod tests {
     ) -> crate::application::ExtensionReport {
         crate::application::ExtensionReport {
             id: "band".to_owned(),
-            plugin: "board".to_owned(),
             marketplace: "market".to_owned(),
             name: "Board".to_owned(),
             grants: vec!["read:checkout".to_owned()],

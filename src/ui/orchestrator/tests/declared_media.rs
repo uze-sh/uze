@@ -15,7 +15,6 @@ use uze_extensions::view::{NodeAct, ViewHit};
 fn identity() -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "market".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     }
 }
@@ -78,6 +77,7 @@ fn compiled() -> CompiledExtension {
                 surface("board", uze_contract::Slot::View),
                 surface("band", uze_contract::Slot::Section),
             ],
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: vec![uze_contract::SourceDecl::new(
                 "board",

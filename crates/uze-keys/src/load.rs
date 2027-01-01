@@ -712,9 +712,9 @@ mod tests {
     #[test]
     fn saving_keeps_an_extensions_action_written_under_another_scope() {
         let mut written = KeymapFile::default();
-        written.set("workspace", "ext.p@m/x.go", vec!["ctrl+g".to_owned()]);
+        written.set("workspace", "ext.p@m.go", vec!["ctrl+g".to_owned()]);
         let saved = saved_over(&written, default_keymap());
-        assert_eq!(saved.bindings["workspace"]["ext.p@m/x.go"], ["ctrl+g"]);
+        assert_eq!(saved.bindings["workspace"]["ext.p@m.go"], ["ctrl+g"]);
     }
 
     /// The editor's own tests hand it characters directly, so only this
@@ -810,10 +810,6 @@ mod tests {
                 "resolve-programs",
                 // On the extension's own drawer, beside its other offers.
                 "edit-preferences",
-                // Enter on an extension's row in a plugin's tree, and a
-                // link in each drawer: a way across, never a reflex.
-                "show-extension",
-                "show-plugin",
                 "install-project-environment",
                 // Rare, and project-wide rather than about the harness the
                 // keyboard is on: the index lists both on that screen.

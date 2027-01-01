@@ -4,22 +4,48 @@
 //! ([`regions`]).
 
 pub use uze_core::document::earlier::{Earlier, FLOOR, Lasts, Release};
-pub use uze_core::earlier::{carry_all, holds_uncarried_records, remove_retired_files};
+pub use uze_core::earlier::{holds_uncarried_records, remove_retired_files};
 
 pub(crate) mod regions;
+
+/// Brings the home to today's names, and takes off it what extensions kept
+/// when a plugin carried them. See [`uze_core::earlier::carry_all`] for when.
+pub fn carry_all(home: &uze_core::UzeHome) {
+    uze_core::earlier::carry_all(home);
+    uze_workspace::earlier::forget_what_plugins_carried(home);
+}
 
 /// This crate's entries. The AGENTS.md regions are declared where they are
 /// named, in `uze-core`.
 pub fn earlier() -> Vec<Earlier> {
-    vec![Earlier {
-        name: "package copies in runtime/packages kept for beta.22's MCP servers",
-        // beta.22 starts an installed package's server from its copy
-        // there; once it is below the floor, `collect_package_copies`
-        // keeps only what a receipt names.
-        lasts: Lasts::Until(Release::beta(1, 0, 0, 22)),
-        spelled: &[],
-        site: file!(),
-    }]
+    vec![
+        Earlier {
+            name: "the official packages that only carried extensions, still declared",
+            // A project's own file names them until somebody edits it.
+            lasts: Lasts::Unbounded,
+            spelled: &[],
+            site: file!(),
+        },
+        Earlier {
+            name: "package copies in runtime/packages kept for beta.22's MCP servers",
+            // beta.22 starts an installed package's server from its copy
+            // there; once it is below the floor, `collect_package_copies`
+            // keeps only what a receipt names.
+            lasts: Lasts::Until(Release::beta(1, 0, 0, 22)),
+            spelled: &[],
+            site: file!(),
+        },
+    ]
+}
+
+/// The extensions `plugin` of the built-in marketplace carried and nothing
+/// else, when it is one that left the catalogue for them.
+pub(crate) fn extensions_once_in(plugin: &str) -> Option<&'static [&'static str]> {
+    match plugin {
+        "workspace" => Some(&["gsd", "focus", "contributions"]),
+        "showcase" => Some(&["showcase", "surfaces"]),
+        _ => None,
+    }
 }
 
 /// The owned map's name for one of [`package_copies_dir`]'s copies, which

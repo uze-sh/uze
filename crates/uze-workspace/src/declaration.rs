@@ -6,11 +6,11 @@
 //! workspace's to report: a package command never parses it, so it never
 //! fails over it.
 //!
-//! One flat section holds three things the workspace reads apart: the
+//! One flat section holds four things the workspace reads apart: the
 //! policy for the agents it launches, the places the project keeps the
-//! artifacts that describe it, and what an agent is asked at each state its
-//! work reaches. A section that declares only places or actions declares no
-//! policy, so the policy is still attributed to the default; an empty one
+//! artifacts that describe it, what an agent is asked at each state its
+//! work reaches, and the extensions the project recommends. A section that
+//! declares none of the first declares no policy, so the policy is still attributed to the default; an empty one
 //! written on purpose (`workspace: {}`) declares the defaults, as choosing
 //! them is.
 
@@ -20,6 +20,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use uze_core::capability::extension::Identity;
 
 use crate::{
     Result, UzeError,
@@ -39,6 +40,10 @@ const ARTIFACTS: &str = "artifacts";
 /// The key under `workspace:` that names what an agent is asked, rather
 /// than policy.
 const ACTIONS: &str = "actions";
+
+/// The key under `workspace:` that names the extensions a project recommends,
+/// rather than policy.
+const RECOMMENDS: &str = "recommends";
 
 /// When an instruction is sent: the moment work reaches a state the
 /// workspace shows. Named for the moment, never for a deed — what is asked
@@ -231,6 +236,32 @@ pub fn instructions(root: &Path) -> BTreeMap<ActionState, String> {
     actions(root).unwrap_or_default().with_fallbacks()
 }
 
+/// The extensions a project recommends, and what it wrote under `recommends`
+/// that names none.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Recommended {
+    pub extensions: Vec<Identity>,
+    /// Each entry left out, said as the reason.
+    pub ignored: Vec<String>,
+}
+
+/// What the project recommends under `workspace.recommends`. Read leniently,
+/// as [`actions`] is: an entry that names no extension, or one from a
+/// marketplace the same file does not declare, is left out and named, and the
+/// rest still stand. The marketplace is asked for because a name alone says
+/// not where it comes from.
+pub fn recommended(root: &Path) -> Result<Recommended> {
+    let path = manifest::manifest_path_for(root);
+    let Some(manifest) = manifest::load(root)? else {
+        return Ok(Recommended::default());
+    };
+    let section = WorkspaceSection::of(manifest.section(Section::Workspace, &path)?, &path)?;
+    Ok(section.recommended(|marketplace| {
+        marketplace == manifest::BUILT_IN_MARKETPLACE
+            || manifest.marketplaces.contains_key(marketplace)
+    }))
+}
+
 /// The artifact places the project declares, if any.
 pub fn artifacts(root: &Path) -> Result<Option<DeclaredArtifacts>> {
     read(root)?.artifacts(&manifest::manifest_path_for(root))
@@ -272,7 +303,8 @@ impl WorkspaceSection {
         let mut written = section.clone();
         let places = written.remove(ARTIFACTS).is_some();
         let actions = written.remove(ACTIONS).is_some();
-        if (places || actions) && written.is_empty() {
+        let recommends = written.remove(RECOMMENDS).is_some();
+        if (places || actions || recommends) && written.is_empty() {
             return (None, Vec::new());
         }
         let mut problems = Vec::new();
@@ -324,6 +356,35 @@ impl WorkspaceSection {
             }
         }
         declared
+    }
+
+    fn recommended(&self, declares: impl Fn(&str) -> bool) -> Recommended {
+        let mut recommended = Recommended::default();
+        let Some(value) = self.0.as_ref().and_then(|section| section.get(RECOMMENDS)) else {
+            return recommended;
+        };
+        let Some(entries) = value.as_array() else {
+            recommended
+                .ignored
+                .push(format!("`{RECOMMENDS}` takes a list of extensions"));
+            return recommended;
+        };
+        for entry in entries {
+            let Some(extension) = entry.as_str().and_then(Identity::parse) else {
+                recommended
+                    .ignored
+                    .push(format!("{entry} is not `<extension>@<marketplace>`"));
+                continue;
+            };
+            if !declares(&extension.marketplace) {
+                recommended.ignored.push(format!(
+                    "`{extension}` comes from a marketplace this file does not declare"
+                ));
+            } else if !recommended.extensions.contains(&extension) {
+                recommended.extensions.push(extension);
+            }
+        }
+        recommended
     }
 
     fn artifacts(&self, path: &Path) -> Result<Option<DeclaredArtifacts>> {
@@ -539,6 +600,50 @@ mod tests {
     fn a_misspelled_field_is_named_rather_than_ignored() {
         let error = parsed("workspace:\n  completon: pr\n").unwrap_err();
         assert!(error.to_string().contains("completon"), "{error}");
+    }
+
+    /// What `recommends` names, and why each entry left out was.
+    fn recommends(text: &str) -> (Vec<String>, Vec<String>) {
+        let root = uze_testkit::temp::scratch("declaration-recommends");
+        fs::write(root.join(MANIFEST_FILE_NAME), text).unwrap();
+        let Recommended {
+            extensions,
+            ignored,
+        } = recommended(&root).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        (
+            extensions.iter().map(ToString::to_string).collect(),
+            ignored,
+        )
+    }
+
+    #[test]
+    fn recommended_extensions_come_from_a_marketplace_the_file_declares_or_the_built_in() {
+        let (extensions, ignored) = recommends(
+            "workspace:\n  recommends: [board@studio, gsd@uze, board@studio]\n\
+             marketplaces:\n  studio:\n    path: ../studio\n",
+        );
+        assert_eq!(extensions, ["board@studio", "gsd@uze"]);
+        assert!(ignored.is_empty(), "{ignored:?}");
+    }
+
+    #[test]
+    fn a_recommendation_that_cannot_be_followed_is_named_and_the_rest_stand() {
+        let (extensions, ignored) =
+            recommends("workspace:\n  recommends: [board@elsewhere, board, 3, gsd@uze]\n");
+        assert_eq!(extensions, ["gsd@uze"]);
+        assert_eq!(ignored.len(), 3, "{ignored:?}");
+        assert!(ignored[0].contains("board@elsewhere"), "{ignored:?}");
+
+        let (extensions, ignored) = recommends("workspace:\n  recommends: gsd@uze\n");
+        assert!(extensions.is_empty());
+        assert!(ignored[0].contains("takes a list"), "{ignored:?}");
+    }
+
+    #[test]
+    fn recommending_extensions_declares_no_policy_and_is_no_mistake() {
+        let manifest = parsed("workspace:\n  recommends: [gsd@uze]\n").unwrap();
+        assert_eq!(manifest.policy, None);
     }
 
     #[test]

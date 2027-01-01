@@ -34,18 +34,18 @@ mod tests {
     #[test]
     fn a_preference_is_kept_per_extension_in_the_config_file() {
         let home = UzeHome::at(uze_testkit::temp::scratch("extension-preferences"));
-        assert!(read(&home, "gpu@proving/gpu-meter").unwrap().is_empty());
-        set(&home, "gpu@proving/gpu-meter", "warn-at", &50.into()).unwrap();
-        set(&home, "gpu@proving/gpu-meter", "unit", &"GiB".into()).unwrap();
+        assert!(read(&home, "gpu-meter@proving").unwrap().is_empty());
+        set(&home, "gpu-meter@proving", "warn-at", &50.into()).unwrap();
+        set(&home, "gpu-meter@proving", "unit", &"GiB".into()).unwrap();
         set(&home, "review", "mark-viewed-automatically", &false.into()).unwrap();
 
-        let values = read(&home, "gpu@proving/gpu-meter").unwrap();
+        let values = read(&home, "gpu-meter@proving").unwrap();
         assert_eq!(values["warn-at"], 50);
         assert_eq!(values["unit"], "GiB");
         assert!(read(&home, "gpu@proving/other").unwrap().is_empty());
         let text = std::fs::read_to_string(home.config_path()).unwrap();
         assert!(
-            text.contains("[preferences.\"gpu@proving/gpu-meter\"]"),
+            text.contains("[preferences.\"gpu-meter@proving\"]"),
             "{text}"
         );
         assert!(

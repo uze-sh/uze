@@ -6,7 +6,7 @@ mod agent;
 mod config;
 mod confine;
 mod dots;
-mod extension_check;
+mod extension;
 mod extensions;
 mod grammar;
 mod help;

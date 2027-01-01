@@ -144,9 +144,7 @@ impl Screen<'_> {
     fn active_market(&self) -> Option<&str> {
         match &self.cursor {
             PluginTreeRow::Market(market) => Some(market.as_str()),
-            PluginTreeRow::Plugin(position)
-            | PluginTreeRow::Resource(position, _)
-            | PluginTreeRow::Extension(position, _) => self
+            PluginTreeRow::Plugin(position) | PluginTreeRow::Resource(position, _) => self
                 .plugin(*position)
                 .map(|plugin| plugin.marketplace.as_str()),
         }
@@ -553,11 +551,7 @@ fn tree_lines(
             // resource under it share the selection's ground, and the cursor
             // alone says which of them the keyboard is on.
             let block = match &screen.cursor {
-                PluginTreeRow::Plugin(at)
-                | PluginTreeRow::Resource(at, _)
-                | PluginTreeRow::Extension(at, _)
-                    if *at == position =>
-                {
+                PluginTreeRow::Plugin(at) | PluginTreeRow::Resource(at, _) if *at == position => {
                     Some(Token::SurfaceSelected)
                 }
                 _ => ground,
@@ -734,8 +728,7 @@ fn resource_lines(
         return vec![note("loading…".to_owned())];
     };
     let groups = resource_groups(capabilities);
-    let extensions = model.plugin_extensions_of(&id).unwrap_or_default();
-    if groups.is_empty() && extensions.is_empty() {
+    if groups.is_empty() {
         return vec![note(theme::glyph(Symbol::MarkUnsupported))];
     }
     let blank = || Span::raw("");
@@ -806,21 +799,6 @@ fn resource_lines(
                 screen.cursor == PluginTreeRow::Resource(position, resource.identity.clone()),
                 status,
                 Hit::PluginResource(position, resource.identity.clone()),
-            ));
-        }
-    }
-    // What runs in the workspace rather than in an agent: whether it runs
-    // is the Extensions screen's to say, so its rows carry no status here.
-    if !extensions.is_empty() {
-        lines.push(heading("extensions", extensions.len()));
-        let last = extensions.len() - 1;
-        for (index, extension) in extensions.iter().enumerate() {
-            lines.push(leaf(
-                &extension.id,
-                index == last,
-                screen.cursor == PluginTreeRow::Extension(position, extension.clone()),
-                blank(),
-                Hit::PluginExtension(position, extension.clone()),
             ));
         }
     }
@@ -930,10 +908,6 @@ fn render_panel(
                 _ => return,
             }
         }
-        PluginTreeRow::Extension(position, identity) => match screen.plugin(position) {
-            Some(plugin) => (extension_detail(model, plugin, &identity), None),
-            None => return,
-        },
     };
     let room = usize::from(inner.width);
     let footer_height = panel_footer_height(&detail);
@@ -1251,15 +1225,6 @@ fn plugin_detail(model: &TuiModel, plugin: &MarketplacePluginSummary) -> Detail 
             .join(", ");
         fields.push((kind_key(kind), names, theme::fg(Token::TextSecondary), None));
     }
-    let extensions = model.plugin_extensions_of(&id).unwrap_or_default();
-    if !extensions.is_empty() {
-        let names = extensions
-            .iter()
-            .map(|extension| extension.id.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        fields.push(("extensions", names, theme::fg(Token::TextSecondary), None));
-    }
     // Whether the plugin actually reaches the harnesses: the one thing
     // about an installed plugin its status word cannot say.
     if plugin.installed {
@@ -1358,57 +1323,6 @@ fn resource_detail(plugin: &MarketplacePluginSummary, resource: &PluginCapabilit
             .then(|| format!("new revision from {}", plugin.marketplace)),
         // Its plugin's actions, labelled as the plugin's row labels them:
         // the panel above already names which plugin they are about.
-        offers: plugin.offers(),
-    }
-}
-
-/// An extension the plugin declares, as the panel describes it: what it
-/// is and where it sits in the package, and the way across to the screen
-/// that decides whether it runs. Its plugin's actions stay at the foot,
-/// as a resource's do; nothing of the extension's own is offered here.
-fn extension_detail(
-    model: &TuiModel,
-    plugin: &MarketplacePluginSummary,
-    identity: &uze_application::ExtensionIdentity,
-) -> Detail {
-    let status = if plugin.installed {
-        (String::new(), theme::fg(Token::TextMuted))
-    } else {
-        (
-            format!("install {} to use", plugin.name),
-            theme::fg(Token::TextDim),
-        )
-    };
-    let link = if model.hovered_offer == Some(uze_keys::Action::ShowExtension) {
-        Token::TextBright
-    } else {
-        Token::TextMuted
-    };
-    Detail {
-        kind: format!("extension · {}", plugin.name),
-        status,
-        title: identity.id.clone(),
-        subtitle: Some(format!("extensions/{}", identity.id)),
-        description: Some(
-            "Runs in the workspace rather than in an agent. Whether it runs, where, and how \
-             it is set are said on the Extensions screen."
-                .to_owned(),
-        ),
-        tags: None,
-        fields: plugin
-            .installed
-            .then(|| {
-                (
-                    "open",
-                    "Extensions".to_owned(),
-                    theme::fg(link),
-                    Some(Hit::OfferedAction(uze_keys::Action::ShowExtension)),
-                )
-            })
-            .into_iter()
-            .collect(),
-        update: (plugin.installed && plugin.freshness.behind())
-            .then(|| format!("new revision from {}", plugin.marketplace)),
         offers: plugin.offers(),
     }
 }

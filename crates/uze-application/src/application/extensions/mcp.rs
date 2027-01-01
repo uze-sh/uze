@@ -486,8 +486,8 @@ done
     // The server is the POSIX `sh` stand-in above.
     #[cfg(unix)]
     #[test]
-    fn a_plugins_server_is_started_once_kept_between_calls_and_ended_when_idle() {
-        let caller = Caller::new("mcp-session", "tracker", Vec::new());
+    fn a_server_is_started_once_kept_between_calls_and_ended_when_idle() {
+        let caller = Caller::new("mcp-session");
         let checkout = Some(caller.root.as_path());
         let first = caller.pid(checkout);
         assert_eq!(caller.pid(checkout), first, "the second call reuses it");
@@ -503,7 +503,7 @@ done
 
         let absent = caller.ask(checkout, "jira", "search").unwrap_err();
         assert!(
-            absent.to_string().contains("no MCP server `jira`"),
+            absent.to_string().contains("no plugin is named for `jira`"),
             "{absent:?}"
         );
     }
@@ -599,8 +599,8 @@ done
         uze_platform::process::alive(pid) == Some(false)
     }
 
-    /// The extension `timesheet` of a plugin calling the servers `tracker`
-    /// delivers, allowed everything.
+    /// The extension `timesheet`, calling the server `tracker` delivers,
+    /// allowed everything.
     // For the tests of the POSIX `sh` stand-in.
     #[cfg(unix)]
     struct Caller {
@@ -614,7 +614,7 @@ done
     // For the tests of the POSIX `sh` stand-in.
     #[cfg(unix)]
     impl Caller {
-        fn new(label: &str, plugin: &str, mcp: Vec<uze_contract::McpDecl>) -> Self {
+        fn new(label: &str) -> Self {
             let root = uze_platform::path::canonical(&uze_testkit::temp::scratch(label)).unwrap();
             let home = UzeHome::at(root.join("home"));
             tracker_installed(&root, &home);
@@ -623,16 +623,15 @@ done
                 home,
                 identity: Identity {
                     marketplace: "local".into(),
-                    plugin: plugin.into(),
                     id: "timesheet".into(),
                 },
-                manifest: manifest_naming(mcp),
+                manifest: manifest_naming_the_tracker(),
                 sessions: Arc::default(),
             }
         }
 
         fn warrant(&self, server: &str) -> Warrant {
-            served_by(&self.home, &self.identity, &self.manifest, server)
+            served_by(&self.home, &self.manifest, server)
                 .map_or_else(Warrant::Unseen, |served| Warrant::Given(Box::new(served)))
         }
 
@@ -684,13 +683,14 @@ done
 
     // Used only by the tests the POSIX `sh` server above runs.
     #[cfg(unix)]
-    fn manifest_naming(mcp: Vec<uze_contract::McpDecl>) -> Manifest {
+    fn manifest_naming_the_tracker() -> Manifest {
         Manifest {
             protocol: 1,
             id: "timesheet".into(),
             name: "Timesheet".into(),
             description: String::new(),
             surfaces: Vec::new(),
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: Vec::new(),
             actions: Vec::new(),
@@ -698,7 +698,11 @@ done
             preferences: Vec::new(),
             sprites: Vec::new(),
             icons: Vec::new(),
-            mcp,
+            mcp: vec![uze_contract::McpDecl {
+                server: "rtc".into(),
+                plugin: "tracker@local".into(),
+                timeout: None,
+            }],
         }
     }
 
@@ -709,7 +713,7 @@ done
     #[cfg(unix)]
     #[test]
     fn a_server_runs_in_the_checkout_of_whoever_calls_it_or_in_its_own_package() {
-        let caller = Caller::new("mcp-directory", "tracker", Vec::new());
+        let caller = Caller::new("mcp-directory");
         let checkouts = ["one", "two"].map(|name| caller.root.join(name));
         for checkout in &checkouts {
             std::fs::create_dir_all(checkout).unwrap();
@@ -731,18 +735,12 @@ done
         assert_eq!(runs_in(Some(&checkouts[0])), checkouts[0]);
     }
 
-    /// A server its manifest says another plugin delivers is started from
-    /// that plugin, and a tool's error leaves the session as it was.
+    /// A tool's error leaves the session as it was.
     // The server is the POSIX `sh` stand-in above.
     #[cfg(unix)]
     #[test]
-    fn a_server_another_plugin_delivers_is_started_from_it_and_kept_past_a_tool_error() {
-        let named = uze_contract::McpDecl {
-            server: "rtc".into(),
-            plugin: Some("tracker@local".into()),
-            timeout: None,
-        };
-        let caller = Caller::new("mcp-named-plugin", "timesheets", vec![named]);
+    fn a_server_is_kept_past_a_tool_error() {
+        let caller = Caller::new("mcp-named-plugin");
         let checkout = Some(caller.root.as_path());
         let first = caller.pid(checkout);
         let refused = caller.ask(checkout, "rtc", "refuse").unwrap_err();
@@ -756,7 +754,7 @@ done
     #[cfg(unix)]
     #[test]
     fn a_server_is_told_from_another_by_what_the_store_recorded() {
-        let caller = Caller::new("mcp-recorded", "tracker", Vec::new());
+        let caller = Caller::new("mcp-recorded");
         let checkout = Some(caller.root.as_path());
         let first = caller.pid(checkout);
         let Warrant::Given(served) = caller.warrant("rtc") else {
@@ -772,7 +770,7 @@ done
     #[cfg(unix)]
     #[test]
     fn a_review_ends_the_session_it_judged_and_not_the_one_that_took_its_place() {
-        let caller = Caller::new("mcp-replaced", "tracker", Vec::new());
+        let caller = Caller::new("mcp-replaced");
         let checkout = Some(caller.root.as_path());
         let first = caller.pid(checkout);
         let second = std::cell::Cell::new(first);
@@ -793,7 +791,7 @@ done
     #[cfg(unix)]
     #[test]
     fn a_session_goes_with_the_place_it_was_started_for_and_no_other() {
-        let caller = Caller::new("mcp-places", "tracker", Vec::new());
+        let caller = Caller::new("mcp-places");
         let [notes, desk] = ["notes", "desk"].map(|name| caller.root.join(name));
         let pid = |place: &Path| {
             let answered = caller.ask_in(place, None, "rtc", "rtc_timesheet").unwrap();
@@ -818,7 +816,7 @@ done
     #[cfg(unix)]
     #[test]
     fn a_session_two_reviews_gave_up_on_answers_no_other_call() {
-        let caller = Caller::new("mcp-given-up", "tracker", Vec::new());
+        let caller = Caller::new("mcp-given-up");
         let checkout = Some(caller.root.as_path());
         let first = caller.pid(checkout);
         let (_, slot) = caller.sessions.held().remove(0);

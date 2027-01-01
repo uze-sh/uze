@@ -1646,7 +1646,6 @@ mod extension_cost_tests {
         MeasuredCost {
             identity: ExtensionIdentity {
                 marketplace: "studio".to_owned(),
-                plugin: "gsd".to_owned(),
                 id: id.to_owned(),
             },
             runs_per_minute: 6.25,

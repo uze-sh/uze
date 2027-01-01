@@ -11,7 +11,7 @@ use serde::Serialize;
 use uze_contract::{Clean, Identity};
 use uze_workspace::extensions::consent;
 
-use super::{ExtensionPlace, ExtensionState, ProgramPin, consent_key};
+use super::{ExtensionPlace, ExtensionState, ProgramPin};
 use crate::application::services::Extensions;
 
 /// Where an extension stands, as one word a report prints.
@@ -54,12 +54,11 @@ impl ExtensionCondition {
     }
 }
 
-/// One declared extension, reported. Every text is the plugin's, cleaned
+/// One declared extension, reported. Every text is its author's, cleaned
 /// to be printed or drawn.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ExtensionReport {
     pub id: String,
-    pub plugin: String,
     pub marketplace: String,
     /// What its manifest calls it, or its id when it does not compile.
     pub name: String,
@@ -309,19 +308,8 @@ impl ExtensionReport {
     pub fn identity(&self) -> Identity {
         Identity {
             marketplace: self.marketplace.clone(),
-            plugin: self.plugin.clone(),
             id: self.id.clone(),
         }
-    }
-
-    /// `plugin@marketplace/id`, as every surface attributes it.
-    pub fn attribution(&self) -> String {
-        self.identity().to_string()
-    }
-
-    /// `plugin@marketplace`.
-    pub fn plugin_id(&self) -> String {
-        format!("{}@{}", self.plugin, self.marketplace)
     }
 
     /// The day an update that wanted no new grant was applied, as
@@ -380,7 +368,7 @@ fn utc_day(seconds: u64) -> String {
 }
 
 impl Extensions<'_> {
-    /// Every declared extension the installed plugins carry, reported for
+    /// Every extension installed here, reported for
     /// where an agent stands (`here`, from [`Self::place_here`]), or for the
     /// machine with `None`. Applies an update that wants no new grant as it
     /// finds one, as [`Self::standings`] does.
@@ -391,11 +379,10 @@ impl Extensions<'_> {
             .into_iter()
             .map(|installed| {
                 let identity = installed.identity.clone();
-                let key = consent_key(&identity);
+                let key = identity.to_string();
                 let mut report = ExtensionReport {
                     name: Clean::label(&identity.id).into_string(),
                     id: identity.id.clone(),
-                    plugin: identity.plugin.clone(),
                     marketplace: identity.marketplace.clone(),
                     grants: Vec::new(),
                     condition: ExtensionCondition::Broken,
@@ -465,11 +452,7 @@ impl Extensions<'_> {
                     &self.0.home,
                     &key,
                     &manifest.preferences,
-                    &uze_workspace::extensions::secrets::set_names(
-                        &self.0.home,
-                        &super::consent::plugin_key(&identity),
-                        &identity.id,
-                    ),
+                    &uze_workspace::extensions::secrets::set_names(&self.0.home, &identity),
                 );
                 report.reaches_agents = super::consent::reaches_agents(manifest);
                 let recorded = consent::consent(&self.0.home, &key);
@@ -508,23 +491,18 @@ impl Extensions<'_> {
             .collect()
     }
 
-    /// What the workspace offers to enable where a project opens, `here`
-    /// being where an agent stands in it: each extension of a plugin the project declares
-    /// that runs code and is not enabled there, unless the operator put
-    /// the offer away there before.
+    /// What the workspace offers where a project opens, `here` being where an
+    /// agent stands in it: each extension the project recommends that is not
+    /// enabled there, unless the operator put the offer away there before.
     #[tracing::instrument(name = "extensions.offers", skip_all)]
     pub fn offers(&self, here: &ExtensionPlace) -> Vec<ExtensionReport> {
-        let Ok(Some(manifest)) = uze_core::manifest::load(&here.root) else {
+        let Ok(recommended) = uze_workspace::declaration::recommended(&here.root) else {
             return Vec::new();
         };
-        let declared: BTreeSet<(String, String)> = manifest
-            .declared_plugins()
-            .map(|(plugin, marketplace)| (plugin.to_owned(), marketplace.to_owned()))
-            .collect();
         self.reports(Some(here))
             .into_iter()
             .filter(|report| {
-                declared.contains(&(report.plugin.clone(), report.marketplace.clone()))
+                recommended.extensions.contains(&report.identity())
                     && report.condition.awaits_the_operator()
                     && !report.offer_declined
             })
@@ -536,7 +514,7 @@ impl Extensions<'_> {
     /// there again, and the Extensions screen still does.
     #[tracing::instrument(name = "extensions.decline_offer", skip_all, fields(extension = %identity), err)]
     pub fn decline_offer(&self, identity: &Identity, project: &Path) -> uze_core::Result<bool> {
-        consent::decline_offer(&self.0.home, &consent_key(identity), project)
+        consent::decline_offer(&self.0.home, &identity.to_string(), project)
     }
 }
 
@@ -565,14 +543,14 @@ mod tests {
             .extensions()
             .offers(&world.stands(&world.checkout))
             .iter()
-            .map(ExtensionReport::attribution)
+            .map(|report| report.identity().to_string())
             .collect()
     }
 
-    fn declare_the_plugin(world: &World) {
+    fn recommend_the_band(world: &World) {
         fs::write(
             world.checkout.join("agents.yaml"),
-            "marketplaces:\n  studio:\n    path: ../market\n    plugins: [gsd]\n",
+            "workspace:\n  recommends: [gsd-band@studio]\nmarketplaces:\n  studio:\n    path: ../market\n",
         )
         .unwrap();
     }
@@ -591,7 +569,7 @@ mod tests {
         let here = report_of(&world, Some(&world.checkout));
         assert_eq!(here.condition, ExtensionCondition::NeedsConsent);
         assert_eq!(here.grants, ["read:checkout"]);
-        assert_eq!(here.attribution(), "gsd@studio/gsd-band");
+        assert_eq!(here.identity().to_string(), "gsd-band@studio");
         assert_eq!(here.name, "GSD");
 
         world
@@ -741,8 +719,8 @@ mod tests {
         let world = World::new("report-offers");
         assert!(offered(&world).is_empty(), "the project declares nothing");
 
-        declare_the_plugin(&world);
-        assert_eq!(offered(&world), ["gsd@studio/gsd-band"]);
+        recommend_the_band(&world);
+        assert_eq!(offered(&world), ["gsd-band@studio"]);
 
         assert!(
             world
@@ -761,7 +739,7 @@ mod tests {
     #[test]
     fn an_enabled_extension_is_not_offered() {
         let world = World::new("report-offer-enabled");
-        declare_the_plugin(&world);
+        recommend_the_band(&world);
         world.enabled();
         assert!(offered(&world).is_empty());
     }
@@ -791,6 +769,7 @@ mod tests {
             name: "GSD".to_owned(),
             description: String::new(),
             surfaces: vec![surface(uze_contract::Slot::View, None)],
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: Vec::new(),
             actions: Vec::new(),
@@ -954,10 +933,9 @@ mod tests {
     }
 
     #[test]
-    fn a_report_names_its_plugin_and_the_day_it_was_updated() {
-        let world = World::new("report-plugin-day");
+    fn a_report_says_the_day_it_was_updated() {
+        let world = World::new("report-day");
         let mut report = report_of(&world, None);
-        assert_eq!(report.plugin_id(), "gsd@studio");
         assert_eq!(report.updated_on(), None);
         report.updated_at = Some(1_792_972_800);
         assert_eq!(report.updated_on().as_deref(), Some("2026-10-26"));
@@ -987,19 +965,19 @@ mod tests {
     }
 
     /// Asked as the workspace asks, an extension still awaiting consent is
-    /// offered where its plugin is declared.
+    /// offered where it is recommended.
     #[test]
-    fn the_workspace_offers_what_awaits_consent_where_it_is_declared() {
+    fn the_workspace_offers_what_awaits_consent_where_it_is_recommended() {
         let world = World::new("report-offers-machine");
-        declare_the_plugin(&world);
+        recommend_the_band(&world);
         let offered: Vec<String> = world
             .app
             .extensions()
             .offers(&world.app.extensions().place_here(&world.checkout).unwrap())
             .iter()
-            .map(ExtensionReport::attribution)
+            .map(|report| report.identity().to_string())
             .collect();
-        assert_eq!(offered, ["gsd@studio/gsd-band"]);
+        assert_eq!(offered, ["gsd-band@studio"]);
     }
 
     /// Has the band want `exec:sh`, declared to read `/etc/gsd`.
@@ -1029,7 +1007,7 @@ mod tests {
         let pinned = world.checkout.with_file_name("pinned").join("sh");
         consent::accept(
             &world.app.home,
-            &consent_key(&world.band()),
+            &world.band().to_string(),
             &consent::Wants {
                 grants: ["exec:sh".to_owned(), "read:checkout".to_owned()].into(),
                 reads: [("sh".to_owned(), ["/etc/gsd".to_owned()].into())].into(),

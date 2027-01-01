@@ -524,9 +524,13 @@ fn agent_plugin(root: &std::path::Path, frontmatter: &str) -> std::path::PathBuf
 }
 
 fn check(root: &std::path::Path, plugin: &std::path::Path) -> (bool, String) {
+    check_kind(root, "plugin", plugin)
+}
+
+fn check_kind(root: &std::path::Path, kind: &str, entry: &std::path::Path) -> (bool, String) {
     let output = uze(root)
-        .args(["agent", "plugin", "check"])
-        .arg(plugin)
+        .args(["agent", kind, "check"])
+        .arg(entry)
         .output()
         .unwrap();
     (
@@ -649,12 +653,58 @@ fn a_deny_on_session_start_fails_the_check() {
     let _ = fs::remove_dir_all(root);
 }
 
-/// `--extension` scaffolds a manifest, a view and its fixture into the new
-/// plugin, and the scaffold passes its own check with nothing to warn of:
-/// every field the view names is in the fixture.
+/// The extension `board`, scaffolded into a marketplace of its own.
+fn scaffolded_board(root: &std::path::Path) -> std::path::PathBuf {
+    let at = root.join("my-market");
+    let made = |command: &mut Command| {
+        let output = command.output().unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{said}");
+    };
+    made(&mut create_marketplace(root, &at));
+    made(uze(root).args(["agent", "extension", "create", "board", "--market", "tools"]));
+    at.join("extensions/board")
+}
+
+fn check_extension(root: &std::path::Path, extension: &std::path::Path) -> (bool, String) {
+    check_kind(root, "extension", extension)
+}
+
+/// An extension is scaffolded with a manifest, a view, its fixture and a
+/// test, listed where its marketplace lists extensions, and passes its own
+/// check with nothing to warn of: every field the view names is in the
+/// fixture.
 #[test]
 fn a_scaffolded_extension_passes_its_own_check() {
     let root = uze_testkit::temp::scratch("authoring-cli-extension");
+    let board = scaffolded_board(&root);
+    for file in [
+        "extension.kdl",
+        "board.uze",
+        "fixtures/board.json",
+        "tests/board.test.kdl",
+        "tests/snapshots/board.view.100x30.dark.snap",
+    ] {
+        assert!(board.join(file).is_file(), "{file}");
+    }
+    let listed = fs::read(root.join("my-market/marketplace.json")).unwrap();
+    let listed: serde_json::Value = serde_json::from_slice(&listed).unwrap();
+    assert_eq!(listed["extensions"][0]["name"], "board", "{listed}");
+    assert_eq!(listed["plugins"], serde_json::json!([]), "{listed}");
+
+    let (passed, output) = check_extension(&root, &board);
+    assert!(passed, "{output}");
+    assert!(output.contains("extension board"), "{output}");
+    assert!(output.contains("3 tests passed"), "{output}");
+    assert!(!output.contains('!'), "nothing to warn of: {output}");
+    let _ = fs::remove_dir_all(root);
+}
+
+/// The flag an earlier release scaffolded one into a plugin with is refused
+/// with where it is made now, and nothing is written.
+#[test]
+fn the_retired_extension_flag_names_the_command_that_makes_one() {
+    let root = uze_testkit::temp::scratch("authoring-cli-extension-flag");
     let at = root.join("my-market");
     assert!(
         create_marketplace(&root, &at)
@@ -663,41 +713,15 @@ fn a_scaffolded_extension_passes_its_own_check() {
             .status
             .success()
     );
-    let created = uze(&root)
-        .args([
-            "agent",
-            "plugin",
-            "create",
-            "greet",
-            "--market",
-            "tools",
-            "--extension",
-            "board",
-        ])
+    let refused = uze(&root)
+        .args(["agent", "plugin", "create", "greet", "--market", "tools"])
+        .args(["--extension", "board"])
         .output()
         .unwrap();
-    assert!(
-        created.status.success(),
-        "{}",
-        String::from_utf8_lossy(&created.stderr)
-    );
-    let extension = at.join("plugins/greet/extensions/board");
-    for file in [
-        "extension.kdl",
-        "board.uze",
-        "fixtures/board.json",
-        "board.uze",
-        "tests/board.test.kdl",
-        "tests/snapshots/board.view.100x30.dark.snap",
-    ] {
-        assert!(extension.join(file).is_file(), "{file}");
-    }
-
-    let (passed, output) = check(&root, &at.join("plugins/greet"));
-    assert!(passed, "{output}");
-    assert!(output.contains("extension   board"), "{output}");
-    assert!(output.contains("3 tests passed"), "{output}");
-    assert!(!output.contains('!'), "nothing to warn of: {output}");
+    assert!(!refused.status.success());
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(said.contains("uze agent extension create"), "{said}");
+    assert!(!at.join("plugins/greet").exists());
     let _ = fs::remove_dir_all(root);
 }
 
@@ -708,21 +732,7 @@ fn a_scaffolded_extension_passes_its_own_check() {
 #[test]
 fn the_check_runs_a_script_against_a_checkout_with_run() {
     let root = uze_testkit::temp::scratch("authoring-cli-extension-run");
-    let at = root.join("my-market");
-    assert!(
-        create_marketplace(&root, &at)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let created = uze(&root)
-        .args(["agent", "plugin", "create", "greet", "--market", "tools"])
-        .args(["--extension", "board"])
-        .output()
-        .unwrap();
-    assert!(created.status.success());
-    let plugin = at.join("plugins/greet");
+    let board = scaffolded_board(&root);
     // Outside the system's temporary directory, which is never a checkout
     // an extension reads.
     let checkout = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -731,8 +741,8 @@ fn the_check_runs_a_script_against_a_checkout_with_run() {
     isolated_git_in(&checkout, &["init", "-q"]);
     let run = |checkout: &std::path::Path| {
         let output = uze(&root)
-            .args(["agent", "plugin", "check"])
-            .arg(&plugin)
+            .args(["agent", "extension", "check"])
+            .arg(&board)
             .arg("--run")
             .arg("--checkout")
             .arg(checkout)
@@ -761,11 +771,10 @@ fn the_check_runs_a_script_against_a_checkout_with_run() {
         "{output}"
     );
 
-    let extension = plugin.join("extensions/board");
     let rewrite = |file: &str, from: &str, to: &str| {
-        let text = fs::read_to_string(extension.join(file)).unwrap();
+        let text = fs::read_to_string(board.join(file)).unwrap();
         assert!(text.contains(from), "{file} has no {from:?}");
-        fs::write(extension.join(file), text.replacen(from, to, 1)).unwrap();
+        fs::write(board.join(file), text.replacen(from, to, 1)).unwrap();
     };
     rewrite(
         "extension.kdl",
@@ -789,7 +798,7 @@ fn the_check_runs_a_script_against_a_checkout_with_run() {
         root.display()
     );
     assert!(output.contains(&why), "{output}");
-    let (passed, _) = check(&root, &plugin);
+    let (passed, _) = check_extension(&root, &board);
     assert!(passed, "without --run nothing runs, and nothing fails");
     let _ = fs::remove_dir_all(checkout);
     let _ = fs::remove_dir_all(root);
@@ -801,44 +810,19 @@ fn the_check_runs_a_script_against_a_checkout_with_run() {
 #[test]
 fn a_failing_extension_test_fails_the_check_until_its_snapshot_is_updated() {
     let root = uze_testkit::temp::scratch("authoring-cli-extension-tests");
-    let at = root.join("my-market");
-    assert!(
-        create_marketplace(&root, &at)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(
-        uze(&root)
-            .args([
-                "agent",
-                "plugin",
-                "create",
-                "greet",
-                "--market",
-                "tools",
-                "--extension",
-                "board"
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let plugin = at.join("plugins/greet");
-    let fixture = plugin.join("extensions/board/fixtures/board.json");
+    let board = scaffolded_board(&root);
+    let fixture = board.join("fixtures/board.json");
     let written = fs::read_to_string(&fixture).unwrap();
     fs::write(&fixture, written.replace("This week", "Next week")).unwrap();
 
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &board);
     assert!(!passed, "{output}");
     assert!(
         output.contains("tests/board.test.kdl:5:5: test \"the board opens on its tasks\": `This week` is not drawn"),
         "{output}"
     );
 
-    let test = plugin.join("extensions/board/tests/board.test.kdl");
+    let test = board.join("tests/board.test.kdl");
     fs::write(
         &test,
         fs::read_to_string(&test)
@@ -846,7 +830,7 @@ fn a_failing_extension_test_fails_the_check_until_its_snapshot_is_updated() {
             .replace("\"This week\"", "\"Next week\""),
     )
     .unwrap();
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &board);
     assert!(!passed, "the snapshot still holds the old title: {output}");
     assert!(
         output.contains("the cells differ from tests/snapshots/board.view.100x30.dark.snap"),
@@ -854,8 +838,8 @@ fn a_failing_extension_test_fails_the_check_until_its_snapshot_is_updated() {
     );
 
     let updated = uze(&root)
-        .args(["agent", "plugin", "check"])
-        .arg(&plugin)
+        .args(["agent", "extension", "check"])
+        .arg(&board)
         .arg("--update-snapshots")
         .output()
         .unwrap();
@@ -865,7 +849,7 @@ fn a_failing_extension_test_fails_the_check_until_its_snapshot_is_updated() {
         said.contains("wrote tests/snapshots/board.view.100x30.dark.snap"),
         "{said}"
     );
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &board);
     assert!(passed, "{output}");
     let _ = fs::remove_dir_all(root);
 }
@@ -876,40 +860,14 @@ fn a_failing_extension_test_fails_the_check_until_its_snapshot_is_updated() {
 #[test]
 fn a_tests_press_reaches_an_extension_action_by_its_key() {
     let root = uze_testkit::temp::scratch("authoring-cli-extension-press");
-    let at = root.join("my-market");
-    assert!(
-        create_marketplace(&root, &at)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(
-        uze(&root)
-            .args([
-                "agent",
-                "plugin",
-                "create",
-                "greet",
-                "--market",
-                "tools",
-                "--extension",
-                "board"
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let plugin = at.join("plugins/greet");
-    let extension = plugin.join("extensions/board");
-    let manifest = extension.join("extension.kdl");
+    let board = scaffolded_board(&root);
+    let manifest = board.join("extension.kdl");
     let mut written = fs::read_to_string(&manifest).unwrap();
     written.push_str(
         "action \"reload\" label=\"Reload\" on=\"board\" key=\"ctrl-r\" { refresh \"board\"; }\n",
     );
     fs::write(&manifest, written).unwrap();
-    let test = extension.join("tests/board.test.kdl");
+    let test = board.join("tests/board.test.kdl");
     let mut written = fs::read_to_string(&test).unwrap();
     written.push_str(
         "\ntest \"its key reloads the board\" {\n    surface \"board\"\n    press \"ctrl+r\"\n    expect-action \"reload\"\n}\n",
@@ -919,7 +877,7 @@ fn a_tests_press_reaches_an_extension_action_by_its_key() {
         "\ntest \"its field takes what is typed\" {\n    surface \"board\"\n    click \"Owner\"\n    press \"z\"\n    press \"space\"\n    press \"q\"\n    expect-text \"z q\"\n    press \"esc\"\n    press \"right\"\n    expect-text \"z q\"\n}\n",
     );
     fs::write(&test, written).unwrap();
-    let view = extension.join("board.uze");
+    let view = board.join("board.uze");
     let written = fs::read_to_string(&view).unwrap();
     let fielded = written.replacen(
         "    List each",
@@ -931,8 +889,8 @@ fn a_tests_press_reaches_an_extension_action_by_its_key() {
 
     // The footer now names the key, so the snapshot is written again.
     let updated = uze(&root)
-        .args(["agent", "plugin", "check"])
-        .arg(&plugin)
+        .args(["agent", "extension", "check"])
+        .arg(&board)
         .arg("--update-snapshots")
         .output()
         .unwrap();
@@ -943,9 +901,9 @@ fn a_tests_press_reaches_an_extension_action_by_its_key() {
         String::from_utf8_lossy(&updated.stderr)
     );
     let snapshot =
-        fs::read_to_string(extension.join("tests/snapshots/board.view.100x30.dark.snap")).unwrap();
+        fs::read_to_string(board.join("tests/snapshots/board.view.100x30.dark.snap")).unwrap();
     assert!(snapshot.contains("ctrl+r reload"), "{snapshot}");
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &board);
     assert!(passed, "{output}");
     assert!(output.contains("5 tests passed"), "{output}");
     let _ = fs::remove_dir_all(root);
@@ -957,33 +915,8 @@ fn a_tests_press_reaches_an_extension_action_by_its_key() {
 #[test]
 fn a_surface_that_applies_only_where_a_path_is_can_be_tested() {
     let root = uze_testkit::temp::scratch("authoring-cli-extension-applies");
-    let at = root.join("my-market");
-    assert!(
-        create_marketplace(&root, &at)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(
-        uze(&root)
-            .args([
-                "agent",
-                "plugin",
-                "create",
-                "greet",
-                "--market",
-                "tools",
-                "--extension",
-                "board"
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let plugin = at.join("plugins/greet");
-    let manifest = plugin.join("extensions/board/extension.kdl");
+    let board = scaffolded_board(&root);
+    let manifest = board.join("extension.kdl");
     // A view is drawn wherever it is opened; a section is the slot that
     // applies only where its path is.
     let written = fs::read_to_string(&manifest).unwrap().replace(
@@ -992,14 +925,14 @@ fn a_surface_that_applies_only_where_a_path_is_can_be_tested() {
     );
     assert!(written.contains("applies-when"), "{written}");
     fs::write(&manifest, written).unwrap();
-    let test = plugin.join("extensions/board/tests/board.test.kdl");
+    let test = board.join("tests/board.test.kdl");
     let mut tests = fs::read_to_string(&test).unwrap();
     tests.push_str(
         "\ntest \"the section draws its fixture\" {\n    surface \"summary\"\n    given \"live\" fixture=\"fixtures/board.json\"\n    expect-text \"Write the view\"\n}\n",
     );
     fs::write(&test, tests).unwrap();
 
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &board);
     assert!(passed, "{output}");
     assert!(output.contains("4 tests passed"), "{output}");
     let _ = fs::remove_dir_all(root);
@@ -1018,16 +951,7 @@ fn a_reserved_extension_id_is_refused_before_the_scaffold() {
             .success()
     );
     let refused = uze(&root)
-        .args([
-            "agent",
-            "plugin",
-            "create",
-            "greet",
-            "--market",
-            "tools",
-            "--extension",
-            "code",
-        ])
+        .args(["agent", "extension", "create", "code", "--market", "tools"])
         .output()
         .unwrap();
     assert!(!refused.status.success());
@@ -1036,7 +960,7 @@ fn a_reserved_extension_id_is_refused_before_the_scaffold() {
         "{}",
         String::from_utf8_lossy(&refused.stderr)
     );
-    assert!(!at.join("plugins/greet").exists());
+    assert!(!at.join("extensions/code").exists());
     let _ = fs::remove_dir_all(root);
 }
 
@@ -1046,36 +970,11 @@ fn a_reserved_extension_id_is_refused_before_the_scaffold() {
 #[test]
 fn check_places_an_extensions_errors_and_what_its_fixture_lacks() {
     let root = uze_testkit::temp::scratch("authoring-cli-extension-check");
-    let at = root.join("my-market");
-    assert!(
-        create_marketplace(&root, &at)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(
-        uze(&root)
-            .args([
-                "agent",
-                "plugin",
-                "create",
-                "greet",
-                "--market",
-                "tools",
-                "--extension",
-                "board",
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let plugin = at.join("plugins/greet");
+    let board = scaffolded_board(&root);
     // What a warning does to the check alone, without the scaffold's tests,
     // which expect the field this renames.
-    fs::remove_dir_all(plugin.join("extensions/board/tests")).unwrap();
-    let view = plugin.join("extensions/board/board.uze");
+    fs::remove_dir_all(board.join("tests")).unwrap();
+    let view = board.join("board.uze");
     let written = fs::read_to_string(&view).unwrap();
     fs::write(
         &view,
@@ -1083,7 +982,7 @@ fn check_places_an_extensions_errors_and_what_its_fixture_lacks() {
     )
     .unwrap();
 
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &board);
     assert!(passed, "a warning does not fail the check: {output}");
     assert!(output.contains("extension board"), "{output}");
     assert!(
@@ -1096,7 +995,7 @@ fn check_places_an_extensions_errors_and_what_its_fixture_lacks() {
         written.replace("action=\"refresh\"", "action=\"refresh\" colour=\"red\""),
     )
     .unwrap();
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &board);
     assert!(!passed, "{output}");
     assert!(
         output.contains("board.uze:19:") && output.contains("no property `colour`"),
@@ -1113,33 +1012,8 @@ fn check_places_an_extensions_errors_and_what_its_fixture_lacks() {
 #[test]
 fn check_reports_what_a_manifest_may_not_run_yet() {
     let root = uze_testkit::temp::scratch("authoring-cli-extension-grants");
-    let at = root.join("my-market");
-    assert!(
-        create_marketplace(&root, &at)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(
-        uze(&root)
-            .args([
-                "agent",
-                "plugin",
-                "create",
-                "greet",
-                "--market",
-                "tools",
-                "--extension",
-                "board",
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let plugin = at.join("plugins/greet");
-    let manifest = plugin.join("extensions/board/extension.kdl");
+    let board = scaffolded_board(&root);
+    let manifest = board.join("extension.kdl");
     let written = fs::read_to_string(&manifest).unwrap();
     fs::write(
         &manifest,
@@ -1150,7 +1024,7 @@ fn check_reports_what_a_manifest_may_not_run_yet() {
     )
     .unwrap();
 
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &board);
     assert!(!passed, "{output}");
     for said in [
         "`every` is at least 5s",
@@ -1185,7 +1059,7 @@ fn the_language_server_exits_after_shutdown() {
     .map(message)
     .collect();
     let mut server = uze(&root)
-        .args(["agent", "plugin", "lsp"])
+        .args(["agent", "extension", "lsp"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -1209,7 +1083,7 @@ fn the_language_server_exits_after_shutdown() {
     let _ = fs::remove_dir_all(root);
 }
 
-/// A snapshot a plugin links elsewhere is never written through, and what
+/// A snapshot an extension links elsewhere is never written through, and what
 /// a snapshot file says reaches the terminal cleaned. Unix: the link is
 /// made with `std::os::unix::fs::symlink`, which Windows grants only to
 /// an elevated or developer-mode account.
@@ -1217,36 +1091,11 @@ fn the_language_server_exits_after_shutdown() {
 #[test]
 fn a_linked_snapshot_is_refused_and_a_held_one_is_said_cleaned() {
     let root = uze_testkit::temp::scratch("authoring-snapshot-link");
-    let at = root.join("my-market");
-    assert!(
-        create_marketplace(&root, &at)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(
-        uze(&root)
-            .args([
-                "agent",
-                "plugin",
-                "create",
-                "greet",
-                "--market",
-                "tools",
-                "--extension",
-                "board"
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let plugin = at.join("plugins/greet");
-    let snapshot = plugin.join("extensions/board/tests/snapshots/board.view.100x30.dark.snap");
+    let board = scaffolded_board(&root);
+    let snapshot = board.join("tests/snapshots/board.view.100x30.dark.snap");
 
     fs::write(&snapshot, "\u{1b}]52;c;ZXZpbA==\u{7}stolen\n").unwrap();
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &board);
     assert!(!passed, "{output}");
     assert!(
         !output.contains('\u{1b}'),
@@ -1259,8 +1108,8 @@ fn a_linked_snapshot_is_refused_and_a_held_one_is_said_cleaned() {
     fs::remove_file(&snapshot).unwrap();
     std::os::unix::fs::symlink(&outside, &snapshot).unwrap();
     let updated = uze(&root)
-        .args(["agent", "plugin", "check"])
-        .arg(&plugin)
+        .args(["agent", "extension", "check"])
+        .arg(&board)
         .arg("--update-snapshots")
         .output()
         .unwrap();
@@ -1274,19 +1123,17 @@ fn a_linked_snapshot_is_refused_and_a_held_one_is_said_cleaned() {
     let _ = fs::remove_dir_all(root);
 }
 
-/// An extension's directory name is the plugin's, so the check says it
+/// An extension's directory name is its author's, so the check says it
 /// cleaned, whatever escape it was given. Unix: Windows refuses a control
 /// character in a file name, so no such directory can exist there.
 #[cfg(unix)]
 #[test]
 fn an_extension_directory_name_reaches_the_terminal_cleaned() {
     let root = uze_testkit::temp::scratch("authoring-hostile-id");
-    let plugin = root.join("legacy");
-    let extension = plugin.join("extensions/x\u{1b}[2Jy");
+    let extension = root.join("x\u{1b}[2Jy");
     fs::create_dir_all(&extension).unwrap();
-    fs::write(plugin.join("plugin.json"), r#"{"name":"legacy"}"#).unwrap();
     fs::write(extension.join("extension.kdl"), "protocol 1\n").unwrap();
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &extension);
     assert!(!passed, "{output}");
     assert!(!output.contains('\u{1b}'), "{output:?}");
     assert!(
@@ -1296,33 +1143,17 @@ fn an_extension_directory_name_reaches_the_terminal_cleaned() {
     let _ = fs::remove_dir_all(root);
 }
 
-/// Every fixture plugin that declares extensions checks clean, its tests
-/// and snapshots included: a snapshot a catalog change left behind fails
-/// here, not in an author's hands.
+/// Every fixture extension checks clean, its tests and snapshots included: a
+/// snapshot a catalog change left behind fails here, not in an author's
+/// hands.
 #[test]
-fn every_fixture_plugins_extensions_check_clean() {
+fn every_fixture_extension_checks_clean() {
     let root = uze_testkit::temp::scratch("check-fixture-extensions");
-    let canonical = uze_testkit::fixtures::canonical("gsd")
-        .parent()
-        .unwrap()
-        .to_path_buf();
-    let mut checked = Vec::new();
-    for entry in fs::read_dir(&canonical).unwrap() {
-        let plugin = entry.unwrap().path();
-        if !plugin.join("extensions").is_dir() {
-            continue;
-        }
-        let (clean, text) = check(&root, &plugin);
-        assert!(clean, "{}: {text}", plugin.display());
-        checked.push(plugin.file_name().unwrap().to_string_lossy().into_owned());
+    for entry in fs::read_dir(uze_testkit::fixtures::canonical("extensions")).unwrap() {
+        let extension = entry.unwrap().path();
+        let (clean, text) = check_extension(&root, &extension);
+        assert!(clean, "{}: {text}", extension.display());
     }
-    checked.sort();
-    assert!(
-        ["bridge", "ci", "deck", "gpu", "gsd", "media"]
-            .iter()
-            .all(|name| checked.iter().any(|checked| checked == name)),
-        "{checked:?}"
-    );
     let _ = fs::remove_dir_all(root);
 }
 
@@ -1331,37 +1162,39 @@ fn every_fixture_plugins_extensions_check_clean() {
 #[test]
 fn a_test_that_scrolls_a_section_fails_saying_why() {
     let root = uze_testkit::temp::scratch("check-scrolled-section");
-    let plugin = root.join("gsd");
-    uze_testkit::fixtures::copy_tree(&uze_testkit::fixtures::canonical("gsd"), &plugin);
-    let test = plugin.join("extensions/gsd-band/tests/board.test.kdl");
+    let band = root.join("gsd-band");
+    uze_testkit::fixtures::copy_tree(&uze_testkit::fixtures::extension("gsd-band"), &band);
+    let test = band.join("tests/board.test.kdl");
     fs::write(
         &test,
         "test \"the section scrolls\" {\n    surface \"summary\"\n    scroll \"down\"\n}\n",
     )
     .unwrap();
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &band);
     assert!(!passed, "{output}");
     assert!(output.contains("a section does not scroll"), "{output}");
     assert!(output.contains("board.test.kdl:3:5"), "{output}");
     let _ = fs::remove_dir_all(root);
 }
 
-/// Every plugin this repository's own marketplace lists checks clean, the
-/// examples' extension tests and snapshots included: the catalog a person
-/// browses never offers one that a catalog change broke.
+/// Every plugin and extension this repository's own marketplace lists
+/// checks clean, the extensions' tests and snapshots included: the catalog a
+/// person browses never offers one that a catalog change broke.
 #[test]
-fn every_plugin_of_the_repositorys_marketplace_checks_clean() {
-    let root = uze_testkit::temp::scratch("check-marketplace-plugins");
+fn every_entry_of_the_repositorys_marketplace_checks_clean() {
+    let root = uze_testkit::temp::scratch("check-marketplace-entries");
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(repository.join("marketplace.json")).unwrap()).unwrap();
-    let listed = manifest["plugins"].as_array().expect("plugins");
-    for entry in listed {
-        let source = entry["source"].as_str().expect("a source");
-        let (clean, text) = check(&root, &repository.join(source));
-        assert!(clean, "{source}: {text}");
+    for (list, kind) in [("plugins", "plugin"), ("extensions", "extension")] {
+        let listed = manifest[list].as_array().expect(list);
+        for entry in listed {
+            let source = entry["source"].as_str().expect("a source");
+            let (clean, text) = check_kind(&root, kind, &repository.join(source));
+            assert!(clean, "{source}: {text}");
+        }
+        assert!(!listed.is_empty(), "the official {list} and its examples");
     }
-    assert!(listed.len() > 1, "the official plugin and its examples");
     let _ = fs::remove_dir_all(root);
 }
 
@@ -1370,40 +1203,14 @@ fn every_plugin_of_the_repositorys_marketplace_checks_clean() {
 #[test]
 fn a_head_a_size_does_not_keep_is_noted_and_fails_nothing() {
     let root = uze_testkit::temp::scratch("authoring-cli-extension-head");
-    let at = root.join("my-market");
-    assert!(
-        create_marketplace(&root, &at)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(
-        uze(&root)
-            .args([
-                "agent",
-                "plugin",
-                "create",
-                "greet",
-                "--market",
-                "tools",
-                "--extension",
-                "board"
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let plugin = at.join("plugins/greet");
-    let extension = plugin.join("extensions/board");
+    let board = scaffolded_board(&root);
     let lines = |count: usize, props: &str| -> String {
         (0..count)
             .map(|nth| format!("Text \"line {nth}\"{props}\n"))
             .collect()
     };
     let view = lines(6, " sticky=#true") + &lines(30, "");
-    let component = extension.join("board.uze");
+    let component = board.join("board.uze");
     let written = fs::read_to_string(&component).unwrap();
     let (before, rest) = written.split_once("<view>").unwrap();
     let (_, after) = rest.split_once("</view>").unwrap();
@@ -1414,11 +1221,11 @@ fn a_head_a_size_does_not_keep_is_noted_and_fails_nothing() {
         )
     };
     fs::write(
-        extension.join("tests/board.test.kdl"),
+        board.join("tests/board.test.kdl"),
         test("roomy", "46 30") + &test("short", "46 9"),
     )
     .unwrap();
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &board);
     assert!(passed, "{output}");
     assert!(
         output.contains("test \"short\": head of 6 rows not kept at 46x9 (kept while ≤ half of"),
@@ -1477,38 +1284,13 @@ fn a_form_whose_item_has_no_id_is_said_and_passes() {
 #[test]
 fn a_table_an_icon_reads_fails_the_check_at_the_entry() {
     let root = uze_testkit::temp::scratch("authoring-cli-extension-icons");
-    let at = root.join("my-market");
-    assert!(
-        create_marketplace(&root, &at)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(
-        uze(&root)
-            .args([
-                "agent",
-                "plugin",
-                "create",
-                "greet",
-                "--market",
-                "tools",
-                "--extension",
-                "board"
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let plugin = at.join("plugins/greet");
-    let component = plugin.join("extensions/board/board.uze");
+    let board = scaffolded_board(&root);
+    let component = board.join("board.uze");
     let written = fs::read_to_string(&component).unwrap();
     let added = "<view>\nIcon \"{mark:title}\"\nlookup \"mark\" {\n    merged \"git-merge\"\n}\n";
     fs::write(&component, written.replace("<view>\n", added)).unwrap();
     let opening = written.lines().position(|line| line == "<view>").unwrap();
-    let (passed, output) = check(&root, &plugin);
+    let (passed, output) = check_extension(&root, &board);
     assert!(!passed, "{output}");
     assert!(
         output.contains(&format!(
@@ -1524,28 +1306,13 @@ fn a_table_an_icon_reads_fails_the_check_at_the_entry() {
 /// given `view`, `data` and `tests`.
 struct Drawer {
     root: std::path::PathBuf,
-    plugin: std::path::PathBuf,
     extension: std::path::PathBuf,
 }
 
 impl Drawer {
     fn new(name: &str, view: &str, data: &str, tests: &str) -> Self {
         let root = uze_testkit::temp::scratch(name);
-        let at = root.join("my-market");
-        let made = |command: &mut Command| assert!(command.output().unwrap().status.success());
-        made(&mut create_marketplace(&root, &at));
-        made(uze(&root).args([
-            "agent",
-            "plugin",
-            "create",
-            "greet",
-            "--market",
-            "tools",
-            "--extension",
-            "board",
-        ]));
-        let plugin = at.join("plugins/greet");
-        let extension = plugin.join("extensions/board");
+        let extension = scaffolded_board(&root);
         fs::write(
             extension.join("extension.kdl"),
             "protocol 1\nid \"board\"\nname \"Board\"\ndescription \"A board.\"\n\
@@ -1556,11 +1323,7 @@ impl Drawer {
         .unwrap();
         fs::write(extension.join("fixtures/board.json"), data).unwrap();
         fs::write(extension.join("tests/board.test.kdl"), tests).unwrap();
-        let drawer = Self {
-            root,
-            plugin,
-            extension,
-        };
+        let drawer = Self { root, extension };
         drawer.write(view);
         drawer
     }
@@ -1574,7 +1337,7 @@ impl Drawer {
     }
 
     fn check(&self) -> (bool, String) {
-        check(&self.root, &self.plugin)
+        check_extension(&self.root, &self.extension)
     }
 }
 
@@ -1628,8 +1391,8 @@ fn a_header_is_drawn_clicked_and_snapshotted_by_the_harness() {
         &drawn_at("a tab of the header chooses the body", "46 30", steps),
     );
     let updated = uze(&drawer.root)
-        .args(["agent", "plugin", "check", "--update-snapshots"])
-        .arg(&drawer.plugin)
+        .args(["agent", "extension", "check", "--update-snapshots"])
+        .arg(&drawer.extension)
         .output()
         .unwrap();
     assert!(updated.status.success(), "{updated:?}");
@@ -1712,22 +1475,23 @@ fn the_sites_worked_example_checks_clean() {
     let files = published_files("web/content/docs/workspace/extensions.mdx");
     let tests = files.iter().filter(|(name, _)| name.contains("/tests/"));
     assert!(tests.count() > 0 && files.len() > 5, "{files:#?}");
-    let example = Drawer::new("authoring-site-example", "Text \"unused\"", "{}", "");
-    fs::remove_dir_all(&example.extension).unwrap();
+    let root = uze_testkit::temp::scratch("authoring-site-example");
+    let example = root.join(files[0].0.split('/').next().unwrap());
     for (name, body) in files {
-        let path = example.plugin.join("extensions").join(name);
+        let path = root.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, body).unwrap();
     }
     // Its `snapshot` is one the reader writes first.
-    let written = uze(&example.root)
-        .args(["agent", "plugin", "check", "--update-snapshots"])
-        .arg(&example.plugin)
+    let written = uze(&root)
+        .args(["agent", "extension", "check", "--update-snapshots"])
+        .arg(&example)
         .output()
         .unwrap();
     assert!(written.status.success(), "{written:?}");
-    let (passed, output) = example.check();
+    let (passed, output) = check_extension(&root, &example);
     assert!(passed, "{output}");
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]

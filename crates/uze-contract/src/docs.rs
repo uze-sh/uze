@@ -257,6 +257,7 @@ fn composed_examples() -> Value {
 fn examples() -> Vec<Manifest> {
     vec![
         Manifest {
+            needs: Vec::new(),
             wants: vec![Grant::ReadCheckout, Grant::Clipboard],
             surfaces: vec![surface("board", Slot::View, "items")],
             sources: vec![SourceDecl {
@@ -287,6 +288,7 @@ fn examples() -> Vec<Manifest> {
             )
         },
         Manifest {
+            needs: Vec::new(),
             wants: vec![Grant::AgentObserve],
             surfaces: vec![surface("crew", Slot::Drawer, "agents")],
             sources: vec![SourceDecl {
@@ -307,6 +309,7 @@ fn examples() -> Vec<Manifest> {
             ..manifest("crew", "Crew", "A `drawer` slot fed by the `agents` source")
         },
         Manifest {
+            needs: Vec::new(),
             wants: vec![Grant::Exec("git".into())],
             surfaces: vec![surface("last", Slot::Status, "log")],
             sources: vec![SourceDecl {
@@ -336,6 +339,7 @@ fn examples() -> Vec<Manifest> {
             )
         },
         Manifest {
+            needs: Vec::new(),
             wants: vec![Grant::AgentPrompt],
             surfaces: vec![SurfaceDecl {
                 band: Some(BandDecl {
@@ -367,6 +371,7 @@ fn examples() -> Vec<Manifest> {
             ..manifest("trail", "Trail", "A `band` slot fed by an `events` source")
         },
         Manifest {
+            needs: Vec::new(),
             wants: vec![Grant::Resident, Grant::Store],
             surfaces: vec![
                 surface("game", Slot::Overlay, "board"),
@@ -417,6 +422,7 @@ fn manifest(id: &str, name: &str, description: &str) -> Manifest {
         id: id.into(),
         name: name.into(),
         description: description.into(),
+        needs: Vec::new(),
         wants: Vec::new(),
         surfaces: Vec::new(),
         sources: Vec::new(),

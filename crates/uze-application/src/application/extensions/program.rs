@@ -245,14 +245,8 @@ impl crate::application::Collectable for ExtensionPictures {
     fn collect(&self, home: &UzeHome) -> crate::application::Collected {
         let pictures = home.extension_pictures_root();
         let mut removed = Vec::new();
-        for plugin in std::fs::read_dir(&pictures).into_iter().flatten().flatten() {
-            for extension in std::fs::read_dir(plugin.path())
-                .into_iter()
-                .flatten()
-                .flatten()
-            {
-                removed.extend(bound_pictures(&extension.path(), KEPT_PICTURES));
-            }
+        for extension in std::fs::read_dir(&pictures).into_iter().flatten().flatten() {
+            removed.extend(bound_pictures(&extension.path(), KEPT_PICTURES));
         }
         crate::application::Collected::removed(self.name(), removed)
     }
@@ -1061,7 +1055,8 @@ mod tests {
         use crate::application::Collectable as _;
         let root = uze_testkit::temp::scratch("program-pictures-collect");
         let home = UzeHome::at(root.clone());
-        let dir = home.extension_pictures_dir("media@studio", "screen");
+        let dir =
+            home.extension_pictures_dir(&uze_contract::Identity::parse("screen@studio").unwrap());
         std::fs::create_dir_all(&dir).unwrap();
         let start = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
         for index in 0..KEPT_PICTURES + 1 {

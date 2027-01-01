@@ -71,6 +71,10 @@ const MANIFEST_NODES: &[(&str, &str)] = &[
         "Settings the operator edits: `preferences { number \"warn-at\" default=70 min=1 max=100; }`.",
     ),
     (
+        "needs",
+        "A plugin it relies on, as `<plugin>@<marketplace>`: `needs \"std@cardinal\"`. Named, never installed for it.",
+    ),
+    (
         "mcp",
         "Whose MCP server an `mcp:<server>/<tool>` grant calls, and how long a call may take: `mcp \"rtc\" plugin=\"std@cardinal\" timeout=\"5m\"`.",
     ),

@@ -610,7 +610,6 @@ mod tests {
                 reconciled: false,
                 undelivered: Vec::new(),
                 rules: Vec::new(),
-                extensions: Vec::new(),
             },
             projects: vec![
                 placed("back", ProjectOutcome::Cloned { clone: at("back") }),

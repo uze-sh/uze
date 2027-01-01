@@ -734,6 +734,19 @@ impl Marketplace<'_> {
         if !removed.is_empty() {
             self.0.republish_all_reporting();
         }
+        let extensions = self.0.extensions();
+        for installed in extensions.installed() {
+            if installed.identity.marketplace != name {
+                continue;
+            }
+            match extensions.remove_held(&installed.identity) {
+                Ok(()) => removed.push(installed.identity.to_string()),
+                Err(error) => blocked.push(BlockedPackageRemoval {
+                    package: installed.identity.to_string(),
+                    reason: error.to_string(),
+                }),
+            }
+        }
         // The registry entry goes last: a marketplace that could not be
         // emptied stays registered, so the leftovers it still holds are
         // reachable — `market remove` again after the block is cleared.
@@ -787,6 +800,38 @@ impl Marketplace<'_> {
             });
         }
         Ok(out)
+    }
+
+    /// Refuses `name`, bare or `name@marketplace`, when a marketplace this
+    /// machine knows lists it as an extension: what a verb that found no
+    /// such plugin answers, by the catalogues as they were last read.
+    pub(crate) fn refuse_an_extension(&self, name: &str) -> Result<()> {
+        let (name, asked) = name
+            .split_once('@')
+            .map_or((name, None), |(name, marketplace)| {
+                (name, Some(marketplace))
+            });
+        let mut manifests = Vec::new();
+        if asked.is_none_or(|asked| asked == BUILT_IN_MARKETPLACE) {
+            manifests.push(bootstrap::entries()?.manifest);
+        }
+        for (marketplace, record) in uze_core::state::marketplace_list(&self.0.home)? {
+            if asked.is_none_or(|asked| asked == marketplace)
+                && let Ok(catalogue) = self.0.catalogue_as_it_stands(&marketplace, &record.source)
+            {
+                manifests.push(catalogue.manifest);
+            }
+        }
+        match manifests
+            .iter()
+            .find(|manifest| manifest.kind_of(name) == Some(Kind::Extension))
+        {
+            Some(manifest) => Err(UzeError::IsAnExtension {
+                name: name.to_owned(),
+                marketplace: manifest.name.clone(),
+            }),
+            None => Ok(()),
+        }
     }
 
     /// One marketplace's own detail (source, plugin count) — distinct from
@@ -997,11 +1042,6 @@ impl Marketplace<'_> {
                 self.0.offered_revision(marketplace, Kind::Plugin, name)
             },
             capabilities: inspected.resources.iter().map(plugin_capability).collect(),
-            declared_extensions: super::extensions::declared_in(
-                materialized.root(),
-                marketplace,
-                name,
-            ),
             summary,
         })
     }

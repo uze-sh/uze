@@ -109,9 +109,7 @@ impl World {
         let root = TempDir::outside_the_temporary_directory(label);
         let path = uze_platform::path::canonical(root.path()).unwrap();
         let home = UzeHome::at(path.join("uze"));
-        let market = path.join("market");
-        let plugin = market.join("plugins/pulse");
-        let extension = plugin.join("extensions/pulse");
+        let extension = path.join("written/pulse");
         std::fs::create_dir_all(&extension).unwrap();
         for (file, text) in [
             ("extension.kdl", MANIFEST),
@@ -124,27 +122,8 @@ impl World {
         ] {
             std::fs::write(extension.join(file), text).unwrap();
         }
-        std::fs::write(
-            plugin.join("plugin.json"),
-            r#"{ "name": "pulse", "version": "1.0.0", "description": "Pulse." }"#,
-        )
-        .unwrap();
-        let manifest = serde_json::json!({
-            "name": "studio",
-            "plugins": [{ "name": "pulse", "source": "./plugins/pulse", "description": "Pulse." }],
-        });
-        uze_testkit::marketplace::stage(
-            &path.join("staged"),
-            &manifest.to_string(),
-            &[("pulse".to_owned(), plugin)],
-        );
+        installed_from_a_market(&path, &home, &[&extension]);
         let app = UzeApplication::new(home.clone(), Vec::new());
-        app.marketplace()
-            .add(&path.join("staged").display().to_string())
-            .unwrap();
-        app.marketplace()
-            .install_plugin("pulse@studio", &uze_application::AlwaysTrust)
-            .unwrap();
         let folder = path.join("notes");
         std::fs::create_dir_all(&folder).unwrap();
         let checkout = path.join("acme");
@@ -153,7 +132,6 @@ impl World {
         std::fs::write(checkout.join("PLAN.md"), "auth\n").unwrap();
         let identity = ExtensionIdentity {
             marketplace: "studio".to_owned(),
-            plugin: "pulse".to_owned(),
             id: "pulse".to_owned(),
         };
         let extensions = app.extensions();
@@ -595,7 +573,6 @@ fn an_action_that_needs_a_checkout_says_why_it_failed_outside_one() {
 fn owner() -> super::Owner {
     super::Owner::Declared(ExtensionIdentity {
         marketplace: "studio".to_owned(),
-        plugin: "pulse".to_owned(),
         id: "pulse".to_owned(),
     })
 }

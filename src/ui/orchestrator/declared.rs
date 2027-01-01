@@ -92,7 +92,7 @@ impl Owner {
     pub(super) fn switch_id(&self) -> String {
         match self {
             Self::Builtin(id) => (*id).to_owned(),
-            Self::Declared(identity) => switch_id(identity),
+            Self::Declared(identity) => identity.to_string(),
         }
     }
 }
@@ -1005,15 +1005,9 @@ pub(super) struct LoadedExtension {
     pub(super) data: BTreeMap<String, SourceData>,
 }
 
-/// The key a declared extension is switched on and off by, the same one
-/// the Extensions screen switches.
-pub(super) fn switch_id(identity: &ExtensionIdentity) -> String {
-    crate::ui::extension_switch::declared_id(identity)
-}
-
 /// `slot`'s declared extension as the keymap names it, and its surface.
 fn front_of(slot: &HostedSlot) -> Option<(String, String)> {
-    let owner = crate::keymap::extension_owner(slot.owner.declared()?);
+    let owner = slot.owner.declared()?.to_string();
     Some((owner, slot.surface.id.clone()))
 }
 
@@ -1058,7 +1052,7 @@ impl WorkspaceModel {
             .keys
             .iter()
             .filter(|(identity, table)| {
-                !table.offered.is_empty() && self.offers_extension(&switch_id(identity))
+                !table.offered.is_empty() && self.offers_extension(&identity.to_string())
             })
             .map(|(_, table)| (table.owner.clone(), table))
             .collect();
@@ -1473,7 +1467,7 @@ impl WorkspaceModel {
     }
 
     /// Who a third party's surface in `slot` is, as every surface of it
-    /// is attributed (`plugin@marketplace/id`); `None` for a built-in.
+    /// is attributed (`id@marketplace`); `None` for a built-in.
     pub(super) fn attribution_of(&self, slot: Option<SlotId>) -> Option<String> {
         let identity = self.remembered.declared.slot(slot?)?.owner.declared()?;
         Some(crate::ui::extension_view::tree::attribution(identity))

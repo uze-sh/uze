@@ -113,7 +113,6 @@ mod tests {
         MeasuredCost {
             identity: Identity {
                 marketplace: "studio".to_owned(),
-                plugin: "gsd".to_owned(),
                 id: "gsd-band".to_owned(),
             },
             runs_per_minute: 6.0,

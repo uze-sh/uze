@@ -60,17 +60,6 @@ pub(crate) fn load(home: &UzeHome) {
     *DISABLED.lock().unwrap_or_else(PoisonError::into_inner) = chosen;
 }
 
-/// The key a declared extension is switched by in `config.toml`: the one
-/// its consent is filed under in `state/extensions.json` too
-/// (`plugin@marketplace/id`), so one extension has one id wherever the
-/// operator reads it. No built-in's id can collide with it: theirs carry
-/// neither `@` nor `/`. The attribution a surface draws reads like it but
-/// drops an id its plugin already names (`focus@uze`), so it is never a
-/// key.
-pub(crate) fn declared_id(identity: &uze_application::ExtensionIdentity) -> String {
-    uze_application::consent_key(identity)
-}
-
 /// The extension whose surface `action` opens, so that switching an
 /// extension off takes its keys with it. `None` for every action that
 /// belongs to the workspace itself; the actions *inside* a surface need no

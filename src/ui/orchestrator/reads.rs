@@ -381,7 +381,7 @@ pub(super) fn spawn_extension_offer_answer(
             Err(error) => {
                 resolution.failed = enable
                     .iter()
-                    .map(|offer| (offer.attribution(), error.to_string()))
+                    .map(|offer| (offer.identity().to_string(), error.to_string()))
                     .collect();
                 let _ = sender.send(resolution);
                 return;
@@ -415,7 +415,9 @@ pub(super) fn spawn_extension_offer_answer(
                     resolution.kept_here.push(offer.name.clone())
                 }
                 Ok(_) => resolution.enabled.push(offer.name.clone()),
-                Err(reason) => resolution.failed.push((offer.attribution(), reason)),
+                Err(reason) => resolution
+                    .failed
+                    .push((offer.identity().to_string(), reason)),
             }
         }
         if !resolution.enabled.is_empty() || !resolution.kept_here.is_empty() {

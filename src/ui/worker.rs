@@ -259,7 +259,7 @@ pub(crate) fn dispatch(
         }
         Intent::ExtensionHere(here) => {
             if here.switch_on {
-                let id = crate::ui::extension_switch::declared_id(&here.identity);
+                let id = here.identity.to_string();
                 if let Err(error) = switch_extension(home, &id, true) {
                     model.status = Status::Error(error);
                     return;
@@ -1148,10 +1148,6 @@ pub(crate) fn drain_worker_results(
                     inspection.plugin.id.clone(),
                     inspection.capabilities.clone(),
                 );
-                model.plugin_extensions.insert(
-                    inspection.plugin.id.clone(),
-                    inspection.declared_extensions.clone(),
-                );
                 model.plugin_detail = Some(inspection);
                 model.inspection_in_flight = None;
             }
@@ -1159,10 +1155,6 @@ pub(crate) fn drain_worker_results(
                 model.plugin_resources.insert(
                     model.marketplace_plugin_id(&detail.summary),
                     detail.capabilities.clone(),
-                );
-                model.plugin_extensions.insert(
-                    model.marketplace_plugin_id(&detail.summary),
-                    detail.declared_extensions.clone(),
                 );
                 model.marketplace_detail = Some(detail);
                 model.inspection_in_flight = None;
@@ -2030,7 +2022,6 @@ mod tests {
             .iter()
             .map(|id| uze_application::application::PluginSummary {
                 id: (*id).to_owned(),
-                kind: uze_application::application::PackageKind::Plugin,
                 active_name: (*id).to_owned(),
                 source: "embedded:example".to_owned(),
                 store_path: PathBuf::from("/store/example"),

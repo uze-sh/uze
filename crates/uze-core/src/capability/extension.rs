@@ -1,5 +1,5 @@
-//! Extensions a plugin declares: finding them in a plugin and compiling
-//! their KDL manifest and views into the contract's types.
+//! Extensions: reading one's files, and compiling its KDL manifest and
+//! views into the contract's types.
 //!
 //! The only place UZE reads an extension's documents. A manifest or a view
 //! is a third party's KDL, and the parser recurses without a limit, so it is
@@ -13,6 +13,7 @@
 //! - [`view`]: a view file into a [`uze_contract::CompiledView`].
 //! - [`test_file`]: a `tests/*.test.kdl` into a [`uze_contract::TestFile`].
 //! - [`listing`]: what a catalogue says of one from its manifest alone.
+//! - [`scaffold`](mod@scaffold): the files of a new one.
 //! - [`locate`]: what is at a place in a file, for an editor.
 
 mod bounded;
@@ -23,17 +24,20 @@ mod loaded;
 pub mod locate;
 mod manifest;
 pub mod program;
+mod scaffold;
 mod test_file;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use uze_contract::{CompiledExtension, Identity};
+use uze_contract::CompiledExtension;
+pub use uze_contract::Identity;
 
 pub use bounded::{DEPTH_MAX, FILE_MAX, PARSE_LIMIT};
 pub use listing::{ListedSurface, Listing};
 pub use loaded::{LOAD_BYTES, LOAD_DEPTH, LOAD_FILES, Loaded};
+pub use scaffold::{describe_components, scaffold};
 pub use test_file::{TEST_SUFFIX, TESTS_DIR};
 pub use view::EACH_MAX;
 

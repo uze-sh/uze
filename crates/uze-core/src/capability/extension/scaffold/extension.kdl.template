@@ -1,5 +1,5 @@
 // The extension's manifest: who it is, the surfaces it draws and where
-// their data comes from. `uze agent plugin check` reads it the way the
+// their data comes from. `uze agent extension check` reads it the way the
 // install does.
 protocol 1
 id "{EXTENSION_ID}"

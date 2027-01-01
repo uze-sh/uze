@@ -938,14 +938,14 @@ fn answer(input, context) {
                 "board.rhai",
                 script_of(include_str!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../uze-core/src/package/authoring/board.uze.template"
+                    "/../uze-core/src/capability/extension/scaffold/board.uze.template"
                 ))),
             ),
             (
                 "state.rhai",
                 script_of(include_str!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../../tests/_fixtures/canonical/gsd/extensions/gsd-band/state.uze"
+                    "/../../tests/_fixtures/canonical/extensions/gsd-band/state.uze"
                 ))),
             ),
         ];

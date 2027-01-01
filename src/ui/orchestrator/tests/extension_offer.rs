@@ -24,29 +24,23 @@ impl World {
         let root = uze_testkit::temp::scratch(label);
         let home = UzeHome::at(root.join("uze"));
         let market = root.join("market");
-        let manifest = serde_json::json!({
-            "name": "studio",
-            "plugins": [{ "name": "gsd", "source": "./plugins/gsd", "description": "GSD." }],
-        });
-        uze_testkit::marketplace::stage(
-            &market,
-            &manifest.to_string(),
-            &[("gsd".to_owned(), uze_testkit::fixtures::canonical("gsd"))],
-        );
+        uze_testkit::marketplace::stage_extensions(&market, "studio", &["gsd-band", "gsd-panel"]);
         let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
         app.marketplace()
             .add(&market.display().to_string())
             .unwrap();
-        app.marketplace()
-            .install_plugin("gsd@studio", &uze_application::AlwaysTrust)
-            .unwrap();
+        for id in ["gsd-band@studio", "gsd-panel@studio"] {
+            let identity = uze_application::ExtensionIdentity::parse(id).unwrap();
+            app.extensions().install(&identity).unwrap();
+        }
         let project = root.join("project");
         std::fs::create_dir_all(&project).unwrap();
         uze_testkit::git::isolated_git_in(&project, &["init", "-q"]);
         std::fs::write(
             project.join("agents.yaml"),
             format!(
-                "marketplaces:\n  studio:\n    path: {}\n    plugins: [gsd]\n",
+                "workspace:\n  recommends: [gsd-band@studio, gsd-panel@studio]\n\
+                 marketplaces:\n  studio:\n    path: {}\n",
                 market.display()
             ),
         )
@@ -96,7 +90,6 @@ fn key(code: crossterm::event::KeyCode) -> crossterm::event::KeyEvent {
 fn band_state(world: &World, project: &Path) -> uze_application::ExtensionState {
     let identity = uze_application::ExtensionIdentity {
         marketplace: "studio".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     };
     world.app().extensions().state(&identity, project).unwrap()
@@ -126,9 +119,9 @@ fn a_project_offers_its_extensions_once_with_their_grants() {
     assert_eq!(
         offers
             .iter()
-            .map(|offer| offer.attribution())
+            .map(|offer| offer.identity().to_string())
             .collect::<Vec<_>>(),
-        ["gsd@studio/gsd-band"],
+        ["gsd-band@studio"],
         "a fixtures-only extension waits for nothing"
     );
     let mut driven = driven(WorkspaceModel::default(), &world.home);
@@ -154,7 +147,7 @@ fn a_project_offers_its_extensions_once_with_their_grants() {
     driven.attach.model.review_extensions();
     let screen = frame_rows(&mut driven.attach.model).join("\n");
     assert!(screen.contains("Enable GSD in"), "{screen}");
-    assert!(screen.contains("gsd@studio"), "attributed: {screen}");
+    assert!(screen.contains("gsd-band@studio"), "attributed: {screen}");
     assert!(screen.contains("read:checkout"), "{screen}");
     assert!(screen.contains("reads the checkout's files"), "{screen}");
     assert!(screen.contains("Enable 1"), "{screen}");
@@ -284,7 +277,7 @@ fn several_extensions_are_chosen_in_one_list_and_answered_once() {
     assert_eq!(open.chosen, [true, true, false], "held starts off");
     let screen = frame_rows_at(&mut model, Rect::new(0, 0, 120, 40)).join("\n");
     assert!(
-        screen.contains("3 extensions from 1 plugin · 2 on"),
+        screen.contains("3 extensions from 1 marketplace · 2 on"),
         "{screen}"
     );
     assert!(screen.contains("wants more"), "{screen}");
@@ -375,7 +368,7 @@ fn the_wheel_scrolls_the_list_and_not_the_cursor() {
     let rows = frame_rows_at(&mut driven.attach.model, Rect::new(0, 0, 120, 40));
     let first = rows
         .iter()
-        .find(|row| row.contains("gsd@studio"))
+        .find(|row| row.contains("@studio"))
         .expect("a row of the list");
     assert!(first.contains("ext-2 "), "scrolled past two: {rows:#?}");
 }
