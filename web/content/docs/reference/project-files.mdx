@@ -17,7 +17,7 @@ regenerates it. Deleting `agents.yaml` loses the project's decisions.
 
 ## `agents.yaml`
 
-Two kinds of key, one per module. The package manager's sit at the root; the
+Two kinds of key, one per part of uze. Those for packages sit at the root; the
 workspace's live under one `workspace:` section, which a project that only
 installs plugins never writes:
 
@@ -36,7 +36,7 @@ workspace:
 ```
 
 Created by `uze install` or `uze add <plugin>@<market>`, explicit acts of
-setting a project up, with the package manager's vocabulary written out and commented.
+setting a project up, with the keys for packages written out and commented.
 Nothing about the workspace is written, not even commented: the section appears
 when you choose something in the workspace or write it yourself. Nothing that
 merely *reads* a project creates the file.
@@ -111,7 +111,7 @@ Where a worktree lives, `.worktrees/<id>`, is fixed and deliberately *not*
 declared here. Its branch starts as `agent/<id>` and takes the name the agent
 gives its work, judged by `branch`.
 
-The section is the workspace's. The package manager carries it without reading
+The section is the workspace's. Installing plugins carries it without reading
 it, so a mistake in it never fails `uze install` or `uze status`; the workspace
 reports it.
 

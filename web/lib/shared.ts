@@ -6,8 +6,8 @@ export const appTitle = 'UZE';
 // The site's title and its unfurl. The motto leads, the way the home page
 // does: the pain uze answers is being tied to one agent, and the noun of one
 // part ("package manager", "terminal workspace") hid the other two. The
-// description says literally what it is, and names all three. A browser tab reading just "uze"
-// says nothing to someone with twenty tabs open.
+// description says literally what it is, and names all three. A browser tab
+// reading just "uze" says nothing to someone with twenty tabs open.
 export const appMotto = 'Agents come and go. Your work stays.';
 export const appTagline = appMotto;
 export const appDescription =

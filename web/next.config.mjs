@@ -27,8 +27,8 @@ const config = {
   // A published URL is a promise to whoever linked it. `theming` became
   // `appearance` when appearance stopped being one choice — the palette and
   // the glyph set are chosen apart now, and only one of them is a theme.
-  // The docs are split by product surface: the package manager, which works
-  // with or without the workspace, and the workspace itself. Every page that
+  // The docs are split by product surface: packages, which work with or
+  // without the workspace, and the workspace itself, its extensions included. Every page that
   // moved keeps its old address.
   async redirects() {
     const moved = {
