@@ -116,11 +116,11 @@ impl DeclaredExtension {
     /// address it may not open. An item giving no address at all is one the
     /// action is not for.
     fn pages_refused(&self, surface: &str) -> Vec<(String, AddressRefused)> {
-        let handed = self
+        let handed: Vec<(String, Value)> = self
             .with_built(surface, self.last_space(surface), |built| {
                 built.acts.values().flat_map(handed_over).collect()
             })
-            .unwrap_or_else(Vec::new);
+            .unwrap_or_default();
         let sites = self.compiled.manifest.sites();
         handed
             .into_iter()
