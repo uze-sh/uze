@@ -102,8 +102,8 @@ Typing SHALL end when its field leaves the view, its surface closes or loses
 the keys, and in a drawer when the field goes out of sight. Nothing that
 comes back later SHALL resume it: the field, the surface or the keys. Only a
 click on a field, a key on the focused one, or Tab from a field typed into to
-the next SHALL start it. A field SHALL be the same one while its text, its
-row's `id` and its form's action are, whatever else the data says.
+the next SHALL start it. A field SHALL be the same one while its key, its
+row's `id`, its form's action and its form's item are.
 
 #### Scenario: A refresh takes the field and brings it back
 - **WHEN** a drawer's field is typed into, one answer removes it and the next brings it back, and the operator types a letter
@@ -113,13 +113,17 @@ row's `id` and its form's action are, whatever else the data says.
 - **WHEN** a field repeated by a row without an `id` is typed into and an answer changes another field of that row
 - **THEN** the next letter goes into the same field
 
+#### Scenario: A form about another item
+- **WHEN** a field of a form that sends an item is typed into, an answer puts another item in its place, and the operator presses Enter
+- **THEN** the action runs on neither item, and the field is no longer typed into
+
 #### Scenario: Opened again
 - **WHEN** an overlay is closed while typed into and opened again
 - **THEN** none of its fields is typed into
 
 ### Requirement: What was typed for a field that went is for nothing else
 When typing ends with no gesture of the person's, as when an answer, a
-resize or another compile takes the field or changes its form's action, text
+resize or another compile takes the field or changes what its form sends, text
 and Enter SHALL reach nothing: no action, no chosen row, no agent. That SHALL
 last until a gesture that is not text, of which Esc SHALL do nothing more, or
 one second with no key. Typing the person ended SHALL hold nothing back.

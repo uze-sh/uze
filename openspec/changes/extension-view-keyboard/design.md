@@ -34,9 +34,12 @@ is never part of it: focus follows an item that moves and ends with one that
 goes, and never slides to a neighbour.
 
 A `Field` is known by where its text is kept instead: its state key, the
-`id`s of the rows it stands in and the form that sends it, with what it runs.
-Two rows that hold one field show one text, so the rest of a row may change
-under it. Each item is read through at most once a build, and only when it
+`id`s of the rows it stands in and the form that sends it, with what it runs
+and the item it runs it on. Two rows that hold one field show one text, so
+the rest of a row may change under it; the form's item may not, since what
+was typed about one would be sent for another. A form's button is known the
+same way, so Enter in the field and Enter on the button stop meaning that
+form at once. Each item is read through at most once a build, and only when it
 has no `id` or two controls share a name.
 
 Focus stops only where the last frame drew a target. The painter notes a

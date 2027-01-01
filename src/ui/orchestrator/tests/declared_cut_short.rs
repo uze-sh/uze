@@ -140,6 +140,47 @@ fn a_form_that_sends_to_something_else_leaves_what_is_typed_for_nothing() {
     }
 }
 
+/// A form about an item, in whose place another comes while it is typed
+/// into: what was typed was for the first, and Enter sends it for neither.
+#[test]
+fn a_form_about_another_item_leaves_what_is_typed_for_nothing() {
+    const ABOUT: &str = r#"<view>
+Stack {
+    Text "the top"
+    Text "about {open.subject}"
+    Form action="read" item="{open}" submit="Comment" { Field "Filter" id="who"; }
+}
+</view>
+"#;
+    let about = |id: &str, subject: &str| {
+        let mut data = data(true);
+        data["open"] = json!({ "id": id, "subject": subject });
+        data
+    };
+    for slot in SLOTS {
+        for drawn in [true, false] {
+            let scratch = Scratch::new("another-item");
+            let (root, home) = scratch.at();
+            let manifest = letters_run_actions(slot);
+            let views = [("inbox.uze", ABOUT)];
+            let first = about("one", "first");
+            let model = hosting_declared(root, home, &manifest, &views, &first);
+            let mut desk = desk_of(slot, model, home);
+            desk.click("Filter");
+            desk.key("a");
+            desk.answer(about("one", "first, edited"));
+            assert!(desk.typing(), "{slot}: the same one, said otherwise");
+            match drawn {
+                true => desk.answer(about("two", "second")),
+                false => desk.told(about("two", "second")),
+            }
+            desk.key_before_the_frame("enter");
+            types_for_nothing(&mut desk, &format!("{slot}, drawn {drawn}"));
+            assert!(!desk.typing(), "{slot}");
+        }
+    }
+}
+
 /// Rows an answer puts above a drawer's field push it out of sight, which
 /// the person did not ask for; a short terminal leaves no row for it.
 #[test]

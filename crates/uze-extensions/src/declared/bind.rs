@@ -556,7 +556,8 @@ type Make<'a, T> = fn(&mut Builder<'a>, &'a Compiled, &mut Scopes<'a>, &mut Trac
 /// A form being built.
 struct FormBuilt {
     node: usize,
-    /// What it is known by as a control ([`form_named`]).
+    /// What it is known by as a control ([`Builder::form_named`]), and its
+    /// fields by it.
     named: String,
     /// The fields found in it so far, by id and key.
     fields: Vec<(String, String)>,
@@ -810,13 +811,7 @@ impl<'a> Builder<'a> {
             return;
         }
         let mut about = self.within.clone();
-        if let Some(item) = item.filter(|item| !item.is_null()) {
-            // A row's button most often hands over the row.
-            let entered = about
-                .iter()
-                .find(|mark| std::ptr::eq(mark.item.as_ref(), item.as_ref()));
-            about.push(entered.cloned().unwrap_or_else(|| Mark::of(item.clone())));
-        }
+        about.extend(item.and_then(|item| self.marked(item)));
         let name = about.iter().fold(key.to_owned(), |name, item| {
             format!("{name}/{}", item.identity())
         });
@@ -827,21 +822,62 @@ impl<'a> Builder<'a> {
         });
     }
 
+    /// What `item`, handed over by a control here, is known by. `None` for
+    /// nothing.
+    fn marked(&self, item: &Cow<'a, Value>) -> Option<Rc<Mark<'a>>> {
+        // A row's control most often hands over the row.
+        let entered = self
+            .within
+            .iter()
+            .find(|mark| std::ptr::eq(mark.item.as_ref(), item.as_ref()));
+        (!item.is_null()).then(|| entered.cloned().unwrap_or_else(|| Mark::of(item.clone())))
+    }
+
     /// Notes node `id`, a field whose text is kept under `key`, as the next
     /// control: known by that key and by the form it is sent with, never by
     /// what its row holds, which may change under what is typed.
     fn field_control(&mut self, id: usize, key: &str) {
-        if !self.takes_controls() {
-            return;
-        }
-        let ids = self.within.iter().filter_map(|item| item.id());
-        let name = ids.fold(key.to_owned(), |name, id| format!("{name}/{id}"));
         let form = self.forms.last().map(|form| form.named.as_str());
-        self.controls.push(Met {
-            node: id,
-            name: format!("{name}>{}", form.unwrap_or_default()),
-            about: About::Turn,
-        });
+        let name = format!("{}>{}", self.in_its_rows(key), form.unwrap_or_default());
+        self.typed_control(id, name);
+    }
+
+    /// Notes node `id`, the form `named`, as the next control: known as its
+    /// fields know it, so that it is another form to both at once.
+    fn form_control(&mut self, id: usize, named: &str) {
+        self.typed_control(id, self.in_its_rows(named));
+    }
+
+    fn typed_control(&mut self, node: usize, name: String) {
+        if self.takes_controls() {
+            self.controls.push(Met {
+                node,
+                name,
+                about: About::Turn,
+            });
+        }
+    }
+
+    /// `name` in the rows it stands in, by the `id` of each that has one.
+    fn in_its_rows(&self, name: &str) -> String {
+        let ids = self.within.iter().filter_map(|item| item.id());
+        ids.fold(name.to_owned(), |name, id| format!("{name}/{id}"))
+    }
+
+    /// What a form is known by: its `id`, what it runs and the `item` it
+    /// runs it on, so that nothing typed for one item is sent for another.
+    /// Never where it stands, since a composed tree may put rows above it or
+    /// another form in its place.
+    fn form_named(&self, node: &Compiled, item: Option<&Cow<'a, Value>>) -> String {
+        let (id, action) = (literal(node, "id"), literal(node, "action"));
+        let item = item.filter(|_| self.takes_controls());
+        let item = item.and_then(|item| self.marked(item));
+        format!(
+            "{}:{}:{}",
+            id.unwrap_or_default(),
+            action.unwrap_or_default(),
+            item.map(|item| item.identity()).unwrap_or_default()
+        )
     }
 
     /// Whether a control here is one focus stops at. One in a header is
@@ -1116,18 +1152,15 @@ fn make_node<'a>(
         NodeName::Tabs => tabs(builder, node, scopes, trace, id),
         NodeName::Select => select(builder, node, scopes, trace, id),
         NodeName::Form => {
+            let item = builder.prop(node, scopes, "item");
             builder.forms.push(FormBuilt {
                 node: id,
-                named: form_named(node),
+                named: builder.form_named(node, item.as_ref()),
                 fields: Vec::new(),
             });
             children = builder.expand(&node.children, scopes, &mut trace.children, make_node);
-            let fields = builder
-                .forms
-                .pop()
-                .map(|form| form.fields)
-                .unwrap_or_default();
-            form(builder, node, scopes, id, fields)
+            let built = builder.forms.pop()?;
+            form(builder, node, scopes, built, item)
         }
         NodeName::Details => {
             children = builder.expand(&node.children, scopes, &mut trace.children, make_entry);
@@ -1865,32 +1898,21 @@ fn control_label(label: String) -> String {
     label.to_lowercase()
 }
 
-/// What a form is known by as a control: its `id` and what it runs, never
-/// where it stands, since a composed tree may put rows above it or another
-/// form in its place.
-fn form_named(node: &Compiled) -> String {
-    let action = literal(node, "action").unwrap_or_default();
-    format!("{}:{action}", literal(node, "id").unwrap_or_default())
-}
-
-/// A form: its own button, which sends `fields` to its `action`.
+/// A form: its own button, which sends what its fields hold to its `action`.
 fn form<'a>(
     builder: &mut Builder<'a>,
     node: &'a Compiled,
     scopes: &Scopes<'a>,
-    id: usize,
-    fields: Vec<(String, String)>,
+    built: FormBuilt,
+    item: Option<Cow<'a, Value>>,
 ) -> NodeKind {
-    let item = builder.prop(node, scopes, "item");
-    builder.control(id, &form_named(node), item.as_ref());
-    let item = item.map_or(Value::Null, Cow::into_owned);
-    let action = literal(node, "action").unwrap_or_default();
+    builder.form_control(built.node, &built.named);
     builder.acts.insert(
-        id,
+        built.node,
         Act::Form {
-            action,
-            item,
-            fields,
+            action: literal(node, "action").unwrap_or_default(),
+            item: item.map_or(Value::Null, Cow::into_owned),
+            fields: built.fields,
         },
     );
     NodeKind::Form {

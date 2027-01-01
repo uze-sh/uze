@@ -970,60 +970,121 @@ fn a_surface_opened_again_has_nothing_focused_nor_typed_into() {
     assert_eq!(focused(&engine), None);
 }
 
-/// Rows with a field each, in a form running `action`.
-fn fields_in_rows(action: &str) -> DeclaredExtension {
+/// Rows with a field each, in a form of no item of its own or `about` one.
+fn fields_in_rows(about: Option<&str>) -> DeclaredExtension {
     let field = n(NodeName::Field)
         .arg("{name}")
         .literal("id", json!("note"));
-    let form = n(NodeName::Form)
-        .literal("action", json!(action))
-        .prop("item", "{.}")
-        .child(field);
-    only(vec![n(NodeName::Stack).each("rows").child(form).item()])
+    let form = n(NodeName::Form).literal("action", json!("say"));
+    let form = match about {
+        Some(item) => form.prop("item", item),
+        None => form,
+    };
+    only(vec![
+        n(NodeName::Stack)
+            .each("rows")
+            .child(form.child(field))
+            .item(),
+    ])
+}
+
+/// What is typed in the first row's field, and whether it still is, once
+/// `after` is shown in the place of `before`.
+fn typed_across(about: Option<&str>, before: &Value, after: &Value) -> (bool, String) {
+    let rows = |rows: &Value| Ok(json!({ "rows": rows }));
+    let mut engine = fields_in_rows(about);
+    engine.set_data(super::tests::SOURCE, rows(before));
+    let field = node_of(&engine, is_field, 0);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    type_text(&mut engine, "a");
+    engine.set_data(super::tests::SOURCE, rows(after));
+    type_text(&mut engine, "b");
+    let held = engine.ui(VIEW).unwrap()["note"].clone();
+    (engine.typing(VIEW), held)
 }
 
 /// A field is where its text is kept: what else its row says may change
 /// under what is typed, and the row may move, with an `id` or without.
 #[test]
 fn a_field_is_typed_into_while_it_is_drawn_whatever_else_its_row_says() {
-    let rows = |rows: Value| Ok(json!({ "rows": rows }));
-    let typing_after = |before: Value, after: Value| {
-        let mut engine = fields_in_rows("say");
-        engine.set_data(super::tests::SOURCE, rows(before));
-        let field = node_of(&engine, is_field, 0);
-        engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
-        type_text(&mut engine, "a");
-        engine.set_data(super::tests::SOURCE, rows(after));
-        type_text(&mut engine, "b");
-        (
-            engine.typing(VIEW),
-            engine.ui(VIEW).unwrap()["note"].clone(),
-        )
-    };
     let kept = (true, "ab".to_owned());
-    let unnamed = |name: &str| json!({ "name": name });
-    let named = |id: &str, name: &str| json!({ "id": id, "name": name });
     for (before, after) in [
-        (json!([unnamed("a")]), json!([unnamed("b")])),
+        (json!([{ "name": "a" }]), json!([{ "name": "b" }])),
         (
-            json!([unnamed("a"), unnamed("z")]),
-            json!([unnamed("b"), unnamed("z")]),
+            json!([{ "name": "a" }, { "name": "z" }]),
+            json!([{ "name": "b" }, { "name": "z" }]),
         ),
-        (json!([unnamed("a"), unnamed("z")]), json!([unnamed("a")])),
-        (json!([named("x", "a")]), json!([named("x", "b")])),
         (
-            json!([named("x", "a")]),
-            json!([named("y", "b"), named("x", "a")]),
+            json!([{ "name": "a" }, { "name": "z" }]),
+            json!([{ "name": "a" }]),
+        ),
+        (
+            json!([{ "id": "x", "name": "a" }]),
+            json!([{ "id": "x", "name": "b" }]),
+        ),
+        (
+            json!([{ "id": "x", "name": "a" }]),
+            json!([{ "id": "y", "name": "b" }, { "id": "x", "name": "a" }]),
         ),
     ] {
-        assert_eq!(
-            typing_after(before.clone(), after.clone()),
-            kept,
-            "{before} {after}"
-        );
+        let after_it = typed_across(None, &before, &after);
+        assert_eq!(after_it, kept, "{before} {after}");
     }
-    let (typing, held) = typing_after(json!([named("x", "a")]), json!([named("y", "a")]));
+    let of = |id: &str| json!([{ "id": id, "name": "a" }]);
+    let (typing, held) = typed_across(None, &of("x"), &of("y"));
     assert!(!typing && held == "a", "another row's");
+}
+
+/// What is typed in a form about an item is for that item, known by its
+/// `id`, or by all it holds when it has none. With another in its place the
+/// typing is over.
+#[test]
+fn a_form_about_another_item_ends_the_typing_in_it() {
+    let of = |id: Option<&str>, pr: &str| {
+        let mut about = json!({ "pr": pr });
+        if let Some(id) = id {
+            about["id"] = json!(id);
+        }
+        json!([{ "name": "a", "about": about }])
+    };
+    for (before, after, still) in [
+        (of(None, "one"), of(None, "one"), true),
+        (of(None, "one"), of(None, "two"), false),
+        (of(Some("x"), "one"), of(Some("x"), "two"), true),
+        (of(Some("x"), "one"), of(Some("y"), "one"), false),
+    ] {
+        let (typing, held) = typed_across(Some("{about}"), &before, &after);
+        let expected = if still { "ab" } else { "a" };
+        assert_eq!((typing, held.as_str()), (still, expected), "{after}");
+    }
+}
+
+/// A form's button is the same one as long as its fields are the same:
+/// while the item is, whatever else the row around it says.
+#[test]
+fn a_forms_button_and_its_field_part_with_it_together() {
+    let shown = |name: &str, about: &str| {
+        Ok(json!({ "rows": [{ "name": name, "about": { "pr": about } }] }))
+    };
+    for (name, about, same) in [("b", "one", true), ("a", "two", false)] {
+        let mut engine = fields_in_rows(Some("{about}"));
+        engine.set_data(super::tests::SOURCE, shown("a", "one"));
+        walked(&mut engine, &[Command::FocusNext, Command::FocusNext]);
+        let on_the_button = |engine: &DeclaredExtension| {
+            let button = node_of(engine, is_form, 0);
+            matches!(button.kind, view::NodeKind::Form { focused: true, .. })
+        };
+        assert!(on_the_button(&engine));
+        engine.set_data(super::tests::SOURCE, shown(name, about));
+        assert_eq!(on_the_button(&engine), same, "{name}, {about}");
+
+        let mut engine = fields_in_rows(Some("{about}"));
+        engine.set_data(super::tests::SOURCE, shown("a", "one"));
+        let field = node_of(&engine, is_field, 0);
+        engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+        engine.set_data(super::tests::SOURCE, shown(name, about));
+        assert_eq!(engine.typing(VIEW), same, "{name}, {about}");
+    }
 }
 
 /// What is typed in a form is typed to be sent by it: with another action
