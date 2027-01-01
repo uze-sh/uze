@@ -198,11 +198,44 @@ pub(super) const SPACE: Size = Size {
     height: 30,
 };
 
+/// A frame of the view, drawn by a host with room for all of it.
 pub(super) fn tree(extension: &DeclaredExtension) -> view::Node {
-    match extension.view(VIEW, SPACE).expect("a view surface").content {
+    let drawn = |_: &view::Node| Some(true);
+    frame(extension, drawn)
+}
+
+/// A frame in which each control is in sight, scrolled out of it, or has no
+/// room, as `drawn` says.
+pub(super) fn frame(
+    extension: &DeclaredExtension,
+    drawn: impl Fn(&view::Node) -> Option<bool>,
+) -> view::Node {
+    let root = match extension.view(VIEW, SPACE).expect("a view surface").content {
         Content::Tree { root, .. } => root,
         other => panic!("not a tree: {other:?}"),
-    }
+    };
+    let controls: Vec<view::ControlDrawn> = nodes(&root)
+        .into_iter()
+        .filter(|node| {
+            matches!(
+                node.kind,
+                NodeKind::Button { .. }
+                    | NodeKind::Toggle { .. }
+                    | NodeKind::Select { .. }
+                    | NodeKind::Field { .. }
+                    | NodeKind::Form { .. }
+            )
+        })
+        .filter_map(|node| {
+            let in_sight = drawn(node)?;
+            Some(view::ControlDrawn {
+                node: node.id,
+                in_sight,
+            })
+        })
+        .collect();
+    extension.controls_drawn(VIEW, &controls);
+    root
 }
 
 /// Every node, depth first.
@@ -2512,7 +2545,9 @@ fn enter_sending_a_field_as_a_composed_tree_lands_is_not_held_back() {
     extension.set_data(SOURCE, form("old"));
     pass(&mut extension, start + RELAYOUT_GUARD);
     // The field first, then the form's button.
+    tree(&extension);
     extension.command(VIEW, Command::FocusNext, SPACE);
+    tree(&extension);
     extension.command(VIEW, Command::Activate, SPACE);
     assert!(extension.typing(VIEW));
     extension.command(VIEW, Command::Type('x'), SPACE);

@@ -7,7 +7,7 @@ use uze_contract::{ActionDecl, Does, NodeName, Program, PromptText, Then};
 
 use super::source_tests::{Answering, answered, checkout};
 use super::tests::{
-    SECTION, SPACE, VIEW, act, compiled_view, extension, first, n, nodes, texts, tree,
+    SECTION, SPACE, VIEW, act, compiled_view, extension, first, frame, n, nodes, texts, tree,
 };
 use super::*;
 use crate::contract::{AgentAsk, AgentRequest};
@@ -220,6 +220,7 @@ fn focused(engine: &DeclaredExtension) -> Option<String> {
 
 /// Where focus stands after each of `commands`.
 fn walked(engine: &mut DeclaredExtension, commands: &[Command]) -> Vec<String> {
+    tree(engine);
     commands
         .iter()
         .map(|command| {
@@ -407,7 +408,7 @@ fn the_footer_names_the_keys_of_the_controls_while_they_answer() {
     ];
     let mut engine = inputs(Vec::new());
     assert_eq!(footer(&engine), over[..3]);
-    engine.command(VIEW, Command::FocusPrevious, SPACE);
+    walked(&mut engine, &[Command::FocusPrevious]);
     assert_eq!(footer(&engine), over, "something to press");
     let field = node_of(&engine, is_field, 0);
     engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
@@ -456,8 +457,18 @@ fn what_is_typed_is_one_line_bounded_and_without_control_characters() {
     let mut engine = inputs(Vec::new());
     let field = node_of(&engine, is_field, 0);
     engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
-    engine.paste(VIEW, "au\u{1b}[31mth\nsecond line", SPACE);
-    assert_eq!(engine.ui(VIEW).unwrap()["query"], "au[31mth");
+    for (pasted, held) in [
+        ("au\u{1b}[31mth\nsecond line", "auth"),
+        ("\rsecond", "auth"),
+        ("or\rsecond\u{1b}[31mc", "author"),
+        (
+            "s\u{1b}]0;a title\u{7} a\u{8}\u{9b}2Jll\r\nx",
+            "authors all",
+        ),
+    ] {
+        engine.paste(VIEW, pasted, SPACE);
+        assert_eq!(engine.ui(VIEW).unwrap()["query"], held);
+    }
     engine.paste(VIEW, &"x".repeat(FIELD_MAX * 2), SPACE);
     assert_eq!(engine.ui(VIEW).unwrap()["query"].chars().count(), FIELD_MAX);
 }
@@ -670,7 +681,7 @@ fn tab_while_typing_types_into_the_next_field_and_back() {
 #[test]
 fn enter_on_a_focused_form_sends_it() {
     let mut engine = inputs(vec![script("comment", &["form.*"])]);
-    engine.command(VIEW, Command::FocusPrevious, SPACE);
+    walked(&mut engine, &[Command::FocusPrevious]);
     assert!(matches!(
         node_of(&engine, is_form, 0).kind,
         NodeKind::Form { focused: true, .. }
@@ -765,4 +776,194 @@ fn the_tab_keys_move_the_headers_tabs_first() {
     engine.set_data(super::tests::SOURCE, Ok(json!({})));
     engine.command(VIEW, Command::NextView, SPACE);
     assert_eq!(chosen(&engine, "body").as_deref(), Some("b"));
+}
+
+/// What was sent is where the keys are left, so another Enter sends it
+/// again rather than typing into the field it was sent from.
+#[test]
+fn enter_that_sends_a_form_from_its_field_leaves_focus_on_the_form() {
+    let mut engine = inputs(vec![script("comment", &["form.*"])]);
+    tree(&engine);
+    let comment = node_of(&engine, is_field, 1);
+    engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE);
+    engine.command(VIEW, Command::Newline, SPACE);
+    assert_eq!(focused(&engine).as_deref(), Some("comment"));
+    assert!(!engine.typing(VIEW));
+}
+
+/// A form's button counts among the controls drawn ahead of a row, and a
+/// view with only that one ahead starts after it.
+#[test]
+fn focus_from_a_row_passes_the_form_drawn_before_it() {
+    let button = n(NodeName::Button)
+        .arg("Open {name}")
+        .literal("action", json!("open"))
+        .prop("item", "{.}");
+    let mut engine = only(vec![
+        n(NodeName::Form)
+            .literal("action", json!("comment"))
+            .prop("submit", "Send")
+            .item(),
+        n(NodeName::List).each("rows").child(button).item(),
+    ]);
+    engine.set_data(
+        super::tests::SOURCE,
+        Ok(json!({ "rows": [{ "name": "auth" }, { "name": "billing" }] })),
+    );
+    walked(&mut engine, &[Command::SelectNext]);
+    assert_eq!(
+        walked(&mut engine, &[Command::FocusNext, Command::FocusPrevious]),
+        ["open auth", "send"]
+    );
+}
+
+/// The frame decides where focus stops: a control it had no room for is
+/// passed over, and one it no longer has room for loses it.
+#[test]
+fn focus_stops_only_where_the_last_frame_drew_a_target() {
+    let mut engine = controls(false);
+    let roomy = |_: &view::Node| Some(true);
+    let no_deploys = |node: &view::Node| match &node.kind {
+        NodeKind::Button { label, .. } if label.starts_with("deploy") => None,
+        _ => Some(true),
+    };
+    frame(&engine, no_deploys);
+    let walk = |engine: &mut DeclaredExtension| {
+        engine.command(VIEW, Command::FocusNext, SPACE);
+        let root = frame(engine, no_deploys);
+        nodes(&root).into_iter().find_map(|node| match &node.kind {
+            NodeKind::Button { label, focused, .. } | NodeKind::Toggle { label, focused, .. } => {
+                focused.then(|| label.clone())
+            }
+            _ => None,
+        })
+    };
+    let stops: Vec<_> = (0..4).filter_map(|_| walk(&mut engine)).collect();
+    assert_eq!(
+        stops,
+        ["regions", "logs of auth", "logs of billing", "regions"]
+    );
+
+    frame(&engine, roomy);
+    engine.command(VIEW, Command::FocusNext, SPACE);
+    engine.command(VIEW, Command::FocusNext, SPACE);
+    frame(&engine, roomy);
+    frame(&engine, no_deploys);
+    engine.command(VIEW, Command::Activate, SPACE);
+    assert!(
+        pressed(&engine).is_empty(),
+        "it lost its room, and the keys"
+    );
+}
+
+/// Nothing is pressed that was not drawn as what Enter presses.
+#[test]
+fn enter_waits_for_the_frame_that_shows_what_it_presses() {
+    let mut engine = controls(false);
+    tree(&engine);
+    for _ in 0..2 {
+        engine.command(VIEW, Command::FocusNext, SPACE);
+    }
+    assert!(engine.keys_moved(VIEW));
+    engine.command(VIEW, Command::Activate, SPACE);
+    assert!(pressed(&engine).is_empty());
+    tree(&engine);
+    assert!(!engine.keys_moved(VIEW));
+    engine.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(pressed(&engine), [("logs".into(), json!("auth"))]);
+}
+
+/// Rows an answer gives the same `id`, or none at all, are told apart by
+/// what they hold; and two that hold the same are nobody's once there are
+/// three.
+#[test]
+fn a_rows_control_is_known_by_what_its_row_holds() {
+    let rows = |rows: Value| Ok(json!({ "rows": rows }));
+    let on_the_second = |before: Value, after: Value| {
+        let mut engine = controls(false);
+        engine.set_data(super::tests::SOURCE, rows(before));
+        // The toggle, the first row's two, then the second row's first.
+        walked(&mut engine, &[Command::FocusNext; 4]);
+        engine.set_data(super::tests::SOURCE, rows(after));
+        tree(&engine);
+        engine.command(VIEW, Command::Activate, SPACE);
+        pressed(&engine)
+            .first()
+            .map(|(_, name)| name.as_str().unwrap().to_owned())
+    };
+    let (a, b) = (json!({ "name": "a" }), json!({ "name": "b" }));
+    let moved = on_the_second(json!([a, b]), json!([b, a]));
+    assert_eq!(moved.as_deref(), Some("b"), "where it went");
+    assert_eq!(on_the_second(json!([a, b]), json!([a])), None);
+    assert_eq!(
+        on_the_second(json!([a, b]), json!([a, { "name": "c" }])),
+        None,
+        "another in its place"
+    );
+    let same = |name: &str| json!({ "id": 1, "name": name });
+    let moved = on_the_second(
+        json!([same("a"), same("b")]),
+        json!([same("c"), same("b"), same("a")]),
+    );
+    assert_eq!(moved.as_deref(), Some("b"), "one id for all");
+    assert_eq!(on_the_second(json!([b, b]), json!([b, b, b])), None);
+    let renamed = on_the_second(
+        json!([{ "id": "x", "name": "a" }, { "id": "y", "name": "b" }]),
+        json!([{ "id": "y", "name": "renamed" }]),
+    );
+    assert_eq!(renamed.as_deref(), Some("renamed"), "the item of that id");
+}
+
+/// A tree its source composes has no `each` to know a button's row by: what
+/// it runs and what it hands over say which it is.
+#[test]
+fn a_composed_button_is_known_by_what_it_runs_and_hands_over() {
+    let mut compiled = extension(compiled_view(
+        vec![n(NodeName::Text).arg("a view").item()],
+        Vec::new(),
+        Vec::new(),
+    ));
+    compiled.manifest.sources[0].output = uze_contract::Output::View;
+    for action in ["keep", "wipe"] {
+        let copies = Does::Clipboard(action.to_owned());
+        let action = ActionDecl::new(action, action, VIEW, copies);
+        compiled.manifest.actions.push(action);
+    }
+    let mut engine = DeclaredExtension::new(compiled, "en");
+    let button = |action: &str, item: Value| json!({ "type": "Button", "args": [action], "props": { "action": action, "item": item } });
+    let shown = |buttons: Vec<Value>| Ok(json!({ "type": "Stack", "children": buttons }));
+    let (keep, wipe) = (button("keep", Value::Null), button("wipe", Value::Null));
+    for (before, after) in [
+        (vec![keep.clone()], vec![wipe, keep]),
+        (
+            vec![button("wipe", json!({ "id": "a" }))],
+            vec![
+                button("wipe", json!({ "id": "b" })),
+                button("wipe", json!({ "id": "a" })),
+            ],
+        ),
+    ] {
+        engine.set_data(super::tests::SOURCE, shown(before));
+        walked(&mut engine, &[Command::FocusNext]);
+        assert!(focused(&engine).is_some());
+        engine.set_data(super::tests::SOURCE, shown(after));
+        assert_eq!(focused(&engine), None, "another stands where it was");
+        engine.command(VIEW, Command::Activate, SPACE);
+        assert!(engine.recorded().is_empty());
+    }
+}
+
+/// Where the keys were is no part of where the viewer was: an opening
+/// starts with them on nothing.
+#[test]
+fn a_surface_opened_again_has_nothing_focused_nor_typed_into() {
+    let mut engine = inputs(Vec::new());
+    tree(&engine);
+    let field = node_of(&engine, is_field, 0);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    assert!(engine.typing(VIEW));
+    let checkout = checkout("/work/a");
+    engine.open(VIEW, &checkout);
+    assert!(!engine.typing(VIEW));
+    assert_eq!(focused(&engine), None);
 }

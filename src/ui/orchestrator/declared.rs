@@ -1598,14 +1598,23 @@ impl WorkspaceModel {
         self.dirty = true;
     }
 
-    /// Tells `id`'s engine the rows its content was just drawn in, which
-    /// its next scroll is bounded and paged by.
-    pub(super) fn tell_rows(&self, id: SlotId, rows: uze_extensions::view::ContentRows) {
+    /// Tells `id`'s engine what the frame just drew of it: the rows its
+    /// content took, which its next scroll is bounded and paged by, and the
+    /// controls it has a target for, which are where its keys may stand.
+    pub(super) fn tell_drawn(
+        &self,
+        id: SlotId,
+        rows: uze_extensions::view::ContentRows,
+        controls: &[uze_extensions::view::ControlDrawn],
+    ) {
         let declared = &self.remembered.declared;
         if let Some(slot) = declared.slot(id)
             && let Some(engine) = declared.engine(&slot.owner)
         {
             engine.measured(&slot.surface.id, rows);
+            if engine.controls_drawn(&slot.surface.id, controls) {
+                self.keys_redrawn.set(true);
+            }
         }
     }
 

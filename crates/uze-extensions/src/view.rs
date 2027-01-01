@@ -1388,6 +1388,15 @@ pub struct ContentRows {
     pub from_top: bool,
 }
 
+/// A control of a tree the frame drew a target for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ControlDrawn {
+    pub node: usize,
+    /// Whether its line is on screen, rather than scrolled past an edge. A
+    /// field's is the one its caret is on.
+    pub in_sight: bool,
+}
+
 impl ContentRows {
     /// The first row shown when the last one is on screen.
     pub fn furthest(self) -> usize {

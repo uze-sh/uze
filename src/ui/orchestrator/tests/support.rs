@@ -832,7 +832,13 @@ impl Driven<'_> {
     /// Draws the frame the next click is tested against, storing its
     /// hits on the model exactly as the attach loop does.
     pub(super) fn frame(&mut self) {
+        self.attach.model.dirty = false;
         full_frame_at(&mut self.attach.model, self.area);
+        self.attach.model.settle_after_the_frame();
+        if self.attach.model.dirty {
+            full_frame_at(&mut self.attach.model, self.area);
+            self.attach.model.settle_after_the_frame();
+        }
     }
 
     pub(super) fn press(&mut self, column: u16, row: u16) {
@@ -897,6 +903,11 @@ impl Driven<'_> {
     }
 
     fn event(&mut self, event: crossterm::event::Event) -> Flow {
+        // As the loop holds what is typed until the frame it is meant for.
+        let model = &self.attach.model;
+        if model.dirty && model.keys_await_a_frame() {
+            self.frame();
+        }
         let area = self.area;
         let layout = compute_layout(
             area,

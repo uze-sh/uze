@@ -5,74 +5,275 @@
 //!
 //! Every value is the host's, kept with the view's other UI state under
 //! the input's key, so `show`, a list's `filter` and an action's `with`
-//! read it with no program run. Focus and the field being typed into are
-//! kept there too, under keys no view can read back ([`FOCUS`],
-//! [`EDITING`]), so they survive a view put away and opened again.
+//! read it with no program run.
+//!
+//! Where the keys are ([`Hands`]) is kept apart from that state, because it
+//! is no part of where the viewer was: it is true only of what is on screen
+//! now. Each build and each frame say what still stands, and whatever no
+//! longer does ends it there and then: the control gone from the build, no
+//! target drawn for it, the surface put away or left by the keys. So nothing
+//! that comes back later, a row, a surface or the keys, takes it up again.
+
+use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 use uze_contract::Clean;
 
 use super::DeclaredExtension;
-use super::bind::{Act, EDITING, FOCUS};
+use super::bind::{Act, Built, Control};
 use crate::contract::Outcome;
-use crate::view::{Command, NodeAct, Role, Size, Span};
+use crate::view::{Command, ControlDrawn, Node, NodeAct, NodeKind, Role, Size, Span};
 
 /// The most characters a field holds: a line typed by hand, never a file.
 pub const FIELD_MAX: usize = 1_024;
 
+/// The control the keys are on, by its name ([`Control::name`]).
+#[derive(Clone, Debug)]
+struct Hands {
+    control: String,
+    /// Whether it is a field and takes what is typed.
+    typing: bool,
+}
+
+/// What the keys have to do with the controls of one surface.
+#[derive(Debug, Default)]
+pub(super) struct Keys {
+    hands: Option<Hands>,
+    /// The controls the last frame drew a target for, scrolled out of sight
+    /// or not: where focus stops. `None` until one was drawn.
+    placed: Option<BTreeSet<String>>,
+    /// The control the last frame drew the keys on, and whether with a
+    /// caret: what the person is looking at.
+    shown: Option<(String, bool)>,
+    /// The control that had focus went, and no key was pressed since. The
+    /// Enter on its way was for it, so it is for nothing else.
+    went: bool,
+    /// The field typed into went out of the person's sight, and the surface
+    /// has no more use for the keys.
+    done: bool,
+}
+
+impl Keys {
+    /// Ends focus, and the typing with it, because what it was on is no
+    /// longer there.
+    fn lose(&mut self) {
+        if let Some(hands) = self.hands.take() {
+            self.went = true;
+            self.done = hands.typing;
+        }
+    }
+}
+
 impl DeclaredExtension {
+    /// What the keys have to do with `surface`, once what its data now is
+    /// has been bound.
+    fn hands(&self, surface: &str, space: Size) -> Option<Hands> {
+        self.with_built(surface, space, |_| ())?;
+        self.keys.borrow().get(surface)?.hands.clone()
+    }
+
+    fn keys_of(&mut self, surface: &str) -> &mut Keys {
+        self.keys.get_mut().entry(surface.to_owned()).or_default()
+    }
+
+    /// A build of `surface` holds `controls` and no other: focus on one that
+    /// is not among them ends.
+    pub(super) fn bound(&self, surface: &str, controls: &[Control]) {
+        let mut keys = self.keys.borrow_mut();
+        let Some(keys) = keys.get_mut(surface) else {
+            return;
+        };
+        let stands = |hands: &Hands| controls.iter().any(|held| held.name == hands.control);
+        if !keys.hands.as_ref().is_none_or(stands) {
+            keys.lose();
+        }
+    }
+
+    /// The last frame of `surface` drew `drawn`, each with a target. Focus
+    /// on any other ends; and so does typing into a field whose caret is out
+    /// of sight on a drawer, beside which the agent's prompt is in sight.
+    /// Answers whether that frame is no longer how the keys are.
+    pub(super) fn drew(&self, surface: &str, drawn: &[ControlDrawn]) -> bool {
+        let space = self.last_space(surface);
+        let named = |built: &Built| {
+            let named = drawn.iter().filter_map(|drawn| {
+                let control = built.controls.iter().find(|held| held.node == drawn.node)?;
+                Some((control.name.clone(), *drawn))
+            });
+            named.collect::<Vec<_>>()
+        };
+        let named = self.with_built(surface, space, named).unwrap_or_default();
+        let mut keys = self.keys.borrow_mut();
+        let keys = keys.entry(surface.to_owned()).or_default();
+        let on = keys.hands.as_ref().and_then(|hands| {
+            let (_, drawn) = named.iter().find(|(name, _)| *name == hands.control)?;
+            Some((hands.clone(), *drawn))
+        });
+        keys.shown = on
+            .as_ref()
+            .filter(|(_, drawn)| drawn.in_sight)
+            .map(|(hands, _)| (hands.control.clone(), hands.typing));
+        let stands = on.is_some_and(|(hands, drawn)| {
+            !hands.typing || drawn.in_sight || !self.stands_beside_a_prompt(surface)
+        });
+        let went = !stands && keys.hands.is_some();
+        if went {
+            keys.lose();
+        }
+        let placed: BTreeSet<String> = named.into_iter().map(|(name, _)| name).collect();
+        let before = keys.placed.replace(placed);
+        went || before.is_some_and(|before| before.is_empty() != drawn.is_empty())
+    }
+
+    /// Whether what the last frame drew the keys on is no longer where they
+    /// are, so what is pressed next is meant for what is not yet on screen.
+    pub(super) fn keys_moved(&self, surface: &str) -> bool {
+        let keys = self.keys.borrow();
+        keys.get(surface).is_none_or(|keys| {
+            let now = keys.hands.as_ref();
+            now.map(|hands| (&hands.control, hands.typing))
+                != keys.shown.as_ref().map(|(name, typing)| (name, *typing))
+        })
+    }
+
+    pub(super) fn done_with_the_keys(&self, surface: &str) -> bool {
+        let keys = self.keys.borrow();
+        keys.get(surface).is_some_and(|keys| keys.done)
+    }
+
+    /// The keys are not on `surface`, whatever becomes of it: what they were
+    /// on there is not where they will be if they come back.
+    pub(super) fn leave_the_keys(&mut self, surface: &str) -> bool {
+        let Some(keys) = self.keys.get_mut().get_mut(surface) else {
+            return false;
+        };
+        let held = keys.hands.take().is_some() || keys.shown.is_some();
+        keys.shown = None;
+        keys.went = false;
+        keys.done = false;
+        held
+    }
+
+    /// Draws the keys on `root`, the tree of `surface` as it was bound.
+    pub(super) fn draw_the_keys(&self, surface: &str, built: &Built, root: &mut Node) {
+        fn on(node: &mut Node, id: usize, typing: bool) -> bool {
+            if node.id != id {
+                return node.children.iter_mut().any(|child| on(child, id, typing));
+            }
+            if let NodeKind::Field { editing, .. } = &mut node.kind {
+                *editing = typing;
+            }
+            if let NodeKind::Button { focused, .. }
+            | NodeKind::Toggle { focused, .. }
+            | NodeKind::Select { focused, .. }
+            | NodeKind::Field { focused, .. }
+            | NodeKind::Form { focused, .. } = &mut node.kind
+            {
+                *focused = true;
+            }
+            true
+        }
+        let keys = self.keys.borrow();
+        if let Some(hands) = keys.get(surface).and_then(|keys| keys.hands.as_ref())
+            && let Some(held) = built
+                .controls
+                .iter()
+                .find(|held| held.name == hands.control)
+        {
+            on(root, held.node, hands.typing);
+        }
+    }
+
+    /// The node of the control focus is on, in `built`.
+    pub(super) fn focused_node(&self, surface: &str, built: &Built) -> Option<usize> {
+        let keys = self.keys.borrow();
+        let name = &keys.get(surface)?.hands.as_ref()?.control;
+        let control = built.controls.iter().find(|held| held.name == *name)?;
+        Some(control.node)
+    }
+
     /// The control focus is on, by node id, with what a gesture on it means.
     pub(super) fn focused(&self, surface: &str, space: Size) -> Option<(usize, Act)> {
-        let name = self.ui.get(surface)?.get(FOCUS)?;
         self.with_built(surface, space, |built| {
-            let control = built.controls.iter().find(|held| held.name == *name)?;
-            Some((control.node, built.acts.get(&control.node)?.clone()))
+            let node = self.focused_node(surface, built)?;
+            Some((node, built.acts.get(&node)?.clone()))
         })
         .flatten()
     }
 
     /// The field being typed into on `surface`, when one is.
     pub(super) fn editing(&self, surface: &str, space: Size) -> Option<Act> {
-        let key = self.ui.get(surface)?.get(EDITING)?;
-        self.with_built(surface, space, |built| {
-            built
-                .acts
-                .values()
-                .find(|act| matches!(act, Act::Field { key: field, .. } if field == key))
-                .cloned()
-        })
-        .flatten()
+        self.hands(surface, space).filter(|hands| hands.typing)?;
+        self.focused(surface, space).map(|(_, act)| act)
     }
 
-    /// Focus on node `node`, when focus stops there.
+    /// Focus on node `node`, when the last frame drew it as one focus stops
+    /// at; on none otherwise.
     pub(super) fn focus_on(&mut self, surface: &str, node: usize, space: Size) {
-        let name = self
-            .with_built(surface, space, |built| {
-                let control = built.controls.iter().find(|held| held.node == node)?;
-                Some(control.name.clone())
+        let name = self.with_built(surface, space, |built| {
+            let control = built.controls.iter().find(|held| held.node == node)?;
+            Some(control.name.clone())
+        });
+        let keys = self.keys_of(surface);
+        keys.went = false;
+        keys.done = false;
+        keys.hands = name
+            .flatten()
+            .filter(|name| {
+                keys.placed
+                    .as_ref()
+                    .is_some_and(|placed| placed.contains(name))
             })
-            .flatten();
-        if let Some(name) = name {
-            self.set_ui(surface, FOCUS.to_owned(), name);
-        }
+            .map(|control| Hands {
+                control,
+                typing: false,
+            });
     }
 
-    /// Takes the field kept under `key` to type into.
-    fn edit(&mut self, surface: &str, key: String) {
-        self.set_ui(surface, EDITING.to_owned(), key);
+    /// Types into the field that has focus.
+    pub(super) fn type_here(&mut self, surface: &str) {
+        if let Some(hands) = &mut self.keys_of(surface).hands {
+            hands.typing = true;
+        }
     }
 
     pub(super) fn stop_editing(&mut self, surface: &str) {
-        if let Some(ui) = self.ui.get_mut(surface) {
-            ui.remove(EDITING);
+        if let Some(hands) = &mut self.keys_of(surface).hands {
+            hands.typing = false;
         }
     }
 
-    /// Focus on no control.
+    /// Focus on no control, and no field typed into.
     pub(super) fn leave_controls(&mut self, surface: &str) {
-        if let Some(ui) = self.ui.get_mut(surface) {
-            ui.remove(FOCUS);
-        }
+        let keys = self.keys_of(surface);
+        keys.hands = None;
+        keys.went = false;
+    }
+
+    /// Where focus stops, by node id, in the order drawn.
+    fn ring(&self, surface: &str, built: &Built) -> Vec<usize> {
+        let keys = self.keys.borrow();
+        let Some(placed) = keys.get(surface).and_then(|keys| keys.placed.as_ref()) else {
+            return Vec::new();
+        };
+        let controls = built.controls.iter();
+        controls
+            .filter(|control| placed.contains(&control.name))
+            .map(|control| control.node)
+            .collect()
+    }
+
+    /// Whether focus has anywhere to stop; before any frame said so, whether
+    /// it may.
+    pub(super) fn has_a_ring(&self, surface: &str, space: Size) -> bool {
+        self.with_built(surface, space, |built| {
+            let keys = self.keys.borrow();
+            match keys.get(surface).is_some_and(|keys| keys.placed.is_some()) {
+                true => !self.ring(surface, built).is_empty(),
+                false => !built.controls.is_empty(),
+            }
+        })
+        .unwrap_or_default()
     }
 
     /// Focus on the control after the focused one, or before it, around at
@@ -81,15 +282,13 @@ impl DeclaredExtension {
     /// are the next ones, or at the view's first control (its last, going
     /// back). A field reached while typing is typed into in turn.
     pub(super) fn step_focus(&mut self, surface: &str, space: Size, forward: bool) {
-        let focused = self.focused(surface, space).map(|(node, _)| node);
+        let typing = self.editing(surface, space).is_some();
         let last = self.last_list(surface).cloned();
         let next = self
             .with_built(surface, space, |built| {
-                let count = built.controls.len();
-                let at = built
-                    .controls
-                    .iter()
-                    .position(|control| Some(control.node) == focused);
+                let ring = self.ring(surface, built);
+                let focused = self.focused_node(surface, built);
+                let at = ring.iter().position(|node| Some(*node) == focused);
                 let (before, after) = match at {
                     Some(at) => (at, at + 1),
                     None => {
@@ -100,42 +299,47 @@ impl DeclaredExtension {
                                     selected: Some(row),
                                     ..
                                 },
-                            )) => built.controls_ahead(list, *row),
+                            )) => built.controls_ahead(&ring, list, *row),
                             _ => 0,
                         };
                         (ahead, ahead)
                     }
                 };
+                let count = ring.len();
                 let next = match forward {
                     _ if count == 0 => return None,
                     true => after % count,
                     false => (before + count - 1) % count,
                 };
-                let node = built.controls[next].node;
-                Some((node, built.acts.get(&node)?.clone()))
+                let field = matches!(built.acts.get(&ring[next]), Some(Act::Field { .. }));
+                Some((ring[next], field))
             })
             .flatten();
-        let Some((node, act)) = next else {
+        let Some((node, field)) = next else {
+            self.leave_controls(surface);
             return;
         };
-        let typing = self.editing(surface, space).is_some();
         self.focus_on(surface, node, space);
-        match act {
-            Act::Field { key, .. } if typing => self.edit(surface, key),
-            _ => self.stop_editing(surface),
+        if typing && field {
+            self.type_here(surface);
         }
-        // What the last frame hid is what had the keys before this.
-        self.forget_hidden(surface);
         self.bring_into_sight(surface);
     }
 
     /// Enter on the focused control does what a click on it does: a button
     /// is pressed, a toggle flipped, a select steps on, a field is typed
-    /// into, a form is sent. With none focused, Enter on the row chosen in
-    /// the list the keys act on is a press on it. Either acts only once it
-    /// is in sight.
+    /// into, a form is sent. Only the control the last frame drew with
+    /// focus: one it did not show is brought into sight instead.
+    ///
+    /// With none focused, Enter on the row chosen in the list the keys act
+    /// on is a press on it, in sight as well. The first Enter after the
+    /// focused control went is neither: it was for what is no longer there.
     pub(super) fn activate(&mut self, surface: &str, space: Size) -> Outcome {
         let focused = self.focused(surface, space);
+        if std::mem::take(&mut self.keys_of(surface).went) {
+            return Outcome::Stay;
+        }
+        let on_a_control = focused.is_some();
         let (act, gesture) = match focused {
             Some((_, act)) => {
                 let gesture = match act {
@@ -161,6 +365,9 @@ impl DeclaredExtension {
         }
         if self.rows_drawn(surface).chosen_hidden {
             self.bring_into_sight(surface);
+            return Outcome::Stay;
+        }
+        if on_a_control && self.keys_moved(surface) {
             return Outcome::Stay;
         }
         self.perform(surface, act, gesture)
@@ -198,16 +405,10 @@ impl DeclaredExtension {
         self.set_ui(surface, key, value.clone());
     }
 
-    /// A press on a field: it is typed into.
-    pub(super) fn press_field(&mut self, surface: &str, field: Act) {
-        if let Act::Field { key, .. } = field {
-            self.edit(surface, key);
-        }
-    }
-
     /// A command while a field is typed into: text goes into it, Enter
     /// sends its form (or stops typing outside one), Esc stops typing, and
-    /// Tab moves to the next control, shift+Tab to the one before. `None` when no field is typed into.
+    /// Tab moves to the next control, shift+Tab to the one before. `None`
+    /// when no field is typed into.
     pub(super) fn command_while_editing(
         &mut self,
         surface: &str,
@@ -225,7 +426,7 @@ impl DeclaredExtension {
             Command::EraseBack => {
                 let mut value = self.held(surface, &key);
                 value.pop();
-                self.set_ui(surface, key, value);
+                self.write(surface, key, value);
                 Outcome::Stay
             }
             Command::Newline | Command::Activate => {
@@ -258,8 +459,19 @@ impl DeclaredExtension {
     /// Text pasted into the field typed into: its first line.
     pub(super) fn paste_into(&mut self, surface: &str, text: &str, space: Size) {
         if let Some(Act::Field { key, .. }) = self.editing(surface, space) {
-            let line = text.lines().next().unwrap_or_default();
+            // Every line break is `\n` once cleaned, a lone `\r` too.
+            let text = Clean::text(text).into_string();
+            let line = text.split('\n').next().unwrap_or_default();
             self.type_into(surface, &key, line);
+        }
+    }
+
+    /// What the field under `key` holds now, brought into sight for it to
+    /// be read as it is typed.
+    fn write(&mut self, surface: &str, key: String, value: String) {
+        self.set_ui(surface, key, value);
+        if self.rows_drawn(surface).chosen_hidden {
+            self.bring_into_sight(surface);
         }
     }
 
@@ -277,7 +489,7 @@ impl DeclaredExtension {
         let mut value = self.held(surface, key);
         let room = FIELD_MAX.saturating_sub(value.chars().count());
         value.extend(text.chars().filter(|ch| !ch.is_control()).take(room));
-        self.set_ui(surface, key.to_owned(), value);
+        self.write(surface, key.to_owned(), value);
     }
 
     /// Sends a form: its action runs on its item with the values of the

@@ -181,6 +181,9 @@ pub struct DeclaredExtension {
     chosen: BTreeMap<String, Chosen>,
     /// `ui.<id>` values, by surface then id.
     ui: BTreeMap<String, BTreeMap<String, String>>,
+    /// Where the keys are on each surface. Behind a cell because a build and
+    /// a frame each say what of it still stands, through `&self`.
+    keys: RefCell<BTreeMap<String, input::Keys>>,
     /// The first row shown, by surface. Behind a cell because bringing the
     /// chosen row into sight is settled while drawing, through `&self`.
     scroll: RefCell<BTreeMap<String, usize>>,
@@ -327,6 +330,7 @@ impl DeclaredExtension {
             questions: 0,
             chosen: BTreeMap::new(),
             ui: BTreeMap::new(),
+            keys: RefCell::default(),
             scroll: RefCell::default(),
             seeking: RefCell::default(),
             rows: RefCell::default(),
@@ -364,6 +368,7 @@ impl DeclaredExtension {
         self.asked.clear();
         self.not_here.clear();
         self.chosen.clear();
+        self.keys.get_mut().clear();
         let surfaces: Vec<String> = self.ui.keys().cloned().collect();
         for surface in surfaces {
             let ids = self
@@ -897,13 +902,17 @@ impl DeclaredExtension {
         let offered = manifest
             .action(action)
             .is_some_and(|declared| declared.on == surface);
-        let beside_a_prompt = manifest
-            .surface(surface)
-            .is_some_and(|surface| surface.slot == uze_contract::Slot::Drawer);
         offered
-            && (!beside_a_prompt
+            && (!self.stands_beside_a_prompt(surface)
                 || self.shows_a_control_of(surface, action)
                 || self.acts_on_the_chosen_row(surface, action))
+    }
+
+    /// Whether `surface` is a drawer, drawn beside the agent's prompt and
+    /// what is typed there.
+    fn stands_beside_a_prompt(&self, surface: &str) -> bool {
+        let declared = self.compiled.manifest.surface(surface);
+        declared.is_some_and(|surface| surface.slot == uze_contract::Slot::Drawer)
     }
 
     fn acts_on_the_chosen_row(&self, surface: &str, action: &str) -> bool {
@@ -1099,6 +1108,7 @@ impl DeclaredExtension {
             let before = memo.get(surface).map(|last| last.built.playing.clone());
             let built = self.build(decl, view, held, space, before.as_ref());
             self.builds.set(self.builds.get() + 1);
+            self.bound(surface, &built.controls);
             memo.insert(surface.to_owned(), Memo { key, built });
         }
         memo.get(surface).map(|last| answer(&last.built))
@@ -1241,8 +1251,8 @@ impl DeclaredExtension {
                 self.choose(surface, act, index);
                 Outcome::Stay
             }
-            (act @ Act::Field { .. }, NodeAct::Edit) => {
-                self.press_field(surface, act);
+            (Act::Field { .. }, NodeAct::Edit) => {
+                self.type_here(surface);
                 Outcome::Stay
             }
             (act @ Act::Form { .. }, NodeAct::Press) => self.submit(surface, act),
@@ -1323,13 +1333,8 @@ impl DeclaredExtension {
     }
 
     fn sight(&self, surface: &str, built: &Built) -> Option<Sight> {
-        let focused = self.ui.get(surface).and_then(|ui| ui.get(bind::FOCUS));
-        let control = built
-            .controls
-            .iter()
-            .find(|control| Some(&control.name) == focused);
-        let of = match control {
-            Some(control) => Sought::Control(control.node),
+        let of = match self.focused_node(surface, built) {
+            Some(control) => Sought::Control(control),
             None => Sought::ChosenRow(built.list_of_the_keys(self.last_list(surface))?.0),
         };
         Some(Sight {
@@ -1342,8 +1347,7 @@ impl DeclaredExtension {
     /// None of them moves focus while a field takes what is typed.
     fn footer(&self, surface: &str, space: Size) -> Vec<Command> {
         let mut footer = vec![Command::Close];
-        let controls = self.with_built(surface, space, |built| built.controls.len());
-        if controls.unwrap_or(0) > 0 && self.editing(surface, space).is_none() {
+        if self.has_a_ring(surface, space) && self.editing(surface, space).is_none() {
             footer.extend([Command::FocusPrevious, Command::FocusNext]);
             if self.focused(surface, space).is_some() {
                 footer.push(Command::Activate);
@@ -1423,7 +1427,9 @@ impl Extension for DeclaredExtension {
         let title = self.clean_title(decl);
         let (header, root, sight) = self.with_built(surface, space, |built| {
             let header = built.header.clone();
-            (header, built.root.clone(), self.sight(surface, built))
+            let mut root = built.root.clone();
+            self.draw_the_keys(surface, built, &mut root);
+            (header, root, self.sight(surface, built))
         })?;
         self.frames.set(self.frames.get() + 1);
         Some(View {
@@ -1500,17 +1506,9 @@ impl Extension for DeclaredExtension {
             return Outcome::Stay;
         }
         let space = self.space_for(surface, space);
-        // A press anywhere but the field typed into ends the typing, as a
-        // click away from any input does.
-        if !matches!(
-            hit,
-            ViewHit::Node {
-                act: NodeAct::Edit,
-                ..
-            }
-        ) {
-            self.stop_editing(surface);
-        }
+        // A press takes the keys from whatever had them, as a click away from
+        // any input does.
+        self.leave_controls(surface);
         match hit {
             ViewHit::Close => Outcome::Close,
             ViewHit::Node {
@@ -1521,10 +1519,10 @@ impl Extension for DeclaredExtension {
                 let Some(meaning) = self.act(surface, space, node) else {
                     return Outcome::Stay;
                 };
-                // A click takes the keys to the control it is on, save to a
-                // button: it has run, and an Enter meant for the agent
-                // would run it again.
-                if !matches!(meaning, Act::Button { .. }) {
+                // A click takes the keys to the input it is on, never to a
+                // button, a form's included: it has run, and an Enter meant
+                // for something else would run it again.
+                if !matches!(meaning, Act::Button { .. } | Act::Form { .. }) {
                     self.focus_on(surface, node, space);
                 }
                 self.perform(surface, meaning, act)
@@ -1564,6 +1562,22 @@ impl Extension for DeclaredExtension {
                 .borrow_mut()
                 .insert(surface.to_owned(), rows.first);
         }
+    }
+
+    fn controls_drawn(&self, surface: &str, drawn: &[crate::view::ControlDrawn]) -> bool {
+        self.drew(surface, drawn)
+    }
+
+    fn keys_moved(&self, surface: &str) -> bool {
+        DeclaredExtension::keys_moved(self, surface)
+    }
+
+    fn done_with_the_keys(&self, surface: &str) -> bool {
+        DeclaredExtension::done_with_the_keys(self, surface)
+    }
+
+    fn leave_the_keys(&mut self, surface: &str) -> bool {
+        DeclaredExtension::leave_the_keys(self, surface)
     }
 
     fn header_rows(&self, surface: &str) -> u16 {
@@ -1663,6 +1677,7 @@ impl Extension for DeclaredExtension {
         };
         self.asked.remove(&decl.source);
         self.chosen.remove(surface);
+        self.keys.get_mut().remove(surface);
         self.opened
             .insert(surface.to_owned(), checkout.root.clone());
     }
@@ -1700,7 +1715,7 @@ impl Extension for DeclaredExtension {
     }
 
     fn missed(&mut self, surface: &str, _space: Size) {
-        self.stop_editing(surface);
+        self.leave_controls(surface);
     }
 
     /// A band applies wherever the paths it and its source name are, which

@@ -24,6 +24,7 @@ source "mail" { fixture "fixtures/mail.json"; }
 
 action "read" label="Read" on="inbox" { clipboard "{id}"; }
 action "archive" label="Archive" on="inbox" { clipboard "archived {id}"; }
+action "say" label="Say" on="inbox" { clipboard "said {form.body}"; with "form.body"; }
 "#;
 
 /// Three paragraphs that wrap to far more rows than the tree has nodes.
@@ -55,7 +56,7 @@ fn letters() -> serde_json::Value {
     serde_json::json!({ "letters": [letter(0), letter(1), letter(2)] })
 }
 
-fn mail(count: usize) -> serde_json::Value {
+pub(super) fn mail(count: usize) -> serde_json::Value {
     let mail: Vec<serde_json::Value> = (0..count)
         .map(|nth| {
             serde_json::json!({
@@ -80,7 +81,7 @@ fn hosting(
 }
 
 /// [`hosting`], its surface in `slot`.
-fn hosting_in(
+pub(super) fn hosting_in(
     slot: &str,
     root: &std::path::Path,
     home: &uze_application::UzeHome,
@@ -134,7 +135,7 @@ fn hosting_declared(
 }
 
 /// The slot `surface` stands in.
-fn slot_of(model: &WorkspaceModel, surface: &str) -> u32 {
+pub(super) fn slot_of(model: &WorkspaceModel, surface: &str) -> u32 {
     model
         .remembered
         .declared
@@ -462,7 +463,7 @@ fn an_overlay_answers_the_page_keys_and_enter() {
 }
 
 /// What the client wrote to the agent's pane since it was last asked.
-fn typed(driven: &mut Driven<'_>) -> String {
+pub(super) fn typed(driven: &mut Driven<'_>) -> String {
     let bytes = driven
         .sent()
         .into_iter()
@@ -519,7 +520,8 @@ fn typing_to_the_agent_takes_back_the_keys_a_drawer_was_lent() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// The same beside a view typed into rather than the agent.
+/// The same beside a view typed into rather than the agent: the keys go
+/// back to it, and its field takes them once it is opened again.
 #[test]
 fn typing_in_the_view_beside_a_drawer_takes_back_the_keys_it_was_lent() {
     let root = uze_testkit::temp::scratch("gestures-lent-view");
@@ -549,7 +551,7 @@ fn typing_in_the_view_beside_a_drawer_takes_back_the_keys_it_was_lent() {
     drawer.driven.press(field.x, field.y);
     drawer.driven.frame();
     let mut fired = 0;
-    for (typed, shown) in [("a", "ya"), ("paste", "yayz")] {
+    for typed in ["a", "paste"] {
         drawer.key("y");
         let (x, y) = drawer.at("Subject 1");
         drawer.driven.press(x, y);
@@ -561,12 +563,14 @@ fn typing_in_the_view_beside_a_drawer_takes_back_the_keys_it_was_lent() {
             letter => drawer.key(letter),
         }
         drawer.key("enter");
-        assert_eq!(drawer.recorded().len(), fired, "Enter is the field's");
-        let area = drawer.driven.area;
-        let rows = frame_rows_at(&mut drawer.driven.attach.model, area);
-        assert!(rows.iter().any(|row| row.contains(shown)), "{rows:#?}");
+        assert_eq!(drawer.recorded().len(), fired, "Enter is the view's");
         drawer.driven.press(field.x, field.y);
         drawer.driven.frame();
+        let area = drawer.driven.area;
+        let rows = frame_rows_at(&mut drawer.driven.attach.model, area);
+        let held = " y".to_owned() + &"y".repeat(fired - 1);
+        let shown = |row: &String| row.contains(&held) && !row.contains(&(held.clone() + "y"));
+        assert!(rows.iter().any(shown), "{rows:#?}");
     }
     let _ = std::fs::remove_dir_all(root);
 }
@@ -962,7 +966,7 @@ fn beside_a_view_that_asks<'a>(
 }
 
 /// Where `text` is drawn on the whole screen, first from the top.
-fn on_screen(driven: &mut Driven<'_>, text: &str) -> Option<(u16, u16)> {
+pub(super) fn on_screen(driven: &mut Driven<'_>, text: &str) -> Option<(u16, u16)> {
     let area = driven.area;
     let rows = frame_rows_at(&mut driven.attach.model, area);
     rows.iter().enumerate().find_map(|(y, row)| {
@@ -2792,6 +2796,7 @@ fn a_drawers_field_takes_what_is_typed_only_while_it_is_typed_into() {
 
     // By the keys alone: Tab to the field, Enter to type in it.
     drawer.driven.press(title.0, title.1);
+    drawer.key("tab");
     drawer.key("enter");
     for name in ["h", "i", "space", "q"] {
         drawer.key(name);
@@ -2892,4 +2897,43 @@ fn a_drawers_header_keeps_tab_for_its_tabs_and_its_button_out_of_the_ring() {
         );
         let _ = std::fs::remove_dir_all(root);
     }
+}
+
+/// A view an action shows is opened where the agent in front stands,
+/// unless it is the one in the pane and holds the question just put to it.
+#[test]
+fn a_shown_view_is_opened_unless_it_stands_asking() {
+    let root = uze_testkit::temp::scratch("gestures-shown");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let declared = MANIFEST
+        .replace(
+            "slot=\"drawer\"",
+            "slot=\"view\"",
+        )
+        .replace(
+            "source \"mail\" {",
+            "surface \"note\" slot=\"view\" view=\"note.uze\" source=\"mail\" title=\"Note\"\n\nsource \"mail\" {",
+        )
+        + "action \"clear\" label=\"Clear\" on=\"note\" confirm=\"Clear it all?\" { clipboard \"cleared\"; }\n";
+    let note = "<view>\nButton \"Clear\" action=\"clear\"\n</view>\n";
+    let views = [("inbox.uze", MAIL), ("note.uze", note)];
+    let mut model = hosting_declared(&root, &home, &declared, &views, &mail(3));
+    let (inbox, note) = (slot_of(&model, "inbox"), slot_of(&model, "note"));
+    let here = model.focused_cwd();
+    super::open_surface_on(&mut model, note, root.clone());
+    assert_ne!(model.open_root, here);
+    model.show_surface(inbox, "note");
+    assert_eq!(model.open_root, here, "brought to the agent in front");
+
+    let mut driven = driven(model, &home);
+    driven.area = Rect::new(0, 0, 200, 24);
+    driven.frame();
+    let clear = on_screen(&mut driven, "clear").expect("the button");
+    driven.press(clear.0, clear.1);
+    assert!(driven.attach.model.view_asks());
+    driven.attach.model.show_surface(inbox, "note");
+    assert!(driven.attach.model.view_asks(), "still asking");
+    driven.attach.model.show_surface(note, "inbox");
+    assert_eq!(driven.attach.model.open_slot, Some(inbox), "another one");
+    let _ = std::fs::remove_dir_all(root);
 }

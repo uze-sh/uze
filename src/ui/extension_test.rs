@@ -510,6 +510,7 @@ impl Stage {
             let mut hits = Vec::new();
             let mut rows = ContentRows::default();
             let mut head = Head::default();
+            let mut controls = Vec::new();
             let said = self.title();
             terminal
                 .draw(|frame| {
@@ -535,7 +536,7 @@ impl Stage {
                                 area,
                                 crate::ui::widget::Edge::Left,
                                 crate::ui::widget::drawer::DOCKED_GAP,
-                                false,
+                                crate::ui::widget::drawer::Hold::Rest,
                                 None,
                             );
                             let under = under_header(inner, self.engine.header_rows(&self.surface));
@@ -563,6 +564,7 @@ impl Stage {
                                 );
                                 rows = docked.told_rows();
                                 head = docked.head;
+                                controls = docked.controls;
                             }
                         }
                         // A row of the header, an item of the bar or a band
@@ -603,12 +605,14 @@ impl Stage {
                                 );
                                 rows = rendered.told_rows();
                                 head = rendered.head;
+                                controls = rendered.controls;
                             }
                         }
                     }
                 })
                 .expect("a test backend draws");
             self.engine.measured(&self.surface, rows);
+            self.engine.controls_drawn(&self.surface, &controls);
             Drawn {
                 buffer: terminal.backend().buffer().clone(),
                 hits,

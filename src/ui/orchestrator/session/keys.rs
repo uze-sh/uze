@@ -1,6 +1,7 @@
 //! Keys: which scopes are live, what a chord means in them, and performing the action it names.
 
 use super::*;
+use crate::ui::orchestrator::front::{Front, Typed};
 
 impl Attach<'_> {
     /// What is open, outermost first.
@@ -12,88 +13,50 @@ impl Attach<'_> {
     /// surface answers for everything, and a test can ask.
     pub(super) fn scopes(&self) -> Vec<Scope> {
         let mut scopes = vec![Scope::Global, Scope::Workspace];
-        if self.model.action_index.is_some() {
-            // Innermost of all: it is what the operator opened last, and
-            // it takes typing, so nothing behind it may answer a letter.
-            scopes.push(Scope::ActionIndex);
-            return scopes;
-        }
-        if self.model.release_notes.is_some() {
-            scopes.push(Scope::ReleaseNotes);
-            return scopes;
-        }
-        if self.model.extension_offer_chooses() {
-            scopes.push(Scope::Choose);
-            return scopes;
-        }
-        if self.model.approval.is_some()
-            || self.model.extension_offer.is_some()
-            || self.model.agent_write.is_some()
-            || self.model.interrupt.is_some()
-            || self.model.proposal.is_some()
-            || self.model.asks_overview_question()
-            || self.model.shows_space_issues()
-        {
-            scopes.push(Scope::Confirm);
-            return scopes;
-        }
-        // A plugin's overlay is modal: what it declares and the moves every
-        // declared surface answers, and nothing behind it.
-        if self.model.open_overlay.is_some() {
-            scopes.push(match self.model.overlay_typing() {
-                true => Scope::CodeEditing,
-                false => Scope::Declared,
-            });
-            return scopes;
-        }
-        let surface = if let Some(step) = &self.model.directory_step {
-            if step.overrides.is_some() {
-                Scope::LaunchOverrides
-            } else {
-                Scope::RootPicker
+        // Innermost of all is what the operator opened last. Whatever takes
+        // typing seals everything behind it: nothing else may answer a
+        // letter.
+        let surface = match self.model.front() {
+            Front::ActionIndex => Scope::ActionIndex,
+            Front::ReleaseNotes => Scope::ReleaseNotes,
+            Front::OfferChoice => Scope::Choose,
+            Front::Question => Scope::Confirm,
+            // A plugin's overlay is modal: what it declares and the moves
+            // every declared surface answers, and nothing behind it.
+            Front::Overlay(_) if self.model.overlay_typing() => Scope::CodeEditing,
+            Front::Overlay(_) => {
+                scopes.push(Scope::Declared);
+                return scopes;
             }
-        } else if self.model.renaming.is_some() {
-            Scope::Rename
-        } else if self.model.agent_picker.is_some() {
-            Scope::AgentPicker
-        } else if self.model.context_menu.is_some() {
-            Scope::ContextMenu
-        } else if self.model.recent.has_keys() && self.model.recent.filtering {
-            Scope::RecentFilter
-        } else if self.model.recent.has_keys() {
-            Scope::Recent
-        } else if self.model.inspector.edit.is_some() {
+            Front::Directory { overrides: true } => Scope::LaunchOverrides,
+            Front::Directory { overrides: false } => Scope::RootPicker,
             // A source's input being edited takes text as a name does.
-            Scope::Rename
-        } else if self.model.showing(review::CATALOG.id) && self.model.open_typing() {
-            Scope::ReviewComposing
-        } else if self.model.showing(review::CATALOG.id) {
-            Scope::Review
-        } else if self.model.open_typing() {
-            // A file or a new name taking text seals everything behind
-            // it, the same way the action index does: nothing else may
-            // answer a letter.
-            Scope::CodeEditing
-        } else if self.model.showing(architect::CATALOG.id) {
-            Scope::Architect
-        } else if self.model.showing(spec::CATALOG.id) {
-            Scope::Spec
-        } else if self.model.showing(code::CATALOG.id) {
-            Scope::Code
-        } else if self.model.open_slot.is_some() {
-            Scope::Declared
-        } else if let Some(overview) = &self.model.space_overview {
-            if overview.filtering {
-                Scope::SpaceOverviewFilter
-            } else if overview.edit.field.is_some() || overview.edit.text.is_some() {
-                Scope::SpaceOverviewEditing
-            } else {
-                Scope::SpaceOverview
+            Front::Rename | Front::InspectorInput => Scope::Rename,
+            Front::AgentPicker => Scope::AgentPicker,
+            Front::ContextMenu => Scope::ContextMenu,
+            Front::Recent if self.model.recent.filtering => Scope::RecentFilter,
+            Front::Recent => Scope::Recent,
+            Front::View(_) if self.model.showing(review::CATALOG.id) => {
+                match self.model.open_typing() {
+                    true => Scope::ReviewComposing,
+                    false => Scope::Review,
+                }
             }
-        } else {
+            Front::View(_) if self.model.open_typing() => Scope::CodeEditing,
+            Front::View(_) if self.model.showing(architect::CATALOG.id) => Scope::Architect,
+            Front::View(_) if self.model.showing(spec::CATALOG.id) => Scope::Spec,
+            Front::View(_) if self.model.showing(code::CATALOG.id) => Scope::Code,
+            Front::View(_) => Scope::Declared,
+            Front::Overview => match &self.model.space_overview {
+                Some(overview) if overview.filtering => Scope::SpaceOverviewFilter,
+                Some(overview) if overview.edit.field.is_some() || overview.edit.text.is_some() => {
+                    Scope::SpaceOverviewEditing
+                }
+                _ => Scope::SpaceOverview,
+            },
             // Last, and total: anything uze does not claim is the
             // program's in the pane.
-            Scope::Pane
+            Front::Pane => Scope::Pane,
         };
         scopes.push(surface);
         // The doors to the surfaces stand over the pane and over each
@@ -242,52 +205,8 @@ impl Attach<'_> {
 
     /// Types one character into whichever surface is taking text.
     pub(super) fn type_character(&mut self, character: char) {
-        if let Some(index) = self.model.action_index.as_mut() {
-            index.filter.push(character);
-            index.selected = 0;
-        } else if self.model.overlay_typing() {
-            self.model.tell_overlay(Command::Type(character));
-            return;
-        } else if let Some(step) = self.model.directory_step.as_mut() {
-            if step.overrides.is_some() {
-                step.type_override(character);
-            } else {
-                step.picker.typed(character);
-            }
-        } else if let Some((_, buffer)) = self.model.renaming.as_mut() {
-            buffer.insert(character);
-        } else if let Some((_, buffer)) = self.model.inspector.edit.as_mut() {
-            buffer.insert(character);
-        } else if self.model.recent.has_keys() && self.model.recent.filtering {
-            self.model.recent.filter.push(character);
-        } else if let Some(overview) = self
-            .model
-            .space_overview
-            .as_mut()
-            .filter(|overview| overview.filtering)
-        {
-            overview.type_into_search(character);
-        } else if let Some((_, buffer)) = self
-            .model
-            .space_overview
-            .as_mut()
-            .and_then(|overview| overview.edit.text.as_mut())
-        {
-            buffer.insert(character);
-        } else if let Some(field) = self
-            .model
-            .space_overview
-            .as_mut()
-            .and_then(|overview| overview.edit.field.as_mut())
-        {
-            field.buffer.insert(character);
-            field.picked = 0;
-        } else if self.model.open_typing() {
-            let space = self.surface_space();
-            self.model.tell_surface(Command::Type(character), space);
-            return;
-        }
-        self.model.dirty = true;
+        let space = self.surface_space();
+        self.model.type_text(Typed::Character(character), space);
     }
 
     /// One action, performed, and noted if it was a first step that landed.
@@ -714,10 +633,12 @@ impl Attach<'_> {
     /// press outside it and anything else coming to the front give them
     /// back, by whatever path, so nothing that moves the focus has to.
     ///
-    /// Its own actions' keys are answered too, and the index opened from it
-    /// is its, and so is what is typed while one of its fields is: the index lists the drawer's actions, and until it closes the
-    /// keys are neither the drawer's nor given back.
+    /// Its own actions' keys are its to answer too, and so is every key of a
+    /// field while one of its is typed into. The index opened from it lists
+    /// the drawer's actions, so until the index closes the keys are neither
+    /// the drawer's nor given back.
     pub(super) fn settle_drawer_keys(&mut self, event: &Event) {
+        self.model.settle_the_keys();
         if self.model.action_index.is_some() {
             return;
         }
@@ -747,7 +668,7 @@ impl Attach<'_> {
         // The drawer's hairline says who holds them.
         self.model.dirty |= lent != self.model.dock_lent;
         self.model.dock_lent = lent;
-        self.model.leave_drawer_field();
+        self.model.settle_the_keys();
     }
 
     /// A key the open drawer answers before anything else: Esc, which

@@ -13,7 +13,8 @@ use std::time::Instant;
 
 use crate::Host;
 use crate::view::{
-    Command, ContentRows, Layout, ScrollDirection, ScrollTarget, Section, Size, Span, View, ViewHit,
+    Command, ContentRows, ControlDrawn, Layout, ScrollDirection, ScrollTarget, Section, Size, Span,
+    View, ViewHit,
 };
 
 /// Where a surface is drawn.
@@ -315,6 +316,33 @@ pub trait Extension: Send {
     /// drawn: what a scroll counted in rows stops at, what a page is, and
     /// where the chosen row brought into sight left it.
     fn measured(&self, _surface: &str, _rows: ContentRows) {}
+
+    /// The controls the frame just drew on `surface`, in the order drawn:
+    /// each one a press reaches, or would once scrolled to. One a row had no
+    /// columns for is not among them. Answers whether that frame showed the
+    /// keys, or the way to them, otherwise than they now are.
+    fn controls_drawn(&self, _surface: &str, _drawn: &[ControlDrawn]) -> bool {
+        false
+    }
+
+    /// Whether the keys on `surface` are no longer where its last frame drew
+    /// them, so a key pressed next is read against what is not yet drawn.
+    fn keys_moved(&self, _surface: &str) -> bool {
+        false
+    }
+
+    /// Whether `surface` has no more use for the keys it was lent: what took
+    /// them is out of sight.
+    fn done_with_the_keys(&self, _surface: &str) -> bool {
+        false
+    }
+
+    /// The keys are somewhere else: whatever had them on `surface` has them
+    /// no more, and not again until the person gives them. Answers whether
+    /// anything had.
+    fn leave_the_keys(&mut self, _surface: &str) -> bool {
+        false
+    }
 
     /// The rows `surface`'s header takes now: none for one its author left
     /// without, which a fitted card asks before it knows its size.

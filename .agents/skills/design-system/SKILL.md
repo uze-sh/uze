@@ -63,6 +63,13 @@ on "cancel" must not save first.
 - While a field is typed into, its bar says "esc stop typing", never "close":
   a key is named by what it does now. A field that shows a caret takes what
   is typed, and one that does not takes nothing.
+- Focus and typing are true of what is on screen now, never remembered: when
+  the control goes, its surface is put away or the keys go elsewhere, they
+  end, and only a click or a key of the person's starts them again. A click on
+  a button leaves no control focused. Enter presses the control drawn
+  focused, and nothing when that one just went.
+- A value longer than its box shows its end while it is typed into, where the
+  caret is.
 - A dialog's bottom border is a hint bar too: its keys answer a click as
   its buttons do.
 - Prove a new hint bar with a click == key test. See
@@ -472,6 +479,11 @@ on "cancel" must not save first.
 - Whichever holds the keys is visible: a drawer's hairline is the accent
   while it does, and at rest while the pane does. One the terminal has no
   room to draw holds none, not even a floating one's Esc.
+- A drawer that takes what is typed says so on its own edge, since it has no
+  hint bar to name Esc on: the accent hairline turns heavy
+  (`drawer::Hold::Typed`) while one of its fields is typed into, and thin
+  again when that ends. The weight changes, never a cell. Only one thing on
+  screen ever looks typed into, and it is where the next letter goes.
 - A question takes every gesture until it is answered, one a view asks
   included: nothing under its scrim answers a click, the wheel or the
   pointer passing over it.

@@ -1834,6 +1834,13 @@ impl Attach<'_> {
                 self.model.dirty = true;
             }
             WorkspaceHit::DockBody => {
+                let space = self.model.dock_space.get();
+                let drawer = self.model.open_drawer();
+                let declared = &mut self.model.remembered.declared;
+                if let Some((surface, engine)) = drawer.and_then(|id| declared.slot_engine_mut(id))
+                {
+                    engine.missed(&surface, space);
+                }
                 self.model.dirty = true;
             }
             WorkspaceHit::CloseDrawer => self.model.close_drawer(),

@@ -709,7 +709,7 @@ fn render_extension(
     }));
     metrics.marquee |= metrics.surface.as_ref().is_some_and(|drawn| drawn.marquee);
     if let Some(drawn) = &metrics.surface {
-        model.tell_rows(tag, drawn.told_rows());
+        model.tell_drawn(tag, drawn.told_rows(), &drawn.controls);
     }
     crate::ui::extension_view::render_row_menu(frame, view, area, model.menu_at, &mut view_hits);
     hits.extend(view_hits.into_iter().map(|(rect, hit)| {

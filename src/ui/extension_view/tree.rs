@@ -32,6 +32,10 @@ use crate::ui::widget::{Button, form, row::RowState};
 /// beat, so the two read as one motion.
 const ACTIVITY_FRAME_MS: u64 = 120;
 
+/// The narrowest a field's box shows its caret: the column of air it opens
+/// with, and the caret's.
+const BOX_WITH_A_CARET: u16 = 2;
+
 /// The air each side of a badge's label, part of its ground.
 const BADGE_PAD: u16 = 1;
 
@@ -144,8 +148,11 @@ impl TreeFrame {
 }
 
 /// What one frame of a tree left behind for the host.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct TreeDrawn {
+    /// The controls it has a target for, in the order drawn, scrolled out of
+    /// sight or not.
+    pub(crate) controls: Vec<ControlDrawn>,
     /// Whether anything on it moves with the clock, which is what keeps
     /// the host's clock turning for the next frame.
     pub(crate) animates: bool,
@@ -279,6 +286,7 @@ fn render_tree_seeking(
         form_labels: None,
         ink: None,
         sliding: false,
+        placing: None,
     };
     painter.node(root, area.x, area.width, 0);
     if held.fold && overflows {
@@ -306,6 +314,7 @@ fn render_tree_seeking(
         )
     });
     TreeDrawn {
+        controls: Vec::new(),
         animates: tree_animates(root) || sliding,
         bar: None,
         chosen_hidden,
@@ -315,15 +324,54 @@ fn render_tree_seeking(
 }
 
 /// The rows `sought` takes, counted from the first of `root`, of `total`
-/// rows, drawn in `area`. Read from a drawing with no column to draw in, so
-/// where anything stands is said in one place.
+/// rows, drawn in `area`.
 fn rows_of(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    (root, total): (&Node, usize),
+    tree: (&Node, usize),
     sought: Sought,
     held: TreeFrame,
 ) -> Option<Range<usize>> {
+    let search = Some(Search {
+        of: sought,
+        rows: None,
+    });
+    walk(frame, area, tree, (search, None), held).0?.rows
+}
+
+/// The controls of `root`, of `total` rows, that `area` has columns for,
+/// each with the row its line is on, counted from the first. A target is
+/// registered where [`Painter::span`] says, here as on the screen, so a
+/// control is among these exactly when scrolling could put it under the
+/// pointer.
+fn controls_of(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    tree: (&Node, usize),
+    held: TreeFrame,
+) -> Vec<(usize, usize)> {
+    if !holds_a_control(tree.0) {
+        return Vec::new();
+    }
+    let placing = Placing {
+        columns: (area.x, area.right()),
+        placed: Vec::new(),
+    };
+    walk(frame, area, tree, (None, Some(placing)), held)
+        .1
+        .map(|placing| placing.placed)
+        .unwrap_or_default()
+}
+
+/// Walks all of `root` as it is drawn, with no column to draw in, so where
+/// anything stands is said in one place.
+fn walk(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    (root, total): (&Node, usize),
+    (search, placing): (Option<Search>, Option<Placing>),
+    held: TreeFrame,
+) -> (Option<Search>, Option<Placing>) {
     let mut painter = Painter {
         frame,
         area: Rect { width: 0, ..area },
@@ -332,17 +380,30 @@ fn rows_of(
         held,
         hits: &mut Vec::new(),
         folded: None,
-        search: Some(Search {
-            of: sought,
-            rows: None,
-        }),
+        search,
         gauge_labels: None,
         form_labels: None,
         ink: None,
         sliding: false,
+        placing,
     };
     painter.node(root, area.x, area.width, 0);
-    painter.search?.rows
+    (painter.search, painter.placing)
+}
+
+fn is_a_control(kind: &NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Select { .. }
+            | NodeKind::Field { .. }
+            | NodeKind::Toggle { .. }
+            | NodeKind::Button { .. }
+            | NodeKind::Form { .. }
+    )
+}
+
+fn holds_a_control(node: &Node) -> bool {
+    is_a_control(&node.kind) || node.children.iter().any(holds_a_control)
 }
 
 /// The first row nearest `scroll` that shows all of `row` in `room` rows, or
@@ -456,6 +517,15 @@ pub(super) fn render_tree_content(
         ),
         false => Rect::new(body.right(), body.y, Scrollbar::width(), body.height),
     };
+    // Under the head from the row the scroll left at its top; in it, always.
+    let (top, bottom) = (scroll + over, scroll + room);
+    drawn.controls = controls_of(frame, content, (root, total), held)
+        .into_iter()
+        .map(|(node, row)| ControlDrawn {
+            node,
+            in_sight: row < over || (top..bottom).contains(&row),
+        })
+        .collect();
     let bar = Scrollbar::measure(track, room - over, total - over);
     drawn.bar = render_scrollbar(frame, bar, scroll, hits, ViewHit::DragContentScrollbar);
     drawn
@@ -1553,6 +1623,16 @@ struct Painter<'p, 'f> {
     ink: Option<Color>,
     /// Whether a cut line slid under the pointer: the clock turns for it.
     sliding: bool,
+    /// What the controls that have a target are noted in, by a walk that
+    /// draws nothing.
+    placing: Option<Placing>,
+}
+
+/// The columns a tree really has, `from..to`, and each control met that has
+/// a target in them, by its node and the row its line is on.
+struct Placing {
+    columns: (u16, u16),
+    placed: Vec<(usize, usize)>,
 }
 
 /// What is looked for, and the rows it was found to take.
@@ -1614,9 +1694,33 @@ impl Painter<'_, '_> {
 
     /// `x`..`x + width`, kept inside the area.
     fn columns(&self, x: u16, width: u16) -> Option<(u16, u16)> {
-        let start = x.max(self.area.x);
-        let end = x.saturating_add(width).min(self.area.right());
+        Self::span((self.area.x, self.area.right()), x, width)
+    }
+
+    /// `x`..`x + width`, kept inside `from..to`.
+    fn span((from, to): (u16, u16), x: u16, width: u16) -> Option<(u16, u16)> {
+        let start = x.max(from);
+        let end = x.saturating_add(width).min(to);
         (end > start).then(|| (start, end - start))
+    }
+
+    /// A control's target over `rows` rows from `y`, the first its own line:
+    /// where it is, when it is on screen.
+    fn target(
+        &mut self,
+        (y, rows): (usize, usize),
+        (x, width): (u16, u16),
+        hit: ViewHit,
+    ) -> Option<Rect> {
+        if let (Some(placing), ViewHit::Node { node, .. }) = (&mut self.placing, hit)
+            && Self::span(placing.columns, x, width).is_some()
+            && placing.placed.last() != Some(&(node, y))
+        {
+            placing.placed.push((node, y));
+        }
+        let rect = self.visible(y, rows, x, width)?;
+        self.hits.push((rect, hit));
+        Some(rect)
     }
 
     /// Whether nothing from row `y` on is drawn: a fold still walks on, to
@@ -1732,6 +1836,10 @@ impl Painter<'_, '_> {
     /// once a fold has ended the tree, so nothing after it is drawn.
     fn node(&mut self, node: &Node, x: u16, width: u16, y: usize) -> bool {
         if self.past_the_window(y) {
+            return true;
+        }
+        // Nothing to find in what neither answers nor holds anything.
+        if self.placing.is_some() && !is_a_control(&node.kind) && node.children.is_empty() {
             return true;
         }
         match &node.kind {
@@ -2261,9 +2369,8 @@ impl Painter<'_, '_> {
             act: NodeAct::Press,
         };
         let drawn = button(label, (primary, focused), self.hovered(hit));
-        if let Some(rect) = self.visible(y, 1, x, drawn.width().min(width)) {
+        if let Some(rect) = self.target((y, 1), (x, drawn.width().min(width)), hit) {
             drawn.render(self.frame, rect);
-            self.hits.push((rect, hit));
         }
     }
 
@@ -2301,7 +2408,7 @@ impl Painter<'_, '_> {
             widget::fill(self.frame, rect, ground);
         }
         self.line(y, x, taken, line);
-        self.hit(y, 1, x, taken, hit);
+        self.target((y, 1), (x, taken), hit);
     }
 
     /// Where an input's label and control stand, `width` columns from its
@@ -2345,9 +2452,11 @@ impl Painter<'_, '_> {
             false => form::key(label, state, control, layout, lit),
         };
         self.line(y, x, width, key.line);
+        // A part past the node's own width is not drawn.
         key.parts
             .into_iter()
-            .map(|(at, cells, part)| (at, cells, target(part)))
+            .map(|(at, cells, part)| (at, cells.min(width.saturating_sub(at)), target(part)))
+            .filter(|(_, cells, _)| *cells > 0)
             .collect()
     }
 
@@ -2396,7 +2505,7 @@ impl Painter<'_, '_> {
             y,
         );
         for (at, cells, hit) in parts {
-            self.hit(y, 1, x.saturating_add(at), cells, hit);
+            self.target((y, 1), (x.saturating_add(at), cells), hit);
         }
     }
 
@@ -2430,14 +2539,17 @@ impl Painter<'_, '_> {
             },
         };
         let lit = self.hovered(hit).then_some(form::Part::Value);
-        self.input(
+        let boxed = self.input(
             (label, control, lit),
             focused || editing,
             |_| hit,
             (x, width),
             y,
         );
-        self.hit(y, 2, x, width, hit);
+        // One with no room for its box has nowhere to show what is typed.
+        if boxed.iter().any(|(_, cells, _)| *cells >= BOX_WITH_A_CARET) {
+            self.target((y, 2), (x, width), hit);
+        }
     }
 
     /// A form's fields one above another, then its button, sending the form

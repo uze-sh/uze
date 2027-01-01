@@ -75,6 +75,7 @@ mod declared;
 mod extension_offer;
 use declared::*;
 mod events;
+mod front;
 mod interrupt;
 mod lanes;
 mod notices;
@@ -710,6 +711,7 @@ pub(crate) fn attach_workspace(
             attach.model.absorb_overview_frame(metrics.overview);
             attach.model.absorb_manage_frame(metrics.manage);
             attach.model.dirty = false;
+            attach.model.settle_after_the_frame();
         }
         for pixels in painter.take_ready() {
             terminal.emit(&pixels);
@@ -748,7 +750,8 @@ pub(crate) fn attach_workspace(
                 }
             };
             timeout = Duration::ZERO;
-            let admitted = burst_admits(handled, &event, attach.model.dirty);
+            let moved = attach.model.keys_await_a_frame();
+            let admitted = burst_admits(handled, &event, attach.model.dirty, moved);
             if admitted == Admit::Hold {
                 held = Some(event);
                 break;
@@ -800,9 +803,12 @@ enum Admit {
 /// viewport only the next turn computes; a pointer event arriving after
 /// something already changed the screen waits for it, since it is aimed
 /// at what the next frame draws and would be resolved against the hits of
-/// the last one.
-fn burst_admits(handled: usize, event: &Event, dirty: bool) -> Admit {
+/// the last one. So does what is typed once the keys `moved` on an
+/// extension's surface: it is meant for the control the person went to, and
+/// only the next frame shows it there.
+fn burst_admits(handled: usize, event: &Event, dirty: bool, moved: bool) -> Admit {
     match event {
+        Event::Key(_) | Event::Paste(_) if handled > 0 && dirty && moved => Admit::Hold,
         Event::Mouse(_) if handled > 0 && dirty => Admit::Hold,
         Event::Resize(..) => Admit::HandleAndDraw,
         _ => Admit::Handle,
@@ -2167,8 +2173,14 @@ struct WorkspaceModel {
     dock_bar: std::cell::Cell<Option<(crate::ui::widget::Scrollbar, usize)>>,
     /// Where the operator stood when their last gesture was in the docked
     /// drawer, which has the navigation keys while they stand there still.
-    /// Written by [`session::Attach::settle_drawer_keys`] alone.
+    /// Lent by [`session::Attach::settle_drawer_keys`] alone, and taken
+    /// back there or as soon as they stand elsewhere
+    /// ([`WorkspaceModel::settle_the_keys`]).
     dock_lent: Option<declared::DrawerStand>,
+    /// Whether the frame being drawn left an extension's keys elsewhere than
+    /// it drew them, so another has to be. Behind a cell because drawing
+    /// says so, through `&self`.
+    keys_redrawn: std::cell::Cell<bool>,
     /// Whether the last gesture still waiting for its extension's answer
     /// was made in the drawer rather than the pane's view: where the
     /// answer is said, when one extension has both open.

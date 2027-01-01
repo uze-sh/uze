@@ -102,6 +102,14 @@ impl Surface {
         self
     }
 
+    /// The hairline drawn heavy, in the cells it already took: a surface
+    /// that takes what is typed, beside another that otherwise would. Of its
+    /// weight rather than a hue, so it reads in any theme and in none.
+    pub(crate) fn heavy(mut self) -> Self {
+        self.border_type = BorderType::Thick;
+        self
+    }
+
     /// A card the keyboard can land on, whose border is what says so. The
     /// rounded corner is the one place the UI uses one, and it is load
     /// bearing: these cards are chosen from rather than read, and the

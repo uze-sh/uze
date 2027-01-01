@@ -156,15 +156,32 @@ impl WorkspaceModel {
 
     /// Whether the open drawer has the navigation keys now.
     pub(in crate::ui::orchestrator) fn drawer_focused(&self) -> bool {
-        self.dock_lent.is_some() && self.dock_lent == self.drawer_stand()
+        self.chrome_answers() && self.drawer_keeps_its_keys()
+    }
+
+    /// Whether the keys lent to the drawer are still lent: the operator
+    /// stands where they gave them, the action index open over it or not,
+    /// and the field it took them for is in sight.
+    pub(in crate::ui::orchestrator) fn drawer_keeps_its_keys(&self) -> bool {
+        self.dock_lent.is_some()
+            && self.dock_lent == self.stand_under_the_index()
+            && !self.drawer_is_done_with_them()
+    }
+
+    fn drawer_is_done_with_them(&self) -> bool {
+        let declared = &self.remembered.declared;
+        self.open_drawer_slot()
+            .and_then(|slot| Some((slot, declared.engine(&slot.owner)?)))
+            .is_some_and(|(slot, engine)| engine.done_with_the_keys(&slot.surface.id))
     }
 
     /// The plugin's drawer in front of the keyboard: the one holding the
     /// keys, or that held them when the index was opened over it, whose
     /// actions the index then lists and runs.
     pub(in crate::ui::orchestrator) fn drawer_in_keys(&self) -> Option<&HostedSlot> {
-        self.dock_lent
-            .filter(|lent| Some(*lent) == self.stand_under_the_index())?;
+        if !self.drawer_keeps_its_keys() {
+            return None;
+        }
         self.open_drawer_slot()
             .filter(|slot| slot.owner.declared().is_some())
     }
@@ -192,20 +209,10 @@ impl WorkspaceModel {
     /// into, and the drawer holds the keys. A field is typed into only after
     /// a click on it or Enter in a drawer holding them.
     pub(in crate::ui::orchestrator) fn drawer_typing(&self) -> bool {
-        self.drawer_focused() && self.drawer_field_open()
-    }
-
-    fn drawer_field_open(&self) -> bool {
-        self.open_drawer_slot()
-            .is_some_and(|slot| slot.owner.declared().is_some() && self.types_in(slot))
-    }
-
-    /// Ends the typing in a drawer the keys have left, so no field shows a
-    /// caret while what is typed goes to the agent.
-    pub(in crate::ui::orchestrator) fn leave_drawer_field(&mut self) {
-        if self.drawer_field_open() && !self.drawer_focused() {
-            self.tell_drawer(Command::Close);
-        }
+        self.drawer_focused()
+            && self
+                .open_drawer_slot()
+                .is_some_and(|slot| slot.owner.declared().is_some() && self.types_in(slot))
     }
 
     /// Text pasted into the drawer, while it takes text.
@@ -260,6 +267,7 @@ impl WorkspaceModel {
         self.remembered.declared.drawers.insert(space, id);
         self.dock_notice = None;
         self.dirty = true;
+        self.settle_the_keys();
     }
 
     /// Follows the pointer holding the open drawer's edge, at `column`
@@ -320,6 +328,8 @@ impl WorkspaceModel {
         }
         self.dock_notice = None;
         self.dirty = true;
+        // Whoever opens it again opens it at rest.
+        self.settle_the_keys();
     }
 
     /// Whether the cell at `column`, `row` is a floating drawer's, drawn

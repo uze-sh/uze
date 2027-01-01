@@ -121,19 +121,59 @@ impl Act {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Control {
     pub node: usize,
-    /// What focus remembers it by: the key its state is kept under, and,
-    /// from the second the same place in the view draws, which one it is.
-    /// The buttons of a list's rows share a place, and a row is remembered
-    /// by its index too.
+    /// What focus remembers it by: the key its state is kept under, and
+    /// what it is about, the items of the `each`es it stands in and its
+    /// own. Never where it stands among the others: a row that comes, goes
+    /// or moves leaves every other control its name.
     pub name: String,
+    /// A digest of all it is about, which parts controls whose names are
+    /// the same.
+    about: u64,
 }
 
-/// The UI keys the engine keeps for itself: which control has focus, and
-/// which field is being typed into. A `#` is no field name, so no view can
-/// read either back as `ui.`.
-pub(super) const FOCUS: &str = "#focus";
-pub(super) const EDITING: &str = "#editing";
-/// The list or table a row was last chosen from, kept as the two above are.
+/// What an item is known by: its `id` when it has one, else all it holds.
+fn identity(item: &Value) -> String {
+    match item.get("id") {
+        Some(id @ (Value::String(_) | Value::Number(_))) => id.to_string(),
+        _ => format!("{:016x}", digest_of(item)),
+    }
+}
+
+fn digest_of(item: &Value) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    item.to_string().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Gives every control a name of its own. Two of one name are parted by all
+/// they are about; two about the very same are numbered out of how many
+/// there are, so that one more or one fewer is none of those before.
+fn told_apart(mut controls: Vec<Control>) -> Vec<Control> {
+    part(&mut controls, |control, _| {
+        format!("{:016x}", control.about)
+    });
+    part(&mut controls, |_, (nth, of)| format!("{nth}/{of}"));
+    controls
+}
+
+fn part(controls: &mut [Control], mark: impl Fn(&Control, (usize, usize)) -> String) {
+    let mut of: BTreeMap<String, usize> = BTreeMap::new();
+    for control in controls.iter() {
+        *of.entry(control.name.clone()).or_default() += 1;
+    }
+    let mut met: BTreeMap<String, usize> = BTreeMap::new();
+    for control in controls.iter_mut().filter(|control| of[&control.name] > 1) {
+        let nth = met.entry(control.name.clone()).or_default();
+        let marked = mark(control, (*nth, of[&control.name]));
+        *nth += 1;
+        control.name = format!("{}#{marked}", control.name);
+    }
+}
+
+/// The UI key the engine keeps for itself: the list or table a row was last
+/// chosen from. A `#` is no field name, so no view can read it back as
+/// `ui.`.
 pub(super) const LAST_LIST: &str = "#list";
 
 /// One build of a surface.
@@ -145,8 +185,8 @@ pub(super) struct Built {
     /// The actions its view has a node for, drawn or not.
     pub named_actions: BTreeSet<String>,
     pub regions: BTreeMap<Region, Vec<TraceNode>>,
-    /// Where focus stops, in the order drawn; none in a slot the keys are
-    /// never in.
+    /// What focus may stop at, in the order bound; none in a slot the keys
+    /// are never in. Where it does stop is for the frame to say.
     pub controls: Vec<Control>,
     pub items: Vec<TraceNode>,
     pub templates: BTreeMap<String, Vec<TraceNode>>,
@@ -177,26 +217,27 @@ impl Built {
             .map(|(node, act, _)| (node, act))
     }
 
-    /// How many controls are drawn ahead of row `row` of the list `list`.
-    pub fn controls_ahead(&self, list: usize, row: usize) -> usize {
+    /// How many of `ring`, nodes focus stops at, are drawn ahead of row
+    /// `row` of the list `list`.
+    pub fn controls_ahead(&self, ring: &[usize], list: usize, row: usize) -> usize {
         fn reached(
-            built: &Built,
             node: &view::Node,
             row: (usize, usize),
+            ring: &[usize],
             ahead: &mut usize,
         ) -> bool {
             for (index, child) in node.children.iter().enumerate() {
-                if (node.id, index) == row || reached(built, child, row, ahead) {
+                if (node.id, index) == row || reached(child, row, ring, ahead) {
                     return true;
                 }
             }
             // After its children, where a form draws its button; no other
             // control has any.
-            *ahead += usize::from(built.controls.iter().any(|control| control.node == node.id));
+            *ahead += usize::from(ring.contains(&node.id));
             false
         }
         let mut ahead = 0;
-        match reached(self, &self.root, (list, row), &mut ahead) {
+        match reached(&self.root, (list, row), ring, &mut ahead) {
             true => ahead,
             false => 0,
         }
@@ -378,7 +419,6 @@ impl<'a> Builder<'a> {
             spent: false,
             acts: BTreeMap::new(),
             controls: Vec::new(),
-            drawn_at: BTreeMap::new(),
             region: None,
             cursor: Vec::new(),
             depth: 0,
@@ -398,7 +438,7 @@ impl<'a> Builder<'a> {
             header,
             root,
             acts: self.acts,
-            controls: self.controls,
+            controls: told_apart(self.controls),
             named_actions: self
                 .view
                 .named_actions()
@@ -469,8 +509,6 @@ struct Builder<'a> {
     /// The region being built, `None` in the body.
     region: Option<Region>,
     controls: Vec<Control>,
-    /// How many controls each key names so far.
-    drawn_at: BTreeMap<String, usize>,
     /// Where in the compiled view the walk is, as child indexes: the key a
     /// `Tabs`, `Toggle` or `List` without an `id` keeps its state under.
     cursor: Vec<usize>,
@@ -689,22 +727,30 @@ impl<'a> Builder<'a> {
         self.env.ui.get(id).map(String::as_str)
     }
 
-    /// Notes node `id`, its state kept under `key`, as the next control
-    /// focus stops at, and answers whether it has focus. One in a header is
-    /// none: its button always has a key of its own and its tabs have Tab.
-    fn control(&mut self, id: usize, key: &str) -> bool {
+    /// Notes node `id`, its state kept under `key` and about `item`, as the
+    /// next control focus may stop at; one that runs an action names it in
+    /// `key`, since a composed tree may put another where it stood. One in a
+    /// header is none: its button always has a key of its own and its tabs
+    /// have Tab.
+    fn control(&mut self, id: usize, key: &str, scopes: &[&'a Value], item: &Value) {
         if !self.scrolls() || self.region.is_some() {
-            return false;
+            return;
         }
-        let before = self.drawn_at.entry(key.to_owned()).or_default();
-        let name = match *before {
-            0 => key.to_owned(),
-            nth => format!("{key}#{nth}"),
-        };
-        *before += 1;
-        let focused = self.env.ui.get(FOCUS) == Some(&name);
-        self.controls.push(Control { node: id, name });
-        focused
+        // The outermost scope is the whole answer, which every control of
+        // the view is about.
+        let about = scopes.iter().skip(1).copied();
+        let about: Vec<&Value> = about.chain((!item.is_null()).then_some(item)).collect();
+        let name = about.iter().fold(key.to_owned(), |name, item| {
+            format!("{name}/{}", identity(item))
+        });
+        let about = about.iter().fold(0_u64, |digest, item| {
+            digest.rotate_left(1) ^ digest_of(item)
+        });
+        self.controls.push(Control {
+            node: id,
+            name,
+            about,
+        });
     }
 
     /// Notes an input with an `id` as a field of the innermost form being
@@ -1102,12 +1148,12 @@ fn leaf<'a>(
                 Some(held) => held == "true",
                 None => builder.flag_prop(node, scopes, "on"),
             };
-            let focused = builder.control(id, &key);
+            builder.control(id, &key, scopes, &Value::Null);
             builder.acts.insert(id, Act::Toggle { key, on });
             NodeKind::Toggle {
                 label: control_label(builder.label(node, scopes)),
                 on,
-                focused,
+                focused: false,
             }
         }
         NodeName::Button => {
@@ -1117,7 +1163,7 @@ fn leaf<'a>(
                 .map(Cow::into_owned)
                 .unwrap_or(Value::Null);
             let key = builder.key(node);
-            let focused = builder.control(id, &key);
+            builder.control(id, &format!("{key}:{action}"), scopes, &item);
             let act = match builder.region {
                 Some(_) => Act::OnChosen { action },
                 None => Act::Button { action, item },
@@ -1126,7 +1172,7 @@ fn leaf<'a>(
             NodeKind::Button {
                 label: control_label(builder.label(node, scopes)),
                 primary: builder.flag_prop(node, scopes, "primary"),
-                focused,
+                focused: false,
             }
         }
         NodeName::Activity => NodeKind::Activity {
@@ -1650,7 +1696,7 @@ fn select<'a>(
         .iter()
         .position(|(_, value)| Some(value) == held)
         .unwrap_or(0);
-    let focused = builder.control(id, &key);
+    builder.control(id, &key, scopes, &Value::Null);
     builder.in_form(node, &key);
     let (options, values): (Vec<String>, Vec<String>) = declared.into_iter().unzip();
     builder.acts.insert(
@@ -1665,7 +1711,7 @@ fn select<'a>(
         label: builder.label(node, scopes),
         options,
         chosen,
-        focused,
+        focused: false,
     }
 }
 
@@ -1685,7 +1731,7 @@ fn make_choice<'a>(
     Some((label, value))
 }
 
-/// A line of text as the host holds it, and whether it is typed into.
+/// A line of text as the host holds it.
 fn field<'a>(
     builder: &mut Builder<'a>,
     node: &'a Compiled,
@@ -1694,8 +1740,7 @@ fn field<'a>(
 ) -> NodeKind {
     let key = builder.key(node);
     let value = builder.env.ui.get(&key).cloned().unwrap_or_default();
-    let focused = builder.control(id, &key);
-    let editing = builder.env.ui.get(EDITING) == Some(&key);
+    builder.control(id, &key, scopes, &Value::Null);
     let form = builder.in_form(node, &key);
     builder.acts.insert(id, Act::Field { key, form });
     NodeKind::Field {
@@ -1704,8 +1749,8 @@ fn field<'a>(
         placeholder: builder
             .text_prop(node, scopes, "placeholder")
             .unwrap_or_default(),
-        focused,
-        editing,
+        focused: false,
+        editing: false,
     }
 }
 
@@ -1728,15 +1773,16 @@ fn form<'a>(
     fields: Vec<(String, String)>,
 ) -> NodeKind {
     let key = builder.key(node);
-    let focused = builder.control(id, &key);
     let item = builder
         .prop(node, scopes, "item")
         .map(Cow::into_owned)
         .unwrap_or(Value::Null);
+    let action = literal(node, "action").unwrap_or_default();
+    builder.control(id, &format!("{key}:{action}"), scopes, &item);
     builder.acts.insert(
         id,
         Act::Form {
-            action: literal(node, "action").unwrap_or_default(),
+            action,
             item,
             fields,
         },
@@ -1747,7 +1793,7 @@ fn form<'a>(
             .filter(|said| !said.is_empty())
             .map(control_label)
             .unwrap_or_else(|| SUBMIT.to_owned()),
-        focused,
+        focused: false,
     }
 }
 

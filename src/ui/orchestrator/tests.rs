@@ -32,6 +32,7 @@ mod declared_anywhere;
 mod declared_events;
 #[cfg(test)]
 mod declared_gestures;
+mod declared_keys;
 mod declared_media;
 #[cfg(test)]
 mod declared_motion;
