@@ -1,9 +1,199 @@
 //! The person's desktop: what opens a web address in their browser, and
 //! whether they asked it for light or dark.
 
-/// The programs that open a web address in the person's browser, in the
-/// order they are tried, each taking the address as its last argument.
-pub const URL_OPENERS: &[&str] = imp::URL_OPENERS;
+use std::{
+    ffi::{OsStr, OsString},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+/// What came of asking for a page in the person's browser.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum WebPage {
+    /// Handed to this program, which took it. Whether the browser showed it
+    /// is the browser's to know.
+    Opened(String),
+    /// Nothing here opens one.
+    NoBrowser,
+    /// The person is at another machine, so nothing was started on this one.
+    Remote,
+}
+
+/// Shows the page at `url` in the person's browser: the one `$BROWSER` names,
+/// or else the one their desktop opens addresses with. Takes as long as a
+/// launcher does to hand the address over, up to two seconds.
+///
+/// Only `http` and `https` open: an opener handed a path or another scheme
+/// starts whatever the desktop associates with it. The address is always one
+/// argument, and never part of a command line an interpreter reads.
+pub fn open_web_page(url: &str) -> WebPage {
+    Desktop {
+        browser: std::env::var_os("BROWSER").unwrap_or_default(),
+        remote: is_remote(std::env::var_os),
+        openers: imp::openers(),
+        patience: Duration::from_secs(2),
+    }
+    .open(url)
+}
+
+/// Whether the person is at another machine, as `variable` of their session
+/// says. One a multiplexer kept is that of whoever started it.
+fn is_remote(variable: impl Fn(&'static str) -> Option<OsString>) -> bool {
+    ["SSH_CONNECTION", "SSH_TTY"]
+        .into_iter()
+        .any(|name| variable(name).is_some_and(|value| !value.is_empty()))
+}
+
+/// What opens a page where this process runs.
+struct Desktop {
+    /// `$BROWSER`, empty when it is not set.
+    browser: OsString,
+    remote: bool,
+    /// The system's own, in the order they are asked.
+    openers: Vec<Opener>,
+    /// How long a launcher is given to exit before it is taken to be a
+    /// browser running in the foreground.
+    patience: Duration,
+}
+
+/// A program that opens an address, and how it says it did not.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Opener {
+    program: PathBuf,
+    /// What precedes the address, or holds its place as `%s`.
+    arguments: Vec<String>,
+    declines: Declines,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Declines {
+    /// It hands the address over and exits at once, and its exit code says
+    /// whether it could.
+    ByItsExitCode,
+    /// Only by failing to start: `explorer.exe` exits 1 after opening a
+    /// page, and read by the other rule the page would open again in the
+    /// next opener.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    ByNotStarting,
+}
+
+impl Opener {
+    fn launcher(program: PathBuf) -> Self {
+        Self {
+            program,
+            arguments: Vec::new(),
+            declines: Declines::ByItsExitCode,
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn on_windows(name: &str) -> Self {
+        Self {
+            program: crate::tools::windows_directory().join(name),
+            arguments: Vec::new(),
+            declines: Declines::ByNotStarting,
+        }
+    }
+
+    /// An entry of `$BROWSER`: a program, spaces and all, when a file of
+    /// that whole path is there; else a program, looked up as the person's
+    /// shell would, and its arguments.
+    fn named(entry: &Path) -> Option<Self> {
+        if entry.is_absolute() && entry.is_file() {
+            return Some(Self::launcher(entry.to_path_buf()));
+        }
+        let text = entry.to_string_lossy();
+        let mut words = text.split_whitespace().map(str::to_owned);
+        Some(Self {
+            program: words.next()?.into(),
+            arguments: words.collect(),
+            declines: Declines::ByItsExitCode,
+        })
+    }
+
+    fn name(&self) -> String {
+        self.program
+            .file_name()
+            .unwrap_or(self.program.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    fn command(&self, url: &str) -> Command {
+        let mut command = Command::new(&self.program);
+        command.args(self.arguments.iter().map(|word| word.replace("%s", url)));
+        if !self.arguments.iter().any(|word| word.contains("%s")) {
+            command.arg(url);
+        }
+        // A browser's startup chatter written to the terminal would land in
+        // the middle of the frame.
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        command
+    }
+
+    /// Whether it took `url`.
+    fn takes(&self, url: &str, patience: Duration) -> bool {
+        let Ok(mut child) = self.command(url).spawn() else {
+            return false;
+        };
+        let exited = match self.declines {
+            Declines::ByItsExitCode => exit_within(&mut child, patience),
+            Declines::ByNotStarting => None,
+        };
+        if exited.is_none() {
+            // Reaped off this thread rather than left a zombie for as long
+            // as the program runs.
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        exited.unwrap_or(true)
+    }
+}
+
+/// Whether `child` succeeded, or `None` while it still runs after `patience`.
+fn exit_within(child: &mut std::process::Child, patience: Duration) -> Option<bool> {
+    let deadline = Instant::now() + patience;
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status.success()),
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => return Some(false),
+        }
+    }
+    None
+}
+
+impl Desktop {
+    fn open(&self, url: &str) -> WebPage {
+        if !is_web_address(url) {
+            return WebPage::NoBrowser;
+        }
+        if self.remote {
+            return WebPage::Remote;
+        }
+        preferred(&self.browser)
+            .chain(self.openers.iter().cloned())
+            .find(|opener| opener.takes(url, self.patience))
+            .map_or(WebPage::NoBrowser, |opener| WebPage::Opened(opener.name()))
+    }
+}
+
+/// The openers `$BROWSER` names, separated as the platform separates paths.
+fn preferred(browser: &OsStr) -> impl Iterator<Item = Opener> {
+    std::env::split_paths(browser).filter_map(|entry| Opener::named(&entry))
+}
+
+fn is_web_address(url: &str) -> bool {
+    ["http://", "https://"].iter().any(|scheme| {
+        url.get(..scheme.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+    })
+}
 
 /// What the person set their desktop to draw in.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -106,6 +296,165 @@ mod polling {
 mod tests {
     use super::*;
 
+    fn desktop(browser: impl Into<OsString>, openers: Vec<Opener>) -> Desktop {
+        Desktop {
+            browser: browser.into(),
+            remote: false,
+            openers,
+            patience: Duration::from_secs(60),
+        }
+    }
+
+    #[test]
+    fn only_a_web_address_is_handed_to_an_opener() {
+        assert!(is_web_address("https://example.com"));
+        assert!(is_web_address("HTTP://example.com"));
+        let asked = desktop("", Vec::new());
+        for refused in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "vscode://open",
+            "/usr/bin/xterm",
+            "http:/",
+            "",
+        ] {
+            assert!(!is_web_address(refused), "{refused}");
+            assert_eq!(asked.open(refused), WebPage::NoBrowser, "{refused}");
+        }
+    }
+
+    #[test]
+    fn the_systems_opener_is_never_found_by_path() {
+        let directories: Vec<PathBuf> = crate::tools::system_directories()
+            .into_iter()
+            .chain([crate::tools::windows_directory()])
+            .collect();
+        for opener in imp::openers() {
+            let program = &opener.program;
+            assert!(program.is_absolute(), "{program:?}");
+            assert!(
+                directories.iter().any(|dir| program.parent() == Some(dir)),
+                "{program:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_session_is_remote_when_either_variable_says_so() {
+        let with = |set: &'static str, value: &'static str| {
+            is_remote(move |name| (name == set).then(|| value.into()))
+        };
+        assert!(with("SSH_CONNECTION", "10.0.0.1 1 10.0.0.2 22"));
+        assert!(with("SSH_TTY", "/dev/pts/0"));
+        assert!(!with("SSH_TTY", ""));
+        assert!(!with("DISPLAY", ":0"));
+    }
+
+    /// Programs that note what each was given, one argument a line.
+    #[cfg(unix)]
+    mod recorded {
+        use super::*;
+        use uze_testkit::temp::TempDir;
+
+        const PAGE: &str = "https://example.com/a?b=c&d='e'$F,g;h%20i";
+
+        /// Written by a child, so that no descriptor of this process is open
+        /// for writing on a program another test's spawn is starting.
+        fn recorder(dir: &TempDir, name: &str, exits: u8) -> PathBuf {
+            let program = dir.join(name);
+            let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$0.said\"\nexit {exits}\n");
+            let wrote = Command::new("/bin/sh")
+                .args(["-c", r#"printf '%s' "$2" > "$1" && chmod 755 "$1""#, "sh"])
+                .arg(&program)
+                .arg(script)
+                .status()
+                .unwrap();
+            assert!(wrote.success());
+            program
+        }
+
+        fn said(program: &Path) -> Vec<String> {
+            let mut at = program.as_os_str().to_owned();
+            at.push(".said");
+            std::fs::read_to_string(at)
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        }
+
+        #[test]
+        fn an_opener_is_given_the_address_as_one_argument() {
+            let dir = TempDir::new("desktop-arguments");
+            for (name, entry, given) in [
+                ("alone", "{}", vec![PAGE.to_owned()]),
+                ("my browser", "{}", vec![PAGE.to_owned()]),
+                (
+                    "flagged",
+                    "{} --new-tab",
+                    vec!["--new-tab".to_owned(), PAGE.to_owned()],
+                ),
+                (
+                    "placed",
+                    "{} --url=%s --last",
+                    vec![format!("--url={PAGE}"), "--last".to_owned()],
+                ),
+            ] {
+                let program = recorder(&dir, name, 0);
+                let browser = entry.replace("{}", &program.to_string_lossy());
+                let opened = desktop(browser, Vec::new()).open(PAGE);
+                assert_eq!(opened, WebPage::Opened(name.to_owned()));
+                assert_eq!(said(&program), given, "{name}");
+            }
+        }
+
+        #[test]
+        fn the_persons_browser_goes_first_and_each_entry_in_turn() {
+            let dir = TempDir::new("desktop-browser");
+            let [declining, chosen, system] = [("declining", 3), ("chosen", 0), ("system", 0)]
+                .map(|(name, exits)| recorder(&dir, name, exits));
+            let listed = std::env::join_paths([&declining, &chosen]).unwrap();
+            let opened = desktop(listed, vec![Opener::launcher(system.clone())]).open(PAGE);
+            assert_eq!(opened, WebPage::Opened("chosen".to_owned()));
+            assert_eq!(said(&declining), [PAGE]);
+            assert_eq!(said(&system), Vec::<String>::new());
+        }
+
+        #[test]
+        fn each_opener_declines_by_its_own_rule() {
+            let dir = TempDir::new("desktop-declines");
+            let [first, next] =
+                [("first", 1), ("next", 0)].map(|(name, exits)| recorder(&dir, name, exits));
+            let opened = |program: PathBuf, declines| {
+                let first = Opener {
+                    declines,
+                    ..Opener::launcher(program)
+                };
+                desktop("", vec![first, Opener::launcher(next.clone())]).open(PAGE)
+            };
+            let by = |name: &str| WebPage::Opened(name.to_owned());
+            assert_eq!(opened(first.clone(), Declines::ByNotStarting), by("first"));
+            assert_eq!(said(&next), Vec::<String>::new());
+            assert_eq!(opened(first.clone(), Declines::ByItsExitCode), by("next"));
+            let absent = dir.join("absent");
+            assert_eq!(opened(absent, Declines::ByNotStarting), by("next"));
+            let alone = desktop("", vec![Opener::launcher(first)]);
+            assert_eq!(alone.open(PAGE), WebPage::NoBrowser);
+        }
+
+        #[test]
+        fn a_remote_session_starts_no_opener() {
+            let dir = TempDir::new("desktop-remote");
+            let program = recorder(&dir, "browser", 0);
+            let remote = Desktop {
+                remote: true,
+                ..desktop(&program, vec![Opener::launcher(program.clone())])
+            };
+            assert_eq!(remote.open(PAGE), WebPage::Remote);
+            assert_eq!(said(&program), Vec::<String>::new());
+        }
+    }
+
     #[test]
     fn only_a_change_is_handed_out() {
         use ColorScheme::{Dark, Light};
@@ -122,7 +471,11 @@ mod imp {
     use super::ColorScheme;
 
     /// `open` is the one opener there.
-    pub(super) const URL_OPENERS: &[&str] = &["open"];
+    pub(super) fn openers() -> Vec<super::Opener> {
+        vec![super::Opener::launcher(crate::tools::system_program(
+            "open",
+        ))]
+    }
 
     pub(super) type Settings = super::polling::Polling;
 
@@ -169,10 +522,25 @@ mod imp {
 mod imp {
     use std::process::{Command, Stdio};
 
-    use super::{ColorScheme, polling::Polling};
+    use super::{ColorScheme, Opener, polling::Polling};
 
-    /// `explorer.exe` is how WSL reaches the Windows browser.
-    pub(super) const URL_OPENERS: &[&str] = &["xdg-open", "sensible-browser", "explorer.exe"];
+    pub(super) fn openers() -> Vec<Opener> {
+        openers_of(under_wsl())
+    }
+
+    /// What the desktop answers with, then Debian's fallback. Under WSL the
+    /// person's browser is Windows', so its own opener goes first: there
+    /// `xdg-open` is some other package's dependency, and takes up to two
+    /// seconds to say it opened nothing.
+    ///
+    /// `wslview` is absent on purpose: its project (`wslutilities/wslu`) was
+    /// archived in March 2025, and it only wraps what is asked directly here.
+    fn openers_of(wsl: bool) -> Vec<Opener> {
+        let windows = wsl.then(|| Opener::on_windows("explorer.exe"));
+        let here = ["xdg-open", "sensible-browser"]
+            .map(|name| Opener::launcher(crate::tools::system_program(name)));
+        windows.into_iter().chain(here).collect()
+    }
 
     const PERSONALIZE: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
@@ -418,6 +786,17 @@ mod imp {
         use super::*;
 
         #[test]
+        fn wsl_asks_the_windows_side_first() {
+            let names =
+                |wsl: bool| -> Vec<String> { openers_of(wsl).iter().map(Opener::name).collect() };
+            assert_eq!(
+                names(true),
+                ["explorer.exe", "xdg-open", "sensible-browser"]
+            );
+            assert_eq!(names(false), ["xdg-open", "sensible-browser"]);
+        }
+
+        #[test]
         fn windows_says_light_or_dark_in_one_dword() {
             let printed = |value: &str| {
                 format!(
@@ -510,7 +889,9 @@ mod imp {
 
     /// `explorer.exe` hands an address to the default browser, with none of
     /// the `cmd /C start` parsing that splits one at its `&`.
-    pub(super) const URL_OPENERS: &[&str] = &["explorer.exe"];
+    pub(super) fn openers() -> Vec<super::Opener> {
+        vec![super::Opener::on_windows("explorer.exe")]
+    }
 
     const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 

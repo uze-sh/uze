@@ -40,6 +40,14 @@ pub fn system_directories() -> Vec<PathBuf> {
     imp::system_directories()
 }
 
+/// Where Windows keeps the programs of its desktop, `explorer.exe` among
+/// them, beside `System32` rather than in it. Off Windows this is where WSL
+/// mounts that drive by default; elsewhere nothing is there, and a program
+/// named in it fails to start.
+pub fn windows_directory() -> PathBuf {
+    imp::windows_directory()
+}
+
 /// What every download UZE makes with `curl` passes first. `-q` must lead:
 /// it is what keeps `curl` from reading a `.curlrc`, which can add a CA
 /// bundle, a proxy or `--insecure` behind the command's back. The protocol
@@ -111,6 +119,10 @@ mod imp {
             .map(PathBuf::from)
             .collect()
     }
+
+    pub(super) fn windows_directory() -> PathBuf {
+        PathBuf::from("/mnt/c/Windows")
+    }
 }
 
 #[cfg(windows)]
@@ -137,6 +149,12 @@ mod imp {
             system.clone(),
             system.join("OpenSSH"),
         ]
+    }
+
+    pub(super) fn windows_directory() -> PathBuf {
+        let mut directory = system32();
+        directory.pop();
+        directory
     }
 
     /// Asked of the kernel rather than read from `SystemRoot`, which is an

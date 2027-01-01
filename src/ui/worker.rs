@@ -4,7 +4,6 @@
 
 use std::{
     path::PathBuf,
-    process::{Command, Stdio},
     sync::mpsc::Sender,
     thread,
     time::{Duration, Instant},
@@ -17,6 +16,7 @@ use uze_application::{
         ProjectContextStatus, RemovePluginReport, UpdatePluginReport,
     },
 };
+use uze_platform::desktop::{WebPage, open_web_page};
 
 use super::model::{
     Confirmation, MutationTicket, Overlay, RefreshData, Status, TrustedRetry, TuiModel,
@@ -217,10 +217,10 @@ pub(crate) enum WorkerResult {
         collected_at: Option<std::time::SystemTime>,
         done: bool,
     },
-    /// A link handed to a browser, and the opener that took it.
+    /// A link handed to a browser, and what came of it.
     LinkOpened {
         url: String,
-        opener: Option<String>,
+        page: WebPage,
     },
 }
 
@@ -344,8 +344,8 @@ pub(crate) fn dispatch(
         }
         Intent::OpenLink(url) => {
             let sender = sender.clone();
-            open_link(url, move |url, opener| {
-                let _ = sender.send(WorkerResult::LinkOpened { url, opener });
+            open_link(url, move |url, page| {
+                let _ = sender.send(WorkerResult::LinkOpened { url, page });
             });
         }
         Intent::Remove(id) => {
@@ -1139,16 +1139,21 @@ pub(crate) fn drain_worker_results(
                     modal.absorb(&version, notes);
                 }
             }
-            WorkerResult::LinkOpened { url, opener } => {
-                model.status = match opener {
+            WorkerResult::LinkOpened { url, page } => {
+                model.status = match page {
                     // Present tense on purpose: the opener took the
                     // address, which is all that can be known without
                     // waiting on it.
-                    Some(opener) => Status::Success(format!("Opening {url} via {opener}")),
+                    WebPage::Opened(opener) => {
+                        Status::Success(format!("Opening {url} via {opener}"))
+                    }
                     // The address is already on screen beside the glyph
                     // that was clicked, so a failure here costs the reader
                     // a copy-paste, not the link.
-                    None => Status::Error(format!("No browser to open {url} with")),
+                    WebPage::NoBrowser => Status::Error(format!("No browser to open {url} with")),
+                    WebPage::Remote => {
+                        Status::Error(format!("Over SSH, open it on your machine: {url}"))
+                    }
                 };
             }
             // A pass that moved something, arriving after the screen drew.
@@ -1383,23 +1388,20 @@ fn what_blocked(report: &uze_application::ReconciliationReport) -> String {
 }
 
 /// Hands `url` to the reader's browser on a thread of its own, and tells
-/// `answered` which opener took it. Finding one spawns processes, which
+/// `answered` what came of it. Finding one spawns processes, which
 /// the thread drawing the frame never waits on.
-pub(crate) fn open_link(
-    url: String,
-    answered: impl FnOnce(String, Option<String>) + Send + 'static,
-) {
+pub(crate) fn open_link(url: String, answered: impl FnOnce(String, WebPage) + Send + 'static) {
     let parent = tracing::Span::current();
     let open = opener_of(&url);
     thread::spawn(move || {
         let _span = tracing::info_span!(parent: &parent, "tui.open_url").entered();
-        let opener = answered_or(|| open(&url), None);
-        answered(url, opener);
+        let page = answered_or(|| open(&url), WebPage::NoBrowser);
+        answered(url, page);
     });
 }
 
-/// What opens `url`, and answers with the name of what took it.
-type Opener = fn(&str) -> Option<String>;
+/// What opens a page, and answers with what came of it.
+type Opener = fn(&str) -> WebPage;
 
 #[cfg(not(test))]
 fn opener_of(_url: &str) -> Opener {
@@ -1411,7 +1413,13 @@ fn opener_of(_url: &str) -> Opener {
 #[cfg(test)]
 fn opener_of(url: &str) -> Opener {
     opened::ask(url);
-    |url| is_web_address(url).then(|| "a test".to_owned())
+    |url| {
+        if url.starts_with("http") {
+            WebPage::Opened("a test".to_owned())
+        } else {
+            WebPage::NoBrowser
+        }
+    }
 }
 
 /// The links a test asked to open.
@@ -1433,111 +1441,12 @@ pub(crate) mod opened {
     }
 }
 
-/// Hands `url` to whatever this machine opens links with, and answers with
-/// the name of the opener that accepted it.
-///
-/// Ordered by how directly each one speaks for the user: `$BROWSER` is
-/// what they set themselves, `xdg-open` is what the desktop answers with,
-/// `sensible-browser` is Debian's fallback, and `explorer.exe` answers on
-/// WSL — where `xdg-open` is installed as somebody else's dependency,
-/// accepts the address and exits 4 without opening a thing.
-///
-/// `wslview` is deliberately absent: it is the tool that case calls for,
-/// but its project (`wslutilities/wslu`) was archived in March 2025, and
-/// it only shells out to the Windows interop this list now reaches
-/// directly. Anyone still running it names it in `$BROWSER`, which is
-/// honoured ahead of everything here.
-///
-/// Every stream is closed: the alternate screen belongs to ratatui, and a
-/// browser's startup chatter written into it lands in the middle of the
-/// frame.
-fn open_in_browser(url: &str) -> Option<String> {
-    // A marketplace author writes the homepage, and an opener handed a
-    // `file:` path or a custom scheme would launch whatever the desktop
-    // associates with it.
-    if !is_web_address(url) {
-        return None;
-    }
+/// The one caller of the machine's own opener.
+fn open_in_browser(url: &str) -> WebPage {
     if cfg!(test) {
         panic!("a test reached the machine's own browser with {url}: links go through `open_link`");
     }
-    // `$BROWSER` is a colon-separated list, and an entry may carry the URL
-    // in a `%s` placeholder rather than as a trailing argument.
-    let configured = std::env::var("BROWSER").unwrap_or_default();
-    let preferred: Vec<&str> = configured.split(':').filter(|e| !e.is_empty()).collect();
-    // `open` first, and only on macOS: it is the one opener there, and the
-    // three below are all absent — so every link the workspace offered on a
-    // Mac died as "no browser to open it with" unless the operator had set
-    // `$BROWSER`. Written when Linux was the only reader, and found by
-    // asking a second platform.
-    let native = uze_platform::desktop::URL_OPENERS;
-    let openers: Vec<&str> = preferred
-        .into_iter()
-        .chain(native.iter().copied())
-        .collect();
-    for (index, opener) in openers.iter().enumerate() {
-        let last = index + 1 == openers.len();
-        let mut words = opener.split_whitespace();
-        let Some(program) = words.next() else {
-            continue;
-        };
-        let mut command = Command::new(program);
-        let mut placed = false;
-        for word in words {
-            command.arg(word.replace("%s", url));
-            placed |= word.contains("%s");
-        }
-        if !placed {
-            command.arg(url);
-        }
-        let spawned = command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        let Ok(mut child) = spawned else {
-            continue;
-        };
-        // A launcher hands the URL over and exits at once, so its status is
-        // the one way to tell `xdg-open` declining under WSL from it
-        // succeeding. The last opener is taken at its word whatever it
-        // exits with: `explorer.exe` exits 1 after opening the page.
-        match launcher_declined(&mut child) {
-            Some(true) if !last => continue,
-            Some(_) => {}
-            // Still running: a browser started in the foreground. Reap it
-            // off-thread rather than leave a zombie for as long as the TUI
-            // runs.
-            None => {
-                thread::spawn(move || {
-                    let _ = child.wait();
-                });
-            }
-        }
-        return Some(program.to_owned());
-    }
-    None
-}
-
-/// Whether a launcher exited without success, or `None` while it is still
-/// running after the moment a launcher takes to hand an address over.
-fn launcher_declined(child: &mut std::process::Child) -> Option<bool> {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < deadline {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(!status.success()),
-            Ok(None) => thread::sleep(Duration::from_millis(20)),
-            Err(_) => return Some(true),
-        }
-    }
-    None
-}
-
-fn is_web_address(url: &str) -> bool {
-    ["http://", "https://"].iter().any(|scheme| {
-        url.get(..scheme.len())
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
-    })
+    open_web_page(url)
 }
 
 /// Puts a theme in force and records it, so the next frame — and the next
@@ -2167,23 +2076,6 @@ mod tests {
     }
 
     #[test]
-    fn only_a_web_address_is_handed_to_an_opener() {
-        assert!(is_web_address("https://example.com"));
-        assert!(is_web_address("HTTP://example.com"));
-        for refused in [
-            "file:///etc/passwd",
-            "javascript:alert(1)",
-            "vscode://open",
-            "/usr/bin/xterm",
-            "http:/",
-            "",
-        ] {
-            assert!(!is_web_address(refused), "{refused}");
-            assert_eq!(open_in_browser(refused), None, "{refused}");
-        }
-    }
-
-    #[test]
     #[should_panic(expected = "a test reached the machine's own browser")]
     fn no_test_opens_the_machines_own_browser() {
         open_in_browser("https://example.com");
@@ -2214,6 +2106,23 @@ mod tests {
         assert_eq!(
             model.status,
             Status::Error("No browser to open file:///etc/passwd with".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_link_pressed_in_a_remote_session_is_said_whole() {
+        let (sender, receiver) = mpsc::channel();
+        let mut model = TuiModel::default();
+        sender
+            .send(WorkerResult::LinkOpened {
+                url: "https://example.com/a".to_owned(),
+                page: WebPage::Remote,
+            })
+            .unwrap();
+        assert!(drain_worker_results(&mut model, &receiver));
+        assert_eq!(
+            model.status,
+            Status::Error("Over SSH, open it on your machine: https://example.com/a".to_owned())
         );
     }
 
