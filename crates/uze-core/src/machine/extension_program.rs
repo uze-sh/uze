@@ -534,6 +534,10 @@ mod tests {
     /// the machine: reached only by a run that is broken.
     const PATIENCE: Duration = Duration::from_secs(120);
 
+    /// What a run bounded by about a second returns within on any machine: far
+    /// past that second, and far short of a bound that was lost.
+    const PROMPTLY: Duration = Duration::from_secs(30);
+
     fn script(script: &str, time_limit: Duration) -> ProgramRun {
         let dir = std::env::temp_dir();
         ProgramRun {
@@ -610,8 +614,12 @@ mod tests {
 
     #[test]
     fn a_program_past_its_time_limit_is_ended() {
-        let limit = Duration::from_millis(300);
+        let limit = Duration::from_secs(1);
+        let started = Instant::now();
         assert_eq!(sh("sleep 600", limit), ProgramOutcome::TimedOut { limit });
+        let took = started.elapsed();
+        assert!(took >= limit, "it was ended early, after {took:?}");
+        assert!(took < PROMPTLY, "it ran past its limit, for {took:?}");
     }
 
     #[test]
@@ -644,10 +652,12 @@ mod tests {
         }
         let scratch = uze_testkit::temp::TempDir::new("program-left-behind");
         let pid = scratch.join("descendant");
+        let started = Instant::now();
         let outcome = sh(
             &format!("echo done; {}", leaving_behind("exec sleep 600", &pid)),
             PATIENCE,
         );
+        let took = started.elapsed();
         let descendant = pid_in(&pid).expect("the descendant said its pid");
         let outlived = uze_platform::process::alive(descendant);
         uze_platform::process::terminate(descendant);
@@ -658,6 +668,11 @@ mod tests {
             }
         );
         assert_eq!(outlived, Some(true), "the run waited on the descendant");
+        // The pipes stay held, so the whole grace passes: written out here,
+        // since it is the grace `run` gives that is being checked.
+        let grace = Duration::from_secs(1);
+        assert!(took >= grace, "it gave no grace, returning after {took:?}");
+        assert!(took < PROMPTLY, "its grace held the run for {took:?}");
     }
 
     #[test]
