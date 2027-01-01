@@ -962,7 +962,7 @@ fn render_handed_rules(handed: &uze_application::application::HandedReport) -> S
     let mut out = String::new();
     for from in &handed.from {
         out.push_str(&format!(
-            "\n{}\n{}\n",
+            "\n{}{}\n",
             progress::report_title("Also from", Some(&uze_application::inert(&from.name))),
             progress::aligned_rows(from.rules.iter().map(rule_row).collect())
         ));

@@ -151,6 +151,33 @@ fn a_valid_set_passes_and_is_summarized() {
 }
 
 #[test]
+fn what_comes_from_outside_the_checkout_is_listed_apart_and_fails_nothing() {
+    let env = TestEnvironment::isolated();
+    checkout(&env, &[]);
+    let plugin = env.root().join("mine");
+    std::fs::create_dir_all(plugin.join("rules")).unwrap();
+    std::fs::write(plugin.join("plugin.json"), r#"{"name": "mine"}"#).unwrap();
+    std::fs::write(plugin.join("rules/ui.md"), UI_RULE).unwrap();
+    std::fs::write(plugin.join("rules/broken.md"), "no frontmatter\n").unwrap();
+    let (market, add) = uze_testkit::marketplace::marketplace_add_args(env.root(), &plugin);
+    for arguments in [market, add] {
+        env.run_ok(
+            uze_bin(),
+            &arguments.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+    }
+
+    let output = env.run(uze_bin(), &["agent", "rules", "check"]);
+
+    assert!(output.status.success(), "{}", said(&output));
+    let text = stdout(&output);
+    for expected in ["no rules", "mine@", "ui.md", "broken.md", "not a rule"] {
+        assert!(text.contains(expected), "{expected} in {text}");
+    }
+    assert!(!text.contains("RULE-BODY"), "{text}");
+}
+
+#[test]
 fn a_checkout_without_rules_is_not_an_error() {
     let env = TestEnvironment::isolated();
     let root = checkout(&env, &[]);
