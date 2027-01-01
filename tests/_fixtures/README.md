@@ -155,6 +155,14 @@ Every other format those tests read is encoded inside the test itself.
   by uze-core's discovery (`every_case_of_the_shared_manifest_table_holds`)
   and by the engine (`the_engine_reads_the_manifest_as_the_rust_model_does`),
   so the two readers of the manifest cannot part.
+- `handed/<case>/` — what a checkout is handed beside its own rules, as one
+  table: `world/` holds the checkout (`work/`, or the directory `inside`
+  names), dots, installed plugins and the clones record over them
+  (`{world}` stands for where it is laid out), and `expected` lists the
+  always-on rules an agent there is given, in order. Staged by
+  `uze_testkit::fixtures::handed_rules_cases` and read by the engine and by
+  the Rust readers (`a_checkout_is_handed_what_the_shared_table_says` in
+  `uze-dots`), so the two cannot part.
 - `payloads/` — hook payloads recorded per harness (Claude Code `Read`,
   `Edit`, `Bash`; Codex `exec_command`, `apply_patch`; OpenCode `read`,
   `edit`, `write`, `context`), which the engine's tests replay to prove path

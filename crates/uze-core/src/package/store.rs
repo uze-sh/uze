@@ -469,6 +469,21 @@ struct Registration {
     /// has not reached yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     digest: Option<String>,
+    /// Whether a person named it to `uze add`. One that only a project or a
+    /// dots declared, or that was installed before this was kept, is
+    /// nobody's. Additive: an older build that drops it costs the package's
+    /// rules outside dots until the person adds it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    asked_by_person: bool,
+}
+
+/// The rules an installed package ships.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstalledRules {
+    pub id: PackageId,
+    /// The directory they are directly in, which an update keeps.
+    pub folder: PathBuf,
+    pub asked_by_person: bool,
 }
 
 impl UzeStore {
@@ -603,6 +618,7 @@ impl UzeStore {
                         .map(str::to_owned),
                     links: package.links().clone(),
                     digest: Some(digest),
+                    asked_by_person: false,
                 },
             );
             self.save_registry(&registry)
@@ -635,6 +651,46 @@ impl UzeStore {
             .iter()
             .map(|(id, registration)| self.stored(id, registration))
             .collect())
+    }
+
+    /// Every installed package that ships rules, by its identity.
+    pub fn installed_rules(&self) -> Result<Vec<InstalledRules>> {
+        Ok(self
+            .load_registry()?
+            .packages
+            .into_iter()
+            .filter_map(|(id, registration)| {
+                let folder = crate::rules::plugin::rules_folder(&self.home.plugin_dir(&id))?;
+                Some(InstalledRules {
+                    id,
+                    folder,
+                    asked_by_person: registration.asked_by_person,
+                })
+            })
+            .collect())
+    }
+
+    /// Whether a person named `id` to `uze add`.
+    pub fn was_asked_by_person(&self, id: &PackageId) -> Result<bool> {
+        Ok(self
+            .load_registry()?
+            .packages
+            .get(id)
+            .is_some_and(|registration| registration.asked_by_person))
+    }
+
+    /// Records that a person named `id` to `uze add`.
+    pub fn record_asked_by_person(&self, id: &PackageId) -> Result<()> {
+        let mut registry = self.load_registry()?;
+        let registration = registry
+            .packages
+            .get_mut(id)
+            .ok_or_else(|| UzeError::UnknownPackage(id.as_str().to_owned()))?;
+        if !registration.asked_by_person {
+            registration.asked_by_person = true;
+            self.save_registry(&registry)?;
+        }
+        Ok(())
     }
 
     /// The digest of `package`'s bytes: links its checkout could not make

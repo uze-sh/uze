@@ -147,6 +147,75 @@ pub fn rules_manifest_cases() -> Vec<RulesManifestCase> {
     cases
 }
 
+/// One case of the shared table of what a checkout is handed beside its own
+/// rules (`tests/_fixtures/rules/handed/<name>/`): a world of checkouts,
+/// dots and installed plugins, the clones record over them, and the
+/// always-on rules an agent there is given, in order. The rules engine and
+/// the Rust reader are both held to it.
+pub struct HandedRulesCase {
+    pub name: String,
+    expected: String,
+    /// The directory of the world the agent works in.
+    inside: String,
+    source: PathBuf,
+}
+
+/// A case laid out on disk.
+pub struct HandedRulesWorld {
+    /// The checkout the agent works in, a repository of its own.
+    pub checkout: PathBuf,
+    /// Where the record is, in the cases that have one.
+    pub record: PathBuf,
+    /// The checkout's own by their identity, the others by absolute path.
+    pub expected: Vec<String>,
+}
+
+impl HandedRulesCase {
+    /// Lays the case out under `world`, which has to be a canonical path:
+    /// `{world}` in the record and in the answer becomes it.
+    pub fn stage(&self, world: &Path) -> HandedRulesWorld {
+        copy_tree(&self.source.join("world"), world);
+        let record = world.join("clones.json");
+        let here = world.display().to_string();
+        if let Ok(text) = std::fs::read_to_string(&record) {
+            std::fs::write(&record, text.replace("{world}", &here)).expect("the record is written");
+        }
+        let checkout = world.join(&self.inside);
+        crate::git::isolated_git_in(&checkout, &["init", "-q"]);
+        HandedRulesWorld {
+            checkout,
+            record,
+            expected: self
+                .expected
+                .lines()
+                .map(|line| line.replace("{world}", &here))
+                .collect(),
+        }
+    }
+}
+
+/// Every case of the shared table of handed rules, by name.
+pub fn handed_rules_cases() -> Vec<HandedRulesCase> {
+    let directory = root().join("rules/handed");
+    let mut cases: Vec<HandedRulesCase> = std::fs::read_dir(&directory)
+        .unwrap_or_else(|error| panic!("read {}: {error}", directory.display()))
+        .flatten()
+        .map(|entry| {
+            let source = entry.path();
+            HandedRulesCase {
+                name: entry.file_name().to_string_lossy().into_owned(),
+                expected: std::fs::read_to_string(source.join("expected"))
+                    .unwrap_or_else(|error| panic!("{}: {error}", source.display())),
+                inside: std::fs::read_to_string(source.join("inside"))
+                    .map_or_else(|_| "work".to_owned(), |text| text.trim().to_owned()),
+                source,
+            }
+        })
+        .collect();
+    cases.sort_by(|a, b| a.name.cmp(&b.name));
+    cases
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

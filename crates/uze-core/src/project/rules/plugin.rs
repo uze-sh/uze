@@ -76,6 +76,17 @@ pub fn shipped_rules(package_root: &Path) -> Result<Vec<ShippedRule>> {
     Ok(shipped)
 }
 
+/// The directory of the package rooted at `package_root` that its rules are
+/// in, when it ships any.
+pub fn rules_folder(package_root: &Path) -> Option<PathBuf> {
+    let directory = package_root.join(PACKAGE_RULES_DIR);
+    std::fs::read_dir(&directory)
+        .ok()?
+        .flatten()
+        .any(|entry| is_rule_file(&entry.path()))
+        .then_some(directory)
+}
+
 /// What under a package's `rules/` is not one of its rules: a
 /// subdirectory, or a file that is not `*.md`. Neither reaches a project,
 /// so an author is told rather than left to wonder.
