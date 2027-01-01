@@ -720,7 +720,7 @@ impl Marketplace<'_> {
         // Everything kept of its extensions, and not only the installed: its
         // name can be another repository's next. Read before anything goes, so
         // a record this build cannot read refuses the removal whole.
-        let kept = uze_workspace::extensions::kept_from(&self.0.home, name)?;
+        let kept = self.0.extensions().kept_from(name)?;
         // Removal changes vendor-visible state; cached inspection verdicts
         // must not outlive it (ADR 018).
         self.0.inspection_cache.invalidate();
@@ -1023,7 +1023,10 @@ impl Marketplace<'_> {
             .plugins_offered_by(|asked| asked == marketplace)?
             .into_iter()
             .find(|plugin| plugin.marketplace == marketplace && plugin.name == name)
-            .ok_or_else(|| UzeError::UnknownPackage(name.to_owned()))?;
+            .ok_or_else(|| UzeError::NotInCatalogue {
+                name: name.to_owned(),
+                marketplace: marketplace.to_owned(),
+            })?;
         let materialized = if marketplace == BUILT_IN_MARKETPLACE {
             bootstrap::materialize(Kind::Plugin, name)?
         } else {

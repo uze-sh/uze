@@ -2,6 +2,7 @@
 //! does: no harness is handed one, so none of it reaches the package
 //! manager's store, its receipts or its delivery.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -55,6 +56,12 @@ impl Extensions<'_> {
     pub fn remove(&self, extension: &Identity) -> Result<()> {
         let _mutation = MutationLock::acquire(&self.0.home)?;
         self.remove_held(extension)
+    }
+
+    /// Every extension of `marketplace` this machine keeps anything about,
+    /// installed or not.
+    pub(crate) fn kept_from(&self, marketplace: &str) -> Result<BTreeSet<Identity>> {
+        uze_workspace::extensions::kept_from(&self.0.home, marketplace)
     }
 
     /// [`Self::remove`] under a mutation lock the caller holds.
@@ -487,8 +494,8 @@ mod tests {
         assert!(studio.app.extensions().consent_record(&band()).is_some());
     }
 
-    // Only where secrets are kept in a file, and a directory in its place is
-    // one that cannot be deleted.
+    // Only where secrets are kept in a file, where a directory in its place
+    // cannot be deleted: macOS and Windows keep them in a keychain.
     #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn a_removal_a_secret_refuses_leaves_it_listed_to_be_removed_again() {
@@ -518,6 +525,7 @@ mod tests {
     }
 
     /// Old files that will not go are no reason to be left with half of them.
+    // Linux and macOS alone refuse to delete by a directory's mode.
     #[cfg(unix)]
     #[test]
     fn an_update_stands_when_the_files_it_replaced_cannot_be_deleted() {

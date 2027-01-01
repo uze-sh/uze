@@ -216,9 +216,14 @@ and are read in its drawer.
   Removing it forgets consent, offers, secrets and that directory; its
   preferences are the operator's file and stay.
 - I8. Consent's second shape drops keys of the earlier identity when it is read.
-  Earlier stores and secrets are retired. Preference tables and key bindings
-  under the earlier identity are left in `config.toml`, unread, and the release
-  note names the edit.
+  What `plugin@marketplace/id` remembered and its secrets are a person's data,
+  and move once to `id@marketplace`, where they are read only after the
+  extension is allowed again. Nothing already kept is written over: a collision,
+  a marketplace this machine no longer knows, a record that cannot be read and a
+  secret the keychain refuses are set aside in `state/extensions/uncarried`,
+  named in one warning and never tried again. Preference tables and key bindings
+  under the earlier identity are left in `config.toml`, unread, and the docs name
+  the edit.
 - I9. Put-away offers reuse the record of declined ones, by project.
 
 **Root verbs and authoring**
@@ -243,6 +248,14 @@ and are read in its drawer.
   of an enabling that cannot be done.
 - I16. What a plugin brings is counted when its catalogue is listed, and kept with
   the listing.
+
+- I17. What is kept for an extension belongs to a repository, recorded beside the
+  installed list. A marketplace's name is this machine's and can come to mean
+  another one: then, or where nothing says whose something was, an install or an
+  update forgets it first, and a link to it is not where an installed extension
+  is read. A directory that gains an `origin` is the same repository.
+- I18. A declared plugin that its marketplace lists no more is named, the rest is
+  installed or updated, and the command still fails. What is installed stays.
 
 ## Decisions marked for review
 

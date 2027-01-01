@@ -438,9 +438,11 @@ fn no_client_is_attached() -> bool {
 }
 
 fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
-    if may_carry_the_home(&home, &cli.command) {
-        uze_application::earlier::carry_all(&home);
-    }
+    let uncarried = if may_carry_the_home(&home, &cli.command) {
+        uze_application::earlier::carry_all(&home)
+    } else {
+        Vec::new()
+    };
     // Before anything is drawn or printed, so the CLI's first line and the
     // TUI's first frame are already in the operator's theme. A theme that
     // will not load reports itself here and is otherwise ignored — see
@@ -450,6 +452,9 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
         for problem in problems {
             progress::warn(&problem.to_string());
         }
+    }
+    for said in uncarried {
+        progress::warn(&said);
     }
     // Same moment, same reason: the first keystroke the TUI reads should
     // already mean what the operator said it means.

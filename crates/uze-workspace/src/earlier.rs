@@ -4,11 +4,13 @@
 
 use uze_document::earlier::Earlier;
 
-/// Takes off the machine what this crate no longer reads. Run where
-/// [`uze_core::earlier::carry_all`] is, and never beside a client of an
-/// earlier release, which still reads it.
-pub fn forget_what_plugins_carried(home: &crate::home::UzeHome) {
-    crate::extensions::earlier::forget_what_plugins_carried(home);
+pub use crate::extensions::earlier::LeftBehind;
+
+/// Brings what this crate keeps to where it reads it, and answers with what
+/// it could not. Run where [`uze_core::earlier::carry_all`] is, and never
+/// beside a client of an earlier release, which still reads it there.
+pub fn carry_all(home: &crate::home::UzeHome) -> LeftBehind {
+    crate::extensions::earlier::carry_what_plugins_kept(home)
 }
 
 /// This crate's entries: its records' ladder rungs, then its own.

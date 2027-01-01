@@ -84,6 +84,16 @@ pub fn record(
     })
 }
 
+/// Records what is kept for `extension`, which is not installed, as
+/// belonging to `repository`.
+pub(super) fn keep_for(home: &UzeHome, extension: &Identity, repository: &str) -> Result<()> {
+    rewrite(home, |record| {
+        record
+            .repositories
+            .insert(extension.to_string(), repository.to_owned());
+    })
+}
+
 /// Takes `extension` off the list.
 pub fn forget(home: &UzeHome, extension: &Identity) -> Result<()> {
     rewrite(home, |record| {

@@ -8,11 +8,30 @@ pub use uze_core::earlier::{holds_uncarried_records, remove_retired_files};
 
 pub(crate) mod regions;
 
-/// Brings the home to today's names, and takes off it what extensions kept
-/// when a plugin carried them. See [`uze_core::earlier::carry_all`] for when.
-pub fn carry_all(home: &uze_core::UzeHome) {
+/// Brings the home to today's names and identities, and answers with what
+/// the person is told could not be. See [`uze_core::earlier::carry_all`] for
+/// when.
+pub fn carry_all(home: &uze_core::UzeHome) -> Vec<String> {
     uze_core::earlier::carry_all(home);
-    uze_workspace::earlier::forget_what_plugins_carried(home);
+    let left = uze_workspace::earlier::carry_all(home);
+    let mut said = Vec::new();
+    if left.secrets > 0 {
+        let (secrets, them) = match left.secrets {
+            1 => ("1 secret of an extension".to_owned(), "it"),
+            several => (format!("{several} secrets of extensions"), "them"),
+        };
+        said.push(format!(
+            "{secrets} could not be carried over; the workspace asks for {them} again"
+        ));
+    }
+    if !left.extensions.is_empty() {
+        said.push(format!(
+            "what {} kept could not all be carried over; what stayed is in {}",
+            left.extensions.join(", "),
+            home.uncarried_extensions_dir().display()
+        ));
+    }
+    said
 }
 
 /// This crate's entries. The AGENTS.md regions are declared where they are

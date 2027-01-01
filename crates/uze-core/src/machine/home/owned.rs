@@ -414,6 +414,9 @@ const OWNED: &[OwnedPath] = &[
     owned("extension_state_dir", Record, Directory, |home| {
         home.extension_state_dir(&extension())
     }),
+    owned("extension_store_dir", Record, Directory, |home| {
+        home.extension_store_dir(&extension())
+    }),
     owned("extension_store_path", Record, Document, |home| {
         home.extension_store_path(&extension(), Some(PROJECT))
     }),
@@ -423,7 +426,13 @@ const OWNED: &[OwnedPath] = &[
     owned("extension_secret_path", Record, Document, |home| {
         home.extension_secret_path(&extension(), "{name}")
     }),
-    // What extensions kept when each belonged to a plugin, forgotten by
+    owned(
+        "uncarried_extensions_dir",
+        Record,
+        Directory,
+        UzeHome::uncarried_extensions_dir,
+    ),
+    // What extensions kept when each belonged to a plugin, carried by
     // `uze-workspace`'s `extensions::earlier` once no client of an earlier
     // release can be open: the keychain holds secrets only they name.
     retired(

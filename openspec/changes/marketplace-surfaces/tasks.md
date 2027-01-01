@@ -18,7 +18,7 @@
 ## 4. Identity
 
 - [x] 4.1 `Identity` becomes `<id>@<marketplace>` in consent, secrets, preferences, key bindings and attribution. An entry and a manifest that disagree are refused
-- [x] 4.2 The rung that drops records of the old identity, and the retired entries for secrets and preferences, with tests from a real earlier record
+- [x] 4.2 The rung that drops records of the old identity, and the step that moves earlier stores and secrets to the new identity, with tests from a real earlier record
 - [x] 4.3 `needs`, a mandatory `plugin=` on `mcp`, and the gap shown in the drawer and answered by the grant call
 
 ## 5. The root verbs

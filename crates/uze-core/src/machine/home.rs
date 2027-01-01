@@ -482,12 +482,16 @@ impl UzeHome {
         self.extensions_state_dir().join(extension.to_string())
     }
 
+    /// The stores of `extension`, one per project and one for the machine.
+    pub fn extension_store_dir(&self, extension: &Identity) -> PathBuf {
+        self.extension_state_dir(extension).join("store")
+    }
+
     /// What `extension` keeps between answers for the project whose id is
     /// `project`, or for the machine without it. A record: what an
     /// extension remembered is not observed again.
     pub fn extension_store_path(&self, extension: &Identity, project: Option<&str>) -> PathBuf {
-        self.extension_state_dir(extension)
-            .join("store")
+        self.extension_store_dir(extension)
             .join(format!("{}.json", project.unwrap_or("global")))
     }
 
@@ -524,10 +528,17 @@ impl UzeHome {
     }
 
     /// The stores of extensions when each belonged to a plugin, by
-    /// `plugin@marketplace/id`: read by the step that forgets them, and by
+    /// `plugin@marketplace/id`: read by the step that carries them, and by
     /// nothing else.
     pub fn retired_extension_stores_dir(&self) -> PathBuf {
         self.extensions_state_dir().join("store")
+    }
+
+    /// Of those, what could not be carried to the identity each extension has
+    /// now, in the place it had. A record nothing reads: what is there is the
+    /// operator's, and no release writes it again.
+    pub fn uncarried_extensions_dir(&self) -> PathBuf {
+        self.extensions_state_dir().join("uncarried")
     }
 
     /// Their secrets, as [`Self::retired_extension_stores_dir`].

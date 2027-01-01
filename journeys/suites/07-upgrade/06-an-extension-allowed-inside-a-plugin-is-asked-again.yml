@@ -16,6 +16,8 @@ about: |
   it is offered, installed and asked about again, and runs nothing until it
   is allowed.
 
+  What it remembered is the operator's, and follows it.
+
   The machine is what each scene checks: the consent record each build
   wrote, and the store only the extension's script writes.
 
@@ -117,6 +119,8 @@ scenes:
           mkdir extensions
           git mv plugins/kit/extensions/note extensions/note
           git rm -q -r plugins
+          sed -i.bak 's/ran: true/again: true/' extensions/note/said.uze
+          rm extensions/note/said.uze.bak
           printf '{ "name": "studio", "extensions": [{ "name": "note", "source": "./extensions/note" }] }\n' > marketplace.json
           git add -A
           git commit -qm "feat!: offer the note on its own"
@@ -141,9 +145,12 @@ scenes:
       - cmd:
           run: "! grep -qs note@studio {uze_home}/state/extensions/consent.json"
         about: the consent given to the plugin's extension was not carried to it
-      - dir: "{uze_home}/state/extensions/note@studio/store"
-        exists: false
-        about: so its script has not run
+      - cmd:
+          run: grep -q '"ran"' {uze_home}/state/extensions/note@studio/store/*.json
+        about: what it remembered inside the plugin came with it
+      - cmd:
+          run: "! grep -q again {uze_home}/state/extensions/note@studio/store/*.json"
+        about: and its script has not run since
 
   - scene: and then it is asked about again, and runs once it is allowed
     when:
@@ -160,8 +167,8 @@ scenes:
         in: sidebar
         expect: "note read"
         expect_timeout: 30
-      - wait: file
-        until: "{uze_home}/state/extensions/note@studio/store/*.json"
+      - wait: shell
+        until: grep -q again {uze_home}/state/extensions/note@studio/store/*.json
         timeout: 20
         say: its script ran, and kept its record
     then:

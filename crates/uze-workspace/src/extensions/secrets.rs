@@ -73,16 +73,12 @@ pub fn delete(home: &UzeHome, extension: &Identity, name: &str) -> Result<()> {
 /// The names of `extension`'s secrets that are set: unread, absent or
 /// unreadable is none.
 pub fn set_names(home: &UzeHome, extension: &Identity) -> BTreeSet<String> {
-    recorded(&home.extension_secrets_set_path(extension))
+    recorded(&home.extension_secrets_set_path(extension)).unwrap_or_default()
 }
 
 /// The names the set record at `path` holds.
-pub(super) fn recorded(path: &Path) -> BTreeSet<String> {
-    uze_document::read::<SetRecord>(path)
-        .ok()
-        .and_then(uze_document::Carried::record)
-        .map(|record| record.set)
-        .unwrap_or_default()
+pub(super) fn recorded(path: &Path) -> Result<BTreeSet<String>> {
+    Ok(uze_document::read::<SetRecord>(path)?.or_default().set)
 }
 
 fn mark(home: &UzeHome, extension: &Identity, name: &str, set: bool) -> Result<()> {
