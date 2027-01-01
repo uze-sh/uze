@@ -284,6 +284,17 @@ pub fn substitute_all(argv: &[String], scope: &serde_json::Value) -> Result<Vec<
 /// Runs `run` to its end, never past its bounds.
 #[tracing::instrument(name = "extensions.program", skip_all, fields(program = %run.executable.display(), confined = run.confine.is_some()))]
 pub fn run(run: &ProgramRun) -> ProgramOutcome {
+    supervise(run, |running| running >= run.time_limit, PIPES_GRACE)
+}
+
+/// [`run`], with what it waits on handed in: `expired` is asked, with how
+/// long the program has been running, whether its time is up, and `grace` is
+/// how long its streams are read once it has ended.
+fn supervise(
+    run: &ProgramRun,
+    expired: impl Fn(Duration) -> bool,
+    grace: Duration,
+) -> ProgramOutcome {
     let mut command = match &run.confine {
         Some(confine) => {
             let mut command = Command::new(&confine.helper);
@@ -331,14 +342,14 @@ pub fn run(run: &ProgramRun) -> ProgramOutcome {
         STDERR_MAX,
         flooded.clone(),
     );
-    let deadline = Instant::now() + run.time_limit;
+    let started = Instant::now();
     let ended = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Ended::Exited(status),
             Ok(None) if flooded.load(Ordering::Relaxed) => {
                 break end(&mut child, &tree, Ended::Flooded);
             }
-            Ok(None) if Instant::now() >= deadline => {
+            Ok(None) if expired(started.elapsed()) => {
                 break end(&mut child, &tree, Ended::TimedOut);
             }
             Ok(None) => thread::sleep(Duration::from_millis(5)),
@@ -352,9 +363,9 @@ pub fn run(run: &ProgramRun) -> ProgramOutcome {
     };
     // What its descendants left holding the pipes is ended with them; one
     // that left the group (or a run with nothing to keep it in one) is
-    // waited for only `PIPES_GRACE`, and what was read by then is the answer.
+    // waited for only `grace`, and what was read by then is the answer.
     tree.end_survivors();
-    let grace = Instant::now() + PIPES_GRACE;
+    let grace = Instant::now() + grace;
     let _ = join_by(writer, grace);
     let (stdout, stdout_over) = stdout.collect(grace);
     let (stderr, stderr_over) = stderr.collect(grace);
@@ -519,9 +530,13 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    fn sh(script: &str, time_limit: Duration) -> ProgramOutcome {
+    /// How long a test waits for what is certain to happen, however loaded
+    /// the machine: reached only by a run that is broken.
+    const PATIENCE: Duration = Duration::from_secs(120);
+
+    fn script(script: &str, time_limit: Duration) -> ProgramRun {
         let dir = std::env::temp_dir();
-        run(&ProgramRun {
+        ProgramRun {
             executable: PathBuf::from("/bin/sh"),
             args: vec!["-c".to_owned(), script.to_owned()],
             cwd: dir.clone(),
@@ -534,7 +549,30 @@ mod tests {
             stdin: b"{\"protocol\":1}".to_vec(),
             time_limit,
             confine: None,
-        })
+        }
+    }
+
+    fn sh(text: &str, time_limit: Duration) -> ProgramOutcome {
+        run(&script(text, time_limit))
+    }
+
+    fn has_setsid() -> bool {
+        Path::new("/usr/bin/setsid").exists() || Path::new("/bin/setsid").exists()
+    }
+
+    /// A script that exits 0 only once `descendant`, a script of its own, has
+    /// left its group and said its pid in `pid`. One that exited sooner would
+    /// have the descendant ended with the group it had yet to leave.
+    fn leaving_behind(descendant: &str, pid: &Path) -> String {
+        let pid = pid.display();
+        format!(
+            "(setsid sh -c 'echo $$ > {pid}; {descendant}' sh $$ &)
+            until [ -s {pid} ]; do sleep 0.01; done; exit 0"
+        )
+    }
+
+    fn pid_in(file: &Path) -> Option<u32> {
+        std::fs::read_to_string(file).ok()?.trim().parse().ok()
     }
 
     #[test]
@@ -571,51 +609,55 @@ mod tests {
     }
 
     #[test]
+    fn a_program_past_its_time_limit_is_ended() {
+        let limit = Duration::from_millis(300);
+        assert_eq!(sh("sleep 600", limit), ProgramOutcome::TimedOut { limit });
+    }
+
+    #[test]
     fn a_hang_is_ended_with_its_children() {
         let scratch = uze_testkit::temp::TempDir::new("program-hang");
         let marker = scratch.join("child");
-        let script = format!("sleep 30 & echo $! > {}; wait", marker.display());
-        let started = Instant::now();
-        assert_eq!(
-            sh(&script, Duration::from_millis(300)),
-            ProgramOutcome::TimedOut {
-                limit: Duration::from_millis(300)
-            }
+        let hang = script(
+            &format!("sleep 600 & echo $! > {}; wait", marker.display()),
+            PATIENCE,
         );
-        assert!(started.elapsed() < Duration::from_secs(5));
-        let child: u32 = std::fs::read_to_string(&marker)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        thread::sleep(Duration::from_millis(100));
+        // Its time is up once it has a child to be ended with.
+        let has_a_child = |running| pid_in(&marker).is_some() || running >= PATIENCE;
         assert_eq!(
-            uze_platform::process::alive(child),
-            Some(false),
-            "the background child survived"
+            supervise(&hang, has_a_child, PIPES_GRACE),
+            ProgramOutcome::TimedOut { limit: PATIENCE }
         );
+        let child = pid_in(&marker).expect("the program started its child");
+        // Ended, it is gone once whoever inherited it reaps it.
+        let ended = Instant::now();
+        while uze_platform::process::alive(child) != Some(false) {
+            assert!(ended.elapsed() < PATIENCE, "the background child survived");
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]
     fn a_descendant_that_left_the_group_holding_the_pipes_does_not_hold_the_run() {
-        if !Path::new("/usr/bin/setsid").exists() && !Path::new("/bin/setsid").exists() {
+        if !has_setsid() {
             return;
         }
-        let started = Instant::now();
+        let scratch = uze_testkit::temp::TempDir::new("program-left-behind");
+        let pid = scratch.join("descendant");
+        let outcome = sh(
+            &format!("echo done; {}", leaving_behind("exec sleep 600", &pid)),
+            PATIENCE,
+        );
+        let descendant = pid_in(&pid).expect("the descendant said its pid");
+        let outlived = uze_platform::process::alive(descendant);
+        uze_platform::process::terminate(descendant);
         assert_eq!(
-            sh(
-                "echo done; (setsid sleep 30 &); exit 0",
-                Duration::from_secs(10)
-            ),
+            outcome,
             ProgramOutcome::Answered {
                 stdout: b"done\n".to_vec()
             }
         );
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "it waited on the descendant: {:?}",
-            started.elapsed()
-        );
+        assert_eq!(outlived, Some(true), "the run waited on the descendant");
     }
 
     #[test]
@@ -792,14 +834,16 @@ mod tests {
 
     #[test]
     fn what_a_descendant_writes_within_the_grace_is_part_of_the_answer() {
-        if !Path::new("/usr/bin/setsid").exists() && !Path::new("/bin/setsid").exists() {
+        if !has_setsid() {
             return;
         }
+        let scratch = uze_testkit::temp::TempDir::new("program-late");
+        // `$1` is the program, gone once the run has seen it exit: what is
+        // written after that only the grace can have read.
+        let late = "while kill -0 $1 2>/dev/null; do sleep 0.01; done; sleep 0.2; echo late";
+        let program = script(&leaving_behind(late, &scratch.join("descendant")), PATIENCE);
         assert_eq!(
-            sh(
-                "(setsid sh -c 'sleep 0.2; echo late' &); exit 0",
-                Duration::from_secs(10)
-            ),
+            supervise(&program, |running| running >= PATIENCE, PATIENCE),
             ProgramOutcome::Answered {
                 stdout: b"late\n".to_vec()
             }
