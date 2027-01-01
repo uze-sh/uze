@@ -1356,10 +1356,61 @@ fn a_field_under_a_second_tab_is_found_missing_and_an_answered_when_is_not() {
         SOURCE.to_owned(),
         json!({"phases": 3, "servers": [{"tools": "6 tools"}, {"name": "sentry"}]}),
     )]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
-    let fields: Vec<&str> = missing.iter().map(|field| field.field.as_str()).collect();
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
+    let fields = fields_of(&missing);
     assert_eq!(fields, ["log"], "{missing:#?}");
     assert_eq!(missing[0].fixture, "fixtures/board.json");
+}
+
+fn fields_of(gaps: &[super::FixtureGap]) -> Vec<&str> {
+    gaps.iter()
+        .map(|found| match &found.gap {
+            super::Gap::Field(field) => field.as_str(),
+            icon => panic!("{icon:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_name_no_icon_has_draws_nothing_and_says_so() {
+    let items = vec![
+        n(NodeName::Icon).arg("{state}").item(),
+        n(NodeName::Icon).arg("{quiet}").item(),
+        n(NodeName::Icon).arg("{known}").item(),
+        n(NodeName::Text).arg("{title}").item(),
+    ];
+    let data = json!({"state": "git-merge", "quiet": "", "known": "merge", "title": "On"});
+    let view = compiled_view(items, Vec::new(), Vec::new());
+    let engine = hosted_view(view.clone(), data.clone(), "en");
+    let drawn: Vec<view::NodeKind> = tree(&engine)
+        .children
+        .into_iter()
+        .map(|child| child.kind)
+        .collect();
+    let glyph = |at: usize| match &drawn[at] {
+        view::NodeKind::Icon { glyph, .. } => glyph.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(glyph(0), view::IconGlyph::Unknown);
+    assert_eq!(glyph(1), view::IconGlyph::Unknown);
+    assert_eq!(glyph(2), view::IconGlyph::Host("merge".to_owned()));
+    assert!(matches!(drawn[3], view::NodeKind::Text { .. }));
+
+    let trace = engine.trace(VIEW).expect("a trace");
+    let absent: Vec<&[Absence]> = trace
+        .items
+        .iter()
+        .map(|node| node.absent.as_slice())
+        .collect();
+    let unknown = [Absence::UnknownIcon {
+        name: "git-merge".to_owned(),
+    }];
+    assert_eq!(absent, [&unknown[..], &[], &[], &[]]);
+
+    let fixtures = BTreeMap::from([(SOURCE.to_owned(), data)]);
+    let gaps = super::fixture_gaps(&extension(view), &fixtures, "en");
+    let gaps: Vec<super::Gap> = gaps.into_iter().map(|found| found.gap).collect();
+    assert_eq!(gaps, [super::Gap::Icon("git-merge".to_owned())]);
 }
 
 #[test]
@@ -1375,9 +1426,11 @@ fn too_many_tab_combinations_bind_each_tab_alone() {
     items.push(n(NodeName::Text).arg("{deep}").show("three", "e").item());
     let view = compiled_view(items, Vec::new(), Vec::new());
     let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({}))]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
     assert!(
-        missing.iter().any(|field| field.field == "deep"),
+        missing
+            .iter()
+            .any(|field| field.gap == super::Gap::Field("deep".to_owned())),
         "{missing:#?}"
     );
 }
@@ -1600,8 +1653,8 @@ fn tabs_without_values_are_bound_by_their_labels_and_open_on_the_first() {
         Vec::new(),
     );
     let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({}))]);
-    let missing = super::missing_fields(&extension(view.clone()), &fixtures, "en");
-    let fields: Vec<&str> = missing.iter().map(|field| field.field.as_str()).collect();
+    let missing = super::fixture_gaps(&extension(view.clone()), &fixtures, "en");
+    let fields = fields_of(&missing);
     assert_eq!(fields, ["titel", "other"], "{missing:#?}");
 
     let extension = hosted_view(view, json!({"titel": "first", "other": "second"}), "en");
@@ -1674,9 +1727,11 @@ fn a_template_brought_tab_leaves_the_others_checked() {
         Vec::new(),
     );
     let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({}))]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
     assert!(
-        missing.iter().any(|field| field.field == "nosuchfield"),
+        missing
+            .iter()
+            .any(|field| field.gap == super::Gap::Field("nosuchfield".to_owned())),
         "{missing:#?}"
     );
 }
@@ -2002,8 +2057,8 @@ fn a_when_no_item_answers_is_found_missing() {
         SOURCE.to_owned(),
         json!({"servers": [{"name": "sentry"}, {"name": "github"}]}),
     )]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
-    let fields: Vec<&str> = missing.iter().map(|field| field.field.as_str()).collect();
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
+    let fields = fields_of(&missing);
     assert_eq!(fields, ["tools"], "{missing:#?}");
 }
 
@@ -2039,9 +2094,11 @@ fn up_to_the_cap_every_combination_of_tab_choices_is_bound() {
     for choices in [2, 8] {
         assert!(choices * choices <= TAB_COMBINATIONS_MAX);
         let view = two_tabs_and_a_field_under_both(choices);
-        let missing = super::missing_fields(&extension(view), &fixtures, "en");
+        let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
         assert!(
-            missing.iter().any(|field| field.field == "deep"),
+            missing
+                .iter()
+                .any(|field| field.gap == super::Gap::Field("deep".to_owned())),
             "{choices} choices: {missing:#?}"
         );
     }

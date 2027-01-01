@@ -81,7 +81,7 @@ pub(crate) fn item(record: &ReviewRecord) -> Option<View> {
         Node::new(
             QUIET,
             NodeKind::Icon {
-                glyph: IconGlyph::Host("comment".to_owned()),
+                glyph: IconGlyph::Own("review.comments"),
                 role,
             },
         ),

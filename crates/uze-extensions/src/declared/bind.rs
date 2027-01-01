@@ -798,6 +798,7 @@ fn make_node<'a>(
                 empty: builder.text_prop(node, scopes, "empty"),
             }
         }
+        NodeName::Icon => icon(builder, node, scopes, trace),
         NodeName::Marks => {
             NodeKind::Marks(builder.expand(&node.children, scopes, &mut trace.children, make_mark))
         }
@@ -979,7 +980,6 @@ fn leaf<'a>(
         NodeName::Field => field(builder, node, scopes, id),
         NodeName::Image => image(builder, node, scopes),
         NodeName::Sprite => sprite(builder, node, scopes, id),
-        NodeName::Icon => icon(builder, node, scopes),
         // Containers are built by `make_node`, and parts of a container by
         // their container; neither reaches here.
         _ => NodeKind::Stack { gap: 0 },
@@ -1095,8 +1095,13 @@ fn image<'a>(builder: &mut Builder<'a>, node: &'a Compiled, scopes: &Scopes<'a>)
 }
 
 /// An icon by the name its argument gives: the host's, or one the manifest
-/// declares; another name draws nothing.
-fn icon<'a>(builder: &mut Builder<'a>, node: &'a Compiled, scopes: &Scopes<'a>) -> NodeKind {
+/// declares; another name draws nothing and is kept in the trace.
+fn icon<'a>(
+    builder: &mut Builder<'a>,
+    node: &'a Compiled,
+    scopes: &Scopes<'a>,
+    trace: &mut TraceNode,
+) -> NodeKind {
     let named = builder
         .arg(node, scopes, 0)
         .map(|value| scalar_text(&value))
@@ -1110,7 +1115,12 @@ fn icon<'a>(builder: &mut Builder<'a>, node: &'a Compiled, scopes: &Scopes<'a>) 
                 unicode: icon.unicode.clone(),
                 ascii: icon.ascii.clone(),
             },
-            None => view::IconGlyph::Unknown,
+            None => {
+                if !named.is_empty() {
+                    trace.absent(Absence::UnknownIcon { name: named });
+                }
+                view::IconGlyph::Unknown
+            }
         }
     };
     NodeKind::Icon {

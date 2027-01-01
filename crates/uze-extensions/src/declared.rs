@@ -74,7 +74,7 @@ pub use authoring::fake_agents;
 pub use bind::NODE_CAP;
 use bind::{Act, Built, LAST_LIST};
 pub use events::COALESCE;
-pub use fixture_check::{MissingField, TAB_COMBINATIONS_MAX, missing_fields};
+pub use fixture_check::{FixtureGap, Gap, TAB_COMBINATIONS_MAX, fixture_gaps};
 pub use input::FIELD_MAX;
 pub use media::{IMAGE_FILE_MAX, MEDIA_BYTES_MAX};
 pub use notify::{INTERVAL as NOTIFY_INTERVAL, PER_HOUR as NOTIFY_PER_HOUR};

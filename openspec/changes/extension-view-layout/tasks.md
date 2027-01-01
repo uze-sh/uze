@@ -37,11 +37,11 @@ passes: it is proved by the mutation beside it, which must turn it red. -->
 
 ## 5. Icons
 
-- [ ] 5.1 RED `src/ui/theme.rs::tests::every_icon_an_extension_may_name_draws_in_every_glyph_set`, both directions; it fails on `comment`
-- [ ] 5.2 GUARD first, by giving `review.comments` a glyph in `dark.json`: `src/ui/orchestrator/tests/slots.rs::the_review_count_is_led_by_a_mark_only_in_a_nerd_font`. Then `Symbol::ReviewComments`, `IconGlyph::Own` and the review's drawer on it, the exception in `load.rs` renamed, `icon.comment` given its glyphs and the theme schema regenerated. `1 draft · 6h12 today` in `slots.rs` and `1 draft` in `review/tests.rs` pass unwritten
-- [ ] 5.3 RED `capability/extension/tests.rs::an_unknown_icon_is_refused_with_what_it_is_close_to` (`calender`, `git-merge`, a declared icon misspelled, `zebra`, a name of 200 characters)
-- [ ] 5.4 RED `capability/extension/tests.rs::a_table_an_icon_reads_names_icons` (`{table:field}`, `{table::key}`, one table per locale, `default=`, an empty entry), with the same extension loading as installed (GUARD, by making the load path strict); `src/cli/lsp/tests.rs::a_table_an_icon_reads_is_told_in_the_editor`; and `tests/packages`: `uze agent plugin check` failing at the entry's line
-- [ ] 5.5 RED `declared/tests.rs::a_name_no_icon_has_draws_nothing_and_says_so`. Keep the unknown name in the trace, say it in the inspector and warn when a fixture gives it
+- [x] 5.1 RED `src/ui/theme.rs::tests::every_icon_an_extension_may_name_draws_in_every_glyph_set`, both directions; it fails on `comment`
+- [x] 5.2 GUARD first, by giving `review.comments` a glyph in `dark.json`: `src/ui/orchestrator/tests/slots.rs::the_review_count_is_led_by_a_mark_only_in_a_nerd_font`. Then `Symbol::ReviewComments`, `IconGlyph::Own` and the review's drawer on it, the exception in `load.rs` renamed, `icon.comment` given its glyphs and the theme schema regenerated. `1 draft · 6h12 today` in `slots.rs` and `1 draft` in `review/tests.rs` pass unwritten
+- [x] 5.3 RED `capability/extension/tests.rs::an_unknown_icon_is_refused_with_what_it_is_close_to` (`calender`, `git-merge`, a declared icon misspelled, `zebra`, a name of 200 characters)
+- [x] 5.4 RED `capability/extension/tests.rs::a_table_an_icon_reads_names_icons` (`{table:field}`, `{table::key}`, one table per locale, `default=`, an empty entry), with the same extension loading as installed (GUARD, by making the load path strict); `src/cli/lsp/tests.rs::a_table_an_icon_reads_is_told_in_the_editor`; and `tests/packages`: `uze agent plugin check` failing at the entry's line
+- [x] 5.5 RED `declared/tests.rs::a_name_no_icon_has_draws_nothing_and_says_so`. Keep the unknown name in the trace, say it in the inspector and warn when a fixture gives it
 
 ## 6. What an author has
 

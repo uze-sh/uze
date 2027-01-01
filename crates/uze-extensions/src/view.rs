@@ -898,7 +898,11 @@ pub enum NodeKind {
 /// the extension declares in every glyph set; the host picks the operator's.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IconGlyph {
+    /// One of [`uze_contract::icons::ICONS`], by its name there.
     Host(String),
+    /// A symbol of the theme's by its whole name, for what UZE's own
+    /// surfaces draw and no extension may name.
+    Own(&'static str),
     Declared {
         nerd: String,
         unicode: String,

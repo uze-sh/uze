@@ -187,6 +187,38 @@ fn an_editor_gets_the_checks_diagnostics_completion_and_hover() {
 }
 
 #[test]
+fn a_table_an_icon_reads_is_told_in_the_editor() {
+    let root = uze_testkit::temp::scratch("lsp-icons");
+    let (client, thread, extension) = served(&root);
+    request(&client, 1, "initialize", json!({ "capabilities": {} }));
+    notify(&client, "initialized", json!({}));
+    let uri = uri_of(&extension.join("board.uze"));
+    let text =
+        "<view>\nIcon \"{mark:title}\"\nlookup \"mark\" {\n    merged \"git-merge\"\n}\n</view>\n";
+    notify(
+        &client,
+        "textDocument/didOpen",
+        json!({ "textDocument": { "uri": uri, "languageId": "uze", "version": 1, "text": text } }),
+    );
+    let said = diagnostics_for(&client, &uri);
+    assert_eq!(said.len(), 1, "{said:#?}");
+    assert_eq!(said[0]["severity"], 1);
+    assert_eq!(
+        said[0]["range"]["start"]["line"], 3,
+        "the entry's: {said:#?}"
+    );
+    let message = said[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("no icon `git-merge`") && message.contains("`merge`"),
+        "{message}"
+    );
+    request(&client, 2, "shutdown", Value::Null);
+    notify(&client, "exit", Value::Null);
+    thread.join().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_uri_and_a_path_go_back_and_forth() {
     let path = PathBuf::from("/tmp/a b/extensions/x/board.uze");
     let uri = uri_of(&path);

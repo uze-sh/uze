@@ -1128,6 +1128,27 @@ fn items_on_the_bar_are_parted_by_a_dot() {
     assert!(bar.contains("1 draft · 6h12 today"), "{bar:?}");
 }
 
+#[test]
+fn the_review_count_is_led_by_a_mark_only_in_a_nerd_font() {
+    for (set, led) in [("nerd", true), ("unicode", false), ("ascii", false)] {
+        let mut layers = vec![uze_theme::default_file()];
+        layers.extend(uze_theme::glyph_set_file(set));
+        let identity = uze_theme::Identity::from_file(set, uze_theme::default_file());
+        let theme = uze_theme::resolve_stack(&identity, &layers)
+            .expect("the bundled set resolves")
+            .theme;
+        uze_theme::with_active(theme, || {
+            let mut model = hosting_a_bar(uze_contract::BarAlign::Right);
+            drafted(&mut model, "src/naming.rs");
+            let bar = bar_row(&mut model);
+            let before = bar.split("1 draft").next().unwrap();
+            let marked = before.ends_with("\u{f075} ");
+            assert_eq!(marked, led, "{set}: {bar:?}");
+            assert!(led || before.ends_with("  "), "{set}: {bar:?}");
+        });
+    }
+}
+
 /// The columns of the last frame's bar that answer `wanted`.
 fn bar_hit(driven: &Driven<'_>, wanted: WorkspaceHit) -> Option<ratatui::layout::Rect> {
     let bar = super::compute_layout(

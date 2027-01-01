@@ -1416,3 +1416,49 @@ fn a_head_a_size_does_not_keep_is_noted_and_fails_nothing() {
     assert!(output.contains("2 tests passed"), "{output}");
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_table_an_icon_reads_fails_the_check_at_the_entry() {
+    let root = uze_testkit::temp::scratch("authoring-cli-extension-icons");
+    let at = root.join("my-market");
+    assert!(
+        create_marketplace(&root, &at)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(
+        uze(&root)
+            .args([
+                "agent",
+                "plugin",
+                "create",
+                "greet",
+                "--market",
+                "tools",
+                "--extension",
+                "board"
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let plugin = at.join("plugins/greet");
+    let component = plugin.join("extensions/board/board.uze");
+    let written = fs::read_to_string(&component).unwrap();
+    let added = "<view>\nIcon \"{mark:title}\"\nlookup \"mark\" {\n    merged \"git-merge\"\n}\n";
+    fs::write(&component, written.replace("<view>\n", added)).unwrap();
+    let opening = written.lines().position(|line| line == "<view>").unwrap();
+    let (passed, output) = check(&root, &plugin);
+    assert!(!passed, "{output}");
+    assert!(
+        output.contains(&format!(
+            "board.uze:{}:5: there is no icon `git-merge`",
+            opening + 4
+        )),
+        "{output}"
+    );
+    let _ = fs::remove_dir_all(root);
+}

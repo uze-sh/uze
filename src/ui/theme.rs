@@ -241,11 +241,13 @@ pub(crate) fn solid(token: Token, into: Token) -> Color {
 /// extension declares is the spelling of the glyph set the operator chose.
 pub(crate) fn icon(glyph: &uze_extensions::view::IconGlyph) -> (String, u16) {
     use uze_extensions::view::IconGlyph;
+    let symbol = |name: &str| match Symbol::from_name(name) {
+        Some(symbol) => (self::glyph(symbol), width(symbol)),
+        None => (String::new(), 0),
+    };
     match glyph {
-        IconGlyph::Host(name) => match Symbol::from_name(&format!("icon.{name}")) {
-            Some(symbol) => (self::glyph(symbol), width(symbol)),
-            None => (String::new(), 0),
-        },
+        IconGlyph::Host(name) => symbol(&format!("icon.{name}")),
+        IconGlyph::Own(name) => symbol(name),
         IconGlyph::Declared {
             nerd,
             unicode,
@@ -407,6 +409,36 @@ mod tests {
     fn a_token_resolves_to_the_active_themes_colour() {
         let rgb = uze_theme::active().color(Token::Accent);
         assert_eq!(color(Token::Accent), Color::Rgb(rgb.0, rgb.1, rgb.2));
+    }
+
+    /// The list an extension names icons from and the glyphs the host keeps
+    /// for them are two crates' that know nothing of each other.
+    #[test]
+    fn every_icon_an_extension_may_name_draws_in_every_glyph_set() {
+        use uze_extensions::view::IconGlyph;
+        for set in ["nerd", "unicode", "ascii"] {
+            let mut layers = vec![uze_theme::default_file()];
+            layers.extend(uze_theme::glyph_set_file(set));
+            let identity = uze_theme::Identity::from_file(set, uze_theme::default_file());
+            let theme = uze_theme::resolve_stack(&identity, &layers)
+                .expect("the bundled set resolves")
+                .theme;
+            uze_theme::with_active(theme, || {
+                for (name, _) in uze_contract::icons::ICONS {
+                    let (drawn, cells) = icon(&IconGlyph::Host((*name).to_owned()));
+                    assert!(!drawn.is_empty() && cells > 0, "`{name}` in {set}");
+                }
+            });
+        }
+        let kept = Symbol::ALL
+            .iter()
+            .filter_map(|symbol| symbol.to_string().strip_prefix("icon.").map(str::to_owned));
+        for name in kept {
+            assert!(
+                uze_contract::icons::is_vocabulary(&name),
+                "`{name}` has glyphs and no extension may name it"
+            );
+        }
     }
 
     #[test]
