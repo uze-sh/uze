@@ -128,7 +128,7 @@ async function agentContext(ctx) {{
 /// parent.
 pub(super) fn terminal() -> String {
     format!(
-        r#"import {{ existsSync, realpathSync, rmSync, writeFileSync }} from "node:fs";
+        r#"import {{ existsSync, realpathSync, renameSync, rmSync, writeFileSync }} from "node:fs";
 import {{ basename, dirname, join }} from "node:path";
 import {{ createEffect, createRoot }} from "solid-js";
 
@@ -180,7 +180,10 @@ export default {{
               return;
             }}
             if (existsSync(named(id, "md")) || existsSync(named(id, "{POINTER_EXTENSION}"))) return;
-            writeFileSync(named(id, "{POINTER_EXTENSION}"), basename(launched, ".md"), {{ mode: 0o600 }});
+            // Whole when it appears: UZE collects a pointer that names nothing.
+            const staged = named(id, "{POINTER_EXTENSION}.tmp");
+            writeFileSync(staged, basename(launched, ".md"), {{ mode: 0o600 }});
+            renameSync(staged, named(id, "{POINTER_EXTENSION}"));
             if (!session) unchecked.add(id);
           }}),
         );
@@ -401,6 +404,23 @@ open("ses_elsewhere", { location: { directory: "/" } });"#,
             3,
             "the two documents and the one pointer"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    // Runs the terminal part under Bun, as the sibling plugin checks do on Unix.
+    #[cfg(unix)]
+    #[test]
+    fn a_pointer_that_could_not_be_written_whole_never_appears() {
+        if crate::opencode::bun_for_tests().is_none() {
+            return;
+        }
+        let (root, launched) = documents("opencode-agent-context-terminal-staged");
+        fs::create_dir(launched.with_file_name("ses_cleared.ref.tmp")).unwrap();
+
+        let said = terminal_runs(&root, Some(&launched), r#"start(); open("ses_cleared");"#);
+
+        assert!(said.contains("may be without UZE's instructions"), "{said}");
+        assert!(!launched.with_file_name("ses_cleared.ref").exists());
         let _ = fs::remove_dir_all(root);
     }
 
