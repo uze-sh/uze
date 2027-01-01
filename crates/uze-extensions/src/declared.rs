@@ -547,8 +547,9 @@ impl DeclaredExtension {
     }
 
     /// The item of the row selected in `surface`'s first list or table that
-    /// chooses, at its last build; `null` when nothing is selected.
-    fn selected_item(&self, surface: &str) -> serde_json::Value {
+    /// chooses, at its last build; `None` when nothing is selected, and
+    /// `null` for a row drawn from no item.
+    fn selected_item(&self, surface: &str) -> Option<serde_json::Value> {
         let space = self.last_space(surface);
         let first = self.first_act(surface, space, |act| matches!(act, Act::Rows { .. }));
         match first {
@@ -556,8 +557,8 @@ impl DeclaredExtension {
                 selected: Some(row),
                 items,
                 ..
-            }) => items.get(row).cloned().unwrap_or_default(),
-            _ => serde_json::Value::Null,
+            }) => Some(items.get(row).cloned().unwrap_or_default()),
+            _ => None,
         }
     }
 
@@ -885,20 +886,39 @@ impl DeclaredExtension {
         &self.recorded
     }
 
-    /// The declared `action` asked for by a key or the index while
-    /// `surface` is in front, on the item selected there. One the manifest
-    /// does not offer on `surface` is nothing, and nothing runs while a
-    /// question stands.
-    pub fn press(&mut self, surface: &str, action: &str) -> Outcome {
-        let offered = self
-            .compiled
-            .manifest
+    /// Whether `action` answers its key and the index on `surface` now. The
+    /// manifest offers it there, and on a drawer a control for it stands in
+    /// what the drawer draws: on a surface beside the agent's prompt, a key
+    /// does nothing the screen does not show. A control the row had no room
+    /// for still stands.
+    pub fn answers(&self, surface: &str, action: &str) -> bool {
+        let manifest = &self.compiled.manifest;
+        let offered = manifest
             .action(action)
             .is_some_and(|declared| declared.on == surface);
-        if !offered || self.pending.is_some() {
+        let beside_a_prompt = manifest
+            .surface(surface)
+            .is_some_and(|surface| surface.slot == uze_contract::Slot::Drawer);
+        offered && (!beside_a_prompt || self.shows_a_control_of(surface, action))
+    }
+
+    fn shows_a_control_of(&self, surface: &str, action: &str) -> bool {
+        let chosen = self.selected_item(surface);
+        self.with_built(surface, self.last_space(surface), |built| {
+            let controls = |act: &Act| act.is_the_control_of(action, chosen.as_ref());
+            built.acts.values().any(controls)
+        })
+        .unwrap_or_default()
+    }
+
+    /// The declared `action` asked for by a key or the index while
+    /// `surface` is in front, on the item selected there. One that does not
+    /// answer there is nothing, and nothing runs while a question stands.
+    pub fn press(&mut self, surface: &str, action: &str) -> Outcome {
+        if !self.answers(surface, action) || self.pending.is_some() {
             return Outcome::Stay;
         }
-        let item = self.selected_item(surface);
+        let item = self.selected_item(surface).unwrap_or_default();
         self.act_on(surface, action, item)
     }
 
@@ -1170,7 +1190,7 @@ impl DeclaredExtension {
             }
             (Act::Button { action, item }, NodeAct::Press) => self.act_on(surface, &action, item),
             (Act::OnChosen { action }, NodeAct::Press) => {
-                let item = self.selected_item(surface);
+                let item = self.selected_item(surface).unwrap_or_default();
                 self.act_on(surface, &action, item)
             }
             (Act::Cells { regions }, NodeAct::Region(index)) => match regions.get(index).cloned() {

@@ -223,10 +223,25 @@ fn run_one(
                     owner: &stage.owner,
                     surface: &stage.surface,
                 };
-                let meaning =
-                    uze_keys::active().resolve_for(parsed, &[Scope::Declared], Some(front));
+                let keymap = uze_keys::active();
+                let scopes = [Scope::Declared];
+                let meaning = match stage.slot {
+                    Slot::Drawer => crate::keymap::drawer_action(parsed, front)
+                        .map_or_else(|| keymap.resolve(parsed, &scopes), Resolution::Act),
+                    _ => keymap.resolve_for(parsed, &scopes, Some(front)),
+                };
                 if let Resolution::Act(Action::Extension(id)) = meaning {
                     let action = uze_keys::extension::local(id);
+                    if !stage.engine.answers(&stage.surface, &action) {
+                        return Err(fail(
+                            at,
+                            format!(
+                                "`{chord}` does nothing while the drawer shows no control for \
+                                 `{action}`{}",
+                                stage.drawn_rows()
+                            ),
+                        ));
+                    }
                     stage.engine.press(&stage.surface, &action);
                     continue;
                 }

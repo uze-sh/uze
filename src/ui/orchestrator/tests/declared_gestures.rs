@@ -153,7 +153,7 @@ struct Drawer<'a> {
 
 impl Drawer<'_> {
     fn open<'a>(
-        mut model: WorkspaceModel,
+        model: WorkspaceModel,
         home: &'a uze_application::UzeHome,
         rows: u16,
     ) -> Drawer<'a> {
@@ -162,6 +162,15 @@ impl Drawer<'_> {
             .next()
             .expect("the drawer is offered")
             .id;
+        Drawer::open_at(slot, model, home, rows)
+    }
+
+    fn open_at<'a>(
+        slot: u32,
+        mut model: WorkspaceModel,
+        home: &'a uze_application::UzeHome,
+        rows: u16,
+    ) -> Drawer<'a> {
         model.dock_width = Some(80);
         model.toggle_drawer(slot, Rect::new(0, 0, 200, 60));
         let mut driven = driven(model, home);
@@ -1738,6 +1747,153 @@ fn recorded_of(drawer: &Drawer<'_>, action: &str) -> Vec<String> {
         .collect()
 }
 
+/// The drawer `surface` of the repository's own `workspace` plugin, open
+/// beside an agent and holding the keys. Its source has not answered yet.
+fn workspaces<'a>(
+    root: &std::path::Path,
+    home: &'a uze_application::UzeHome,
+    surface: &str,
+) -> Drawer<'a> {
+    let plugin = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/workspace");
+    let written = root.join("written");
+    uze_testkit::fixtures::copy_tree(&plugin, &written);
+    installed_from_a_market(root, home, "workspace", written);
+    let (mut model, first, _second) = two_agents_with_shells();
+    select_tab(&mut model, first);
+    model.remembered.declared.discovered_at = Some(std::time::Instant::now());
+    answered(
+        &mut model,
+        home,
+        super::ExtensionJob::Discover(Default::default()),
+    );
+    let pane = model.focused_pane();
+    let agent = super::render::blank_pane(pane, 80, 24);
+    model.panes.insert(pane, agent);
+    let slot = slot_of(&model, surface);
+    let (_, engine) = model.remembered.declared.slot_engine_mut(slot).unwrap();
+    engine.declared_mut().unwrap().assume_every_path_there();
+    let mut drawer = Drawer::open_at(slot, model, home, 40);
+    give_it_the_keys(&mut drawer);
+    drawer
+}
+
+/// Presses the drawer where nothing in it answers, its title.
+fn give_it_the_keys(drawer: &mut Drawer<'_>) {
+    let slot = drawer.slot;
+    let declared = &drawer.driven.attach.model.remembered.declared;
+    let title = declared.slot(slot).unwrap().surface.title.clone();
+    let card = card_of(drawer);
+    let buffer = drawer.buffer();
+    let at = |y: u16| -> Option<u16> {
+        let row: String = (card.left()..card.right())
+            .map(|x| buffer[(x, y)].symbol())
+            .collect();
+        let before = &row[..row.find(&title)?];
+        Some(card.x + before.chars().count() as u16)
+    };
+    let (x, y) = (card.top()..card.bottom())
+        .find_map(|y| Some((at(y)?, y)))
+        .unwrap_or_else(|| panic!("{title} heads the drawer"));
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    let _ = drawer.driven.sent();
+    assert!(drawer.driven.attach.model.drawer_focused(), "{title}");
+}
+
+/// What a fixture of the repository's `extension` says its source answers.
+fn fixture_of(extension: &str, name: &str) -> serde_json::Value {
+    let at = format!("plugins/workspace/extensions/{extension}/fixtures/{name}.json");
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(at);
+    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
+fn answer_from(drawer: &mut Drawer<'_>, source: &str, data: uze_application::SourceData) {
+    let declared = &mut drawer.driven.attach.model.remembered.declared;
+    let (_, engine) = declared.slot_engine_mut(drawer.slot).expect("hosted");
+    engine.set_data(source, data);
+    drawer.driven.frame();
+}
+
+/// The actions the index lists for the surface in front.
+fn listed(drawer: &Drawer<'_>) -> Vec<String> {
+    let listed = drawer.driven.attach.model.declared_actions().into_iter();
+    listed
+        .filter_map(|(action, _)| match action {
+            uze_keys::Action::Extension(id) => Some(uze_keys::extension::local(id)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A drawer's key runs what the drawer shows a control for and nothing
+/// else: the rest is the pane's, and no entry of the index.
+#[test]
+fn a_drawers_key_does_nothing_its_controls_do_not_show() {
+    let root = uze_testkit::temp::scratch("gestures-focus-keys");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = workspaces(&root, &home, "session");
+    for (answer, shown, keys) in [
+        (None, None, ""),
+        (Some(Err("no clock".to_owned())), None, ""),
+        (
+            Some(Ok(fixture_of("focus", "running"))),
+            Some(("stop", "ctrl+x")),
+            "ctrl+s",
+        ),
+        (
+            Some(Ok(fixture_of("focus", "idle"))),
+            Some(("start", "ctrl+s")),
+            "ctrl+x",
+        ),
+    ] {
+        let at = format!("{answer:?}");
+        if let Some(answer) = answer {
+            answer_from(&mut drawer, "clock", answer);
+        }
+        let silent: &[&str] = match keys {
+            "" => &["ctrl+s", "ctrl+x"],
+            key => &[key],
+        };
+        for key in silent {
+            give_it_the_keys(&mut drawer);
+            let before = drawer.recorded();
+            drawer.key(key);
+            assert_eq!(drawer.recorded(), before, "{key}, {at}");
+            let byte = if *key == "ctrl+s" { "\u{13}" } else { "\u{18}" };
+            assert_eq!(typed(&mut drawer.driven), byte, "{key} is the pane's, {at}");
+        }
+        give_it_the_keys(&mut drawer);
+        let expected: Vec<&str> = shown.iter().map(|(action, _)| *action).collect();
+        assert_eq!(listed(&drawer), expected, "{at}");
+        if let Some((action, key)) = shown {
+            drawer.key(key);
+            let (ran, _) = drawer.recorded().pop().expect("it ran");
+            assert_eq!(ran, action, "{at}");
+            assert_eq!(typed(&mut drawer.driven), "", "{at}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Their controls each hand over an item of their own, which neither a key
+/// nor the index has.
+#[test]
+fn a_drawer_whose_controls_carry_their_own_item_lists_no_action() {
+    for (surface, extension, source, fixture) in [
+        ("heatmap", "contributions", "git", "git"),
+        ("phases", "gsd", "planning", "planning"),
+    ] {
+        let root = uze_testkit::temp::scratch(&format!("gestures-listed-{surface}"));
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut drawer = workspaces(&root, &home, surface);
+        answer_from(&mut drawer, source, Ok(fixture_of(extension, fixture)));
+        give_it_the_keys(&mut drawer);
+        assert_eq!(listed(&drawer), [""; 0], "{surface}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
 #[test]
 fn a_focused_drawers_action_answers_its_key_and_the_index() {
     for (place, beside_a_view) in [
@@ -1851,10 +2007,9 @@ fn a_drawers_action_by_its_key_asks_first_when_it_says_so() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// A letter the operator gave the action is still the pane's: a drawer
-/// never takes what types.
+/// A key the action was given that types or edits is still the pane's.
 #[test]
-fn a_letter_is_never_a_drawers_key() {
+fn a_key_that_types_is_never_a_drawers_action() {
     let root = uze_testkit::temp::scratch("gestures-drawer-letter");
     let home = uze_application::UzeHome::at(root.join("uze"));
     let mut drawer = headed(&root, &home, ("", TITLED), 3);
@@ -1866,22 +2021,21 @@ fn a_letter_is_never_a_drawers_key() {
     assert!(model.drawer_action(chord("f1")).is_none(), "the host's");
 
     let (owner, surface) = model.declared_front().expect("the drawer's");
-    let mut table = model.registered_keys[&owner].clone();
-    for offered in &mut table.offered {
-        offered.suggested = Some(Ok(chord("s")));
-    }
-    uze_keys::register_extension(table);
     let front = uze_keys::Front {
         owner: &owner,
         surface: &surface,
     };
-    let reached =
-        uze_keys::active().resolve_for(chord("s"), &[uze_keys::Scope::Declared], Some(front));
-    assert!(matches!(
-        reached,
-        uze_keys::Resolution::Act(uze_keys::Action::Extension(_))
-    ));
-    assert!(model.drawer_action(chord("s")).is_none(), "the pane's");
+    for key in ["s", "shift+s", "space", "backspace", "delete", "home", "f7"] {
+        let mut table = model.registered_keys[&owner].clone();
+        for offered in &mut table.offered {
+            offered.suggested = Some(Ok(chord(key)));
+        }
+        uze_keys::register_extension(table);
+        let bound = uze_keys::active().extension_actions(front);
+        assert!(bound.iter().any(|(_, at)| *at == Some(chord(key))), "{key}");
+        let reached = model.drawer_action(chord(key)).is_some();
+        assert_eq!(reached, key == "f7", "{key}");
+    }
     let _ = std::fs::remove_dir_all(root);
 }
 

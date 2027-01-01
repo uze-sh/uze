@@ -134,33 +134,23 @@ impl WorkspaceModel {
             .filter(|slot| slot.owner.declared().is_some())
     }
 
-    /// The action of the drawer in front that `chord` reaches. What types
-    /// a character never is one: it is the pane's.
+    /// The action of the drawer in front that `chord` reaches, while the
+    /// drawer shows a control for it.
     pub(in crate::ui::orchestrator) fn drawer_action(
         &self,
         chord: uze_keys::Chord,
     ) -> Option<Action> {
-        if matches!(chord.key, uze_keys::Key::Char(_)) && !chord.mods.ctrl && !chord.mods.alt {
-            return None;
-        }
-        let (owner, surface) = super::front_of(self.drawer_in_keys()?)?;
+        let slot = self.drawer_in_keys()?;
+        let (owner, surface) = super::front_of(slot)?;
         let front = uze_keys::Front {
             owner: &owner,
             surface: &surface,
         };
-        let scopes = [
-            uze_keys::Scope::Global,
-            uze_keys::Scope::Workspace,
-            uze_keys::Scope::Declared,
-            uze_keys::Scope::Surfaces,
-        ];
-        match uze_keys::active().resolve_for(chord, &scopes, Some(front)) {
-            uze_keys::Resolution::Act(action) => super::actions_of(Some((owner, surface)))
-                .iter()
-                .any(|(own, _)| *own == action)
-                .then_some(action),
-            _ => None,
-        }
+        let action = crate::keymap::drawer_action(chord, front)?;
+        self.actions_of(slot)
+            .iter()
+            .any(|(answered, _)| *answered == action)
+            .then_some(action)
     }
 
     /// Whether the open drawer answers `action` now.

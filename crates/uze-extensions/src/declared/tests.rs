@@ -2824,6 +2824,88 @@ fn literal_tabs_draw_and_answer_before_the_first_answer() {
     }
 }
 
+/// A drawer stands beside the agent's prompt, so its keys do what it shows
+/// a control for and no more; any other surface answers what it declares.
+#[test]
+fn a_drawer_answers_an_action_while_it_shows_a_control_for_it() {
+    let button = |label: &str, action: &str| {
+        n(NodeName::Button)
+            .arg(label)
+            .literal("action", json!(action))
+    };
+    let view = headed(
+        vec![trailing(vec![
+            button("sync", "sync"),
+            button("stop", "stop").when("running"),
+        ])],
+        vec![
+            button("start", "start").unless("running").item(),
+            button("take", "take").prop("item", "{next}").item(),
+            n(NodeName::List)
+                .literal("id", json!("rows"))
+                .literal("action", json!("read"))
+                .each("rows")
+                .child(n(NodeName::Text).arg("{.}"))
+                .item(),
+        ],
+    );
+    let all = ["sync", "stop", "start", "take", "read", "unshown"];
+    let hosted = |slot: uze_contract::Slot| {
+        let mut compiled = view.compiled().clone();
+        compiled.manifest.surfaces[0].slot = slot;
+        compiled.manifest.actions = all
+            .iter()
+            .map(|id| uze_contract::ActionDecl {
+                id: (*id).to_owned(),
+                label: (*id).to_owned(),
+                on: VIEW.to_owned(),
+                key: None,
+                confirm: None,
+                does: uze_contract::Does::Refresh(vec![SOURCE.to_owned()]),
+                with: Vec::new(),
+                then: None,
+            })
+            .collect();
+        DeclaredExtension::new(compiled, "en")
+    };
+    let answers = |extension: &mut DeclaredExtension| -> Vec<&str> {
+        let said: Vec<&str> = all
+            .into_iter()
+            .filter(|action| extension.answers(VIEW, action))
+            .collect();
+        for action in all {
+            let before = extension.recorded().len();
+            extension.press(VIEW, action);
+            let ran = extension.recorded().len() > before;
+            assert_eq!(ran, said.contains(&action), "{action}");
+        }
+        said
+    };
+
+    let mut drawer = hosted(uze_contract::Slot::Drawer);
+    assert_eq!(answers(&mut drawer), [""; 0], "waiting");
+    drawer.set_data(
+        SOURCE,
+        Ok(json!({ "next": { "id": 1 }, "rows": ["a", "b"] })),
+    );
+    assert_eq!(answers(&mut drawer), ["sync", "start"]);
+    drawer.command(VIEW, Command::SelectNext, SPACE);
+    let chosen = ["sync", "start", "take", "read"];
+    assert_eq!(answers(&mut drawer), chosen, "with a row to hand over");
+    drawer.header_left_out(VIEW, &[0]);
+    assert_eq!(answers(&mut drawer), chosen, "no room is no absence");
+    drawer.set_data(SOURCE, Ok(json!({ "running": true })));
+    assert_eq!(answers(&mut drawer), ["sync", "stop"]);
+    drawer.set_data(SOURCE, Err("no answer".into()));
+    assert_eq!(answers(&mut drawer), [""; 0], "failed");
+    drawer.set_data(SOURCE, Ok(json!({})));
+    drawer.withhold(SOURCE.to_owned(), "needs review".into());
+    assert_eq!(answers(&mut drawer), [""; 0], "withheld");
+
+    let mut view = hosted(uze_contract::Slot::View);
+    assert_eq!(answers(&mut view), all);
+}
+
 #[test]
 fn a_preference_decides_what_a_region_draws() {
     let extension = headed(

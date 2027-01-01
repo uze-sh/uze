@@ -9,9 +9,11 @@
 //! file's life.
 
 use uze_application::{CompiledExtension, ExtensionIdentity, UzeApplication, UzeHome};
-use uze_contract::{Clean, KeySuggestion};
+use uze_contract::{Clean, KeptKey, KeySuggestion};
 use uze_keys::extension::{self, Described};
-use uze_keys::{Chord, ChordProblem, ExtensionTable, Offered};
+use uze_keys::{
+    Action, Chord, ChordProblem, ExtensionTable, Front, Mods, Offered, Resolution, Scope,
+};
 
 /// Reads `keys.json` and puts what it says in force, returning only what
 /// stopped it from being applied.
@@ -66,6 +68,45 @@ pub fn suggested_chord(suggestion: &KeySuggestion) -> Result<Chord, ChordProblem
     }
     text.push_str(&suggestion.key);
     Chord::parse(&text)
+}
+
+/// `chord` as a manifest writes one, [`suggested_chord`]'s other way.
+fn written_key(chord: Chord) -> KeySuggestion {
+    KeySuggestion {
+        ctrl: chord.mods.ctrl,
+        alt: chord.mods.alt,
+        shift: chord.mods.shift,
+        key: Chord {
+            mods: Mods::NONE,
+            ..chord
+        }
+        .to_string(),
+    }
+}
+
+/// The action of the drawer in `front` that `chord` reaches: never one of
+/// UZE's own, nor through a key a drawer does not answer. A chord UZE binds
+/// by default is the operator's to give once they moved it.
+pub fn drawer_action(chord: Chord, front: Front<'_>) -> Option<Action> {
+    let kept = written_key(chord).kept_from_a_drawer();
+    if kept.is_some_and(|kept| kept != KeptKey::Bound) {
+        return None;
+    }
+    let scopes = [
+        Scope::Global,
+        Scope::Workspace,
+        Scope::Declared,
+        Scope::Surfaces,
+    ];
+    let keymap = uze_keys::active();
+    match keymap.resolve_for(chord, &scopes, Some(front)) {
+        Resolution::Act(action) => keymap
+            .extension_actions(front)
+            .iter()
+            .any(|(own, _)| *own == action)
+            .then_some(action),
+        _ => None,
+    }
 }
 
 /// What a compiled extension offers the keyboard: each action it declares,
@@ -225,5 +266,37 @@ mod tests {
         assert_eq!(read("ctrl--"), Chord::parse("ctrl+-"));
         assert_eq!(read("d"), Chord::parse("d"));
         assert!(read("ctrl-m").is_err(), "Enter on a terminal is no chord");
+    }
+
+    /// What the check refuses by default is exactly what the keyboard takes
+    /// before a drawer's action, and what no keymap can hold.
+    #[test]
+    fn a_drawer_is_kept_from_every_key_the_default_keyboard_takes() {
+        let keymap = uze_keys::load::default_keymap();
+        let over = [
+            Scope::Global,
+            Scope::Workspace,
+            Scope::Declared,
+            Scope::Surfaces,
+        ];
+        let taken: Vec<KeySuggestion> = keymap
+            .bindings()
+            .iter()
+            .filter(|binding| over.contains(&binding.scope))
+            .map(|binding| written_key(binding.chord))
+            .collect();
+        for key in &taken {
+            assert!(key.kept_from_a_drawer().is_some(), "{key} is taken");
+        }
+        for bound in uze_contract::BOUND_KEYS {
+            let bound = KeySuggestion::parse(bound).expect(bound);
+            assert!(taken.contains(&bound), "{bound} is bound by nothing");
+        }
+        for character in '!'..='~' {
+            let key = KeySuggestion::parse(&format!("ctrl-{character}")).expect("a key");
+            if suggested_chord(&key).is_err() {
+                assert!(key.kept_from_a_drawer().is_some(), "{key} is no chord");
+            }
+        }
     }
 }

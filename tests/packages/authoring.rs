@@ -1593,6 +1593,47 @@ fn a_header_is_drawn_clicked_and_snapshotted_by_the_harness() {
     assert!(!passed, "{output}");
 }
 
+/// A test presses a drawer's key as the workspace does: one the drawer
+/// shows no control for, or that types beside it, is not its to answer.
+#[test]
+fn a_pressed_key_reaches_only_what_the_drawer_shows() {
+    let stop = TABBED.replace("action=\"refresh\"", "action=\"refresh\" when=\"running\"");
+    let pressed = |key: &str| {
+        let step = format!("    press \"{key}\"\n    expect-action \"refresh\"");
+        drawn_at("its key", "46 30", &step)
+    };
+    let drawer = Drawer::new(
+        "authoring-header-pressed",
+        &stop,
+        "{\"running\": true}",
+        &pressed("ctrl+r"),
+    );
+    let (passed, output) = drawer.check();
+    assert!(passed, "{output}");
+
+    fs::write(drawer.extension.join("fixtures/board.json"), "{}").unwrap();
+    let (passed, output) = drawer.check();
+    assert!(!passed, "{output}");
+    assert!(
+        output.contains("the drawer shows no control for `refresh`"),
+        "{output}"
+    );
+
+    // In the body, where the check holds an action to no key of its own.
+    let manifest = drawer.extension.join("extension.kdl");
+    let typed = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, typed.replace("key=\"ctrl-r\"", "key=\"delete\"")).unwrap();
+    fs::write(
+        drawer.extension.join("tests/board.test.kdl"),
+        pressed("delete"),
+    )
+    .unwrap();
+    drawer.write("Button \"Refresh\" action=\"refresh\"");
+    let (passed, output) = drawer.check();
+    assert!(!passed, "{output}");
+    assert!(output.contains("`delete` does nothing"), "{output}");
+}
+
 #[test]
 fn what_a_size_drops_from_a_header_is_noted_and_fails_nothing() {
     let absent = "    expect-absent \"Text\" because=\"no room\"";

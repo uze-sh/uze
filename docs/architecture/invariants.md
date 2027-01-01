@@ -3915,11 +3915,20 @@ door, the index and the consent keep the manifest's title.
 ### Neither the pointer nor the clock moves anything in a header
 
 Which nodes stand, where and how wide is read from the row at rest. A column
-less costs at most the next thing in one order, and what leaves, leaves
-whole.
+less costs at most the next thing in one order, what leaves, leaves whole,
+and what fits the room it gave up is drawn.
 
 > `src/ui/extension_view/header/tests.rs::the_pointer_and_the_clock_move_nothing`
 > `src/ui/extension_view/header/tests.rs::what_does_not_fit_leaves_in_order_and_whole`
+
+### In a drawer, no control means no key
+
+An action answers its key, and stands in the index, only while the view as
+bound holds a control for it, and never while the surface waits, needs
+review or failed.
+
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_key_does_nothing_its_controls_do_not_show`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawer_whose_controls_carry_their_own_item_lists_no_action`
 
 ### What leaves a header keeps a key
 
@@ -3928,7 +3937,7 @@ not, while the drawer holds the keys, and a letter is never one of them.
 
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_header_answers_a_click_and_a_key_alike`
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_focused_drawers_action_answers_its_key_and_the_index`
-> `src/ui/orchestrator/tests/declared_gestures.rs::a_letter_is_never_a_drawers_key`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_key_that_types_is_never_a_drawers_action`
 
 ---
 

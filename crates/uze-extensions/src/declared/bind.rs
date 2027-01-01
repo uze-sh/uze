@@ -96,6 +96,26 @@ pub(super) enum Act {
 }
 
 impl Act {
+    /// Whether a gesture on it runs `action` as its key would: with
+    /// something of its own to hand over, only while a row is chosen whose
+    /// item, `chosen`, the key hands over instead.
+    pub(super) fn is_the_control_of(&self, action: &str, chosen: Option<&Value>) -> bool {
+        let holds = chosen.is_some_and(|item| !item.is_null());
+        let on_its_own = |own: &str, item: &Value| own == action && (holds || item.is_null());
+        match self {
+            Self::OnChosen { action: own } => own == action,
+            Self::Button { action: own, item }
+            | Self::Form {
+                action: own, item, ..
+            } => on_its_own(own, item),
+            Self::Cells { regions } => regions.iter().any(|(own, item)| on_its_own(own, item)),
+            Self::Rows { action: own, .. } => chosen.is_some() && own.as_deref() == Some(action),
+            Self::Tabs { .. } | Self::Toggle { .. } | Self::Select { .. } | Self::Field { .. } => {
+                false
+            }
+        }
+    }
+
     /// The key focus names this input by, when it is one focus stops at.
     pub(super) fn input_key(&self) -> Option<&str> {
         match self {
