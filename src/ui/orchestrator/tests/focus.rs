@@ -264,11 +264,18 @@ fn the_wheel_over_the_menu_scrolls_it_and_nothing_under() {
         let card = compute_layout(driven.area, None, model.reserved()).sidebar;
         let _ = driven.sent();
         driven.mouse(card.x + 2, card.y + 1, MouseEventKind::ScrollDown);
+        let under_the_card = (card.x + 2, card.bottom());
+        assert!(under_the_card.1 < driven.area.height, "{card:?}");
         let model = &driven.attach.model;
         assert_eq!(model.remembered.tree_scroll, 1, "{over}");
         assert_eq!(scrolls(model), before, "{over}");
         let scrolled = |request: &ClientRequest| matches!(request, ClientRequest::Scroll { .. });
         assert!(!driven.sent().iter().any(scrolled), "{over}");
+
+        let (x, y) = under_the_card;
+        driven.mouse(x, y, MouseEventKind::ScrollDown);
+        let model = &driven.attach.model;
+        assert_eq!(model.remembered.tree_scroll, 1, "{over}: beside the menu");
     }
 }
 

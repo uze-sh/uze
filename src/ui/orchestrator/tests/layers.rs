@@ -660,9 +660,11 @@ fn a_question_answers_nothing_until_it_was_seen() {
             driven.attach.model.approval.is_none()
         };
         if !pressed {
-            looked_at(&mut driven, now, RELAYOUT_GUARD);
-            driven.press_key(escape());
-            assert!(driven.attach.model.approval.is_some(), "no frame showed it");
+            for _ in 0..2 {
+                driven.press_key(escape());
+                assert!(driven.attach.model.approval.is_some(), "no frame showed it");
+                looked_at(&mut driven, now, RELAYOUT_GUARD);
+            }
         }
         driven.frame();
         assert!(!answer(&mut driven), "{pressed}: it has just been drawn");
@@ -693,6 +695,12 @@ fn a_burst_answers_one_question() {
     let both = [Layer::Approval, Layer::Interrupt];
     assert_eq!(standing(&driven.attach.model)[1..], both);
 
+    stage.only(&mut driven, &[Layer::Menu, Layer::Interrupt]);
+    driven.attach.model.look_at_the_front();
+    let _ = driven.burst(vec![esc(), esc()]);
+    assert_eq!(standing(&driven.attach.model)[1..], [Layer::Menu]);
+
+    stage.only(&mut driven, &both);
     // Answered and asked again is another question, though of its kind.
     driven.attach.model.look_at_the_front();
     let _ = driven.burst(vec![esc()]);

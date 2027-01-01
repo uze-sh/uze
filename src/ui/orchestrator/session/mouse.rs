@@ -1257,7 +1257,10 @@ impl Attach<'_> {
         let on_menu = self.model.menu_open && layout.sidebar.contains(at);
         let drawer = self.model.dock_drawn.get();
         let on_drawer = !on_menu && drawer.is_some_and(|drawer| drawer.contains(at));
-        let on_sidebar = on_menu || (!on_drawer && mouse.column < layout.sidebar.right());
+        let on_sidebar = match self.model.menu_open {
+            true => on_menu,
+            false => !on_drawer && mouse.column < layout.sidebar.right(),
+        };
         let front = self.model.front();
         match mouse {
             _ if front == Front::ReleaseNotes => {
