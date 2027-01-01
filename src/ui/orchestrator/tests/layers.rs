@@ -8,7 +8,7 @@ use super::support::*;
 use super::{
     AgentLaunch, AgentPicker, ApprovalDialog, ClientRequest, ContextMenu, ExtensionOfferDialog,
     HarnessChoice, InterruptDialog, MenuTarget, OfferStep, OverviewQuestion, ProposalDialog,
-    ResumeTarget, WorkspaceHit, WorkspaceModel, WorktreeRemoval,
+    RenameBuffer, RenameTarget, ResumeTarget, WorkspaceHit, WorkspaceModel, WorktreeRemoval,
 };
 use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::buffer::Buffer;
@@ -521,6 +521,26 @@ fn a_row_under_something_else_has_no_menu_and_does_not_light() {
         driven.mouse(row.0, row.1, MouseEventKind::Down(MouseButton::Right));
         let model = &driven.attach.model;
         assert_eq!(model.context_menu.is_some(), menu, "{over:?}");
+    }
+}
+
+/// A name being typed in the sidebar keeps the keys: a menu would take them
+/// from it.
+#[test]
+fn no_menu_opens_while_a_name_is_typed() {
+    let stage = Stage::new("layers-rename");
+    let mut driven = stage.workspace();
+    let row = on_screen(&mut driven, "Agent two").expect("another agent's row");
+    for renaming in [true, false] {
+        let model = &mut driven.attach.model;
+        let tab = model.selected_tab().unwrap();
+        model.renaming = renaming.then(|| (RenameTarget::Tab(tab), RenameBuffer::default()));
+        model.dirty = true;
+        driven.frame();
+        driven.mouse(row.0, row.1, MouseEventKind::Down(MouseButton::Right));
+        let model = &driven.attach.model;
+        assert_eq!(model.context_menu.is_none(), renaming);
+        assert_eq!(model.renaming.is_some(), renaming);
     }
 }
 
