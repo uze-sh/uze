@@ -3978,13 +3978,16 @@ not text, or a second with no key, ends that.
 The client's layers are one list: a frame is drawn by it and the last one
 standing is the front. A key and the pointer are for the front alone, and a
 press that misses its targets reaches nothing under it. A question under
-another waits for it, and while one stands nothing else opens.
+another waits for it, and while one stands nothing else opens. One that has
+just come to the front answers nothing until a frame has shown it for 300 ms.
 
 > `src/ui/orchestrator/tests/layers.rs::the_layers_are_drawn_in_the_order_decided`
 > `src/ui/orchestrator/tests/layers.rs::the_layer_on_top_on_the_screen_is_the_one_that_answers`
 > `src/ui/orchestrator/tests/layers.rs::the_answers_shown_are_the_ones_pressed`
 > `src/ui/orchestrator/tests/layers.rs::the_question_under_another_is_answered_after_it`
 > `src/ui/orchestrator/tests/layers.rs::nothing_opens_while_a_question_stands`
+> `src/ui/orchestrator/tests/layers.rs::a_question_answers_nothing_until_it_was_seen`
+> `src/ui/orchestrator/tests/layers.rs::a_burst_answers_one_question`
 > `src/ui/orchestrator/tests/layers.rs::nothing_the_pointer_does_on_the_overview_reaches_the_pane`
 > `src/ui/orchestrator/tests/declared_walks.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
 

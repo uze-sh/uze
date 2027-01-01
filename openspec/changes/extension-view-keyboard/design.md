@@ -154,6 +154,12 @@ or the pane answers, and the pointer.
   for afterwards, and the refusal says nothing, as any key with no use there.
   A question that arrives over an open popup is drawn over it, and the popup
   stands as it was once the question is answered.
+- A question that has just come to the front answers neither a key nor a press
+  until a frame has shown it for 300 ms, the guard a composed answer already
+  has over its clicks. So does what a question leaves in front as it goes: two
+  keys in one burst answer one question, and a press aimed at what was there
+  before answers none. What the person opened answers at once, and so does the
+  workspace, where letters typed on into the agent would otherwise be lost.
 - What stands in the pane, a view or the overview, covers the pane for the
   pointer as for the keys.
 
@@ -167,6 +173,7 @@ it and under uze's popups.
   field went. It is the cost of it reaching nothing.
 
 - An item with no `id` is known by all it holds, so focus ends when any of
-  it changes. An `id` in the data keeps it.
+  it changes, and the typing in a form about it. An `id` in the data keeps
+  them, and the check warns of a form whose item has none.
 - The row chosen in a list is still kept by its position, so Enter on it
   presses whatever row the data put there. Out of this change.

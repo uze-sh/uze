@@ -304,6 +304,7 @@ struct Met {
     ran: usize,
     cut: usize,
     covered: usize,
+    too_soon: usize,
 }
 
 struct Walk<'a> {
@@ -320,6 +321,11 @@ struct Walk<'a> {
     /// no key pressed: the next Enter was for it.
     lit: Option<String>,
     owed: bool,
+    /// What was last on top, whether it was still too new to answer once the
+    /// last step was done, and whether a frame has shown it so.
+    top: Option<Layer>,
+    new: bool,
+    shown: bool,
     met: Met,
     told: Vec<String>,
 }
@@ -606,6 +612,28 @@ impl Walk<'_> {
         model.dirty = true;
     }
 
+    /// Sees whether something else is on top, which a question is not
+    /// answered as soon as, nor what one leaves there.
+    fn meets(&mut self) {
+        let overlay = (self.place.slot == "overlay").then_some(Layer::Overlay);
+        let top = self.on_top().or(overlay.filter(|_| self.is_open()));
+        if top == self.top {
+            return;
+        }
+        let asks = |layer| matches!(layer, Some(Layer::Interrupt | Layer::SpaceIssues));
+        self.new = asks(top) || (asks(self.top) && top.is_some());
+        self.shown = false;
+        self.top = top;
+    }
+
+    /// The person looks at the frame for as long as `at` is from it.
+    fn looks(&mut self, at: Duration) {
+        let clock = self.clock;
+        let arrival = &mut self.model().arrival;
+        arrival.pass(clock);
+        arrival.pass(clock + at);
+    }
+
     /// The thing of uze's drawn on top, with nothing of the workspace over
     /// it.
     fn on_top(&mut self) -> Option<Layer> {
@@ -621,7 +649,13 @@ impl Walk<'_> {
         };
         let _ = self.desk.typed();
         let mut under = standing(self.model());
-        under.pop();
+        // What has just come there is as much as not there yet: it is left
+        // as it is, like what is under it.
+        if self.new {
+            self.met.too_soon += 1;
+        } else {
+            under.pop();
+        }
         let before = (self.fields(), self.desk.engine().recorded().len());
         let (open, seen) = (self.is_open(), self.seen().lit);
         let did = gesture(self);
@@ -740,7 +774,7 @@ impl Walk<'_> {
         let step = self
             .next
             .pop_front()
-            .unwrap_or_else(|| match self.chance.below(36) {
+            .unwrap_or_else(|| match self.chance.below(38) {
                 0..=10 => Step::Key(self.chance.of(&KEYS)),
                 11..=15 => Step::Letter,
                 16 => Step::Paste("pq"),
@@ -870,8 +904,20 @@ impl Walk<'_> {
         };
         // What an action said would be drawn over the caret.
         self.model().remembered.toasts.clear();
+        if did == Did::Waited && self.shown {
+            self.new = false;
+        }
+        self.meets();
         if drawn {
             self.desk.driven.frame();
+            self.shown = true;
+            let guard = uze_extensions::declared::RELAYOUT_GUARD;
+            if self.new && !self.chance.one_in(3) {
+                self.looks(guard);
+                self.new = false;
+            } else if self.new {
+                self.looks(guard - Duration::from_millis(1));
+            }
         }
         self.believes(did, drawn);
         // What the person types into is taken from them, and they type on.
@@ -896,6 +942,17 @@ impl Walk<'_> {
                 Step::Paste("pq"),
             ]);
             self.next.extend([Step::Letter, upset, typed, Step::Letter]);
+        }
+        // Something stands on top, new there or not, and is answered.
+        if self.on_top().is_some() && self.next.is_empty() && !self.chance.one_in(3) {
+            let answer = self.chance.of(&[
+                Step::Key("esc"),
+                Step::Key("enter"),
+                Step::Letter,
+                Step::Click { a_field: true },
+                Step::Click { a_field: false },
+            ]);
+            self.next.push_back(answer);
         }
         // A control has focus and its row goes, with the Enter for it on
         // its way.
@@ -944,6 +1001,7 @@ fn walk(place: Place, seed: u64, steps: usize) -> Met {
     let model = hosting_declared(root, home, &place.manifest(), &views, &place.answer(&data));
     let mut desk = desk_of(place.slot, model, home);
     desk.driven.area = Rect::new(0, 0, 120, 24);
+    desk.driven.hurried = true;
     desk.driven.frame();
     let mut walk = Walk {
         desk,
@@ -956,6 +1014,9 @@ fn walk(place: Place, seed: u64, steps: usize) -> Met {
         next: VecDeque::new(),
         lit: None,
         owed: false,
+        top: None,
+        new: false,
+        shown: false,
         met: Met::default(),
         told: vec![format!("seed {seed}")],
     };
@@ -996,13 +1057,15 @@ fn walks(seeds: u64, steps: usize) {
                     met.ran += walked.ran;
                     met.cut += walked.cut;
                     met.covered += walked.covered;
+                    met.too_soon += walked.too_soon;
                 }
                 let least = met
                     .carets
                     .min(met.lit)
                     .min(met.ran)
                     .min(met.cut)
-                    .min(met.covered);
+                    .min(met.covered)
+                    .min(met.too_soon);
                 assert!(least > 0, "{place:?} met {met:?}");
             });
         }

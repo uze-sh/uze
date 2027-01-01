@@ -828,6 +828,10 @@ pub(super) struct Driven<'a> {
     /// does not depend on the room: the ones that do say so with
     /// [`Driven::on_a_roomy_terminal`].
     pub(super) area: Rect,
+    /// Whether what comes to the front is answered as soon as it does. A
+    /// person looks at it first, and so does a test that is of something
+    /// else.
+    pub(super) hurried: bool,
 }
 
 impl Driven<'_> {
@@ -912,6 +916,9 @@ impl Driven<'_> {
     /// it draws one.
     pub(super) fn burst(&mut self, events: Vec<crossterm::event::Event>) -> Flow {
         let mut waiting = events.into_iter();
+        if !self.hurried {
+            self.attach.model.look_at_the_front();
+        }
         loop {
             let viewport = self.viewport();
             let flow = self
@@ -1088,6 +1095,7 @@ pub(super) fn driven(model: WorkspaceModel, home: &UzeHome) -> Driven<'_> {
         events: events_rx,
         events_sender: Some(events),
         area: Rect::new(0, 0, 80, 24),
+        hurried: false,
     }
 }
 

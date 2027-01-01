@@ -491,7 +491,9 @@ on "cancel" must not save first.
 - A question takes every gesture until it is answered, one a view asks
   included: nothing under its scrim answers a click, the wheel or the
   pointer passing over it. While one of uze's stands nothing else opens, and
-  a toast's offer waits for the answer.
+  a toast's offer waits for the answer. One that has just come answers
+  nothing for 300 ms (`arrival.rs`): what was pressed was aimed at what stood
+  there before.
 - What is drawn on top is what answers. A new layer is one line of
   `front::Layer`, which is both what the frame draws by and who a key and a
   press are for; never an order of its own in either place. The index is over

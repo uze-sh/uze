@@ -48,3 +48,7 @@
 - [x] 7.5 RED `declared_cut_short.rs::a_gesture_that_leaves_the_field_typed_into_ends_nothing`
 - [x] 7.6 RED `input_tests.rs::a_form_about_another_item_ends_the_typing_in_it`, and the form's button known as its fields know it
 - [x] 7.7 The random walk over a surface with uze's own layers coming and going on top
+- [x] 7.8 RED `layers.rs::a_question_answers_nothing_until_it_was_seen`, and `a_burst_answers_one_question`
+- [x] 7.9 RED `layers.rs::a_press_on_a_question_leaves_what_is_typed_under_it`, and `each_thing_held_is_let_go_of_when_a_question_comes`
+- [x] 7.10 RED `declared_gestures.rs::the_wheel_over_a_floating_drawer_scrolls_it_and_nothing_under`, and `focus.rs::the_wheel_over_the_menu_scrolls_it_and_nothing_under`
+- [x] 7.11 RED `tests.rs::a_form_for_an_item_with_no_id_is_a_gap_of_the_fixture`, said by the check as a warning

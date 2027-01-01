@@ -341,6 +341,7 @@ impl WorkspaceModel {
         self.dirty = self.keys_redrawn.take();
         self.notice_typing_cut_short();
         self.settle_the_keys();
+        self.arrival_drawn();
     }
 
     /// Whether a key pressed now would be read against a frame not drawn

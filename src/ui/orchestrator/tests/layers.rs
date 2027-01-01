@@ -6,15 +6,19 @@ use super::declared_gestures::{MANIFEST, hosting_declared, mail, on_screen, slot
 use super::front::{Asked, Front, Layer};
 use super::support::*;
 use super::{
-    AgentLaunch, AgentPicker, ApprovalDialog, ClientRequest, ContextMenu, ExtensionOfferDialog,
-    HarnessChoice, InterruptDialog, MenuTarget, OfferStep, OverviewQuestion, ProposalDialog,
-    RenameBuffer, RenameTarget, ResumeTarget, WorkspaceHit, WorkspaceModel, WorktreeRemoval,
+    AgentLaunch, AgentPicker, ApprovalDialog, ClientRequest, ContextMenu, DraggingSpace,
+    DraggingTab, EdgeDrag, ExtensionOfferDialog, FootGrab, HarnessChoice, InterruptDialog,
+    MenuTarget, OfferStep, OverviewQuestion, ProposalDialog, RenameBuffer, RenameTarget,
+    ResumeTarget, WorkspaceHit, WorkspaceModel, WorktreeRemoval,
 };
 use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use uze_application::UzeHome;
+use uze_extensions::declared::RELAYOUT_GUARD;
+use uze_extensions::view::{Caret, ViewHit};
 use uze_keys::Action;
 
 /// The layers as it was decided they stand, from the bottom up: every popup
@@ -623,4 +627,281 @@ fn the_release_notes_link_is_asked_for_and_opened_by_nothing() {
     driven.press_key(key_event(uze_keys::Chord::parse("enter").unwrap()));
     let changelog = crate::self_update::changelog_entry("1.0.0");
     assert_eq!(crate::ui::worker::opened::taken(), [changelog]);
+}
+
+/// What the person is at is looked at in the frame first, and for a moment.
+fn looked_at(driven: &mut Driven<'_>, since: Instant, long: Duration) {
+    let model = &mut driven.attach.model;
+    model.pass_engines(since);
+    model.pass_engines(since + long);
+}
+
+/// A question that has just come there, and one left in front by another, is
+/// answered by neither a key nor a press until a frame has shown it for a
+/// moment.
+#[test]
+fn a_question_answers_nothing_until_it_was_seen() {
+    let stage = Stage::new("layers-too-soon");
+    let mut driven = stage.workspace();
+    let now = Instant::now();
+    let moment = Duration::from_millis(1);
+    let yes = |hit: &WorkspaceHit| matches!(hit, WorkspaceHit::ApprovalAnswer(true));
+    for pressed in [true, false] {
+        put_away_all(&mut driven);
+        driven.attach.model.look_at_the_front();
+        driven.hurried = true;
+        stage.raise(&mut driven, Layer::Approval);
+        let answer = |driven: &mut Driven<'_>| {
+            let at = driven.hit(yes);
+            match pressed {
+                true => driven.press(at.x, at.y),
+                false => driven.press_key(escape()),
+            }
+            driven.attach.model.approval.is_none()
+        };
+        if !pressed {
+            looked_at(&mut driven, now, RELAYOUT_GUARD);
+            driven.press_key(escape());
+            assert!(driven.attach.model.approval.is_some(), "no frame showed it");
+        }
+        driven.frame();
+        assert!(!answer(&mut driven), "{pressed}: it has just been drawn");
+        looked_at(&mut driven, now, RELAYOUT_GUARD - moment);
+        assert!(!answer(&mut driven), "{pressed}: too soon");
+        looked_at(&mut driven, now, RELAYOUT_GUARD);
+        assert!(answer(&mut driven), "{pressed}: seen");
+        driven.hurried = false;
+    }
+}
+
+/// Two keys with no frame between them answer one question, not the one
+/// under it, nor one that came between them.
+#[test]
+fn a_burst_answers_one_question() {
+    let stage = Stage::new("layers-burst");
+    let mut driven = stage.workspace();
+    stage.only(&mut driven, &[Layer::Approval, Layer::Interrupt]);
+    driven.attach.model.look_at_the_front();
+    driven.hurried = true;
+    let esc = || crossterm::event::Event::Key(escape());
+    let _ = driven.burst(vec![esc(), esc()]);
+    assert_eq!(standing(&driven.attach.model)[1..], [Layer::Approval]);
+
+    driven.attach.model.look_at_the_front();
+    stage.raise(&mut driven, Layer::Interrupt);
+    let _ = driven.burst(vec![esc(), esc()]);
+    let both = [Layer::Approval, Layer::Interrupt];
+    assert_eq!(standing(&driven.attach.model)[1..], both);
+
+    // Answered and asked again is another question, though of its kind.
+    driven.attach.model.look_at_the_front();
+    let _ = driven.burst(vec![esc()]);
+    stage.raise(&mut driven, Layer::Interrupt);
+    let _ = driven.burst(vec![esc()]);
+    assert_eq!(standing(&driven.attach.model)[1..], both);
+}
+
+/// What the person opened answers at once, and so does the workspace once a
+/// question has gone.
+#[test]
+fn what_is_no_question_answers_at_once() {
+    let stage = Stage::new("layers-at-once");
+    let mut driven = stage.workspace();
+    stage.only(&mut driven, &[Layer::Interrupt]);
+    driven.attach.model.look_at_the_front();
+    driven.hurried = true;
+    driven.press_key(escape());
+    stage.raise(&mut driven, Layer::ActionIndex);
+    driven.press_key(key_event(uze_keys::Chord::parse("z").unwrap()));
+    let index = driven.attach.model.action_index.as_ref().unwrap();
+    assert_eq!(index.filter, "z");
+    driven.press_key(escape());
+    let model = &mut driven.attach.model;
+    model.space_overview = None;
+    super::selection::pane_showing(model, "a line", false);
+    stage.raise(&mut driven, Layer::Interrupt);
+    driven.frame();
+    driven.attach.model.look_at_the_front();
+    let _ = driven.sent();
+    driven.press_key(escape());
+    driven.press_key(key_event(uze_keys::Chord::parse("z").unwrap()));
+    assert!(reaches_the_pane(&driven.sent()));
+}
+
+/// A press on what stands over the overview is none beside what is typed
+/// there: the search and the edit under it stay as they were, and nothing
+/// of them is saved.
+#[test]
+fn a_press_on_a_question_leaves_what_is_typed_under_it() {
+    let stage = Stage::new("layers-search");
+    let mut driven = stage.workspace();
+    for over in [Layer::Approval, Layer::SpaceIssues, Layer::Menu] {
+        for searched in [true, false] {
+            put_away_all(&mut driven);
+            let overview = driven.attach.model.space_overview.as_mut().unwrap();
+            overview.edit.text = None;
+            overview.filtering = searched;
+            if !searched {
+                let buffer = RenameBuffer::new("half".to_owned());
+                let state = uze_application::ActionState::OnFail;
+                overview.edit.text = Some((state, buffer));
+            }
+            stage.raise(&mut driven, over);
+            driven.frame();
+            let hit = driven.attach.model.answering_hits().next().copied();
+            let (at, _) = hit.expect("something of its own");
+            driven.press(at.x, at.y);
+            let overview = driven.attach.model.space_overview.as_ref().unwrap();
+            assert_eq!(overview.filtering, searched, "{over:?}");
+            let typed = overview.edit.text.as_ref();
+            let typed = typed.map(|(_, buffer)| buffer.text());
+            assert_eq!(typed, (!searched).then_some("half"), "{over:?}");
+        }
+    }
+}
+
+/// A drag that a question interrupts is let go of whole, whichever it was.
+#[test]
+fn each_thing_held_is_let_go_of_when_a_question_comes() {
+    use crate::ui::selection::{PaneSelection, Selection, TextSelection};
+    type Holds = fn(&mut WorkspaceModel);
+    type Held = fn(&WorkspaceModel) -> bool;
+    let held: [(&str, Holds, Held); 16] = [
+        (
+            "text being marked",
+            |model| {
+                let marking = TextSelection::pressed(Caret { line: 0, column: 0 }, String::new());
+                model.selection = Some(Selection::Text(marking));
+            },
+            |model| model.selection.is_some(),
+        ),
+        (
+            "a pane's selection",
+            |model| {
+                let pane =
+                    PaneSelection::pressed(model.focused_pane(), Rect::new(0, 0, 80, 24), 1, 1);
+                model.selection = Some(Selection::Pane(pane));
+            },
+            |model| model.selection.is_some(),
+        ),
+        (
+            "the index's bar",
+            |model| model.action_index.as_mut().unwrap().grabbed = true,
+            |model| model.action_index.as_ref().unwrap().grabbed,
+        ),
+        (
+            "the overrides' bar",
+            |model| overrides(model).grabbed = true,
+            |model| {
+                let step = model.directory_step.as_ref().unwrap();
+                step.overrides.as_ref().unwrap().grabbed
+            },
+        ),
+        (
+            "lines being marked",
+            |model| model.marking_lines = true,
+            |model| model.marking_lines,
+        ),
+        (
+            "a board",
+            |model| {
+                model.board_grab = Some(super::DiagramGrab {
+                    last: (1, 1),
+                    moved: true,
+                    click: ViewHit::DragContentScrollbar,
+                });
+            },
+            |model| model.board_grab.is_some(),
+        ),
+        (
+            "a navigator's edge",
+            |model| model.edge_drag = Some(EdgeDrag::armed_at(1, 1)),
+            |model| model.edge_drag.is_some(),
+        ),
+        (
+            "a content's bar",
+            |model| model.dragging_content = true,
+            |model| model.dragging_content,
+        ),
+        (
+            "recent's edge",
+            |model| model.recent.grab = Some(EdgeDrag::armed_at(1, 1)),
+            |model| model.recent.grab.is_some(),
+        ),
+        (
+            "a section's header",
+            |model| {
+                model.timeline_grab = Some(FootGrab {
+                    offset: 0,
+                    pressed_at: 1,
+                    moved: true,
+                    fold: WorkspaceHit::ToggleRecent,
+                });
+            },
+            |model| model.timeline_grab.is_some(),
+        ),
+        (
+            "the sidebar's edge",
+            |model| model.dragging_sidebar = true,
+            |model| model.dragging_sidebar,
+        ),
+        (
+            "the overview's drawer",
+            |model| model.dragging_overview_drawer = true,
+            |model| model.dragging_overview_drawer,
+        ),
+        (
+            "a drawer's edge",
+            |model| model.dragging_dock = true,
+            |model| model.dragging_dock,
+        ),
+        (
+            "a drawer's bar",
+            |model| model.dragging_dock_content = true,
+            |model| model.dragging_dock_content,
+        ),
+        (
+            "a space",
+            |model| {
+                let space = model.session.as_ref().unwrap().selected_space().id;
+                model.dragging_space = Some(DraggingSpace::armed_at(space, 1));
+            },
+            |model| model.dragging_space.is_some(),
+        ),
+        (
+            "a tab",
+            |model| {
+                let space = model.session.as_ref().unwrap().selected_space().id;
+                model.dragging_tab = Some(DraggingTab {
+                    tab: model.selected_tab().unwrap(),
+                    group: super::TabDragGroup::Strip(space, None),
+                    origin: 1,
+                    armed: true,
+                    pending: None,
+                });
+            },
+            |model| model.dragging_tab.is_some(),
+        ),
+    ];
+    let stage = Stage::new("layers-each-held");
+    let mut driven = stage.workspace();
+    for (what, holds, is_held) in held {
+        stage.only(&mut driven, &[Layer::Directory, Layer::ActionIndex]);
+        let model = &mut driven.attach.model;
+        let _ = overrides(model);
+        holds(model);
+        model.pressed_in = Some(Layer::ActionIndex);
+        assert!(is_held(model), "{what}");
+        stage.raise(&mut driven, Layer::Approval);
+        driven.mouse(1, 1, MouseEventKind::Up(MouseButton::Left));
+        let model = &driven.attach.model;
+        assert!(!is_held(model), "{what} is still held");
+        assert!(model.pressed_in.is_none(), "{what}");
+    }
+}
+
+fn overrides(model: &mut WorkspaceModel) -> &mut super::launch_overrides::OverridesStep {
+    let step = model.directory_step.as_mut().unwrap();
+    step.overrides
+        .get_or_insert_with(super::launch_overrides::OverridesStep::new)
 }

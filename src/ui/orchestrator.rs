@@ -71,6 +71,7 @@ mod agents;
 use agents::StatusAnswer;
 mod answers;
 mod approval;
+mod arrival;
 mod cut_short;
 mod declared;
 mod extension_offer;
@@ -2223,6 +2224,8 @@ struct WorkspaceModel {
     /// What the person types into on an extension's surface, and whether it
     /// was cut short.
     field_typing: cut_short::FieldTyping,
+    /// Whether what is in front has just come there.
+    arrival: arrival::Arrival,
     /// Whether the frame being drawn left an extension's keys elsewhere than
     /// it drew them, so another has to be. Behind a cell because drawing
     /// says so, through `&self`.

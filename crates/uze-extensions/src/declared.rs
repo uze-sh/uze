@@ -249,9 +249,10 @@ struct SourceAnswer {
 /// What a surface says until its source first answers.
 const WAITING: &str = "Waiting for data";
 
-/// How long after a composed answer changed a click on its surface is
-/// ignored.
-const RELAYOUT_GUARD: std::time::Duration = std::time::Duration::from_millis(300);
+/// How long what has just come under the pointer or the keys is not yet what
+/// they were aimed at: after a composed answer changed, a click on its
+/// surface is ignored.
+pub const RELAYOUT_GUARD: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// What a source's job answers when its thread stopped before answering.
 const STOPPED: &str = "the question stopped before it was answered";

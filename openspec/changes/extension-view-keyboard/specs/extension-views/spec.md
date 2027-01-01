@@ -144,7 +144,12 @@ one second with no key. Typing the person ended SHALL hold nothing back.
 When several things stand in front of the operator, a key or a press SHALL be
 for the one drawn on top, and a press that misses its controls SHALL reach
 nothing under it. While a question of uze's stands, nothing else SHALL open,
-and another question under it SHALL wait for it.
+and another under it SHALL wait for it. A question SHALL answer nothing until
+it was on screen for a moment.
+
+#### Scenario: A question that has just come
+- **WHEN** a question comes under the pointer or the keys and the operator presses before it was on screen for 300 ms
+- **THEN** it is not answered, nor is anything under it, and the same press after that answers it
 
 #### Scenario: A question over an open menu
 - **WHEN** a question comes while a menu is open and the operator presses Esc

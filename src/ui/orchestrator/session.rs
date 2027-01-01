@@ -131,6 +131,7 @@ impl Attach<'_> {
             }
         )
         .entered();
+        self.model.notice_arrivals();
         self.model.notice_typing_cut_short();
         if self.model.is_for_nothing(&event) {
             return Flow::Continue;
@@ -138,6 +139,7 @@ impl Attach<'_> {
         self.model.tell_another_key(&event);
         let flow = self.route(event.clone(), viewport);
         self.model.follow_the_typing(&event);
+        self.model.notice_arrivals();
         flow
     }
 
@@ -147,6 +149,9 @@ impl Attach<'_> {
             && let Some(flow) = self.toast_gesture(mouse, viewport)
         {
             return flow;
+        }
+        if self.model.is_too_soon(&event) {
+            return Flow::Continue;
         }
         if let Event::Mouse(mouse) = event
             && self.holds_something_covered(mouse)
