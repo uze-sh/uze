@@ -264,6 +264,21 @@ def install_standins(root: Path, world_spec: dict) -> None:
         die(f"uze-fake-harness failed: {result.stdout}{result.stderr}")
 
 
+def install_browser(root: Path) -> Path:
+    """The browser of every world: one that opens nothing and appends what it
+    was given to `opened.jsonl`. Every world has it, and not only those that
+    read that file, so no journey can open a page on the desktop it runs on."""
+    result = subprocess.run(
+        [str(standin_binary()), "--bin-dir", str(root / "bin")]
+        + ["--browser", str(root / "opened.jsonl")],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        die(f"uze-fake-harness failed: {result.stdout}{result.stderr}")
+    return Path(result.stdout.strip())
+
+
 def guard(root: Path) -> None:
     root = root.resolve()
     for real in REAL_ROOTS:
@@ -315,6 +330,7 @@ def build_world(spec: dict, slug: str, binary: Path, keep: bool) -> World:
         (root / part).mkdir(parents=True, exist_ok=True)
 
     install_standins(root, world_spec)
+    browser = install_browser(root)
 
     env = {
         "HOME": str(root / "home"),
@@ -329,6 +345,7 @@ def build_world(spec: dict, slug: str, binary: Path, keep: bool) -> World:
         # check is the one thing the binary under test would reach for on
         # its own — and a notice it drew would be a screen no journey wrote.
         "UZE_AUTOUPDATE": "off",
+        "BROWSER": str(browser),
     }
     # Built, never inherited — with named exceptions, each one a question
     # that cannot be answered without it reaching the processes under test.

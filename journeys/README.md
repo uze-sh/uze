@@ -318,6 +318,15 @@ terminal while stdin and the captured streams stay off it, so `uze setup` is
 always met by a vendor that asks: one that lets its child reach the terminal
 hangs, and the 120s deadline fails it.
 
+### The browser
+
+Every world names its browser with `BROWSER`, as a person does:
+`journey-browser`, one more program `uze-fake-harness` writes. It opens
+nothing and appends its arguments to `{world}/opened.jsonl`, one JSON array a
+start, so a check reads how many pages were asked for, and that each came as
+one argument, byte for byte. No world is without it: a journey run on a
+person's own machine never opens a page there.
+
 ## On Windows
 
 The runner asks every platform question of one module, chosen once at

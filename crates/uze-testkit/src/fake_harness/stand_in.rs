@@ -65,6 +65,13 @@ pub fn run(executable: &Path, arguments: &[String]) -> ExitCode {
             append_line(&log, &joined);
             scripted_agent()
         }
+        Role::Browser { opened } => {
+            append_line(
+                &opened,
+                &serde_json::to_string(arguments).expect("text serializes"),
+            );
+            ExitCode::SUCCESS
+        }
     }
 }
 

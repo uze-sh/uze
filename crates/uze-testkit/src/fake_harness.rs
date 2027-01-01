@@ -194,7 +194,12 @@ pub(crate) enum Role {
     },
     /// See [`FakeHarness::scripted_agent`].
     ScriptedAgent { log: PathBuf },
+    /// See [`FakeHarness::browser`].
+    Browser { opened: PathBuf },
 }
+
+/// What [`FakeHarness::browser`] is called.
+const BROWSER: &str = "journey-browser";
 
 /// Mutable rule-table builder; `.build()` materializes the executable.
 pub struct FakeHarnessBuilder {
@@ -390,6 +395,21 @@ impl FakeHarness {
             },
         );
         FakeHarness::placed(bin_dir, name, invocations_dir)
+    }
+
+    /// A browser that opens nothing: each start appends its arguments to
+    /// `opened`, as one JSON array to a line, so how many it was given and
+    /// every byte of each can be read back. Named by `BROWSER`, as a person
+    /// names theirs.
+    pub fn browser(bin_dir: &Path, opened: &Path) -> FakeHarness {
+        place(
+            bin_dir,
+            BROWSER,
+            &Role::Browser {
+                opened: opened.to_path_buf(),
+            },
+        );
+        FakeHarness::placed(bin_dir, BROWSER, bin_dir.join(".invocations"))
     }
 
     fn placed(bin_dir: &Path, name: &str, invocations_dir: PathBuf) -> FakeHarness {
