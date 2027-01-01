@@ -117,20 +117,21 @@ The workers of the proof edited and ran Git. None built or tested anything.
    - It runs in a pane of the terminal server that clients do not list, for as long as the
      solution's space is open: opening the space opens it, and so does a client that finds
      the space without it. Closing the space ends it. So a worker goes on when its maestro
-     is closed.
+     stops running. The terminal server restores it with the other panes after a restart, before
+     any client is there, and never as a shell in its place.
    - `uze-terminal` gains one fact about a pane, that it is not listed. What runs there
      is the client's business, as for any pane.
    - So it is outside the harness's sandbox, as the loop of the proof of concept was, and
      it survives the client closing.
    - **It takes its workers with it.** Each runs in its process tree, which it ends before
      it ends, and the terminal server ends the pane's whole tree if it cannot. So no worker
-     runs without it, and a worker recorded as running with no such process died. Nothing
+     runs without it, and a worker recorded as running with no such process was interrupted. Nothing
      has to be adopted, and no process identifier is trusted after a restart.
    - The maestro's launch makes `state/dots/<name>/requests/` writable and nothing
      else of UZE's. A request is data: the cap, the grant and the project are checked by
      the process, and not by the command that wrote it.
    - `team add` and `answer` refuse at once when the lock is free.
-   - A worker that died keeps its checkout and stops counting against the cap.
+   - A worker that died or was interrupted keeps its checkout and stops counting against the cap.
 
    *Alternatives:* the terminal server itself (it would have to know agents, and it is
    the process a pane's survival depends on); the client (it closes); the worker as a
@@ -207,13 +208,12 @@ Reviewed there, and kept with the words changed to a solution's.
 16. **The maestro comes with the space, and is the only agent a person talks to there.** A
     solution's space with agents opened by hand is two ways of working in one list, and the
     maestro would not know of half. So opening or making one asks once which harness it runs,
-    kept with the solution's record on this machine, and its row is always there. Closed, the row
-    says so and enter starts it again, in its last conversation where its harness still has it. In
+    kept with the solution's record on this machine, and its row is always there (22). In
     place of `new` the space has `add`, which adds a repository and nothing else. Who wants agents
     opened by hand uses a free space.
 
 17. **One live maestro per solution.** Starting another goes to the one there is. The workers are
-    the solution's and not a launch's, so the next maestro finds them all: it sees them, waits
+    the solution's and not a launch's, so the next launch of it finds them all: it sees them, waits
     for the unfinished and answers them. R7 says how a maestro is
     known.
 
@@ -239,12 +239,44 @@ Reviewed there, and kept with the words changed to a solution's.
 21. **One line above the maestro says what waits for the person.** It is drawn by UZE in a row the
     harness is never given, blank when nothing waits, so a pane never changes size for it. Most
     urgent first: `approve <command>`, `answer <task>`, `check <task>` (its delivery is held),
-    `recover <task>` (it died, failed, or ended with no report), `deliver <task>`. Each leads to
+    `recover <task>` (it died, failed, was interrupted, or ended with no report), `deliver <task>`. Each leads to
     the confirmation or the place that exists, and confirms nothing by itself. A worker's question
     is the maestro's to answer, so while the maestro works the line says nothing of it. Once its turn
     has ended nobody would, and the line says `answer <task>`, which goes to the maestro's pane. That
     the turn ended is what the sidebar already reads of any agent. Where it cannot be told, the line
     shows it.
+
+22. **A dots is open or closed as a whole.** One state for the person to know, in three cases:
+
+    - *The workspace is left.* Nothing stops. The terminal server owns every pane and outlives its
+      clients, and a client that leaves only detaches (`crates/uze-terminal/src/lib.rs`,
+      `ClientRequest::Detach` in `runtime/server.rs`). The maestro, the process of 4 and its
+      workers go on, as any agent does today.
+    - *The space is closed.* The maestro and its workers stop. It asks first when one is running or
+      has changes not committed, naming them. Checkouts, records and conversations stay. Workers
+      keep their rows, and their changes stay in their checkouts, not shelved, since both come back.
+    - *The machine or the terminal server restarts.* The space is still open, and the server starts
+      again the programs its panes ran (`Server::new`, same file), as it does for any agent.
+
+    **Opening it again starts the maestro by itself**, with the harness chosen before and in its last
+    conversation. Where that cannot be resumed it starts a new one and says so, as for any agent
+    (`agent-session-continuity`). Only the first opening asks the harness.
+
+    **Workers are never started again by UZE.** They spend quota and change code. One that was in a
+    turn is *interrupted*, and is there as a stopped row with its work. One that was waiting had
+    no turn to lose: it still waits, and can be answered.
+
+23. **Nothing stops the maestro alone.** Its row's menu has no stop and no `Close tab`, and no key or
+    tab of the strip closes it: closing is the space's. When its process ends by itself, because the
+    person left the harness or it failed, the row says `not running` and enter starts it again in
+    its conversation. Its workers go on. UZE does not start it again by itself then, so leaving is
+    respected and one that fails does not loop. Its pane keeps the shell a harness leaves behind
+    today. A restart of the machine leaves it as it was: running, it comes back; not running, it does not. Where the program it kept fails to start
+    after a restart, the terminal server puts a shell in the pane (`runtime/server.rs`, `Server::new`),
+    and the row says `not running` all the same: it reads what runs there, not that a pane exists.
+
+    *Known cost:* a maestro that hangs can only be stopped from inside its harness, or by closing the
+    dots, which interrupts its workers.
 
 ## Decisions marked for review
 
@@ -307,14 +339,15 @@ Proposed, and never explicitly confirmed by the operator.
 - **R7. What identifies a maestro is the launch UZE gave it.** The solution's record holds the
   key of the launch that is its maestro, which UZE puts in that launch's environment and the
   verbs read. It is not the harness's session, which changes when a person clears the
-  conversation, and not the harness's process. So:
+  conversation, and not the harness's process. The conversation belongs to the maestro as an agent,
+  which is one through all its launches, and the key to one launch. So:
 
   | | The maestro is |
   | --- | --- |
   | The conversation is cleared or compacted | the same: the launch did not change. What it was told at launch may be gone, and `team list` says it again |
-  | It is closed and started again | the next one: a new key takes the record, and the old key is refused from then on |
+  | The space is closed and opened again, or enter starts one that is not running | the next launch of it: a new key takes the record, and the old key is refused from then on |
   | The client closes and returns | the same |
-  | The terminal server or the machine restarts | none until it is started. Its workers died with the process |
+  | The terminal server or the machine restarts | the same: the server starts the pane again with the launch it kept, key included. Its workers were interrupted with the process |
 
   That a command run after a clear still has the key, on each harness, is a gate.
 
@@ -328,11 +361,31 @@ Proposed, and never explicitly confirmed by the operator.
   asked. Its launch tells it to keep waiting while a worker is unfinished. When it did not, the line of
   21 says so to the person, who goes to the maestro and tells it. How often that is needed is measured.
 
+- **R10. Interrupted is a state of its own.** *Died* says the worker's own process ended badly while
+  the solution's was there, which someone should look at. *Interrupted* says it was stopped with the
+  rest, and nothing is wrong with it. The solution's process writes it when it is told to end, and
+  when it starts and finds a record running that nobody runs. Both are final, and both are taken up
+  again the same way, which is `ask-finished-workers`. Until that lands the line has `recover <task>`
+  for each, which leads to its record, and a click on its status opens the shell of R4; the
+  maestro is told of them at launch and can start another `--from` the branch. The word `resume` is
+  not shown before there is something that resumes.
+
+- **R11. The screen shows five states, and the record keeps its own.** A person needs to know what to
+  do, and the record why it happened, which the worker's record in the pane tells.
+
+  | The screen | The record |
+  | --- | --- |
+  | running | starting, running |
+  | waiting | waiting, for an answer |
+  | done | done |
+  | stopped | interrupted |
+  | needs you | died, failed, ended with no report |
+
 ## After a worker finished
 
 Its status is on its row and its strip. Not committed, a failed check or a conflict, whose rebase is
 paused in its checkout as for any agent: a click opens a shell there (R4). Ready: a click delivers it.
-Pushed: the address is on its record. Died, failed or ended with nothing said: its record says how it
+Pushed: the address is on its record. Died, failed, interrupted or ended with nothing said: its record says how it
 ended, its checkout is there, and another is started `--from` its branch.
 
 ## Gates before this ships
@@ -355,6 +408,7 @@ until its answer is known and what it lacks is said there.
 - Whether a maestro told of an existing checkout asks before it starts work that overlaps (18),
   and whether it goes on waiting for an unfinished worker (R9).
 - Whether the key of R7 is there after a conversation is cleared, compacted or resumed.
+- The maestro's conversation resumed after its space was closed, and after a restart (22).
 - Anything at all on macOS and Windows with a real model.
 
 ## Diagrams
@@ -399,9 +453,10 @@ solution's space would have `new` and no maestro, and nobody is given that.
 - [A waiting worker keeps its checkout] → it counts against the cap.
 - [Finished workers nobody delivers keep their checkouts, and `slots` runs out] → the refusal
   names them, and R8 says how each leaves.
-- [Closing the space ends workers that are running] → the question of `open-solutions` is
-  extended here: it names them and says they end, with their checkouts kept. They read as died, and
-  are recovered once the space is opened again.
+- [Closing the space stops workers that are running] → the question of `open-solutions` is
+  extended here: it names them and says they stop, with what is kept (22).
+- [A closed dots keeps its workers' checkouts] → they count as `slots`, and a refusal names them
+  and their dots.
 - [The list of checkouts is as old as the launch] → each worker has its own checkout, so an
   overlap is found when the work is brought together, and not lost.
 - [A worker in another project may not resume as an ordinary launch does] →

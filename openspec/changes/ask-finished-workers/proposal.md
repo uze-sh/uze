@@ -11,6 +11,8 @@ the first one did. The first one's session still exists, and can take one more t
 - **A click on a finished worker's status asks it**, with the project's instruction for that
   state, as a click does for any agent. Until now it opened a shell in the worker's checkout.
 - **A conflict is the worker's to resolve**, in its checkout, and the work is offered again.
+- **`resume N workers`**, in the line above the maestro, continues those that were stopped with
+  their dots or with the machine. UZE continues none by itself.
 - **Where a harness does not hold up, a new worker takes over** the finished one's checkout:
   `uze agent team add --from <worker>`.
 
@@ -24,8 +26,8 @@ None.
 
 ### Modified Capabilities
 
-- `agent-team`: asking a finished worker again, what a click on its status does, and taking over
-  its checkout.
+- `agent-team`: asking a finished worker again, what a click on its status does, taking over
+  its checkout, and continuing the interrupted ones from the line.
 
 ## Impact
 

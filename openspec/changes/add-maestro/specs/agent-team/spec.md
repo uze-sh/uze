@@ -34,7 +34,7 @@ from then on.
 - **THEN** the worker is listed, and it can answer it
 
 #### Scenario: Started again
-- **WHEN** the maestro is closed with one worker running and one waiting, and started again
+- **WHEN** the maestro's harness is left with one worker running and one waiting, and it is started again
 - **THEN** the new one sees both, can wait for the first and answer the second
 
 #### Scenario: A harness opened by hand
@@ -91,7 +91,7 @@ ends, which is when the space is closed. A request that cannot start SHALL end a
 
 #### Scenario: The process ends
 - **WHEN** that process is stopped or killed while two workers run
-- **THEN** neither goes on running, and both are died with their checkouts kept
+- **THEN** neither goes on running, and both are interrupted with their checkouts kept
 
 #### Scenario: The checkout cannot be made
 - **WHEN** the project's target does not exist
@@ -258,18 +258,23 @@ delivery runs what workers wrote with the operator's authority. No agent SHALL g
 ### Requirement: A worker is a record with a guarded lifecycle
 A worker SHALL run as a headless turn whose record says who started it, the harness,
 the session, the run, the checkout and its state: starting, running, waiting, done,
-ended (exited cleanly with no report), failed (the harness reported an error) or died
-(exited with a failure, or its process is gone). The last four SHALL never move, and
+ended (exited cleanly with no report), failed (the harness reported an error), died (its own
+process exited with a failure or is gone) or interrupted (stopped with the solution's). The
+last five SHALL never move, and
 waiting SHALL move only to running, by an answer. The harness's own exit status SHALL
 be the evidence.
 
 #### Scenario: The maestro ends
-- **WHEN** a maestro is closed while two workers run
-- **THEN** both keep running under the solution's process, and the next maestro finds them
+- **WHEN** a maestro's harness exits while two workers run
+- **THEN** both keep running under the solution's process, and the maestro finds them when it is started again
 
 #### Scenario: The process is gone
-- **WHEN** a worker's process was killed, or a record says running and no process of the solution holds its lock
+- **WHEN** a worker's process was killed while the solution's runs
 - **THEN** the worker is died with its checkout kept, and it no longer counts against the cap
+
+#### Scenario: Stopped with the rest
+- **WHEN** a record says running and no process of the solution holds its lock
+- **THEN** the worker is interrupted, not died, with its checkout kept, and a waiting one is still waiting
 
 #### Scenario: A finished worker cannot be made to wait
 - **WHEN** a worker already done reports that it is waiting
@@ -374,12 +379,17 @@ review's comments for one SHALL be kept and said to have nobody to take them.
 ### Requirement: The team is seen under its maestro
 The client SHALL draw each worker under its maestro in the sidebar: its task, and under it
 its project and harness, with the mark of its state at the left and of its changes at the
-right, and no creature. The maestro's second line SHALL sum up its workers by state. One that
-waits or needs the person SHALL be set apart. Nothing of this SHALL wait on a repository.
+right, and no creature. The maestro's second line SHALL sum up its workers by state. The
+states shown SHALL be running, waiting, done, stopped (interrupted) and needs you (died,
+failed or ended), the last set apart with waiting. Nothing of this SHALL wait on a repository.
 
 #### Scenario: Two workers
 - **WHEN** a maestro has one worker running in `back` and one waiting in `front`
 - **THEN** both are under it, each with task, project, harness and marks, the waiting one stands out, and the maestro's line reads one waiting and one running
+
+#### Scenario: How it ended
+- **WHEN** one worker failed and another was interrupted
+- **THEN** the first reads as needs you and the second as stopped, and the record of each says which it was
 
 #### Scenario: No worker
 - **WHEN** the maestro has none
@@ -424,7 +434,7 @@ typed there SHALL reach nobody.
 The first row of a maestro's pane SHALL be UZE's, never given to its harness, and blank when
 nothing waits. It SHALL list, most urgent first: approve a command; answer a worker that waits
 while the maestro is not working; check one whose delivery is held; recover one that died,
-failed or ended with no report; deliver ready work. Each SHALL name the command or the task,
+failed, was interrupted or ended with no report; deliver ready work. Each SHALL name the command or the task,
 and SHALL only lead to where it is done.
 
 #### Scenario: A command to approve

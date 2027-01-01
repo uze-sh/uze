@@ -71,7 +71,10 @@ person's own business, and is never in it.**
    signs when it delivers and pushes, and the person opens the request.
    A space of the workspace is either free, with agents a person opens, or a solution's, where
    the maestro is the one agent a person talks to. A solution has one maestro at a time, and
-   its workers are the solution's, so the next maestro finds them.
+   its workers are the solution's, so each launch of it finds them. A solution is open or closed
+   as a whole: leaving the workspace stops nothing, closing its space stops the maestro and the
+   workers and keeps their work, and opening it brings the maestro back to its conversation. UZE
+   never starts a worker again without being asked.
 6. **A rule applies where it was put**, as the operator decided:
    - *the person's*: those of plugins installed with `uze add` apply in every checkout of no
      solution, and never inside one;

@@ -42,13 +42,19 @@ with nothing typed it has the name it would have today.
 **Cloning is a dialog, decided by the operator.** The picker lists names, and an address is not
 one. The row, or a URL pasted in the picker, opens a dialog with the URL, the name filled in from it
 and editable, and where it will be saved. Cancelling goes back to the picker with nothing on disk.
-A repository added by URL (`uze dots project add`) uses the same dialog, with the folder to clone it
-into. One already on disk is picked in the sidebar's column, where directories are chosen.
+
+**Adding a repository is a dialog with a folder picker in it, decided by the operator.** Names of
+solutions are short and few, and fit the sidebar's column. Paths are long, and do not. The picker
+filters folders as the one of a new agent does. A folder that is no repository is only walked
+through. A repository already in this solution, or in another, says so and cannot be added, and so
+does one with no remote. A URL is cloned from there, in the dialog above with the folder to clone
+into in it, and cancelling goes back to the picker. `add` and Settings open the same one.
 
 For the picker itself the operator chose the column over a dialog. The choosing of a directory already took it once
 (`27fe9218`, `10623f48`), for a reason that holds here: two lists in one column leave no telling
 which one is being filtered. Its column, selection, window and keys are
-reused. Its list is new, since the one of `root_picker.rs` filters paths.
+reused. Its list is new, since the one of `root_picker.rs` filters paths. The picker of folders in the
+dialog of `add` is that component whole.
 
 Every word a person reads says `dots`. *Solution* is a word of these documents (ADR-063).
 
@@ -106,7 +112,8 @@ sidebar's own reading is used, so nothing waits on Git. Otherwise it closes at o
   made in the clone, untouched in the clone;
 - each conversation, to be resumed from recent;
 - a solution, with its directory, its clones and its record: closing its space closes nothing of
-  it, and it is opened again from `+ space`.
+  it, and it is opened again from `+ space`. What its maestro and workers do then is
+  `add-maestro`'s.
 
 Shells and what runs in them end, and the question says that too. Every way of closing a space
 goes through it, and the last one closed is replaced as today.

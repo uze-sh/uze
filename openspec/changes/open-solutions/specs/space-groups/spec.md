@@ -128,9 +128,11 @@ cancelling SHALL go back to the picker with nothing on disk.
 - **THEN** the dialog says so, and does not clone until it is changed
 
 ### Requirement: A repository is added to a solution from the workspace
-The workspace SHALL add a repository to a solution as `uze dots project add` does: a clone
-on this disk, picked in the sidebar's column, or a Git URL, in the dialog that clones a
-solution with the folder to clone into asked there. Cloning SHALL be shown as a step. Nothing else SHALL be accepted.
+Adding a repository to a solution SHALL open a dialog that picks a folder on this disk,
+filtering as it is typed, or leads to cloning from a URL with the folder to clone into asked.
+It SHALL add as `uze dots project add` does. A repository of this solution, of another, or
+with no remote SHALL say so and not be added. Every `add` SHALL open the same dialog.
+Cloning SHALL be shown as a step.
 
 #### Scenario: A clone on disk
 - **WHEN** the operator adds `~/work/landing`
@@ -141,8 +143,16 @@ solution with the folder to clone into asked there. Cloning SHALL be shown as a 
 - **THEN** it is cloned in that folder and declared, and cancelling instead leaves neither a clone nor a declaration
 
 #### Scenario: A folder that is no repository
-- **WHEN** the operator gives a folder with no repository, or one with no remote
-- **THEN** it is refused with that reason, and nothing changes
+- **WHEN** the operator chooses a folder that is no repository
+- **THEN** its folders are listed, and nothing is added
+
+#### Scenario: One that cannot be added
+- **WHEN** the picker lists `back`, which `acme` has, and `notes`, which has no remote
+- **THEN** each says why, and choosing it adds nothing
+
+#### Scenario: The clone is cancelled
+- **WHEN** the operator leads from the picker to cloning a URL and cancels
+- **THEN** the picker is there as it was, and nothing was written
 
 ### Requirement: Closing a space asks only when it would interrupt something
 Closing a space SHALL ask first when an agent of it is working or has uncommitted

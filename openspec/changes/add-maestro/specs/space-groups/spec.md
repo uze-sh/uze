@@ -1,11 +1,10 @@
 ## ADDED Requirements
 
 ### Requirement: A solution's space comes with its maestro
-Opening or making a solution's space SHALL ask once, where it was asked for, which harness its
-maestro runs, and SHALL start it in the solution's directory once the solution is in place.
-Its row SHALL stand in that space also while it is closed, saying so, and Enter on it SHALL
-start it again. A solution SHALL have at most one maestro running: starting another SHALL go
-to it.
+Opening a solution's space SHALL start its maestro by itself in the solution's directory,
+once the solution is in place. Only the first opening or making SHALL ask its harness, where
+it was asked for. Later ones SHALL resume its last conversation, and where that cannot be
+resumed SHALL start a new one and say so. A solution SHALL have at most one maestro running.
 
 #### Scenario: The first time
 - **WHEN** the operator opens the solution `acme` and chooses a harness
@@ -16,12 +15,52 @@ to it.
 - **THEN** the dialog that asks its URL and name asks the harness too, and adding a repository by URL asks none
 
 #### Scenario: The next times
-- **WHEN** the operator opens it again
-- **THEN** no harness is asked, and the maestro starts with the one chosen
+- **WHEN** the operator closes the space and opens `acme` again
+- **THEN** no harness is asked, and the maestro is running on the one chosen, in the conversation it was in
 
-#### Scenario: Closed
-- **WHEN** the maestro's tab is closed
-- **THEN** its row stays and says it is closed, and Enter starts it, in its last conversation where its harness has it
+#### Scenario: The conversation is gone
+- **WHEN** its harness no longer has that conversation
+- **THEN** the maestro starts in a new one, and the reason is said once
+
+### Requirement: A solution is open or closed as a whole
+Leaving the workspace SHALL stop neither the maestro nor a worker. Closing the solution's
+space SHALL stop both, keeping checkouts, records and conversations. Nothing SHALL stop the
+maestro alone: its menu, the keyboard and the strip SHALL offer no way to. After a restart
+of the machine an open space SHALL come back with the maestro as it was. No worker SHALL be
+started again by UZE.
+
+#### Scenario: The workspace is left
+- **WHEN** the operator leaves the workspace with a maestro and a worker running
+- **THEN** both go on, and are there when the operator returns
+
+#### Scenario: Closed and opened
+- **WHEN** the space is closed with one worker running and one waiting, and opened again
+- **THEN** the first is there interrupted, with its changes in its checkout, the second still waits for its answer, and neither runs
+
+#### Scenario: The machine restarts
+- **WHEN** the machine restarts with the space open and a worker running, and the workspace is opened
+- **THEN** the maestro is running in its conversation, and the worker is interrupted
+
+#### Scenario: The maestro's menu
+- **WHEN** the operator opens the menu of the maestro's row
+- **THEN** it has neither a stop nor `Close tab`
+
+### Requirement: A maestro that ended by itself waits for the person
+When the maestro's process ends while its space is open, its row SHALL stay and say
+`not running`, and Enter on it SHALL start it again in its conversation. Its workers SHALL go
+on. UZE SHALL NOT start it again by itself until the space is closed and opened.
+
+#### Scenario: The person leaves the harness
+- **WHEN** the operator quits the maestro's harness while a worker runs
+- **THEN** the row says `not running`, the worker goes on, and Enter brings the maestro back to it
+
+#### Scenario: It cannot start after a restart
+- **WHEN** the machine restarts and the maestro's program no longer starts
+- **THEN** the row says `not running`, whatever its pane holds
+
+#### Scenario: A harness that fails at once
+- **WHEN** the harness exits with an error each time it starts
+- **THEN** it was started once, and the row says `not running`
 
 ### Requirement: Nobody opens another agent in a solution's space
 In a solution's space `add` SHALL stand where a free space has `new`, and SHALL add a
@@ -46,8 +85,8 @@ space of no solution SHALL keep `new` and SHALL offer no maestro.
 Closing a space SHALL ask first when an agent of it is working or has uncommitted
 changes, naming those agents, what ends and what is kept. Otherwise it SHALL close at once.
 It SHALL decide from what the sidebar has read, and wait on no repository. Every way of closing a space
-SHALL ask alike. Running workers SHALL be named as ending, with their checkouts kept and
-recoverable.
+SHALL ask alike. Of a solution's space it SHALL say that the maestro and its workers stop, with
+their checkouts, records and conversations kept.
 
 #### Scenario: Nothing to lose
 - **WHEN** the operator closes a space whose agents are idle with everything committed
@@ -67,7 +106,7 @@ recoverable.
 
 #### Scenario: Workers are running
 - **WHEN** the operator closes the space of `acme` with two workers running
-- **THEN** the question names both, says they end and that their checkouts are kept, and after a yes and opening `acme` again both can be recovered
+- **THEN** the question names both, says they stop and what is kept, and after a yes their changes are in their checkouts, not shelved
 
 ### Requirement: Resumed work lands where its project is
 Work resumed from the preserved list SHALL open in a free space working in its

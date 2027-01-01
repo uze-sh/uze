@@ -11,7 +11,8 @@ what they report.
 
 - **A maestro** is the one agent of a solution's space. It comes with the space, asked once
   for its harness, and nobody opens another agent there by hand: `new` becomes `add`, for
-  repositories. It works in the solution's own directory, `~/.uze/dots/<name>/`. It reads the projects, wherever they are
+  repositories. It starts with the space each time, in its
+  last conversation, and stops with it. It works in the solution's own directory, `~/.uze/dots/<name>/`. It reads the projects, wherever they are
   cloned, splits the work and follows it. It never edits code. `AGENTS.md`, the skills
   and the agents there are its own, and no worker's.
 - **A worker** is an agent the maestro asks for in one project. It always works in a
@@ -33,6 +34,9 @@ what they report.
 - **The team is on screen**: each worker under its maestro in the sidebar, with the maestro's
   second line summing it up. Selecting one gives its status, diff, review and delivery, as any
   agent's, and a read-only record of it in the pane.
+- **A dots is open or closed as a whole.** Leaving the workspace stops nothing. Closing the space
+  stops the maestro and its workers, and keeps their checkouts, records and conversations. UZE
+  never starts a worker again by itself.
 - **What needs the person is one line above the maestro**: a command to approve, a
   worker to answer once the maestro stopped, work held, a worker to recover, work to deliver.
 - **The harness's own subagents** stay allowed, for reading and research. They
@@ -68,8 +72,8 @@ repository holding the clones and started its workers itself.
   exist in them; a worker's task travels with its launch.
 - `agent-isolation`, `recent-work`: a worker has no pane, so its record says when it ended,
   and recent leaves it out while it stands under its maestro.
-- `space-groups`: a solution's space comes with its maestro, and `add` takes the place of
-  `new`; closing it names the workers that end.
+- `space-groups`: a solution's space comes with its maestro and stops as a whole, and `add` takes the place of
+  `new`; closing it names the workers that stop.
 - `space-overview`: how many workers run at once, set on this machine.
 - `status-actions`: with a maestro in front the strip reads the solution's own repository.
 

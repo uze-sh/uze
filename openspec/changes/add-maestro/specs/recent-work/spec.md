@@ -23,3 +23,7 @@ under its maestro, SHALL NOT be listed, since the tree shows it.
 #### Scenario: A worker that left the tree
 - **WHEN** the operator closes the row of a worker whose work is not delivered
 - **THEN** recent lists it with its work, as any agent
+
+#### Scenario: A worker of a closed solution
+- **WHEN** the space of `acme` is closed with a worker's work not delivered
+- **THEN** recent does not list it, and its row is there when `acme` is opened again

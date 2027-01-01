@@ -32,6 +32,37 @@ refused, naming that command.
 - **WHEN** the operator clicks the status of a worker with uncommitted changes, on a harness that does not hold
 - **THEN** a new worker is offered, and after a yes it finds those changes in the same checkout
 
+### Requirement: Interrupted workers are continued on one click
+Choosing resume SHALL continue each interrupted worker as `team ask` does, or, where that does
+not hold, with a new worker on its checkout, telling it that it was stopped and what it left.
+Those over the cap SHALL show as `queued` and be continued as places free. None SHALL be continued
+without that click or the operator asking the maestro. Recover SHALL lead to the worker's
+record, which offers the same.
+
+#### Scenario: After the space was closed
+- **WHEN** the operator opens `acme` again with two workers interrupted, and chooses `resume 2 workers`
+- **THEN** both go on in their sessions and checkouts, with the changes they had
+
+#### Scenario: Nobody clicks
+- **WHEN** the operator opens it and does nothing
+- **THEN** both stay stopped, and no turn of a worker's harness runs
+
+#### Scenario: More than the cap
+- **WHEN** `max_workers` is two and three were interrupted
+- **THEN** two go on, the third reads `queued`, and it goes on when one finishes
+
+#### Scenario: A harness that does not hold
+- **WHEN** an interrupted worker's harness cannot resume it
+- **THEN** a new worker takes its checkout, given its task, its last message and what was not committed
+
+#### Scenario: One that died
+- **WHEN** the operator chooses recover for a worker that died
+- **THEN** its record shows how it ended, and continuing it there starts the same kind of run
+
+#### Scenario: Closed while one is queued
+- **WHEN** the space is closed before its turn came
+- **THEN** it is interrupted as before, and the next opening offers it again
+
 ### Requirement: A worker resolves the conflict of its own work
 Where delivering a worker's branch left a rebase paused in its checkout, asking that worker
 SHALL tell it so with the files in conflict. Once it continued the rebase and its turn
@@ -111,3 +142,43 @@ worker SHALL be refused, saying which. UZE SHALL start no such run by itself.
 #### Scenario: The cap is reached
 - **WHEN** the operator clicks that status with as many workers unfinished as the cap
 - **THEN** nothing starts, and the reason names the cap
+
+### Requirement: What needs the person stands above the maestro
+The first row of a maestro's pane SHALL be UZE's, never given to its harness, and blank when
+nothing waits. It SHALL list, most urgent first: approve a command; answer a worker that waits
+while the maestro is not working; check one whose delivery is held; resume the interrupted
+ones, as one item; recover one that died, failed or ended with no report; deliver ready work.
+Each SHALL name its command, task or number, and all but resume SHALL only lead to where it
+is done.
+
+#### Scenario: A command to approve
+- **WHEN** a pull brought `gate: make lint`, which nobody approved
+- **THEN** the row reads `approve make lint`, and choosing it opens the approval, with nothing approved yet
+
+#### Scenario: Three at once
+- **WHEN** a worker died, another's delivery is held and a third is ready
+- **THEN** the row reads check, recover and deliver, in that order, each with its task
+
+#### Scenario: It said nothing
+- **WHEN** a worker failed and another ended with no report
+- **THEN** the row reads recover for each, and choosing one goes to its record
+
+#### Scenario: A worker asks
+- **WHEN** a worker waits for an answer and the maestro's turn has ended
+- **THEN** the row reads `answer` and the task, and choosing it goes to the maestro's pane
+
+#### Scenario: The maestro is working
+- **WHEN** a worker waits for an answer while the maestro is in a turn
+- **THEN** the row does not say it
+
+#### Scenario: Nothing moves
+- **WHEN** an item appears or leaves
+- **THEN** the maestro's harness is told of no change of size
+
+#### Scenario: More than fit
+- **WHEN** the items do not fit the row
+- **THEN** the most urgent are shown, with how many more there are
+
+#### Scenario: Workers were interrupted
+- **WHEN** two workers were interrupted and a third died by itself
+- **THEN** the row reads `resume 2 workers` and recover with the third's task, and with one interrupted it reads `resume` and its task

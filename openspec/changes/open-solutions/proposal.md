@@ -20,8 +20,8 @@ two belong together.
 - **The word `dots` stands beside such a space's name**, wherever a space is named. In a free
   space the Settings of a project of a solution say which one, because its rules and
   settings follow the project.
-- **A repository is added from the workspace**: a clone on disk, picked in the same column, or a Git URL,
-  in the same dialog.
+- **A repository is added from the workspace**: a dialog with a folder picker, since paths are
+  long, which also leads to cloning one from a URL.
 - **Closing a space asks** when an agent there is working or has uncommitted changes, and
   says what is kept. Today it closes at once.
 - **A solution's specs are read where they are**: `specs:` in `dots.yaml` points to
