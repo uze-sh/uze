@@ -17,6 +17,10 @@ an update SHALL hold the update for consent.
 - **WHEN** an extension wanting `open-url:gitlab.com` asks to be allowed
 - **THEN** the consent names `gitlab.com`, says its pages open in the browser when pressed, and says the address may carry what the extension reads
 
+#### Scenario: An extension that runs no script
+- **WHEN** an extension whose sources are fixtures and whose actions open pages asks to be allowed
+- **THEN** the consent does not say that it runs a script
+
 #### Scenario: A name in another script is marked
 - **WHEN** an extension wants `open-url:xn--mnchen-3ya.de`
 - **THEN** the consent shows that spelling and says it is a name in another script

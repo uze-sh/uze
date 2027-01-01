@@ -63,8 +63,9 @@ See proposal.md for why. What the code does today:
 
 `Grant::OpenUrl(String)`, listed, recorded, compared and re-asked by the code
 that does it for `net:`. No scheme, port, path or wildcard, as there. Its words
-on the consent screen: "opens this site in your browser, when you press it; the
-address may carry what the extension reads".
+on the consent screen: "opens in your browser when you press; the address may
+carry what it reads". The consent speaks of a script only where a source or an
+action of the extension is one: an extension that only shows links runs none.
 
 Its host passes `is_site_name`, used for the grant and for the address:
 `is_host_name`, the rule of `net:`, and three parts more:

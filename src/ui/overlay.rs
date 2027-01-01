@@ -542,17 +542,21 @@ fn extension_grants_body(
     } else {
         new_grants
     };
-    let may = if shown.is_empty() {
-        "It only draws what its script answers."
-    } else {
-        "It may:"
+    let runs = match here.runs_scripts {
+        true => "Runs a script",
+        false => "Works",
+    };
+    let may = match (shown.is_empty(), here.runs_scripts) {
+        (true, true) => "It only draws what its script answers.",
+        (true, false) => "It asks for nothing more.",
+        (false, _) => "It may:",
     };
     let lead = if !new_grants.is_empty() {
         "Its update wants more than you allowed; nothing of it runs until you do.".to_owned()
     } else if here.reaches_agents {
-        format!("Runs a script in {project} only, since it reaches its agents. {may}")
+        format!("{runs} in {project} only, since it reaches its agents. {may}")
     } else {
-        format!("Runs a script everywhere. {may}")
+        format!("{runs} everywhere. {may}")
     };
     let mut body = vec![lead];
     body.extend(band_rows.map(band_rows_said));

@@ -88,6 +88,10 @@ pub struct ExtensionReport {
     /// places named: it is never enabled everywhere.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reaches_agents: bool,
+    /// Whether a source or an action of it is a script, which is what the
+    /// operator is told allowing it runs.
+    #[serde(skip)]
+    pub runs_scripts: bool,
     /// When an update that wanted no new grant was last applied, in
     /// seconds since the epoch.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -329,6 +333,7 @@ impl ExtensionReport {
             enabled_in: Vec::new(),
             enabled_everywhere: false,
             reaches_agents: false,
+            runs_scripts: false,
             updated_at: None,
             needs_checkout: Vec::new(),
             checkout_refused: None,
@@ -480,6 +485,7 @@ impl Extensions<'_> {
                     &uze_workspace::extensions::secrets::set_names(&self.0.home, &identity),
                 );
                 report.reaches_agents = super::consent::reaches_agents(manifest);
+                report.runs_scripts = super::consent::runs_scripts(manifest);
                 let recorded = consent::consent(&self.0.home, &key);
                 if super::consent::runs_programs(manifest) {
                     let consented = recorded
@@ -666,6 +672,7 @@ mod tests {
         assert_eq!(enabled.condition, ExtensionCondition::Enabled);
         assert_eq!(enabled.enabled_in.len(), 1);
         assert_eq!(enabled.checkout_refused, None);
+        assert!(enabled.runs_scripts);
         let fixtures_only = world
             .app
             .extensions()
@@ -674,6 +681,7 @@ mod tests {
             .find(|report| report.id == "gsd-panel")
             .unwrap();
         assert_eq!(fixtures_only.condition, ExtensionCondition::FixturesOnly);
+        assert!(!fixtures_only.runs_scripts);
     }
 
     #[test]
@@ -1058,7 +1066,10 @@ mod tests {
         }
         let plain = grant_meaning("open-url:gitlab.com");
         let other_script = grant_meaning("open-url:xn--80ak6aa92e.com");
-        assert!(plain.contains("the address may carry what it reads"), "{plain}");
+        assert!(
+            plain.contains("the address may carry what it reads"),
+            "{plain}"
+        );
         assert!(!plain.contains("another script"), "{plain}");
         assert_eq!(other_script, format!("a name in another script; {plain}"));
         assert_ne!(plain, grant_meaning("net:gitlab.com"));

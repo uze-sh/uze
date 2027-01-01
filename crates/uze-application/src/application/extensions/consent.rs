@@ -135,6 +135,18 @@ pub fn enabled_per_project(compiled: &uze_contract::CompiledExtension) -> bool {
     needs_consent(&compiled.manifest)
 }
 
+/// Whether a source or an action of `manifest` is a script.
+pub(super) fn runs_scripts(manifest: &Manifest) -> bool {
+    let sources = manifest.sources.iter().map(|source| &source.kind);
+    let actions = manifest.actions.iter().map(|action| &action.does);
+    sources
+        .into_iter()
+        .any(|kind| matches!(kind, SourceKind::Script(_) | SourceKind::Resident(_)))
+        || actions
+            .into_iter()
+            .any(|does| matches!(does, Does::Call { .. }))
+}
+
 /// Whether `manifest` runs anything or reaches anything beyond drawing.
 fn needs_consent(manifest: &Manifest) -> bool {
     !manifest.wants.is_empty()
@@ -772,6 +784,39 @@ mod tests {
             format!("{text}source \"{source}\" {{\n    run \"./{file}\"\n}}\n"),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_source_or_an_action_that_is_a_script_is_one_the_extension_runs() {
+        let world = World::new("consent-runs-scripts");
+        let load = world.app.extensions().load_identity(&world.band()).unwrap();
+        let mut manifest = load.compiled.manifest.clone();
+        manifest.sources.truncate(1);
+        let file = || "state.uze".to_owned();
+        manifest.wants = vec![Grant::OpenUrl("gitlab.com".to_owned())];
+        for (kind, runs) in [
+            (SourceKind::Script(file()), true),
+            (SourceKind::Resident(file()), true),
+            (SourceKind::Fixture(file()), false),
+            (SourceKind::Events(1), false),
+        ] {
+            manifest.sources[0].kind = kind.clone();
+            assert_eq!(runs_scripts(&manifest), runs, "{kind:?}");
+        }
+        let mut action = uze_contract::ActionDecl::new(
+            "go",
+            "Go",
+            "band",
+            Does::OpenUrl("https://gitlab.com/".to_owned()),
+        );
+        manifest.actions = vec![action.clone()];
+        assert!(!runs_scripts(&manifest));
+        action.does = Does::Call {
+            function: "go".to_owned(),
+            file: None,
+        };
+        manifest.actions = vec![action];
+        assert!(runs_scripts(&manifest));
     }
 
     #[test]

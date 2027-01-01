@@ -466,6 +466,7 @@ mod tests {
             enabled_in: Vec::new(),
             enabled_everywhere: false,
             reaches_agents: false,
+            runs_scripts: true,
             updated_at: None,
             needs_checkout: Vec::new(),
             checkout_refused: None,
