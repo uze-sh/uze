@@ -5,8 +5,12 @@
 // Whatever the engine cannot answer adds nothing; the request goes on.
 async function rules(ctx) {
   // The words that start the engine on this platform, with its sessions
-  // directory.
-  const ENGINE = ["/machine/state/store/opencode/uze@uze/engine/rules", "/machine/state/runtime/rules/sessions"];
+  // directory and the clones file.
+  const ENGINE = [
+    "/machine/state/store/opencode/uze@uze/engine/rules",
+    "/machine/state/runtime/rules/sessions",
+    "/machine/state/state/clones.json",
+  ];
   const SECONDS = 10;
   // Where the session works: the location OpenCode set this plugin up for.
   // The events carry no directory, and a shared service runs in the home

@@ -2,7 +2,7 @@
 //! hook, and what OpenCode's generated plugin asks through Bun.
 //!
 //! One file, byte-identical wherever it is delivered: the sessions
-//! directory arrives as its only argument, so nothing in the template
+//! directory and the clones file arrive as its arguments, so nothing in the template
 //! depends on the machine and nothing in it names the packager (ADR-040
 //! D8). It reads the checkout the session is in on every call (design D2),
 //! so a branch or a worktree with different rules is answered with its own.

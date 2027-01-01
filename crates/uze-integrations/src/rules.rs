@@ -193,6 +193,7 @@ impl RulesTarget {
         }
         let engine = self.engine_path(uze_home);
         let sessions = uze_home.rules_sessions_dir();
+        let clones = uze_home.clones_path();
         let artifact = |selector: &str, expected: String| {
             let mut detail = BTreeMap::new();
             detail.insert("place".to_owned(), path_value(place));
@@ -212,7 +213,14 @@ impl RulesTarget {
             } => [HookEvent::SessionStart, HookEvent::PostToolUse]
                 .into_iter()
                 .map(|event| {
-                    let entry = entry(shape, tools, workspace, event, &engine, &sessions);
+                    let entry = entry(
+                        shape,
+                        tools,
+                        workspace,
+                        event,
+                        &engine,
+                        [&sessions, &clones],
+                    );
                     artifact(
                         hook_event_name(event),
                         serde_json::to_string(&entry).expect("an entry serializes"),
@@ -222,7 +230,7 @@ impl RulesTarget {
             RulesDelivery::Plugin => {
                 vec![artifact(
                     PLUGIN_SELECTOR,
-                    plugin::source(&engine, &sessions),
+                    plugin::source(&engine, [&sessions, &clones]),
                 )]
             }
         }
@@ -279,17 +287,17 @@ impl RulesTarget {
 }
 
 /// One entry, in the form `shape` takes: the engine started directly with
-/// the sessions directory as its one argument.
+/// the sessions directory and the clones file as its arguments.
 fn entry(
     shape: EntryShape,
     tools: &str,
     workspace: Option<&str>,
     event: HookEvent,
     engine: &Path,
-    sessions: &Path,
+    files: [&Path; 2],
 ) -> serde_json::Value {
     let (program, mut arguments) = uze_platform::shell::script(&engine.display().to_string());
-    arguments.push(sessions.display().to_string());
+    arguments.extend(files.map(|path| path.display().to_string()));
     arguments.extend(workspace.map(str::to_owned));
     let mut handler = serde_json::Map::new();
     handler.insert("type".to_owned(), serde_json::json!("command"));
