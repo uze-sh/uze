@@ -334,29 +334,31 @@ fn an_agent_whose_checkout_was_removed_says_so_and_offers_to_resume() {
         .tasks
         .insert(PathBuf::from("/repo"), vec![unfinished.clone()]);
 
-    let Sidebar { rows, hits, .. } = sidebar(&model, &identities_fixture());
-    assert!(
-        rows.iter().any(|row| row.contains("checkout removed")),
-        "{rows:?}"
-    );
-    assert!(
-        !rows.iter().any(|row| row.contains("(deleted)")),
-        "{rows:?}"
-    );
-    let resume: Vec<Rect> = hits
-        .iter()
-        .filter_map(|(rect, hit)| match hit {
-            WorkspaceHit::ResumeLostCheckout(_) => Some(*rect),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(resume.len(), 1, "one way back in: {rows:?}");
-    let label: String = rows[resume[0].y as usize]
-        .chars()
-        .skip(resume[0].x as usize)
-        .take(resume[0].width as usize)
-        .collect();
-    assert_eq!(label, "resume", "the hit is the word itself: {rows:?}");
+    // As wide as the sidebar opens on a roomy terminal, creature included,
+    // the words are whole; at its narrowest they give way to the "resume",
+    // which stays where its hit is.
+    for (width, words) in [(32, "checkout gone"), (28, "checkout")] {
+        let Sidebar { rows, hits, .. } = sidebar_at(&model, &identities_fixture(), width);
+        assert!(rows.iter().any(|row| row.contains(words)), "{rows:?}");
+        assert!(
+            !rows.iter().any(|row| row.contains("(deleted)")),
+            "{rows:?}"
+        );
+        let resume: Vec<Rect> = hits
+            .iter()
+            .filter_map(|(rect, hit)| match hit {
+                WorkspaceHit::ResumeLostCheckout(_) => Some(*rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(resume.len(), 1, "one way back in: {rows:?}");
+        let label: String = rows[resume[0].y as usize]
+            .chars()
+            .skip(resume[0].x as usize)
+            .take(resume[0].width as usize)
+            .collect();
+        assert_eq!(label, "resume", "the hit is the word itself: {rows:?}");
+    }
 
     // Resumed: the task has a slot again, and this row — still the
     // dead one — no longer offers a second agent for it.
@@ -375,7 +377,7 @@ fn an_agent_whose_checkout_was_removed_says_so_and_offers_to_resume() {
         "{rows:?}"
     );
     assert!(
-        rows.iter().any(|row| row.contains("checkout removed")),
+        rows.iter().any(|row| row.contains("checkout gone")),
         "{rows:?}"
     );
 }

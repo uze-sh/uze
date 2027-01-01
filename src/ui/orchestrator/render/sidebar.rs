@@ -939,7 +939,7 @@ impl TreeCaption {
         // The project too, leading the row: a space is no directory, so
         // the row is the one place that says where its agent works.
         let detail = if lost {
-            "checkout removed".to_owned()
+            "checkout gone".to_owned()
         } else {
             agent
                 .harness
@@ -1413,6 +1413,7 @@ pub(super) fn draw_tree(
                     .chain(&trailing)
                     .map(|span| span.width() as u16)
                     .sum::<u16>()
+                    + u16::from(!trailing.is_empty())
                     + TRAILING_PAD;
                 let room = detail_rect.width.saturating_sub(taken).max(1);
                 spans.push(Span::styled(

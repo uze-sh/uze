@@ -663,7 +663,15 @@ pub(super) struct Sidebar {
 }
 
 pub(super) fn sidebar(model: &WorkspaceModel, identities: &[AgentIdentity]) -> Sidebar {
-    let mut terminal = Terminal::new(TestBackend::new(40, 24)).unwrap();
+    sidebar_at(model, identities, 40)
+}
+
+pub(super) fn sidebar_at(
+    model: &WorkspaceModel,
+    identities: &[AgentIdentity],
+    width: u16,
+) -> Sidebar {
+    let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
     let mut hits = Vec::new();
     let mut metrics = FrameMetrics::default();
     terminal
