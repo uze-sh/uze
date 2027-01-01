@@ -10,7 +10,7 @@
 
 
 
-esc close  ·  i inspector
+esc close  ·  i inspector  ·  ←→ controls
 ---
  aaaaa
 
@@ -23,7 +23,7 @@ esc close  ·  i inspector
 
 
 
-ddd aaaaa  e  d aaaaaaaaa
+ddd aaaaa  e  d aaaaaaaaa  e  dd aaaaaaaa
 ---
 a text.muted
 b text.bright
