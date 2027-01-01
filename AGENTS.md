@@ -8,12 +8,12 @@ arrives when it is relevant; check them with `uze agent rules check`.
 
 ## What this is
 
-uze is a Rust CLI: the package manager and workspace for coding agents
-(Claude Code, Codex, OpenCode, Antigravity CLI). You install a
-plugin once; uze stores its bytes centrally and delivers it through each
-harness's most native mechanism — a real plugin where one exists, native
-capabilities where it doesn't, a safe adapter only as a last resort. It
-treats one project context file, `AGENTS.md`, as the baseline every harness
+uze is a Rust CLI, the toolchain for coding agents (Claude Code, Codex,
+OpenCode, Antigravity CLI): a package manager, a terminal workspace and the
+extensions it shows. You install a plugin once; uze stores its bytes
+centrally and delivers it through each harness's most native mechanism — a
+real plugin where one exists, native capabilities where it doesn't, a safe
+adapter only as a last resort. It treats one project context file, `AGENTS.md`, as the baseline every harness
 reads, and writes nothing into it: what only means something inside UZE
 reaches an agent through its launch, and what a plugin tells every agent is
 an `always_on` rule.

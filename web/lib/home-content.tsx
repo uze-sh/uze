@@ -41,7 +41,7 @@ export const faq: { q: string; a: ReactNode }[] = [
   },
   {
     q: 'Do I need the workspace to use the plugins?',
-    a: 'No. They are two tools in one binary and each works without the other. The package manager serves agents you start yourself, in a terminal, an editor or CI.',
+    a: 'No. Packages and the workspace ship in one binary, and each works without the other. Packages reach the agents you start yourself, in a terminal, an editor or CI.',
   },
   {
     q: 'What does the workspace add to tmux and git worktree?',

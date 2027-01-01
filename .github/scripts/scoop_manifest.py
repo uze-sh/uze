@@ -35,7 +35,7 @@ def manifest(assets: Path, tag: str) -> dict:
         }
     return {
         "version": version,
-        "description": "The terminal workspace for coding agents",
+        "description": "The toolchain for coding agents",
         "homepage": "https://uze.sh",
         "license": "Apache-2.0",
         "notes": "uze needs Git for Windows: scoop install git",

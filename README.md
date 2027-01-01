@@ -4,6 +4,11 @@
 
 **Agents come and go. Your work stays.**
 
+The toolchain for coding agents: packages, a terminal workspace and
+extensions, across Claude Code, Codex, OpenCode and Antigravity.
+
+<sub>Say <b>uze</b> like the verb <i>use</i>: <code>/juːz/</code></sub>
+
 [![CI](https://img.shields.io/github/actions/workflow/status/uze-sh/uze/ci.yml?branch=main&style=flat-square&labelColor=1e1f20&label=CI)](https://github.com/uze-sh/uze/actions/workflows/ci.yml)
 [![Rust](https://img.shields.io/badge/rust-1.97%2B-7d97c9?style=flat-square&labelColor=1e1f20)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-Apache_2.0-A22136?style=flat-square&labelColor=1e1f20)](LICENSE)
@@ -44,12 +49,12 @@ Removing `~/.uze` by hand is not supported: your coding agents read their
 plugins from it. If something in it was deleted or damaged,
 `uze doctor` reports it.
 
-## Two tools, one binary
+## Three parts, one binary
 
-Each works without the other: use the package manager with agents you start
-yourself, the workspace to run them, or both.
+Packages and the workspace each work without the other: install plugins for
+agents you start yourself, run agents in the workspace, or both.
 
-- **Package manager.** Install a plugin once and Claude Code, Codex, OpenCode
+- **Packages.** Install a plugin once and Claude Code, Codex, OpenCode
   and Antigravity each receive it through their own native mechanism. One
   `AGENTS.md` holds the project's instructions for all of them, and
   `agents.yaml` records the project's plugins, so a teammate gets the same
@@ -57,6 +62,8 @@ yourself, the workspace to run them, or both.
 - **Workspace.** Run agents side by side in one terminal, each on its own
   branch in a checkout of its own. See what each one changed, bring the work
   home when it is ready, and close the terminal without losing any of it.
+- **Extensions.** Specs, architecture diagrams, code and reviews beside your
+  agents. A plugin can bring more, and you can write your own.
 
 ## Roadmap
 

@@ -3,28 +3,29 @@ title: Welcome
 description: What uze is, in one page
 ---
 
-**Agents come and go. Your work stays.** uze is a layer between you and your
-coding agents. It gives Claude Code, Codex, OpenCode and Antigravity the same
-plugins and one `AGENTS.md`, each in its own format. And it runs several of
-them side by side, each in a checkout of its own if you want.
+**Agents come and go. Your work stays.** The toolchain for coding agents, uze
+(`/juːz/`, like the verb *use*) gives Claude Code, Codex, OpenCode and
+Antigravity the same plugins and one `AGENTS.md`, each in its own format. And it
+runs several of them side by side, each in a checkout of its own if you want.
 
 It is not a coding agent. It has no model, makes no LLM calls and needs no API
 key: your agents keep the logins and subscriptions they already have, and uze
 works around them.
 
-Two tools, one binary. Each works without the other; use either, or both.
+Three parts, one binary: packages, a workspace and extensions. Packages and the
+workspace each work without the other, and extensions show up in the workspace.
 
-## The package manager
+## Packages
 
-**It delivers your tooling.** Install a plugin once and every agent receives it
-through its own native mechanism. Write one `AGENTS.md` and every agent reads
-it. A project records its plugins in `agents.yaml`, so whoever clones it gets
-the same ones.
+**They bring your tooling to every agent.** Install a plugin once and every
+agent receives it through its own native mechanism. Write one `AGENTS.md` and
+every agent reads it. A project records its plugins in `agents.yaml`, so whoever
+clones it gets the same ones.
 
-It is a plain CLI (`uze add`, `uze install`, `uze market`, `uze status`). The
-agents it serves are the ones you already start the way you always have, in
-your own terminal, your editor or CI.
-[The package manager →](/docs/plugins)
+A plain CLI handles them (`uze add`, `uze install`, `uze market`, `uze status`).
+They reach the agents you already start the way you always have, in your own
+terminal, your editor or CI.
+[Packages →](/docs/plugins)
 
 <Demo
   cast="/casts/packages.cast"
@@ -32,13 +33,13 @@ your own terminal, your editor or CI.
   alt="Adding a marketplace, installing one plugin into a project, and inspecting how Claude Code, Codex, OpenCode and Antigravity each received it."
 />
 
-## The workspace
+## Workspace
 
 **It runs your agents.** `uze workspace` opens a terminal workspace
 where every agent gets a tab, a branch and, if you want, a checkout of its own.
 You see what each one changed, and bring the work home when it is ready.
 Closing it stops nothing.
-[The workspace →](/docs/workspace)
+[Workspace →](/docs/workspace)
 
 <Demo
   cast="/casts/hero.cast"
@@ -46,12 +47,19 @@ Closing it stops nothing.
   alt="The uze workspace: several agents at once, each on its own branch in its own checkout."
 />
 
+## Extensions
+
+**They show what you need beside your agents.** Specs, architecture diagrams,
+code and reviews are built in, a plugin can bring more, and you can write your
+own. An extension from a plugin runs nothing until you allow it.
+[Extensions →](/docs/workspace/extensions)
+
 ## Together
 
-Every agent the workspace starts already has the plugins and the instructions
-the package manager delivered, and the workspace's management screen
-(`Ctrl+O`) handles the same plugins and marketplaces with the mouse. Neither
-is required for the other: a project can use only the plugins, or only the
+Every agent the workspace starts already has the plugins you installed and the
+project's instructions, and the workspace's management screen (`Ctrl+O`) handles
+the same plugins and marketplaces with the mouse. Packages and the workspace do
+not require each other: a project can use only the plugins, or only the
 workspace.
 
 <Callout type="info">
