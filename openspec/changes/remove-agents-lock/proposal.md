@@ -26,7 +26,7 @@ moves on its own in agents' checkouts.
 `agents.yaml` is untouched: it leaves with `retire-agents-yaml`, once its settings
 have another home.
 
-The first of the eight deliveries of ADR-063.
+The first of the ten deliveries of ADR-063.
 
 ## Capabilities
 

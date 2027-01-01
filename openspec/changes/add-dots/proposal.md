@@ -32,7 +32,7 @@ taking its settings and its rules from its own files until the next two deliveri
 `add-solution-rules`, then `retire-agents-yaml`, which gives `dots.yaml` its
 `workspace:` section and ends `agents.yaml`.
 
-The third of the eight deliveries of ADR-063.
+The third of the ten deliveries of ADR-063.
 
 ## Capabilities
 

@@ -65,22 +65,33 @@ or nobody wanted it carried, they are inert. One `Earlier` entry each names them
 `remove-agents-lock` does with the lock. Committed copies are still rules in an open
 format, and the engine goes on handing them over as the project's own.
 
-### D5. In a solution, `worktree` is `always` unless declared
+### D5. In a solution every agent has a checkout of its own
 
-Decided by the operator. A solution is work over several
-repositories at once, often by several agents in one. In the clone itself nothing is
-isolated, no work is anybody's and nothing is delivered, so that is the choice to declare:
-`worktree: manual`, for the solution or for one project. The workspace shows which applies
-and where it comes from, the built-in default included. Outside a solution the default stays
-`manual`.
+Decided by the operator. A solution is work over several repositories at once, often by
+several agents in one. In the clone itself nothing is isolated, no work is anybody's and
+nothing is delivered. So `dots.yaml` has no `worktree`, for the solution or for a project: it
+refuses the key and says why. Outside a solution the setting stays as it is, `manual` unless
+the person says `always`.
+
+*What a person does who wants otherwise.* Opening the project in a free space changes nothing,
+because settings follow the project. They work in another clone of it, one no solution has
+recorded, which takes their own settings; or they take the project out of the solution. A
+shell in the clone, and a harness started there by hand, are theirs as always.
 
 *Cost:* a new checkout has no file Git does not track, such as `.env`, unless `link` or
 `setup` brings it, and its first build is cold. A project that was fine with no settings can
 need some. An agent's first launch says what was left out.
 
-`uze dots init` in a project says it when the project enters: its agents will start in a
-checkout of their own, and `worktree: manual` under the project or under `workspace:` is how to
-declare otherwise.
+`uze dots init` in a project says that its agents will now start in a checkout of their own,
+and that a `worktree` the project declared is not carried.
+
+### D6. What belongs to a machine is the person's, in a solution too
+
+Decided by the operator. How many checkouts a project may have (`slots`) and for how many days
+an unused one is kept (`idle_days`) depend on a disk, not on a team. `dots.yaml` refuses both,
+naming `config.toml`, and every project takes them from there: its own table, then
+`[workspace]`. They are the only settings of `config.toml` that reach a solution's project.
+`init` offers the ones a project declared to `config.toml`.
 
 ## Decisions marked for review
 
@@ -90,7 +101,7 @@ are written as if accepted.
 ### R2. One precedence, and never two files for one project
 
 In a solution: the project's exception in `dots.yaml`, then its `workspace:`, then
-UZE's default. Outside one: the project's table in `config.toml`, then its
+UZE's default, D6 apart. Outside one: the project's table in `config.toml`, then its
 `[workspace]`, then UZE's default. A personal default that silently changed how a
 team's project delivers would be the surprise this file exists to remove.
 
@@ -99,10 +110,23 @@ edit that file too.
 
 ### R3. The Settings section
 
-It writes to `dots.yaml` or `config.toml` and names the file. A switch says what a
-change reaches: this project or all. It says where each value comes from, and that
-`dots.yaml` has a change nobody committed, since that directory is one people do
-not open by habit.
+The form edits one thing at a time, and what it edits is where the person stands. No control
+asks whether a change is for this project or for all, and no column says where a value came
+from: a value that is inherited is dim, one declared here is not, and `d` on a key gives it
+back. On an item of a list `d` removes the item, as today.
+
+- *A project alone*: today's form, for that project, in its table of `config.toml`. The drawer
+  says where the key is saved and links to the defaults for all the person's projects, the same
+  form over `[workspace]`.
+- *A solution*: a list at the left with the solution's defaults, then each project with how many
+  exceptions it has. The form edits the row chosen: `workspace:` or the project. Seen from an
+  agent in one of its projects it opens on that project, and the link leads to the list.
+- *`Only on this machine`*: the group of D6, apart from the rest, which says it is not in
+  `dots.yaml`. On the defaults row it writes `[workspace]`, which the person's other projects
+  take too, and the drawer says that.
+
+It says when `dots.yaml` has a change nobody committed, with the file's path, since that directory is
+one people do not open by habit. Committing it is the person's: UZE commits nothing in a solution.
 
 ### R4. Carrying the earlier configuration
 
@@ -145,11 +169,14 @@ None beyond ADR-063.
 - [A team already committing `agents.yaml` has to move] → `init` carries it, and
   an unread `agents.yaml` is named wherever it is found.
 - [A pull of the solution brings a new command] → it waits for approval.
+- [A team wants one project without worktrees] → it is not offered (D5), and a second clone is
+  what there is.
+- [The personal defaults are changed from inside a solution] → the drawer says whom they reach.
 - [A lone project loses a plugin's rules on a new clone] → a plugin only
   `agents.yaml` declared has nobody on record as asking for it, so once its copies are no longer
   written the person runs `uze add` (`add-solution-rules`, D5), and the report that says
   which plugin and what to run.
-- [The largest removal of the eight] → its inventory is section 6, and it moves before it
+- [The largest removal of the ten] → its inventory is section 6, and it moves before it
   deletes.
 
 ## Migration Plan
@@ -164,4 +191,4 @@ commit of its own. `make artifacts` takes directories by then, so nothing in CI 
 
 ## Open Questions
 
-None beyond R1.
+None that block the work.

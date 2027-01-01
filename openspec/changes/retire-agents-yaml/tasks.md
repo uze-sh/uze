@@ -5,10 +5,10 @@
 
 ## 2. `dots.yaml` and `config.toml`
 
-- [ ] 2.1 `workspace:` and the exceptions under a project in `dots.yaml`, carried unread by the package manager, with comments kept on a write
+- [ ] 2.1 `workspace:` and the exceptions under a project in `dots.yaml`, carried unread by the package manager, with comments kept on a write. `worktree`, `slots` and `idle_days` are refused there, each with what to do instead (D5, D6)
 - [ ] 2.2 `[workspace]` and the settings of `[projects."<root>"]` in `config.toml`, with the same vocabulary. An unknown key is reported and refuses nothing else in the file
-- [ ] 2.3 One resolver for the precedence of R2, answering each value with its origin. `uze-workspace` takes the answer and reads no file. The default of `worktree` depends on whether the project is in a solution (D5), with a test for each
-- [ ] 2.4 `uze dots init` in a project carries its configuration (R4): show it, ask, write it, and say what D5 changes for the project and how to declare `manual`
+- [ ] 2.3 One resolver for the precedence of R2, answering each value with its origin. `uze-workspace` takes the answer and reads no file. In a solution `worktree` is always on whatever `config.toml` says (D5), and `slots` and `idle_days` come from `config.toml` (D6), with a test for each
+- [ ] 2.4 `uze dots init` in a project carries its configuration (R4): show it, ask, write it, say that its agents will start in a checkout of their own, carry no `worktree`, and offer `slots` and `idle_days` to `config.toml`
 - [ ] 2.5 An `agents.yaml` or copied rules found in a project are named as no longer read or kept up, with the way to carry them. One `Earlier` entry each in `project/earlier.rs`, which deletes and asks nothing
 
 ## 3. The root verbs
@@ -18,10 +18,13 @@
 
 ## 4. Settings on screen
 
-- [ ] 4.1 The Settings section and the policy popup write to the scope shown (R3), name the file before the first change, and say when `dots.yaml` has an uncommitted change
-- [ ] 4.2 Approval over a project's effective commands, asked again when a pull, an exception or a default changes them
-- [ ] 4.3 The workspace's offer to carry a lone project's `agents.yaml` to `config.toml`
-- [ ] 4.4 `uze agent artifacts check [dir…]`, and this repository's `make artifacts` and CI using it
+- [ ] 4.1 The Settings form edits one scope, handed to it: a project alone, the person's defaults, a solution's defaults or one of its projects (R3). Inherited values dim, `d` gives a key back, and the drawer says where it is saved, with the link. The policy popup writes the same way
+- [ ] 4.2 The list at the left for a solution, with each project's count of exceptions, per the `design-system` skill
+- [ ] 4.3 `Only on this machine`, over `config.toml` (D6)
+- [ ] 4.4 An uncommitted `dots.yaml` said there, with its path (R3). Test that no change made there commits anything
+- [ ] 4.5 Approval over a project's effective commands, asked again when a pull, an exception or a default changes them
+- [ ] 4.6 The workspace's offer to carry a lone project's `agents.yaml` to `config.toml`
+- [ ] 4.7 `uze agent artifacts check [dir…]`, and this repository's `make artifacts` and CI using it
 
 ## 5. Proof, docs and records
 
@@ -32,7 +35,7 @@
 
 ## 6. Remove what this leaves unused
 
-The largest of the eight: 158 files outside history named `agents.yaml` on 2027-01-01.
+The largest of the ten: 158 files outside history named `agents.yaml` on 2027-01-01.
 Grepped again when this is done.
 
 - [ ] 6.1 `uze-core/src/project/manifest.rs`: `ProjectManifest`, `Section`, `SCAFFOLD`, `ensure_exists`, `open_or_scaffold`, `load`, `parse`, `manifest_path_for`, `declare_plugin`, `undeclare_plugin` and `MANIFEST_FILE_NAME`. What is not about a project moves first, by its use: `DeclaredMarketplace` and the editor `manifest/edit.rs` to `uze-dots`, which also takes `noyalib::cst`; `BUILT_IN_MARKETPLACE` and `BUNDLED_PLUGINS` to `package/`, beside the built-in marketplace

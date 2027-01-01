@@ -27,7 +27,7 @@ UZE already keeps the plugin.
 Rules go on being copied into a project that declares plugins in its own `agents.yaml`,
 until `retire-agents-yaml` removes both.
 
-The fourth of the eight deliveries of ADR-063.
+The fourth of the ten deliveries of ADR-063.
 
 ## Capabilities
 

@@ -103,7 +103,7 @@ project again in a folder the operator names. Nothing SHALL be changed in the cl
 - **THEN** `back` is cloned again in `billing`'s folder, and `~/src/back` stays `acme`'s
 
 #### Scenario: A directory another solution holds
-- **WHEN** `uze dots project add ~/src/back --solution billing` runs, and the operator declines a second clone
+- **WHEN** `uze dots project add ~/src/back --dots billing` runs, and the operator declines a second clone
 - **THEN** it is refused naming `acme`, and nothing is written
 
 ### Requirement: `uze dots init` creates a solution and moves nothing
@@ -186,12 +186,12 @@ changes that are not committed or not pushed. It SHALL use no network.
 
 ### Requirement: `uze dots project add` declares one more project
 `uze dots project add <git|directory>` SHALL declare the project in the solution it
-runs in, or in the one `--solution` names, by its remote, and SHALL record its
+runs in, or in the one `--dots` names, by its remote, and SHALL record its
 clone: the directory given, or a new clone.
 It SHALL commit nothing, and SHALL change no file of the project.
 
 #### Scenario: A clone that is there
-- **WHEN** `uze dots project add ~/work/landing --solution acme` runs
+- **WHEN** `uze dots project add ~/work/landing --dots acme` runs
 - **THEN** `dots.yaml` declares `landing` by its remote, the record holds `~/work/landing`, and nothing there changed
 
 #### Scenario: A directory with no remote
@@ -199,7 +199,7 @@ It SHALL commit nothing, and SHALL change no file of the project.
 - **THEN** it is refused, saying a project is declared by its remote, and nothing is written
 
 #### Scenario: No solution named
-- **WHEN** it runs outside every solution with no `--solution`
+- **WHEN** it runs outside every solution with no `--dots`
 - **THEN** it exits with a usage error naming the machine's solutions, and nothing is written
 
 ### Requirement: In its own directory the root verbs act on the solution

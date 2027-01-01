@@ -89,7 +89,7 @@ Open changes that specify the lock, and where each goes:
 | `vendor-stores-and-uninstall` | before | the word `agents.lock` in "Uninstall never touches a project's work" |
 
 None of them is kept open for its tasks. What is still open in each moves to a change that is
-open for its own reasons and that none of the eight deliveries waits for, so this one can start:
+open for its own reasons and that none of the ten deliveries waits for, so this one can start:
 
 | Open task | Goes to |
 | --- | --- |

@@ -16,16 +16,16 @@ operator's own `[workspace]` SHALL be offered apart, and none carried unasked.
 
 ### Requirement: Starting a solution in a project says where its agents will work
 `uze dots init` in a project SHALL say that agents there will start in a checkout of their
-own, and that `worktree: manual` is how to declare otherwise, unless what it carries
-already declares `worktree`.
+own. It SHALL carry no `worktree`, `slots` or `idle_days` into `dots.yaml`: it SHALL say the
+first no longer applies, and SHALL offer the other two to the operator's `config.toml`.
 
 #### Scenario: Nothing declared
 - **WHEN** `uze dots init acme` runs in a project that declares no `worktree`
-- **THEN** the report says its agents start in a checkout of their own and how to declare `manual`
+- **THEN** the report says its agents start in a checkout of their own
 
-#### Scenario: Declared already
-- **WHEN** the project's `agents.yaml` declares `worktree: manual` and it is carried
-- **THEN** `dots.yaml` keeps it, and nothing more is said of it
+#### Scenario: What is a machine's
+- **WHEN** the project's `agents.yaml` declares `worktree: manual` and `slots: 3`
+- **THEN** neither is in `dots.yaml`, the report says so of the first, and `slots` is written to the project's table only on a yes
 
 ### Requirement: Nothing of UZE's is written into a project
 UZE SHALL create, change or stage no file that Git would list in a project's

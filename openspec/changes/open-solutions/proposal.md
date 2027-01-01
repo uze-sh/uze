@@ -2,51 +2,59 @@
 
 A solution exists on disk (`add-dots`) and its projects take its settings
 (`retire-agents-yaml`), but the workspace still starts from one directory at a time. A
-person working across `front` and `back` opens each, and answers what each needs in the
-agent that happens to be in front.
+person working across `front` and `back` opens each by hand, and nothing on screen says the
+two belong together.
 
 ## What Changes
 
-- **The workspace opens a solution as a space**: one this machine has, or one somebody
-  shared, by URL. Its steps are shown, and one that fails is retried alone. A new agent
-  there is offered the solution's projects.
-- **A space's changes are listed by repository.** For each project the solution declares
-  and this machine has, the list shows the checkouts UZE made of it, each with the agent it
-  was made for, and the clone itself. The solution's own repository is listed too, and a
-  clone that is no longer where it was shows as missing. UZE knows where to look because the projects are
-  declared, and whose a checkout is because it made it: Git measures, and nothing
-  watches an agent.
-- **What a repository needs goes to its checkout's agent.** A commit, a conflict or a
-  failed check is sent to that agent, resumed if it ended. Where a change has no agent,
-  UZE offers to start one. Each repository is delivered alone.
+- **A space has two modes.** The free space stays as it is: agents opened by hand with `new`,
+  `worktree` manual or always, the overview behind `…`. Nobody has to change. The other is a
+  space opened on a solution.
+- **`+ space` opens one picker for every kind of space**, in the sidebar's column: a new one by its
+  name, or a solution this machine has. What is lit is what Enter does. One somebody shared is
+  cloned from a dialog of its own, which the picker leads to.
+- **The workspace opens a solution as a space.** Its steps are shown, and one that fails is retried alone.
+- **`New dots from space…`**, a row of a free space's menu, makes a solution of the
+  repositories its agents work in. It is born as a new space above. The old one, its agents,
+  checkouts and shells are untouched.
+- **The word `dots` stands beside such a space's name**, wherever a space is named. In a free
+  space the Settings of a project of a solution say which one, because its rules and
+  settings follow the project.
+- **A repository is added from the workspace**: a clone on disk, picked in the same column, or a Git URL,
+  in the same dialog.
+- **Closing a space asks** when an agent there is working or has uncommitted changes, and
+  says what is kept. Today it closes at once.
 - **A solution's specs are read where they are**: `specs:` in `dots.yaml` points to
   directories of the solution or of its projects.
 
-Not in this delivery, nor planned: finding what an agent changed in a repository no
-solution declares, or outside any repository (design.md, D5).
+There is no list of changes across repositories. Review stays what it is, of the row that is
+selected (design.md, D4).
 
-The sixth of the eight deliveries of ADR-063.
+The sixth of the ten deliveries of ADR-063. No release is cut between it and `add-maestro`.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `space-changes`: a space's changes by repository, whose each is, and acting on one.
+None.
 
 ### Modified Capabilities
 
-- `space-groups`: a solution is opened as a space, with its steps shown, and its
-  projects offered to a new agent.
+- `space-groups`: one picker for `+ space`; a solution is opened as a space, with its steps
+  shown; a free space makes one; its name says it is a dots; adding a repository; closing
+  asks.
+- `agent-isolation`: a space may be opened on a solution.
 - `spec-surface`: a solution's specs.
 - `dots`: the `specs` section.
 
 ## Impact
 
 - `uze-workspace`: the optional solution of a space in the persisted workspace.
-- `uze-application`: opening through the dots service, the read model of a space's changes,
-  the routing of an instruction, resuming to answer.
+- `uze-application`: opening, making and adding through the dots service, and what closing a
+  space would interrupt.
 - `uze-dots`: `specs:`.
 - `uze-extensions`: the spec surface over several directories.
-- `src/ui`: the steps, the new agent's popup, the list and its actions.
+- `src/ui`: the picker, the steps, the menu row and its dialog, the word beside a name, the question on
+  closing.
 - `conformance/experiments`: the four launch-hook experiments go.
 - Docs, journeys.

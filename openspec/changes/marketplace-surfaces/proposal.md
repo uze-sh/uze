@@ -48,7 +48,7 @@ around them, which no agent reads.
 moves to the solution's `dots.yaml` with the rest of that section in
 `retire-agents-yaml`.
 
-The second of the eight deliveries of ADR-063.
+The second of the ten deliveries of ADR-063.
 
 ## Capabilities
 

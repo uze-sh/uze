@@ -20,7 +20,7 @@
 - [ ] 3.3 Acquire what a shared `dots.yaml` names with the care remote repositories already get, and never run anything from it
 - [ ] 3.4 List a harness's own configuration found in the solution (R6). `IntegrationPort` answers which files its harness loads from a directory. A Lab check per harness that the list covers what a session there loads
 - [ ] 3.5 The yes over that list for any launch UZE makes in the solution's directory (R6), kept by digest beside the approval of commands. Tests: none found, agreed, changed by a pull, a launch with no terminal, and an agent that tries to answer
-- [ ] 3.6 `list`, and `project add <git|directory>` with `--solution`. Tests: a directory with no remote, a name already declared, outside a solution with none named
+- [ ] 3.6 `list`, and `project add <git|directory>` with `--dots`. Tests: a directory with no remote, a name already declared, outside a solution with none named
 - [ ] 3.7 Classify every verb in `command_performance.rs`. Help and reports per the `design-system` skill
 
 ## 4. In a solution's directory

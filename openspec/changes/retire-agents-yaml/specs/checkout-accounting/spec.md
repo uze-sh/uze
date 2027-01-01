@@ -1,11 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: The idle age is the only thing a project declares about the pool
-A project MAY declare the age as `idle_days` in its settings; it
-SHALL NOT be able to declare a number of checkouts to keep.
+The operator MAY declare the age as `idle_days` in `config.toml`, for a project or for
+all; a number of checkouts to keep SHALL NOT be declarable.
 
 #### Scenario: A declared age replaces the default
-- **WHEN** a project declares `idle_days: 7` and a free checkout has gone unused for five days
+- **WHEN** a project's table in `config.toml` declares `idle_days = 7` and a free checkout has gone unused for five days
 - **THEN** its directory is kept
 
 #### Scenario: A manifest still declaring a spare count

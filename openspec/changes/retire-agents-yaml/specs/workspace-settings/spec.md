@@ -8,9 +8,8 @@ declares, or the operator's own when it belongs to no solution.
 ### Requirement: A project in a solution takes the solution's settings
 For a declared project the system SHALL apply `dots.yaml`'s `workspace` settings
 and, over them, the project's own exceptions, key by key. The operator's
-`config.toml` settings SHALL NOT apply to it. An undeclared key SHALL take the
-built-in default. Each value SHALL be
-reported with where it comes from.
+`config.toml` settings SHALL NOT apply to it, save those of a machine. An undeclared key
+SHALL take the built-in default.
 
 #### Scenario: An exception
 - **WHEN** `workspace` declares `delivery: push` and `branch: conventional`, and `projects.back` declares `delivery: merge`
@@ -19,6 +18,19 @@ reported with where it comes from.
 #### Scenario: A personal default
 - **WHEN** `config.toml` declares `delivery = "merge"` and the solution declares `push`
 - **THEN** the solution's projects deliver by push
+
+### Requirement: What depends on the machine is the operator's alone
+`slots` and `idle_days` SHALL be read from `config.toml` for every project, in a solution or
+not: the project's table, then `[workspace]`. `dots.yaml` SHALL refuse them, naming
+`config.toml`.
+
+#### Scenario: A project of a solution
+- **WHEN** `[workspace]` sets `slots = 3` and `back` belongs to a solution
+- **THEN** `back` has at most three checkouts on this machine
+
+#### Scenario: Declared in the solution
+- **WHEN** `dots.yaml` declares `workspace.slots: 3`
+- **THEN** it is reported as refused, naming `config.toml`, and the other settings apply
 
 ### Requirement: A project outside a solution takes the operator's settings
 For a project in no solution the system SHALL apply `config.toml`'s

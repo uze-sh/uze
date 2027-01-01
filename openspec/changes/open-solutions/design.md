@@ -1,115 +1,145 @@
 ## Context
 
 See proposal.md for why, and ADR-063. ADR-058 made a space a group of agents bound to no
-directory. `add-dots` has the service that brings a solution and clones its projects, and
-`state/clones.json` says where each clone is. UZE already records every checkout it makes
-and the agent it is for, and the overview's Worktrees section shows those of one project.
+directory. `add-dots` has the service that makes and brings a solution and clones its
+projects, and `state/clones.json` says where each clone is. Closing a space sends
+`CloseSpace` straight from `dispatch_menu_action` (`src/ui/orchestrator/tabs.rs`), with no
+question.
 
 ## Goals / Non-Goals
 
-**Goals:** several repositories worked in from one space; their changes in one list;
-nothing asked of an agent about another's work.
+**Goals:** several repositories worked in from one space; a way there from the space a person
+already has, at no cost to it; no work interrupted by one press.
 
-**Non-Goals:** finding changes outside the declared projects (D5); the maestro (`add-maestro`); an atomic delivery across repositories; a space
-bound to a directory.
+**Non-Goals:** the maestro (`add-maestro`); a list of changes across repositories (D4); an
+atomic delivery across repositories; a space bound to a directory; a folder that is no
+repository as context for a solution.
 
 ## Settled decisions
 
-### D1. A solution is opened as a space
+All decided by the operator, over a prototype of the workspace.
 
-A space stays what ADR-058 made it: a solution's projects are wherever each person cloned
-them, so there is no folder to bind it to. A space opened on a solution remembers which one,
-by name. That is an optional field and not a kind, and a space created by its name behaves as
-today.
+### D1. A solution is opened as a space, and the free space stays
+
+A space stays what ADR-058 made it. One opened on a solution remembers which, by name: an
+optional field, and a space created by its name behaves as today. So there are two modes, and
+neither is the old one: a person who works in one project, or opens each agent by hand, loses
+nothing.
 
 Opening calls the same dots service as `uze dots add` and `uze install`, on a thread, and
 shows each step, because cloning several repositories takes minutes and one failing must not
-hide the rest. For a solution brought by URL it asks the folder to clone into, as the command
-does.
+hide the rest. For a solution brought by URL, the step that clones its projects asks the folder,
+filled in with one of the solution's name, once it is known which projects there are. A clone that is no longer where it was is a step that asks where it went.
 
-A new agent in that space is offered the solution's projects first. Any other directory can
-still be typed.
+`+ space` is where it starts, in a picker that takes the sidebar's column while it is open and
+gives it back when it closes: a field that filters, a free space with the name typed first, the
+solutions of this machine after it, and one row, `clone from URL…`. One already open says so, and
+choosing it goes there. Enter does exactly what the lit row says: the
+free space, unless the text is exactly the name of a solution. Typing part of a name never
+opens one by surprise. With no solution on the machine, typing a name and Enter makes a free space, as today;
+with nothing typed it has the name it would have today.
 
-### D2. Delivery stays per repository
+**Cloning is a dialog, decided by the operator.** The picker lists names, and an address is not
+one. The row, or a URL pasted in the picker, opens a dialog with the URL, the name filled in from it
+and editable, and where it will be saved. Cancelling goes back to the picker with nothing on disk.
+A repository added by URL (`uze dots project add`) uses the same dialog, with the folder to clone it
+into. One already on disk is picked in the sidebar's column, where directories are chosen.
 
-No atomic delivery across repositories is offered, and none is suggested by the list.
+For the picker itself the operator chose the column over a dialog. The choosing of a directory already took it once
+(`27fe9218`, `10623f48`), for a reason that holds here: two lists in one column leave no telling
+which one is being filtered. Its column, selection, window and keys are
+reused. Its list is new, since the one of `root_picker.rs` filters paths.
 
-### D3. Specs are a pointer
+Every word a person reads says `dots`. *Solution* is a word of these documents (ADR-063).
+
+### D2. A free space makes a solution, and stays
+
+Nobody starts from nothing: the person has a space with agents in several projects. The row
+`New dots from space…` opens a short centred dialog with the name, filled in with the space's,
+and the repositories its agents work in. One that cannot enter is listed with the reason: no
+remote, or already in another solution (`add-dots`, D4).
+
+The solution is born as a new space above the old one. Agents already running were launched
+under other settings and instructions, so moving them would change what they are in the middle
+of their work. They stay, editable, with their checkouts and shells, and the person closes that
+space when they like. A space with no agents has nothing to keep apart, and becomes the
+solution's.
+
+The projects' current settings are copied as `retire-agents-yaml` R4 carries them, shown
+before they are written. No clone moves and nothing is committed.
+
+**One thing does change for the old space.** A project's rules and settings follow the project
+and not the space, so an agent started there *afterwards*, in a project that entered the
+solution, is given the solution's. The dialog says so, and D3 shows it.
+
+### D3. What a space or an agent belongs to is written beside its name
+
+Two spaces may have the same name after D2, and a space's mode decides what its `new` does. So
+the word `dots` stands beside the name everywhere one is named: the sidebar, the focused
+layout's control and its menu, a dialog's subtitle. In a free space, the Settings of a project a
+solution declares name that solution in full. The agent's row says `dots` beside the project
+where it fits, and nothing relies on it: the row is narrow, and the project's name comes first.
+
+*Alternative:* a symbol. It was drawn first, and has to be learned.
+
+### D4. Changes are read from the row that is selected
+
+Each agent has its checkout, its status and its diff on the strip, and the review opens on it.
+The same holds in a solution. A list of the changes of every repository was specified here and
+is not built: it repeats the sidebar, where each agent already shows its project and its mark,
+and it needs rules of its own for changes nobody is named for.
+
+What an agent changes outside its checkout is not shown, which includes a repository no
+solution declares. *Rejected:* observing what each agent touches. It needs a hook per harness,
+each with its own gaps, a trust answer given on the person's behalf in Codex, and contents
+copied before each write, and no mechanism of the kernel does it on every platform. It was
+measured on 2026-10-10: a hook could be added to one launch on all four harnesses, and on none
+did it see a file written by a shell command.
+
+### D5. Closing a space asks when it would interrupt something
+
+It asks when an agent there is working or has changes not committed, and for nothing else. The
+sidebar's own reading is used, so nothing waits on Git. Otherwise it closes at once, as today. The question names those agents and says what is kept:
+
+- commits and branches, where they are;
+- uncommitted changes of an isolated agent, shelved as when any agent ends (ADR-062), and those
+  made in the clone, untouched in the clone;
+- each conversation, to be resumed from recent;
+- a solution, with its directory, its clones and its record: closing its space closes nothing of
+  it, and it is opened again from `+ space`.
+
+Shells and what runs in them end, and the question says that too. Every way of closing a space
+goes through it, and the last one closed is replaced as today.
+
+### D6. Specs are a pointer
 
 A team writes its product's specs in the solution or in one of its projects, and both are
 directories. `specs:` names them. Nothing is copied and nothing is merged.
-
-### D4. Changes are read from the checkouts UZE knows
-
-The question in a space over `back` and `front` is what each repository is waiting for. The
-list answers it from what is already recorded: for each declared project with a clone on
-this machine, UZE's checkouts of it and the clone itself. The solution's own repository is
-there too, since a maestro writes its specs in it, and like a clone it names no agent. A
-clone the record names and that is not there is shown as missing, with the way to say where it
-went: left out, its project would look as if nothing was waiting. Git measures each. Nothing
-observes an agent. Outside a solution it covers UZE's checkouts of the repositories the
-space works in, as the Worktrees section does today for one.
-
-It is grouped by repository and then by checkout. The entry is the checkout, because a
-branch, a state and a delivery belong to a checkout.
-
-A change is the checkout's agent's. In the clone itself, or in a checkout more than one
-agent works in, no agent is named: Git does not say who wrote, and a guess would send a
-request to the wrong agent.
-
-### D5. What an agent changed elsewhere is not shown
-
-Decided by the operator. Changes an agent makes in a repository no solution declares, or
-outside any repository, are not listed. Three smaller cases follow from D4:
-
-- a change written by path into another project's clone is listed there, with no agent;
-- one written by path into another agent's checkout is listed as that agent's;
-- a worktree a person made by hand is not listed.
-
-It is accepted because the projects a team works on are declared, and UZE knows every
-checkout it made of them. An agent working elsewhere keeps its own row and code
-surface. A repository that matters often enough to be missed is added to the solution.
-
-*Rejected:* observing what each agent touches. It needs a hook per harness, each with its
-own gaps, a trust answer given on the person's behalf in Codex, and contents copied before
-each write, and no mechanism of the kernel does it on every platform.
-
-It was measured on 2026-10-10: a hook could be added to one launch on all four harnesses,
-and on none did it see a file written by a shell command. Watching from the kernel failed
-on WSL2, or broke `sudo` and debuggers, and asks for an entitlement or an administrator on
-macOS and Windows.
 
 ## Decisions marked for review
 
 Proposed, and never explicitly confirmed by the operator.
 
-### R1. The checkout's agent answers for it
-
-The agent a checkout was made for holds the reason for the change, so the commit, the
-conflict and the failed check are its to answer, and it is resumed if it ended. An agent is
-never asked about another's work.
-
-Where no agent is named, UZE offers to start one in that directory and sends it nothing: in
-the clone the branch is the operator's, and `status-actions` sends no instruction there. The
-person says what they want done. The clone is not delivered from the list either.
-
-*Alternatives:* a commit by UZE from the list (a message with no reason behind it); a new agent
-for every commit (pays for reading the change again, which is worth it only where nobody
-holds the reason).
-
-### R2. Opening a solution already open goes to its space
+### R1. Opening a solution already open goes to its space
 
 One solution does not become two lists of the same work.
 
+### R2. Making a solution leaves its name to the person when it is taken
+
+The name filled in may belong to another solution. The dialog says so beside the field and does
+not choose another by itself.
+
 ## Order
 
-After `retire-agents-yaml`, whose settings say how each repository is delivered, and
-`add-dots`, whose record says where each clone is.
+After `retire-agents-yaml`, whose settings are copied, and `add-dots`, whose record says where
+each clone is. **No release is cut between this delivery and `add-maestro`**, which gives a
+solution's space its maestro and puts `add` in the place of `new`. In between, in `main` only, such a
+space has `new` as a free one has, and nothing is built for it. `sign-delivered-commits` may land in
+the same stretch.
 
 ## Diagrams
 
-`workspace-components.mmd` gains the opening of a solution and the list by repository; `agent-lifecycle.mmd` gains the
-resume that carries an instruction.
+`workspace-components.mmd` gains the opening and the making of a solution.
 
 ## Candidate ADRs
 
@@ -117,14 +147,12 @@ None: ADR-058 and ADR-063 decide it.
 
 ## Risks / Trade-offs
 
-- [Resuming an agent to ask for a commit costs a turn of a long conversation] → it happens on
-  the operator's click, never on its own.
-- [An agent started in the clone leaves changes that name nobody] → in a solution that happens
-  only where `worktree: manual` was declared (`retire-agents-yaml`, D5).
-- [A change with no agent named looks like a fault] → the entry says it is the clone, or
-  names how many agents share the checkout.
-- [Every checkout of a solution measured at once] → each is measured on a thread and arrives
-  on its own, as the sidebar's are.
+- [A person expects the old space to become the solution] → the dialog says its agents stay as
+  they are, and the new space stands right above it.
+- [An agent started in the old space follows the solution] → D2 and D3.
+- [Two spaces show agents in one project] → ADR-058 allows it, and each agent has its checkout.
+- [A question on closing is answered without reading] → it is asked only when something would be
+  interrupted.
 
 ## Migration Plan
 

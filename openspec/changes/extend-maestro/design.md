@@ -1,21 +1,18 @@
 ## Context
 
-See proposal.md for why. `add-maestro` has the worker's record, which never leaves a finished
-state, the process that starts workers, and the comparison, the signing and the push of a
-delivery. It leaves a finished worker alone.
-
-Measured by the proof of concept, one round per harness on Linux (ADR-063): a worker asked
-again after it had finished wrote a word only its first turn held, on Claude Code, OpenCode
-and Antigravity, and in one of four rounds on Codex. Of the other three, two proved nothing and
-one failed on signing.
+See proposal.md for why. `add-maestro` has the worker's record and the pane that shows it, the
+line above the maestro and the journal of state changes. It keeps of a worker's turn only its
+last message.
 
 ## Goals / Non-Goals
 
-**Goals:** the worker that made a change is the one that corrects it; the person can see what a
-worker did; a piece of work over several repositories is published with one act.
+**Goals:** the person can see what a worker did, and where a request of several workers stands,
+without reading the maestro's conversation.
 
-**Non-Goals:** typing into a worker's session, or taking it over; an atomic delivery across
-repositories; messages between workers; opening requests.
+**Non-Goals:** typing into a worker's session, or taking it over; changing what a harness
+prints, which UZE cannot; messages between workers; opening requests; publishing several
+repositories with one act. The last was specified here and is not built: each worker is delivered
+from its row, and a second way would need its own account of what is held back.
 
 ## Settled decisions
 
@@ -25,41 +22,32 @@ None beyond ADR-063 and `add-maestro`.
 
 Proposed, and never explicitly confirmed by the operator.
 
-- **R1. A finished worker can be asked again.** The one that changed a repository is the one
-  that answers for it (`open-solutions`, R1). So that a finished state never moves, `team ask`
-  starts a new run of the same agent, with its session, its checkout and its posture, and the
-  earlier run keeps its state. It counts against the cap, and the repository is compared
-  around it as around the first. Where its checkout was given back to the pool, its branch is
-  placed in one again as resumed work is today. A harness that finds a session by its
-  directory needs the same one, so this is measured per harness, and where the session cannot
-  be found the run is refused and says so.
+- **R1. The history is read from the harness's own store**, on a thread, the latest events first,
+  and UZE keeps no copy. A store in a shape not known yet leaves the record as `add-maestro` shows
+  it, and says the events cannot be read.
 
-- **R2. A conflict is the worker's to resolve, in its checkout.** The rebase is paused there,
-  as for any agent, and `team ask` names it. The worker resolves it and continues, which
-  writes only what its launch already opens.
+- **R2. The drawer is built on names the maestro gives.** `team add --request <name>` says which
+  request a worker is for. Nothing else knows: a person asks in the maestro's conversation, which
+  UZE does not read. So it is measured first, on the four harnesses: how often the maestro names
+  it, and whether two workers of one request get one name. If it does not hold, the drawer is not
+  built, and the reason is written here. A worker with no name stands apart, and nothing is
+  guessed.
 
-- **R3. Publishing all.** The person asks once, and the question lists every checkout, what
-  it will run with their authority, and what is held back and why. UZE delivers each alone, as
-  its project's settings say, and shows the address each remote answered with. The person
-  opens the requests. The maestro is told each outcome. Nothing is presented as atomic.
+  The drawer shows, for each request, its workers with their state and the latest changes of
+  state from the journal, and the items of the line above the maestro. It confirms nothing by
+  itself, as the line does not.
 
-- **R4. A worker on another harness.** `--harness` takes one that is installed and for which
-  the maestro's gates are met. What that harness does not hold is said for that worker.
-
-- **R5. The view reads the harness's own store**, on a thread, the latest events first, and
-  UZE keeps no copy. A store in a shape not known yet shows the task, the state and the
-  summary, and says the events cannot be read.
+- **R3. A worker on another harness.** `--harness` takes one that is installed and for which the
+  gates of `add-maestro` are met. What that harness does not hold is said for that worker.
 
 ## Gates before this ships
 
-- A session resumed after its worker finished, per harness and release, as a Lab contract.
-- The same in a checkout its branch was placed in again.
-- A conflict resolved by a worker in its checkout, inside its sandbox.
+- R2's rate, before the drawer is drawn.
 - A worker on each harness started by a maestro on each other one.
 
 ## Diagrams
 
-`agent-lifecycle.mmd` gains the second run.
+None.
 
 ## Candidate ADRs
 
@@ -67,15 +55,13 @@ None.
 
 ## Order
 
-After `add-maestro`, and last. Its sweep needs the other seven in main.
+After `ask-finished-workers`, and last. Its sweep needs the other nine in main.
 
 ## Risks / Trade-offs
 
-- [A long session costs more at each new run] → the maestro can start a new worker from the
-  branch instead, and its instructions say when.
-- [One question for several deliveries hides one of them] → each is listed, and one that is
-  held back is never included.
-- [A harness changes its session store] → R5, and the Lab check of its reader.
+- [A harness changes its session store] → R1, and the Lab check of its reader.
+- [The maestro names one request in two ways] → they are two groups, and the measurement says how
+  often.
 
 ## Migration Plan
 

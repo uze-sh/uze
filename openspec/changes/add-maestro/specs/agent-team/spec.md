@@ -6,7 +6,7 @@ within limits the operator sets, with UZE and not that agent starting each one.
 ## ADDED Requirements
 
 ### Requirement: A maestro works in the solution's directory and is not isolated
-The maestro SHALL be the agent a solution's space starts in the solution's own
+The maestro SHALL be the agent a solution's space comes with, in the solution's own
 directory, with no checkout, branch or delivery of its own. It SHALL be given the
 map of the solution's projects, and nothing a project authors. `AGENTS.md` and
 `.agents/` there SHALL reach it as a project's reach that project's agents.
@@ -22,6 +22,24 @@ map of the solution's projects, and nothing a project authors. `AGENTS.md` and
 #### Scenario: Reading a project
 - **WHEN** the maestro reads a file of `back`, cloned far from the solution
 - **THEN** it is given its contents, and `back`'s instructions are not loaded into its session
+
+### Requirement: A maestro is known by the launch UZE gave it
+UZE SHALL record which launch is a solution's maestro, and `uze agent team` SHALL serve that
+launch alone. Clearing, compacting or resuming its conversation SHALL NOT change who it is.
+Starting it again SHALL make the new launch the maestro, and the earlier one SHALL be refused
+from then on.
+
+#### Scenario: A cleared conversation
+- **WHEN** the operator clears the maestro's conversation while a worker waits, and it runs `uze agent team list`
+- **THEN** the worker is listed, and it can answer it
+
+#### Scenario: Started again
+- **WHEN** the maestro is closed with one worker running and one waiting, and started again
+- **THEN** the new one sees both, can wait for the first and answer the second
+
+#### Scenario: A harness opened by hand
+- **WHEN** a harness the workspace did not launch runs `uze agent team add` in the solution's directory
+- **THEN** it is refused, and the maestro is who it was
 
 ### Requirement: A maestro coordinates and never edits code
 The maestro's launch SHALL tell it to read the projects and to change none, neither
@@ -57,11 +75,11 @@ SHALL say so.
 - **THEN** it is written, and left for the person to commit
 
 ### Requirement: A UZE process of the solution starts its workers
-Opening a maestro SHALL also run one UZE process for its solution, in a pane of the
+While a solution's space is open one UZE process SHALL run for it, in a pane of the
 terminal server that no client lists. That process SHALL read requests, take each
 checkout, start each worker outside the process tree of whoever asked, and keep its
 record. It SHALL keep running when the client closes, and SHALL end its workers before it
-ends. A request that cannot start SHALL end as failed, with its reason.
+ends, which is when the space is closed. A request that cannot start SHALL end as failed, with its reason.
 
 #### Scenario: The maestro's harness ends
 - **WHEN** the maestro's harness exits right after asking for a worker
@@ -144,8 +162,8 @@ workspace SHALL say so there.
 Where a harness runs a worker in a sandbox, its launch SHALL open for writing its checkout
 and, of the repository, only what a commit on a branch under `agent/` needs. UZE SHALL give
 the branch the name the worker asked for, from outside. Where a repository cannot be opened
-so narrowly no worker SHALL start on that harness, with that reason. The workspace SHALL say
-what stays within a worker's reach.
+so narrowly no worker SHALL start on that harness, with that reason. What a
+worker's launch does not restrict SHALL be stated on the maestro's page in the docs.
 
 #### Scenario: A commit
 - **WHEN** such a worker commits, and tries to write the repository's hooks, config and `main` and the person's files
@@ -159,66 +177,52 @@ what stays within a worker's reach.
 - **WHEN** the repository keeps its refs in a reftable and the harness is opened by folder
 - **THEN** no worker starts on it there, and the reason names the reftable
 
-### Requirement: A repository that changed while a worker ran holds its delivery
+### Requirement: A repository that changed while a worker ran is shown
 UZE SHALL compare, before a worker starts and after each turn, the repository's `config`,
 hooks and `info`, and the branches checked out in no checkout of UZE's, leaving out what UZE
-wrote itself. A difference SHALL stop that worker's delivery and SHALL be shown as changed
-while it ran, naming what changed and nobody as its author. The operator SHALL be able to go
-on, and no agent SHALL.
+wrote. A change in the first three SHALL hold that worker's delivery until the operator goes
+on, which no agent SHALL do. A branch that moved SHALL be shown on the worker, with what
+moved, and SHALL hold nothing. Nobody SHALL be named as the author.
 
-#### Scenario: A hook appeared
-- **WHEN** a hook is in the repository after a worker's turn that was not there before
-- **THEN** its work is not delivered, and the workspace names the hook as changed while the worker ran
+#### Scenario: The configuration changed
+- **WHEN** the repository's `config` is not after a worker's turn what it was before it
+- **THEN** its work is not delivered, and the workspace names what changed while the worker ran
+
+#### Scenario: The person goes on
+- **WHEN** the person changed the repository's configuration while a worker ran, and says to go on
+- **THEN** the worker's work is delivered, and that change is not asked about again
 
 #### Scenario: The person's own commit
-- **WHEN** the person committed to `main` while a worker ran, and says to go on
-- **THEN** the worker's work is delivered, and that change is not asked about again
+- **WHEN** the person committed to a branch of theirs while a worker ran
+- **THEN** the worker shows that branch and where it moved from and to, and its work is delivered with no question
 
 #### Scenario: Nothing changed
 - **WHEN** only UZE and the worker's own branch moved
-- **THEN** nothing is asked
+- **THEN** nothing is shown
 
-### Requirement: UZE runs Git in a worker's checkout only where it placed it
-Before it runs Git in a worker's checkout, UZE SHALL check that every file by which Git
-finds the repository from there is the one UZE registered. Otherwise it SHALL run nothing
-there, and SHALL show the work as unreachable with that reason.
 
-#### Scenario: A checkout that names another repository
-- **WHEN** a worker's checkout no longer leads to the project's repository
-- **THEN** UZE runs no Git there, and the workspace says why
-
-### Requirement: A worker commits unsigned and UZE signs what it delivers
+### Requirement: A worker commits unsigned
 Where signed commits are asked for, UZE SHALL start a worker with signing off for that
-process, and SHALL say so on screen. Delivering its work SHALL write each of its commits
-again with the person's signature, also where nothing else would rewrite them. A signature
-that cannot be made SHALL deliver nothing, leave the branch as it was, and be reported as
-that and not as a conflict.
+process, and SHALL say so on screen. Its commits SHALL be signed when its work is delivered,
+as any agent's (`worktree-policy`).
 
-#### Scenario: The branch is already on its target
-- **WHEN** signing is on and a worker's two commits sit on the target's tip
-- **THEN** both are signed before the push
-
-#### Scenario: The key does not answer
-- **WHEN** the person's key cannot sign at delivery
-- **THEN** nothing is pushed, no rebase stays paused, and the reason names signing
-
-#### Scenario: A passphrase on a terminal
-- **WHEN** the key would ask for its passphrase on a terminal
-- **THEN** the delivery ends with that reason and says to unlock the key first
+#### Scenario: Delivered
+- **WHEN** signing is on and a worker with two commits is delivered
+- **THEN** it committed with no key in reach, and both commits are signed before the push
 
 #### Scenario: Signing is off
 - **WHEN** neither the person nor the repository asks for signatures
-- **THEN** the commits are delivered as today
+- **THEN** nothing is said of it, and the commits are delivered as they are
 
 ### Requirement: The person opens the request of a worker's branch
 Where a project's settings publish, UZE SHALL push a worker's branch and show the address
-the remote answered with for opening a request. Neither UZE, the worker nor the maestro
-SHALL open it. The project's `on_publish` instruction SHALL NOT be sent to a worker, and the
+the remote answered with for opening a request, which SHALL stay on the worker's record.
+Neither UZE, the worker nor the maestro SHALL open it. The project's `on_publish` instruction SHALL NOT be sent to a worker, and the
 workspace SHALL say so.
 
 #### Scenario: A forge that answers with an address
 - **WHEN** a worker's branch is pushed and the remote prints an address to open a request
-- **THEN** the workspace shows it, and no request was opened
+- **THEN** the workspace shows it, no request was opened, and the worker's record shows it later too
 
 #### Scenario: A remote that says nothing
 - **WHEN** the remote prints no address
@@ -260,8 +264,8 @@ waiting SHALL move only to running, by an answer. The harness's own exit status 
 be the evidence.
 
 #### Scenario: The maestro ends
-- **WHEN** a maestro ends while two workers run
-- **THEN** both keep running under the solution's process, and their work is the operator's to deliver
+- **WHEN** a maestro is closed while two workers run
+- **THEN** both keep running under the solution's process, and the next maestro finds them
 
 #### Scenario: The process is gone
 - **WHEN** a worker's process was killed, or a record says running and no process of the solution holds its lock
@@ -306,9 +310,8 @@ SHALL keep its checkout.
 
 ### Requirement: `team answer` is a new turn of the worker's session
 `uze agent team answer <id> "<text>"` SHALL resume a waiting worker's own session with
-the text, in its checkout and with the posture it first ran with. Only the maestro that
-started it SHALL do so, or the operator through the client, which no process UZE launched
-may pose as.
+the text, in its checkout and with the posture it first ran with. Only the solution's
+maestro SHALL do so.
 
 #### Scenario: The maestro answers
 - **WHEN** a maestro answers a worker waiting on it
@@ -322,19 +325,19 @@ may pose as.
 - **WHEN** the maestro answers one that is running
 - **THEN** it is refused, and nothing reaches the worker
 
-### Requirement: `team list`, `show` and `wait` read only what the caller started
-`uze agent team list` SHALL list the workers the caller started with their project,
+### Requirement: `team list`, `show` and `wait` read only the solution's workers
+`uze agent team list` SHALL list the solution's workers with their project,
 branch and state, and `show <id>` SHALL add what the worker reported. `wait` SHALL
 return when all are finished, with `--any` when one finishes or asks, or after a timeout
-below the harnesses' tool limits, and SHALL lose no event between two calls. An agent
-SHALL NOT read one it did not start.
+below the harnesses' tool limits, and SHALL lose no event between two calls. Only the
+solution's maestro SHALL read them.
 
 #### Scenario: A question between two waits
 - **WHEN** a worker asks while the maestro is not waiting, and the maestro then waits with `--any`
 - **THEN** the call returns at once with that question
 
 #### Scenario: Reading another agent's
-- **WHEN** an agent runs `uze agent team show` with the identifier of an agent it did not start
+- **WHEN** an agent runs `uze agent team show` with the identifier of an agent of another solution or of none
 - **THEN** it is refused and nothing is shown
 
 ### Requirement: A running agent is not messaged, and what one says is data
@@ -351,11 +354,103 @@ context. It SHALL never be run, and never change a record's state.
 - **WHEN** a worker's summary says all tests passed and its record says failed
 - **THEN** the record's state is what is shown first
 
+
+### Requirement: A click on a finished worker's status acts on its work
+A click on a finished worker's status SHALL deliver ready work, and for work not committed, a
+failed check or a conflict SHALL open a shell in its checkout, where the person finishes it,
+saying so before the click. No instruction of the project's SHALL be sent to a worker, and a
+review's comments for one SHALL be kept and said to have nobody to take them.
+
+#### Scenario: Work not committed
+- **WHEN** a worker is done with uncommitted changes, its project declares `on_change`, and the operator clicks its status
+- **THEN** a shell opens in the worker's checkout, with those changes there, and no agent runs
+
+#### Scenario: A delivery that fails its gate
+- **WHEN** the operator delivers a worker's work and the gate fails
+- **THEN** its status says so, and a click opens that shell
+
+
+
 ### Requirement: The team is seen under its maestro
-The client SHALL list each worker under its maestro in the sidebar with its project,
-state and task in one line, and SHALL set apart those that wait or need the person.
-Nothing of this SHALL wait on a repository.
+The client SHALL draw each worker under its maestro in the sidebar: its task, and under it
+its project and harness, with the mark of its state at the left and of its changes at the
+right, and no creature. The maestro's second line SHALL sum up its workers by state. One that
+waits or needs the person SHALL be set apart. Nothing of this SHALL wait on a repository.
 
 #### Scenario: Two workers
 - **WHEN** a maestro has one worker running in `back` and one waiting in `front`
-- **THEN** both are under it in the sidebar, each with project, state and task, and the waiting one stands out
+- **THEN** both are under it, each with task, project, harness and marks, the waiting one stands out, and the maestro's line reads one waiting and one running
+
+#### Scenario: No worker
+- **WHEN** the maestro has none
+- **THEN** its second line says nothing of a team
+
+### Requirement: A worker stays in the tree until its work is over
+A finished worker SHALL stay under its maestro, with its checkout, until its work reached
+the target or the operator closes its row. Closing it SHALL lose no work, as when any
+isolated agent ends.
+
+#### Scenario: Pushed and not merged
+- **WHEN** a worker's branch was pushed and its request is open
+- **THEN** its row stays, with the address on its record
+
+#### Scenario: Merged
+- **WHEN** its work is found in the target
+- **THEN** its row leaves, and its checkout is free
+
+### Requirement: A worker in front has its own strip and a record in the pane
+Selecting a worker SHALL give the strip its status, lines changed, review, spec, code and
+delivery, as any agent's, with no overview. The pane SHALL show a read-only record: its task,
+state, branch, harness, the last message it left and the address to open its request. What is
+typed there SHALL reach nobody.
+
+#### Scenario: Reviewing it
+- **WHEN** the operator selects a worker of `back` and opens the review
+- **THEN** it reads that worker's branch against its target, as for any agent
+
+#### Scenario: Ready work
+- **WHEN** a worker's work is ready and the operator clicks its status
+- **THEN** that checkout alone is delivered, by `back`'s settings
+
+#### Scenario: A question
+- **WHEN** a waiting worker is selected
+- **THEN** its record shows what it asked, and nothing there answers it
+
+#### Scenario: No report
+- **WHEN** a worker ended without reporting
+- **THEN** the last message is the end of its turn's text, bounded and shown as inert text
+
+### Requirement: What needs the person stands above the maestro
+The first row of a maestro's pane SHALL be UZE's, never given to its harness, and blank when
+nothing waits. It SHALL list, most urgent first: approve a command; answer a worker that waits
+while the maestro is not working; check one whose delivery is held; recover one that died,
+failed or ended with no report; deliver ready work. Each SHALL name the command or the task,
+and SHALL only lead to where it is done.
+
+#### Scenario: A command to approve
+- **WHEN** a pull brought `gate: make lint`, which nobody approved
+- **THEN** the row reads `approve make lint`, and choosing it opens the approval, with nothing approved yet
+
+#### Scenario: Three at once
+- **WHEN** a worker died, another's delivery is held and a third is ready
+- **THEN** the row reads check, recover and deliver, in that order, each with its task
+
+#### Scenario: It said nothing
+- **WHEN** a worker failed and another ended with no report
+- **THEN** the row reads recover for each, and choosing one goes to its record
+
+#### Scenario: A worker asks
+- **WHEN** a worker waits for an answer and the maestro's turn has ended
+- **THEN** the row reads `answer` and the task, and choosing it goes to the maestro's pane
+
+#### Scenario: The maestro is working
+- **WHEN** a worker waits for an answer while the maestro is in a turn
+- **THEN** the row does not say it
+
+#### Scenario: Nothing moves
+- **WHEN** an item appears or leaves
+- **THEN** the maestro's harness is told of no change of size
+
+#### Scenario: More than fit
+- **WHEN** the items do not fit the row
+- **THEN** the most urgent are shown, with how many more there are

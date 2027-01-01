@@ -33,7 +33,8 @@ person's own business, and is never in it.**
 - **`uze workspace`** is where agents run, and the only place an extension is
   installed, because it is the only thing that runs one.
 - **`uze dots`** makes and brings a *solution*: the repository a team shares,
-  and the projects it names.
+  and the projects it names. *Solution* is the word of these documents. What a person
+  reads, on screen or in a command, says `dots`.
 
 ```
 ~/.uze/
@@ -50,7 +51,8 @@ person's own business, and is never in it.**
 
 1. **One file, `dots.yaml`.** It replaces `agents.yaml`. The operator decided on one flat
    list of plugins per solution, with none per repository, because they are installed per
-   machine. Workspace settings apply to every project, with exceptions under a project.
+   machine. Workspace settings apply to every project, with exceptions under a project. What
+   depends on a machine, such as how many checkouts a project may have, is not among them.
    Specs are named by pointer. It never holds a path of somebody's machine.
 2. **Where the clones are is a record of the machine**, `state/clones.json`. It is
    also what says a checkout belongs to a solution: no directory is climbed to
@@ -67,6 +69,9 @@ person's own business, and is never in it.**
    UZE process of that solution and not by the maestro's harness, and follows that
    project's own instructions, inheriting none of the maestro's. It commits unsigned, UZE
    signs when it delivers and pushes, and the person opens the request.
+   A space of the workspace is either free, with agents a person opens, or a solution's, where
+   the maestro is the one agent a person talks to. A solution has one maestro at a time, and
+   its workers are the solution's, so the next maestro finds them.
 6. **A rule applies where it was put**, as the operator decided:
    - *the person's*: those of plugins installed with `uze add` apply in every checkout of no
      solution, and never inside one;
@@ -78,11 +83,10 @@ person's own business, and is never in it.**
    replaces another. A plugin's are read from where UZE has it installed, the record of the
    clones names the folders, and nothing is copied into a repository. Handwritten personal
    rules go in each harness's own file, and UZE has no folder for them.
-7. **Changes are read from the checkouts UZE knows.** The projects are declared, and UZE
-   records each checkout it makes and for which agent. So the changes of a solution are
-   those of its projects' checkouts and clones, measured by Git, and a change is its
-   checkout's agent's. In the clone itself, or in a checkout agents share, no agent is
-   named.
+7. **Changes are read from the agent's checkout.** UZE records each checkout it makes and for
+   which agent, so a change is its checkout's agent's, measured by Git and shown where that
+   agent or worker is selected. In a solution every agent has a checkout of its own. There is
+   no list of changes across repositories.
 
 ### Rejected
 
@@ -120,6 +124,11 @@ person's own business, and is never in it.**
 - **One clone in two solutions**, with the one meant named for each checkout. It was
   measured and it worked, at the price of a state in which a project gets nothing, a
   question when an agent starts and a record to collect. A second clone costs disk.
+- **A list of a solution's changes by repository**, with one act to publish them all. It was
+  specified and not built: each worker already stands in the sidebar with its project and its
+  mark, and is reviewed and delivered from there.
+- **Agents opened by hand beside a maestro.** The maestro would not know of their work, and one
+  list would hold two ways of working. The free space is where that is done.
 - **Observing what each agent touches**, to find changes anywhere. It needs a hook per
   harness with its own gaps, a trust answer given on the person's behalf in Codex and
   contents copied before each write, and no kernel mechanism does it on every platform.
@@ -193,8 +202,7 @@ anything with a real model on macOS or Windows.
 What a worker may write of the person's `.git` was measured apart, in the sandbox of Codex
 0.174.0 on Linux, with no model. In a worktree with only the objects, the branches under
 `agent/`, their logs and the worktree's own folder writable, it commits, and hooks, config
-and `main` are refused; it can still delete objects and move other agents' branches, and a
-repository whose refs are a reftable has no such folders. In a clone of its own that borrows
+and `main` are refused. A repository whose refs are a reftable has no such folders. In a clone of its own that borrows
 the objects it commits with nothing of the person's clone writable, and UZE fetches the
 branch from outside.
 
@@ -221,21 +229,24 @@ Costs accepted:
   the marketplace pins a `ref:`.
 - Settings for a project outside any solution live in the person's own
   `config.toml`, which UZE syncs to no other machine.
-- Changes an agent makes in a repository no solution declares, or outside any
-  repository, are not shown. Declaring the repository is what shows them.
-- An agent that works in the clone itself leaves changes no agent is named for. So a
-  solution's projects start agents in a checkout of their own unless they declare otherwise,
-  which costs the files Git does not track and a cold first build.
+- Changes an agent makes outside its own checkout are not shown.
+- A solution's projects start every agent in a checkout of its own, and a team cannot declare
+  otherwise. It costs the files Git does not track and a cold first build. Settings follow the
+  project and not the space, so who wants to work in the clone itself uses one no solution has
+  recorded.
 - A worker shares the `.git` of the person's clone. UZE compares its configuration, hooks
-  and branches around each turn and holds the delivery on a difference. The clone's objects
-  and other agents' branches stay within its reach, and so does any path on the harnesses
-  held only by permission rules.
+  and branches around each turn: a change in the first two holds the delivery until the person goes
+  on, and a branch that moved is shown. What a worker's launch does not restrict is stated on the maestro's page in
+  the docs.
 - A project that wants its agent settings beside its code is not served. UZE's
   own repository is one, and needs a solution of its own.
 
 The parts land in this order, each one pull request and one change:
 `remove-agents-lock`, `marketplace-surfaces`, `add-dots`, `add-solution-rules`,
-`retire-agents-yaml`, `open-solutions`, `add-maestro`, `extend-maestro`.
+`retire-agents-yaml`, `open-solutions`, `sign-delivered-commits`, `add-maestro`,
+`ask-finished-workers`, `extend-maestro`. `sign-delivered-commits` depends on none of them and
+may land at any time before `add-maestro`. No release is cut between `open-solutions` and
+`add-maestro`.
 `agents.yaml` leaves only with `retire-agents-yaml`, in the release that gives its
 settings another home.
 
@@ -249,5 +260,6 @@ pull request #440.
 Source changes: openspec/changes/remove-agents-lock/,
 openspec/changes/marketplace-surfaces/, openspec/changes/add-dots/,
 openspec/changes/add-solution-rules/, openspec/changes/retire-agents-yaml/,
-openspec/changes/open-solutions/, openspec/changes/add-maestro/,
+openspec/changes/open-solutions/, openspec/changes/sign-delivered-commits/,
+openspec/changes/add-maestro/, openspec/changes/ask-finished-workers/,
 openspec/changes/extend-maestro/

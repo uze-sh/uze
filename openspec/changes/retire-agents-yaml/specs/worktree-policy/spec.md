@@ -1,36 +1,34 @@
 ## ADDED Requirements
 
-### Requirement: The workspace client shows the settings in effect and where they came from
+### Requirement: The workspace client shows the settings in effect
 The agent context popup SHALL name the completion behavior, the delivery target
-and the gate commands in force for the project, and SHALL state for each whether
-it comes from this project, from all projects or from the built-in default. A
-policy that was never declared SHALL read as the default, not as absent.
+and the gate commands in force for the project, each dim where the project does not
+declare it. A policy that was never declared SHALL read as the default, not as absent.
 
-#### Scenario: An undeclared policy reads as the default, attributed
+#### Scenario: An undeclared policy reads as the default
 - **WHEN** the popup opens in a project with no setting declared
-- **THEN** it shows that no delivery is declared, attributed to the default rather than to the project
+- **THEN** it shows, dim, that no delivery is declared
 
-#### Scenario: A declared policy is attributed to where it is
+#### Scenario: A policy of the solution
 - **WHEN** the popup opens in a project whose solution declares `delivery: push` for every project
-- **THEN** it shows `push`, attributed to the solution's `dots.yaml`
+- **THEN** it shows `push`, dim
 
-### Requirement: Changing the policy from the popup names what it reaches
-The popup SHALL let the completion behavior be changed directly. Before writing
-it SHALL name the file it will change, the projects the change reaches, and that
-agents launched afterwards take it. In a solution that file is in a repository
-the team shares, and UZE SHALL NOT commit it.
+### Requirement: Changing the policy from the popup changes that project
+The popup SHALL let the completion behavior be changed for the project it is open on. Before
+writing it SHALL name the file, and say that agents launched afterwards take it. In a
+solution that file is in a repository the team shares.
 
 #### Scenario: Changing it in a solution
-- **WHEN** a completion behavior is chosen for all projects in the popup
-- **THEN** `dots.yaml` records it as `workspace.delivery`, and no project has a changed file
+- **WHEN** a completion behavior is chosen in the popup of an agent in `back`, which a solution declares
+- **THEN** `dots.yaml` records it under `projects.back`, and no project has a changed file
 
 #### Scenario: Changing it outside a solution
-- **WHEN** it is chosen for this project, which no solution declares
+- **WHEN** it is chosen for a project no solution declares
 - **THEN** `config.toml` records it under the project's table
 
 #### Scenario: The consequence is stated before the write
 - **WHEN** a completion behavior is chosen
-- **THEN** the popup names the file, whom it reaches, and that agents launched afterwards take it
+- **THEN** the popup names the file, and that agents launched afterwards take it
 
 ## MODIFIED Requirements
 
@@ -68,7 +66,7 @@ NOT be copied; every other change is carried.
 ## REMOVED Requirements
 
 ### Requirement: The workspace client shows the policy in effect and where it came from
-**Reason**: A value now comes from one of two files, at one of two scopes, and none is in the project.
+**Reason**: A value no longer comes from the project, and is shown as declared or inherited.
 **Migration**: The requirement above.
 
 ### Requirement: Changing the policy from the popup is an explicit, versioned edit

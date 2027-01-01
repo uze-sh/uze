@@ -23,10 +23,14 @@ configured before the next one exists.
 - **What an earlier release left stays where it is.** An `agents.yaml` and copied rules
   are in the project's Git. UZE names them as no longer read and no longer kept up, and
   deletes nothing.
-- **Agents in a solution's projects start in a checkout of their own**: `worktree` is
-  `always` there unless the solution says `manual`. Outside a solution nothing changes.
+- **Agents in a solution's projects start in a checkout of their own**, always: `dots.yaml` has
+  no `worktree`. Outside a solution the setting stays as it is.
+- **What belongs to a machine stays personal**: `slots` and `idle_days` are read from
+  `config.toml` for every project, and `dots.yaml` refuses them.
+- **Settings edits where the person stands**: the project, or in a solution a list with its
+  defaults and each project. Inherited values are dim, and a key is given back with `d`.
 
-The fifth of the eight deliveries of ADR-063.
+The fifth of the ten deliveries of ADR-063.
 
 ## Capabilities
 
@@ -44,7 +48,8 @@ The fifth of the eight deliveries of ADR-063.
 - `module-boundary`, `agent-isolation`, `worktree-policy`, `status-actions`,
   `checkout-accounting`, `resource-usage`: a setting is read from the project's
   settings, no longer from its manifest.
-- `space-overview`: the Settings section writes to `dots.yaml` or `config.toml`.
+- `space-overview`: the Settings section over `dots.yaml` and `config.toml`, a solution's
+  list, what is only this machine's, and a `dots.yaml` not committed said there.
 - `architect-surface`: where artifacts are declared, and a check that takes
   directories.
 - `spec-surface`: nothing is declared in the project.
