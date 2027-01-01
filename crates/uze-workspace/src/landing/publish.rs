@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// Records the remote's tip as one a delivery may overwrite, when the branch
+/// carries it: whoever pushed it — the agent adding to its own request,
+/// usually — every commit there is one the branch still holds once it is
+/// rebased. Asked before the rebase, which ends that, and kept on the record,
+/// since this delivery may stop before it pushes.
+pub(super) fn record_carried(primary: &Path, isolation: &mut Isolation) {
+    if let Some(published) = publication(primary, isolation)
+        && is_ancestor(primary, &published.tip, &isolation.branch)
+    {
+        isolation.published_as = Some(published.branch);
+        isolation.published_tip = Some(published.tip);
+    }
+}
+
 /// Publishes `landing`, the branch's commit this delivery checked and
 /// signed, and says whether the forge already has a request
 /// open for it.
@@ -11,13 +25,10 @@ use super::*;
 /// agent that wrote the change is the only party holding it — a generated
 /// one-liner is a worse request than none. Whether the agent is asked to
 /// open one at all is the project's instruction for a published branch.
-///
-/// `carried` is the branch's tip before the delivery rebased it.
 pub(super) fn publish(
     primary: &Path,
     isolation: &mut Isolation,
     vocabulary: &crate::worktree::BranchVocabulary,
-    carried: &str,
     landing: String,
 ) -> Result<Delivered, DeliveryFailure> {
     let published = publication(primary, isolation);
@@ -46,24 +57,12 @@ pub(super) fn publish(
     // plain push is refused. It is overwritten under a lease naming a
     // commit, never the remote-tracking ref as such: a tracking ref says
     // what the remote held at the last fetch, not who put it there, and a
-    // colleague's branch of the same name passes that test. The commit is
-    // the remote's tip when the branch carried it before the rebase,
-    // whoever pushed it — the agent adding to its own request, usually —
-    // since every commit there is one the rebased branch still holds; and
-    // otherwise the one UZE pushed there last. Anything else on the remote
-    // is pushed to only by fast-forward.
+    // colleague's branch of the same name passes that test. Anything but
+    // the recorded commit is pushed to only by fast-forward.
     let lease = published
         .as_ref()
-        .and_then(|published| {
-            (!carried.is_empty() && is_ancestor(primary, &published.tip, carried))
-                .then_some(&published.tip)
-                .or_else(|| {
-                    isolation
-                        .published_tip
-                        .as_ref()
-                        .filter(|_| isolation.published_as.as_deref() == Some(&name))
-                })
-        })
+        .and(isolation.published_tip.as_ref())
+        .filter(|_| isolation.published_as.as_deref() == Some(&name))
         .map(|leased| format!("--force-with-lease=refs/heads/{name}:{leased}"));
     let mut push = vec!["push", "--quiet"];
     push.extend(lease.as_deref());
