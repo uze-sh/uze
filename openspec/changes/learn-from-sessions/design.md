@@ -76,6 +76,16 @@ classify by word lists in uze. Rejected on evidence: the first word filter
 written for the manual pass dropped the clearest friction in the corpus,
 because a phrase repeated across sessions looked like a test fixture.
 
+**One reader for every harness, named before the first reading.** The
+value is one picture of the operator, so the agent the operator started
+reads the typed text of every detected harness, not only its own. That
+sends words typed into one provider's harness to another provider's model,
+which a machine bound to one approved provider may not allow. So the first
+reading names which harnesses' records will be read and which harness
+reads them, and the operator may leave any harness out; the choice is kept.
+*Alternative:* each harness reads only its own records. Rejected: four
+partial profiles, and a harness used little never learns anything.
+
 **Acceptance reuses the memory proposal.** A preference or a procedure is
 proposed as a machine fact of type `feedback`, with its evidence as
 provenance. No second approval surface.
@@ -93,27 +103,24 @@ state: open, fixed, discarded.
 2. **When does learning run?** Only when the operator asks; or offered by
    the workspace when enough new sessions exist. It is never a background
    model call, since uze makes none.
-3. **Which model reads which harness's sessions?** Text typed into one
-   harness would be read by the model of another. Either each harness reads
-   only its own records, or the operator consents once to one reader.
-4. **What evidence may quote.** Counts are safe. A short phrase in the
+3. **What evidence may quote.** Counts are safe. A short phrase in the
    operator's own words makes a finding recognisable, and is a message
    fragment kept on disk. Shown at proposal time only, or kept.
-5. **Harnesses that write their own memory.** Claude agents are given no
+4. **Harnesses that write their own memory.** Claude agents are given no
    uze write instruction. The skill's hand-back has to work there without
    contradicting that.
-6. **Procedures that are really rules.** A procedure that holds only for
+5. **Procedures that are really rules.** A procedure that holds only for
    one kind of project is a rule, and rules are not delivered machine-wide
    today. `add-solution-rules` may change that; until then every procedure
    is a machine fact.
-7. **Names.** The capability, the verbs and the skill are placeholders.
+6. **Names.** The capability, the verbs and the skill are placeholders.
 
 ## Risks / Trade-offs
 
 - **The reading is the product's most sensitive one.** Mitigated by reading
   only typed text, copying nothing, the secret refusal on every finding,
-  and erase. Not mitigated: the text passes through a model, which is
-  question 3.
+  and erase. The text still passes through a model: the operator is told
+  which one before the first reading, and can leave a harness out.
 - **A wrong finding becomes a standing instruction.** Mitigated by the
   proposal and by the fact being editable text. A finding accepted in error
   is removed like any machine fact.

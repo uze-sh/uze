@@ -7,6 +7,6 @@
 
 ## 2. Close the design
 
-- [ ] 2.1 Decide open questions 1 to 7 in design.md with the results of group 1, and add the `agent-memory` delta if question 1 needs it
+- [ ] 2.1 Decide open questions 1 to 6 in design.md with the results of group 1, and add the `agent-memory` delta if question 1 needs it
 - [ ] 2.2 Name the capability, the verbs and the skill, and check the verbs against `command-grammar`
 - [ ] 2.3 Write the implementation tasks for this change

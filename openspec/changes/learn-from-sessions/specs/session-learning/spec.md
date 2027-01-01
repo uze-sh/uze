@@ -110,6 +110,20 @@ SHALL also forget the point each record was read up to.
 - **WHEN** the operator erases all findings
 - **THEN** no finding, count or reading point remains, and accepted machine facts are left as they are
 
+### Requirement: The first reading names what is read and by whom
+Before the first reading, the system SHALL name each harness whose records
+will be read and the harness whose agent reads them, and SHALL read nothing
+until the operator agrees. The operator SHALL be able to leave any harness
+out, and the choice SHALL be kept and changeable.
+
+#### Scenario: The first reading
+- **WHEN** learning is started for the first time on a machine with four harnesses
+- **THEN** the four are named with the harness that will read them, and no record is read before the operator agrees
+
+#### Scenario: A harness left out
+- **WHEN** the operator leaves one harness out
+- **THEN** its records are never read, and every outcome names it as left out by choice
+
 ### Requirement: A harness that cannot answer degrades alone
 Learning SHALL read every detected harness the same way. A harness whose
 records cannot be read SHALL be reported as not read, and SHALL NOT stop
