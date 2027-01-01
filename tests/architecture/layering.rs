@@ -2277,3 +2277,73 @@ fn only_the_bridge_and_the_instructions_type_into_an_agent() {
         failures.join("\n")
     );
 }
+
+/// A page opens by a press and by nothing else: the one thing that lets an
+/// extension's answer carry an address is made where a terminal's event is
+/// read, and the one way from that answer to a browser asks for it.
+#[test]
+fn a_gesture_is_made_where_input_is_read() {
+    const MADE_IN: &str = "src/ui/gesture.rs";
+    const OPENED_IN: &str = "src/ui/worker.rs";
+    let root = repository_root();
+    let mut files = Vec::new();
+    collect_rust_files(&root.join("src"), &mut files);
+    collect_rust_files(&root.join("crates"), &mut files);
+    let mut failures = Vec::new();
+    let mut read = 0;
+    for file in files {
+        let relative = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if relative.contains("/tests/") || relative.ends_with("tests.rs") {
+            continue;
+        }
+        read += 1;
+        let source = strip_test_modules(&fs::read_to_string(&file).unwrap_or_default());
+        let names = |what: &str| {
+            source
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .filter(|line| line.contains(what))
+                .count()
+        };
+        let made = names("of_a_press") - names("fn of_a_press");
+        if made > 0 && relative != MADE_IN {
+            failures.push(format!("  {relative} makes a gesture"));
+        }
+        let platform = relative.starts_with("crates/uze-platform/");
+        if names("open_web_page") > 0 && !platform && relative != OPENED_IN {
+            failures.push(format!("  {relative} opens a page past the worker"));
+        }
+        if relative.starts_with("src/ui/orchestrator/declared") && names("open_link(") > 0 {
+            failures.push(format!(
+                "  {relative} opens a plugin's page with no opening"
+            ));
+        }
+        if relative == OPENED_IN {
+            let opens = source
+                .split("pub(crate) fn open_page(")
+                .nth(1)
+                .and_then(|rest| rest.split("\n}\n").next())
+                .unwrap_or_default();
+            if !opens.contains("opening: uze_extensions::contract::Opening") {
+                failures.push("  `open_page` asks for no opening".to_owned());
+            }
+            // Its two definitions, one for a test, and the call in it.
+            if names("page_opener()") != 3 || !opens.contains("page_opener()") {
+                failures.push("  something else reaches a page's opener".to_owned());
+            }
+            if names("open_web_page(") != 1 {
+                failures.push("  the machine's opener is called from two places".to_owned());
+            }
+        }
+    }
+    assert!(read > 100, "the walk read {read} files");
+    assert!(
+        failures.is_empty(),
+        "a page opens only by a press read from the terminal:\n{}",
+        failures.join("\n")
+    );
+}

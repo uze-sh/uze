@@ -47,6 +47,14 @@ fn manifest(slot: &str) -> String {
         + "action \"find\" label=\"Find\" on=\"inbox\" { open-url \"https://gitlab.com/search?q={form.words}\"; with \"form.words\"; }\n"
 }
 
+/// The key that copies the address being named.
+fn copies() -> String {
+    uze_keys::active()
+        .chord_for(uze_keys::Action::CopyAddress, &[uze_keys::Scope::Link])
+        .expect("it has one")
+        .to_string()
+}
+
 /// A surface the operator accepted and enabled where the agent works, seen
 /// for as long as it takes, on a clock of the test's own.
 struct Linked<'a> {
@@ -345,7 +353,8 @@ Stack { Text "the top"; Button "Visit" action="sure" item="{one}"; }
     let mut linked = linked("view", &scratch, view, &json!({ "one": { "url": ONE } }));
     linked.desk.click("visit");
     assert!(linked.asked().is_empty(), "it asks first");
-    let said: String = linked.screen().split(['│', ' ', '\n']).collect();
+    let screen = linked.screen();
+    let said: String = screen.chars().filter(char::is_ascii_graphic).collect();
     assert!(said.contains(ONE), "{}", linked.screen());
     linked.waits(0);
     linked.waits(301);
@@ -394,7 +403,10 @@ fn the_site_is_named_while_a_link_is_pointed_at_or_focused() {
             "{slot}\n{}",
             linked.screen()
         );
-        assert!(linked.screen().contains("ctrl+y copy"), "{slot}");
+        assert!(
+            linked.screen().contains(&format!("{} copy", copies())),
+            "{slot}"
+        );
         linked.points_at("row 0");
         assert!(!linked.screen().contains("opens "), "{slot}: left");
         linked.points_at("the top");
@@ -517,18 +529,18 @@ fn each_hint_of_a_link_does_what_its_key_does() {
         let scratch = Scratch::new("link-hints");
         let mut linked = linked(slot, &scratch, LINKS, &mail(&[&long]));
         linked.points_at("!0");
-        linked.desk.key("ctrl+y");
+        linked.desk.key(&copies());
         assert_eq!(linked.clipboard(), Some(long.clone()), "{slot}: pointed at");
         linked.points_at("the top");
-        linked.desk.key("ctrl+y");
+        linked.desk.key(&copies());
         assert_eq!(linked.clipboard(), None, "{slot}: no page is named");
         linked.desk.typed();
         linked.focuses_the_link();
-        linked.desk.key("ctrl+y");
+        linked.desk.key(&copies());
         assert_eq!(linked.clipboard(), Some(long.clone()), "{slot}: focused");
         linked.desk.driven.attach.model.remembered.toasts.clear();
         linked.desk.driven.frame();
-        linked.desk.click("ctrl+y copy");
+        linked.desk.click(&format!("{} copy", copies()));
         assert_eq!(linked.clipboard(), Some(long.clone()), "{slot}: by a click");
         assert!(linked.asked().is_empty(), "{slot}: copying opens nothing");
         if slot != "drawer" {

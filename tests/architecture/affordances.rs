@@ -301,6 +301,10 @@ fn affordances() -> BTreeMap<Action, Affordance> {
     // key over any pane, and the index's row, which lists it there.
     put(Action::PauseAgentWrites, Index);
     put(
+        Action::CopyAddress,
+        Control("the copy beside a focused link's address, and the toast's once it is pressed"),
+    );
+    put(
         Action::ReviewExtensions,
         Control("the Review button of the toast that offers a project's extensions"),
     );
