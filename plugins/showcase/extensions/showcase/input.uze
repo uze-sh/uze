@@ -1,0 +1,65 @@
+<view>
+// Each `Stack show=…` under the tabs only switches between them: what it
+// holds is the example.
+Stack gap=1 {
+    Tabs id="shown" sticky=#true {
+        Tab "Button" value="button"
+        Tab "Toggle" value="toggle"
+        Tab "Select" value="select"
+        Tab "Field" value="field"
+        Tab "Form" value="form"
+    }
+    Stack show="ui.shown=button" {
+        List each="services" gap=1 {
+            Row gap=2 {
+                Text "{name}" grow=#true
+                Button "Logs" action="press" item="{.}"
+                Button "Deploy" action="deploy" item="{.}"
+            }
+        }
+    }
+    Stack show="ui.shown=toggle" {
+        Stack gap=1 {
+            Toggle "Regions" id="regions"
+            List each="services" {
+                Row gap=2 {
+                    Text "{name}" min-width=12
+                    Text "{region}" role="muted" show="ui.regions=true"
+                }
+            }
+        }
+    }
+    Stack show="ui.shown=select" {
+        Stack gap=1 {
+            Select "Show" id="view" {
+                Choice "Names" value="names"
+                Choice "Regions" value="regions"
+            }
+            List each="services" {
+                Text "{name}" show="ui.view=names"
+                Text "{region}" show="ui.view=regions"
+            }
+        }
+    }
+    Stack show="ui.shown=field" {
+        Stack gap=1 {
+            Field "Filter" id="query" placeholder="a name or a region"
+            List each="services" filter="ui.query" empty="Nothing matches" {
+                Row gap=2 {
+                    Text "{name}" min-width=12
+                    Text "{region}" role="muted"
+                }
+            }
+        }
+    }
+    Stack show="ui.shown=form" {
+        Form action="invite" submit="Invite" {
+            Field "Who" id="who" placeholder="a name"
+            Select "Access" id="access" {
+                Choice "Reader" value="reader"
+                Choice "Writer" value="writer"
+            }
+        }
+    }
+}
+</view>

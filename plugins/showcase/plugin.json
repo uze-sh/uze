@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "showcase",
+  "version": "1.0.0",
+  "description": "Every component and surface a declared extension can use, one small screen each, drawn from fixtures: open it to see them, read it to copy them."
+}

@@ -1,0 +1,8 @@
+<view>
+Table "Check" "State" each="checks" {
+    Row {
+        Text "{name}"
+        Text "{state}" role="muted"
+    }
+}
+</view>

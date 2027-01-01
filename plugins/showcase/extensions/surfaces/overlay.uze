@@ -1,0 +1,6 @@
+<view>
+Stack gap=1 {
+    Text "A card over the frame" strong=#true
+    Text "Everything under it waits until Esc closes it." role="muted"
+}
+</view>

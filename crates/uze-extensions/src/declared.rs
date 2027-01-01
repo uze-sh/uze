@@ -286,6 +286,9 @@ impl DeclaredExtension {
     }
 
     fn unanswered(compiled: CompiledExtension, locale: impl Into<String>) -> Self {
+        // The host hands the operator's over once it has read them; until
+        // then, and in a check, which has none, a view reads the defaults.
+        let preferences = admitted(&compiled.manifest, &serde_json::Value::Null);
         Self {
             compiled,
             generation: 0,
@@ -323,7 +326,7 @@ impl DeclaredExtension {
             seeking: RefCell::default(),
             rows: RefCell::default(),
             locale: locale.into(),
-            preferences: serde_json::Value::Object(serde_json::Map::new()),
+            preferences,
             recorded: Vec::new(),
             residents: BTreeMap::new(),
             closing: Vec::new(),
@@ -1507,14 +1510,7 @@ impl Extension for DeclaredExtension {
     }
 
     fn configure(&mut self, preferences: &serde_json::Value) {
-        let admitted: serde_json::Map<String, serde_json::Value> = self
-            .compiled
-            .manifest
-            .preferences
-            .iter()
-            .map(|decl| (decl.name.clone(), decl.admit(preferences.get(&decl.name))))
-            .collect();
-        let admitted = serde_json::Value::Object(admitted);
+        let admitted = admitted(&self.compiled.manifest, preferences);
         if admitted != self.preferences {
             self.preferences = admitted;
             // What a build read is no longer what it would read.
@@ -1817,6 +1813,16 @@ impl Extension for DeclaredExtension {
             self.recorded.drain(..over);
         }
     }
+}
+
+/// Each preference `manifest` declares, as `set` holds it or its default.
+fn admitted(manifest: &uze_contract::Manifest, set: &serde_json::Value) -> serde_json::Value {
+    manifest
+        .preferences
+        .iter()
+        .map(|decl| (decl.name.clone(), decl.admit(set.get(&decl.name))))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
 }
 
 /// A digest of a source's answer. Only ever compared within one process,

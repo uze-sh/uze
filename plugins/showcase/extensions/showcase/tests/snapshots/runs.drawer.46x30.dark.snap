@@ -1,0 +1,70 @@
+# uze snapshot · protocol 1 · drawer 46x30 · dark
+ ┌───────────────────────────────────────────┐
+ │ Runs                                      │
+ │   runs  notes                             │
+ │  ≡ 40 runs, newest first                  │
+ │   Run      State                          ┃
+ │                                           ┃
+ │   run 120  ✓ passed                       ┃
+ │   run 119  ✗ failed                       ┃
+ │   run 118  ◷ running                      ┃
+ │   run 117  ✓ passed                       ┃
+ │   run 116  ✓ passed                       ┃
+ │   run 115  ‖ waiting                      ┃
+ │   run 114  ✓ passed                       ┃
+ │   run 113  ✗ failed                       ┃
+ │   run 112  ◷ running                      ┃
+ │   run 111  ✓ passed                       ┃
+ │   run 110  ✓ passed                       ┃
+ │   run 109  ‖ waiting                      ┃
+ │   run 108  ✓ passed                       │
+ │   run 107  ✗ failed                       │
+ │   run 106  ◷ running                      │
+ │   run 105  ✓ passed                       │
+ │   run 104  ✓ passed                       │
+ │   run 103  ‖ waiting                      │
+ │   run 102  ✓ passed                       │
+ │   run 101  ✗ failed                       │
+ │   run 100  ◷ running                      │
+ │   run 99   ✓ passed                       │
+ │                                           │
+ └───────────────────────────────────────────┘
+---
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ a bbbb                                      a
+ a   cccc  bbbbb                             a
+ a  b bb bbbbb bbbbbb bbbbb                  a
+ a   bbb      bbbbb                          d
+ a                                           d
+ a   ccc ccc  e cccccc                       d
+ a   ccc ccc  f cccccc                       d
+ a   ccc ccc  g ccccccc                      d
+ a   ccc ccc  e cccccc                       d
+ a   ccc ccc  e cccccc                       d
+ a   ccc ccc  b ccccccc                      d
+ a   ccc ccc  e cccccc                       d
+ a   ccc ccc  f cccccc                       d
+ a   ccc ccc  g ccccccc                      d
+ a   ccc ccc  e cccccc                       d
+ a   ccc ccc  e cccccc                       d
+ a   ccc ccc  b ccccccc                      d
+ a   ccc ccc  e cccccc                       a
+ a   ccc ccc  f cccccc                       a
+ a   ccc ccc  g ccccccc                      a
+ a   ccc ccc  e cccccc                       a
+ a   ccc ccc  e cccccc                       a
+ a   ccc ccc  b ccccccc                      a
+ a   ccc ccc  e cccccc                       a
+ a   ccc ccc  f cccccc                       a
+ a   ccc ccc  g ccccccc                      a
+ a   ccc cc   e cccccc                       a
+ a                                           a
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+a border.default
+b text.muted
+c text.bright
+d text.faint
+e state.success
+f state.danger
+g state.info

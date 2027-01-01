@@ -1,0 +1,9 @@
+{
+  "branch": "feat/rate-limit",
+  "ahead": 3,
+  "checks": [
+    { "name": "build", "state": "passed" },
+    { "name": "tests", "state": "running" },
+    { "name": "lint", "state": "passed" }
+  ]
+}

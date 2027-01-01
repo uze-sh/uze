@@ -1,0 +1,7 @@
+<view>
+Row gap=1 {
+    Icon "git-branch" role="info"
+    Text "{branch}" grow=#true truncate=#true
+    Text "{ahead} commits ahead" role="muted"
+}
+</view>

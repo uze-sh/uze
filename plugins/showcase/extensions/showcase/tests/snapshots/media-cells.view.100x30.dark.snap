@@ -1,0 +1,72 @@
+# uze snapshot · protocol 1 · view 100x30 · dark
+ Media
+
+   cells  image  sprite
+
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+esc close  ·  i inspector
+---
+ aaaaa
+
+   bbbbb  aaaaa  aaaaaa
+
+  c d e e d c c d d d c c c c c c
+  e e d d e f g g g e d d d e e d
+  c c c d f g f f e e f g g f d c
+  c d d e e d d d e g g g f e d e
+  f f e d c c d e f f e e e f g g
+  g f d c d d e e d c c e f g g f
+  c c c d d d c c c c c c d c c c
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+hhh aaaaa  i  h aaaaaaaaa
+---
+a text.muted
+b text.bright
+c heat.0
+d heat.1
+e heat.2
+f heat.3
+g state.success
+h accent
+i text.faint
