@@ -1,23 +1,25 @@
 # uze snapshot · protocol 1 · drawer 46x8 · dark
  ┌───────────────────────────────────────────┐
- │  40 runs, newest first                    ┃
- │   run 120                                 │
- │   run 119                                 │
- │   run 118                                 │
- │   run 117                                 │
+ │ Checks before …  checks · branch   open   │
+ │   build                                   │
+ │   tests                                   │
+ │   lint                                    │
+ │                                           │
  │                                           │
  └───────────────────────────────────────────┘
 ---
  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
- a  bb bbbbb bbbbbb bbbbb                    c
- a   ddd ddd                                 a
- a   ddd ddd                                 a
- a   ddd ddd                                 a
- a   ddd ddd                                 a
+ a bbbbbb bbbbbb b  cccccc d bbbbbb   eeee   a
+ a   fffff                                   a
+ a   fffff                                   a
+ a   ffff                                    a
+ a                                           a
  a                                           a
  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ---
 a border.default
 b text.muted
-c text.faint
-d text.bright
+c accent
+d text.faint
+e text.secondary
+f text.bright

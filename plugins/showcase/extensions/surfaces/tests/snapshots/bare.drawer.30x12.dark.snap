@@ -1,0 +1,30 @@
+# uze snapshot · protocol 1 · drawer 30x12 · dark
+ ┌───────────────────────────┐
+ │  The first row is the     │
+ │  view's own               │
+ │   build                   │
+ │   tests                   │
+ │   lint                    │
+ │                           │
+ │                           │
+ │                           │
+ │                           │
+ │                           │
+ └───────────────────────────┘
+---
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ a  bbb bbbbb bbb bb bbb     a
+ a  bbbbbb bbb               a
+ a   ccccc                   a
+ a   ccccc                   a
+ a   cccc                    a
+ a                           a
+ a                           a
+ a                           a
+ a                           a
+ a                           a
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+a border.default
+b text.muted
+c text.bright

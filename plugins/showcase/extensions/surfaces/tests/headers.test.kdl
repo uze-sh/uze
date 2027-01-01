@@ -1,32 +1,34 @@
 test "a header's tab and button answer by pointer and by key" {
     surface "headed"
-    expect-text "Nightly runs"
+    size 64 20
+    expect-text "Checks before merging"
     expect-no-text "Headed"
-    press "down"
-    press "down"
-    click "Copy"
-    expect-action "copy-latest" name="run 119"
+    click "tests"
+    click "Open"
+    expect-action "open-check" name="tests"
     press "down"
     press "ctrl+y"
-    expect-action "copy-latest" name="run 118"
-    click "Notes"
-    expect-text "Note 1"
+    expect-action "open-check" name="lint"
+    click "Branch"
+    expect-text "feat/rate-limit"
     press "tab"
-    expect-text "run 120"
+    expect-text "lint"
 }
 
-test "a narrow header drops its quiet text first" {
+test "a narrow header cuts its title and drops its quiet text first" {
     surface "headed"
-    size 40 12
+    size 46 30
     expect-absent "Text" because="no room"
-    expect-text "copy"
+    expect-text "Checks bef"
+    expect-text "checks · branch"
+    expect-text "open"
 }
 
 test "tabs stand where the title was" {
     surface "switched"
     expect-no-text "Switched"
-    click "Notes"
-    expect-text "Note 1"
+    click "Branch"
+    expect-text "feat/rate-limit"
 }
 
 test "with no title and nothing else there is no row" {

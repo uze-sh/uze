@@ -854,6 +854,56 @@ Gives a wide table the whole width.
 surface "bottom" slot="drawer" side="bottom" view="bottom.uze" source="place" title="Bottom"
 ```
 
+### The row that heads a drawer: `header`
+
+The first row of a drawer holds its name, from the manifest. A view writes that row with a `header`: `title` is its start and `trailing` its end.
+
+![A press on branch swaps the checks for the branch, and a press on open opens a card](media/surface-header.gif)
+
+```kdl
+header {
+    title "Checks before merging"
+    trailing {
+        Text "{ahead} ahead" role="muted"
+        Tabs id="shown" { Tab "Checks" value="checks"; Tab "Branch" value="branch"; }
+        Button "Open" action="open-check"
+    }
+}
+```
+
+```kdl
+action "open-check" label="Open the check" on="headed" key="ctrl-y" {
+    open "over"
+}
+```
+
+`trailing` holds short texts and marks, one `Tabs`, and buttons. The tabs choose what the body draws, as they do [in the body](#tabs-and-tab). A button there names an action with a `key`.
+
+Where the drawer is narrower than the row, the title is cut first, then the texts leave, and the button is the last to go. Room that something leaves goes back to the title. What left still answers: an action by its `key`, and the tabs by Tab, once a click gave the drawer the keyboard.
+
+![The drawer's edge is dragged in: the title is cut, then 3 ahead leaves and the title takes some of its room](media/surface-header-narrow.gif)
+
+`title` also takes one `Tabs`, for a drawer whose tabs say what it is:
+
+![The tabs stand where the name would, with a badge at the other end](media/surface-header-tabs.gif)
+
+```kdl
+header {
+    title { Tabs id="shown" { Tab "Checks" value="checks"; Tab "Branch" value="branch"; } }
+    trailing { Badge "{ahead} ahead" role="info"; }
+}
+```
+
+With `title #false` and no `trailing` there is no row, and the body starts at the top:
+
+![A drawer whose first row is its view's own text](media/surface-header-none.gif)
+
+```kdl
+header { title #false; }
+```
+
+The door in the bar keeps the manifest's title, whatever the header says. What each region holds is in the [regions](../reference.md#regions).
+
 ### Section, band and overlay
 
 The section is a block of the sidebar. The band is the row over the agent's pane, `feat/rate-limit` here. The overlay is the card the section's button opens, and Esc closes it.

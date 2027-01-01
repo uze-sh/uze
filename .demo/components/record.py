@@ -9,7 +9,7 @@ Writes `docs/extensions/components/media/<scene>.gif`, one per scene of
 workspace draws: a GIF is never edited by hand.
 
 The other demos are one `tui-record` spec to one video. Here some forty short
-ones share two takes, one machine and one agent to each, and every scene opens
+ones share three takes, one machine and one agent to each, and every scene opens
 the workspace anew on it. The choices, drawers and scrolling of a surface live
 in the client, so a scene starts from the same state whichever ran before it.
 What leads up to a scene is painted at once in its first frame, and nothing is
@@ -299,6 +299,66 @@ def open_bottom(screen: Screen) -> None:
     time.sleep(2)
 
 
+def open_header(screen: Screen) -> None:
+    """The drawer with a title and controls at its end, wide enough for all."""
+    press_door(screen, "headed")
+    screen.expect("Checks")
+    widen(screen, 16)
+    screen.expect("Checks before merging +3 ahead")
+    screen.rest_pointer()
+
+
+def edge(screen: Screen) -> tuple[int, int]:
+    """A cell of the edge the drawer on the right is sized by."""
+    row, column = screen.find("build", nth=-1)
+    line = screen.text().splitlines()[row - 1]
+    return row + 5, line.rindex("│", 0, column - 1) + 1
+
+
+def widen(screen: Screen, by: int) -> None:
+    """Drags the drawer's edge `by` columns out, a column at a time."""
+    row, column = edge(screen)
+    screen.mouse(row, column, 35)
+    time.sleep(0.35)
+    screen.send("-l", f"\033[<0;{column};{row}M")
+    step = 1 if by > 0 else -1
+    for moved in range(0, by + step, step):
+        screen.mouse(row, column - moved, 32)
+        time.sleep(0.12)
+    screen.send("-l", f"\033[<0;{column - by};{row}m")
+
+
+def use_header(screen: Screen) -> None:
+    screen.click("branch", nth=-1)
+    time.sleep(1.2)
+    screen.click("checks", nth=-1)
+    time.sleep(1)
+    screen.click("open", nth=-1)
+    screen.expect("A card over the frame")
+    time.sleep(1.4)
+
+
+def narrow_header(screen: Screen) -> None:
+    time.sleep(0.8)
+    widen(screen, -16)
+    time.sleep(1.2)
+
+
+def headed_by(door: str, shows: str) -> Callable[[Screen], None]:
+    def reach(screen: Screen) -> None:
+        press_door(screen, door)
+        screen.expect(shows)
+        screen.rest_pointer()
+
+    return reach
+
+
+def switch_header(screen: Screen) -> None:
+    for label in ("branch", "checks"):
+        screen.click(label, nth=-1)
+        time.sleep(1.2)
+
+
 def open_overlay(screen: Screen) -> None:
     screen.click("open the overlay")
     screen.expect("A card over the frame")
@@ -316,6 +376,14 @@ SURFACES = [
     Scene("surface-drawer", nothing_open, open_card),
     Scene("surface-drawer-bottom", nothing_open, open_bottom),
     Scene("surface-overlay", nothing_open, open_overlay),
+]
+
+# Docked on the right, which takes more columns than the sidebar leaves.
+HEADERS = [
+    Scene("surface-header", open_header, use_header),
+    Scene("surface-header-narrow", open_header, narrow_header),
+    Scene("surface-header-tabs", headed_by("switched", "checks · branch"), switch_header),
+    Scene("surface-header-none", headed_by("bare", "The first row"), still),
 ]
 
 
@@ -336,6 +404,7 @@ class Take:
 TAKES = [
     Take("components", 92, 20, focused=True, extension="showcase", scenes=COMPONENTS),
     Take("surfaces", 110, 30, focused=False, extension="surfaces", scenes=SURFACES),
+    Take("headers", 110, 20, focused=True, extension="surfaces", scenes=HEADERS),
 ]
 
 

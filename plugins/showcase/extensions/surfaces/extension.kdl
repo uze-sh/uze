@@ -21,6 +21,12 @@ surface "card" slot="drawer" float=#true size="fit" view="card.uze" source="plac
 // Along the bottom, docked: the pane gives up the room.
 surface "bottom" slot="drawer" side="bottom" view="bottom.uze" source="place" title="Bottom"
 
+// Docked on the right, the row over each written by its view: a title with
+// controls at its end, tabs in the title's place, and no row at all.
+surface "headed" slot="drawer" view="headed.uze" source="place" title="Headed"
+surface "switched" slot="drawer" view="switched.uze" source="place" title="Switched"
+surface "bare" slot="drawer" view="bare.uze" source="place" title="Bare"
+
 // ── Around the agent ────────────────────────────────────────────────────
 
 // Over each agent's pane, its row taken before the pane is sized.
@@ -38,5 +44,11 @@ source "place" {
 }
 
 action "open-over" label="Open the overlay" on="block" {
+    open "over"
+}
+
+// A button in a header names an action with a `key`, which answers where the
+// drawer is too narrow to draw the button.
+action "open-check" label="Open the check" on="headed" key="ctrl-y" {
     open "over"
 }

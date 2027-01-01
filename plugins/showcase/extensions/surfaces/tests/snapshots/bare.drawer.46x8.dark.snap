@@ -1,25 +1,22 @@
 # uze snapshot · protocol 1 · drawer 46x8 · dark
  ┌───────────────────────────────────────────┐
- │ Nightly runs        runs · notes   copy   │
- │   run 120                                 ┃
- │   run 119                                 │
- │   run 118                                 │
- │   run 117                                 │
+ │  The first row is the view's own          │
+ │   build                                   │
+ │   tests                                   │
+ │   lint                                    │
+ │                                           │
  │                                           │
  └───────────────────────────────────────────┘
 ---
  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
- a bbbbbbb bbbb        cccc d bbbbb   eeee   a
- a   fff fff                                 d
- a   fff fff                                 a
- a   fff fff                                 a
- a   fff fff                                 a
+ a  bbb bbbbb bbb bb bbb bbbbbb bbb          a
+ a   ccccc                                   a
+ a   ccccc                                   a
+ a   cccc                                    a
+ a                                           a
  a                                           a
  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ---
 a border.default
 b text.muted
-c accent
-d text.faint
-e text.secondary
-f text.bright
+c text.bright

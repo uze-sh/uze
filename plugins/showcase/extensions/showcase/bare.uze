@@ -1,5 +1,0 @@
-<view>
-header { title #false; }
-Text "{count} runs, newest first" role="muted"
-List each="runs" { Text "{name}"; }
-</view>

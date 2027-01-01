@@ -1,19 +1,19 @@
 # uze snapshot · protocol 1 · drawer 46x8 · dark
  ┌───────────────────────────────────────────┐
- │ runs · notes                          40  │
- │   run 120                                 ┃
- │   run 119                                 │
- │   run 118                                 │
- │   run 117                                 │
+ │ checks · branch                  3 ahead  │
+ │   build                                   │
+ │   tests                                   │
+ │   lint                                    │
+ │                                           │
  │                                           │
  └───────────────────────────────────────────┘
 ---
  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
- a bbbb c ddddd                          ee  a
- a   fff fff                                 c
- a   fff fff                                 a
- a   fff fff                                 a
- a   fff fff                                 a
+ a bbbbbb c dddddd                  e eeeee  a
+ a   fffff                                   a
+ a   fffff                                   a
+ a   ffff                                    a
+ a                                           a
  a                                           a
  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ---

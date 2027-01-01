@@ -1,0 +1,32 @@
+# uze snapshot · protocol 1 · drawer 30x12 · dark
+ ┌───────────────────────────┐
+ │ checks · branch           │
+ │   build                   │
+ │   tests                   │
+ │   lint                    │
+ │                           │
+ │                           │
+ │                           │
+ │                           │
+ │                           │
+ │                           │
+ └───────────────────────────┘
+---
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ a bbbbbb c dddddd           a
+ a   eeeee                   a
+ a   eeeee                   a
+ a   eeee                    a
+ a                           a
+ a                           a
+ a                           a
+ a                           a
+ a                           a
+ a                           a
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+a border.default
+b accent
+c text.faint
+d text.muted
+e text.bright

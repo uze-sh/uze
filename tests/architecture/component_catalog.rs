@@ -98,6 +98,29 @@ fn the_showcase_stands_in_every_slot() {
     }
 }
 
+/// Both halves of a region's place: a drawer writes it, and the page shows
+/// the KDL that does.
+#[test]
+fn the_showcase_and_its_page_show_every_region() {
+    let shown = shown();
+    let page = read(&repository_root().join(PAGE));
+    let snippets = snippets(&page);
+    for spec in uze_contract::REGIONS {
+        let (directive, name) = (spec.region.directive(), spec.region.name());
+        let fills = |nodes: &BTreeSet<String>| nodes.contains(directive) && nodes.contains(name);
+        assert!(
+            fills(&shown),
+            "no surface of {PLUGIN} fills its {}",
+            spec.region.label()
+        );
+        assert!(
+            snippets.iter().any(|snippet| fills(&nodes_named(snippet))),
+            "{PAGE} shows no KDL that fills the {}",
+            spec.region.label()
+        );
+    }
+}
+
 /// The blocks fenced as KDL in the page, in order.
 fn snippets(page: &str) -> Vec<String> {
     page.split("```kdl\n")
