@@ -76,14 +76,16 @@ impl Clones {
 
 impl ClonesRecord {
     /// Brings every folder of plugin rules in step with what is installed,
-    /// which any change of the record does too. Nothing is locked when none
-    /// moved, so a machine with no dots and no plugin of the person's
-    /// that ships rules never has the record.
+    /// which any change of the record does too. A machine with no dots
+    /// and no plugin of the person's that ships rules never has the record:
+    /// with no lock file either, no change of it has begun, and one that
+    /// begins later reads what is installed by then.
     pub fn bring_rules_in_step(&self) -> Result<()> {
-        let recorded = self.read()?;
-        let mut current = recorded.clone();
-        current.take_rules(&self.store.installed_rules()?);
-        if current == recorded {
+        let to_record = || -> Result<bool> {
+            let installed = self.store.installed_rules()?;
+            Ok(installed.iter().any(|rules| rules.asked_by_person))
+        };
+        if !self.path.exists() && !self.lock.exists() && !to_record()? {
             return Ok(());
         }
         self.change(|_| Ok(()))
@@ -212,6 +214,36 @@ mod tests {
                 .collect();
             assert_eq!(found, world.expected, "{}", case.name);
         }
+    }
+
+    /// Another process, holding the lock, writes what it read before the
+    /// plugin went in.
+    #[test]
+    fn what_another_process_is_writing_is_brought_in_step_after_it() {
+        let world = World::new("clones-rules-raced");
+        let (_, mine) = world.install_asked("mine", Some(RULE), true);
+        world.record.bring_rules_in_step().unwrap();
+        let held = FileLock::acquire(
+            &world.scratch.join("state/clones.lock"),
+            WRITE_PATIENCE,
+            WRITE_RETRY,
+        )
+        .unwrap();
+        let record = &world.record;
+        let (answers, answered) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || answers.send(record.bring_rules_in_step()));
+            let early = answered.recv_timeout(std::time::Duration::from_millis(300));
+            assert!(early.is_err(), "it answered from what it read unlocked");
+            let stale = serde_json::to_string(&Clones::default()).unwrap();
+            std::fs::write(world.scratch.join("state/clones.json"), stale).unwrap();
+            drop(held);
+            answered.recv().unwrap().unwrap();
+        });
+        assert_eq!(
+            world.handed("/personal"),
+            serde_json::json!({ "mine@corp": mine })
+        );
     }
 
     #[test]
