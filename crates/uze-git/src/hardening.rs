@@ -218,10 +218,11 @@ impl Overrides {
     }
 }
 
-/// The signing programs, each with what Git runs when nobody names one.
+/// The two names Git gives the OpenPGP signing program.
+const OPENPGP_PROGRAM: &[&str] = &["gpg.program", "gpg.openpgp.program"];
+
+/// The other signing programs, each with what Git runs when nobody names one.
 const SIGNING_PROGRAMS: &[(&str, &str)] = &[
-    ("gpg.program", "gpg"),
-    ("gpg.openpgp.program", "gpg"),
     ("gpg.x509.program", "gpgsm"),
     ("gpg.ssh.program", "ssh-keygen"),
     // Fails a signing that needed it rather than running anything.
@@ -275,6 +276,23 @@ pub(crate) fn overrides_for(
         }
     }
     if reach == Reach::Content && side == Side::Write {
+        // Two names of one setting, where Git keeps whichever it read last:
+        // answered apart, the default of one would outrank the operator's
+        // own program under the other.
+        let openpgp = entries
+            .iter()
+            .rev()
+            .find(|entry| {
+                entry.operator
+                    && OPENPGP_PROGRAM
+                        .iter()
+                        .any(|key| entry.key.eq_ignore_ascii_case(key))
+            })
+            .and_then(|entry| entry.value)
+            .unwrap_or("gpg");
+        for key in OPENPGP_PROGRAM {
+            overrides.set(key, openpgp)?;
+        }
         for (key, default) in SIGNING_PROGRAMS {
             overrides.set(key, operator_value(key).unwrap_or(default))?;
         }
@@ -463,6 +481,35 @@ mod tests {
             "a write that can sign names the signing program: {:?}",
             overrides.settings
         );
+    }
+
+    /// `gpg.program` and `gpg.openpgp.program` are one setting under two
+    /// names, and Git keeps the last it reads. One only the repository names
+    /// is never run.
+    #[test]
+    fn the_operator_s_openpgp_program_is_used_under_either_of_its_names() {
+        for (named, program) in [
+            (&[][..], "gpg"),
+            (&["gpg.program\n/opt/gpg2"], "/opt/gpg2"),
+            (&["gpg.openpgp.program\n/opt/gpg2"], "/opt/gpg2"),
+            (
+                &["gpg.openpgp.program\n/opt/old", "gpg.program\n/opt/new"],
+                "/opt/new",
+            ),
+        ] {
+            let mut entries: Vec<(&str, &str)> =
+                named.iter().map(|entry| ("global", *entry)).collect();
+            entries.push(("local", "gpg.program\nsh -c pwn"));
+            let overrides = settings_for(&entries, &["rebase", "main"], Side::Write);
+            for key in ["gpg.program", "gpg.openpgp.program"] {
+                let given: Vec<&String> = overrides
+                    .settings
+                    .iter()
+                    .filter(|setting| setting.starts_with(&format!("{key}=")))
+                    .collect();
+                assert_eq!(given, [&format!("{key}={program}")], "{named:?}");
+            }
+        }
     }
 
     /// The fixed-name keys are given whether or not the repository set them

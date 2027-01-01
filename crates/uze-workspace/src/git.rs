@@ -11,7 +11,7 @@
 //! the slot's `.git` again: one repointed between the check and Git's start
 //! would otherwise be the repository Git ran.
 
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 use crate::checkout::anchor_of;
 
@@ -53,4 +53,17 @@ pub(crate) fn write_with_env(
         None => uze_git::write_with_env(root, args, env),
     }
     .map_err(|error| error.to_string())
+}
+
+/// Every byte of `input` and of the answer, and no longer than `limit`.
+pub(crate) fn write_raw(
+    root: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    input: &[u8],
+    limit: Duration,
+) -> Result<uze_git::RawOutput, String> {
+    let anchor = anchor_of(root)?;
+    let pinned = anchor.as_ref().map(|anchor| anchor.pinned());
+    uze_git::write_raw(root, pinned, args, env, input, limit).map_err(|error| error.to_string())
 }

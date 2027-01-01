@@ -338,6 +338,36 @@ fn write_with_env_at(
     run(command, args)
 }
 
+/// What Git said where its output is an object's bytes, which nothing says
+/// are text.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RawOutput {
+    /// As [`Output::code`].
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: String,
+}
+
+/// [`write`] for a commit read or written byte for byte: `input` is given
+/// on stdin as it is, and the command is ended once it runs past `limit`,
+/// since writing one can wait for the person's signing key.
+///
+/// `GPG_TTY` names a terminal this command does not have: a locked key
+/// would draw its question over whatever that terminal is showing.
+pub fn write_raw(
+    root: &Path,
+    pinned: Option<Pinned<'_>>,
+    args: &[&str],
+    env: &[(&str, &str)],
+    input: &[u8],
+    limit: Duration,
+) -> Result<RawOutput, SpawnError> {
+    let _held = lock::acquire(root, DEFAULT_WRITE_TIMEOUT)?;
+    let mut command = prepared(root, pinned, args, Side::Write)?;
+    command.envs(env.iter().copied()).env_remove("GPG_TTY");
+    run_raw_within(command, Some(input.to_vec()), limit)
+}
+
 /// Where [`fetch_private`] puts what it fetched: refs no other write in
 /// the workspace names, which is what lets that fetch skip the lock.
 pub const PRIVATE_REFS: &str = "refs/uze/";
@@ -542,6 +572,15 @@ fn run_to_completion(mut command: Command) -> Result<Output, SpawnError> {
     })
 }
 
+fn run_within(command: Command, limit: Duration) -> Result<Output, SpawnError> {
+    let output = run_raw_within(command, None, limit)?;
+    Ok(Output {
+        code: output.code,
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: output.stderr,
+    })
+}
+
 /// [`run_to_completion`] for a command that may never end on its own: past
 /// `limit` Git and everything it started are ended as one tree while Git
 /// is still unreaped, and the wait is reported rather than continued.
@@ -551,17 +590,29 @@ fn run_to_completion(mut command: Command) -> Result<Output, SpawnError> {
 /// answer opens the terminal directly — which, under the workspace client,
 /// is the raw-mode terminal the operator is typing into. Without one to
 /// open, it fails and says so.
-fn run_within(mut command: Command, limit: Duration) -> Result<Output, SpawnError> {
-    use std::time::Instant;
+fn run_raw_within(
+    mut command: Command,
+    input: Option<Vec<u8>>,
+    limit: Duration,
+) -> Result<RawOutput, SpawnError> {
+    use std::{io::Write, time::Instant};
 
     let span =
         tracing::debug_span!("git", args = %arguments_of(&command), exit = tracing::field::Empty);
     let _entered = span.enter();
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
     count_one_started();
     let (mut child, tree) =
         uze_platform::process::spawn_tree(&mut command, uze_platform::process::Seat::NoTerminal)
             .map_err(describe_spawn_failure)?;
+    // On its own thread for the reason `write_with_stdin` gives. A Git that
+    // ended without reading it all says why itself.
+    if let Some((mut stdin, input)) = child.stdin.take().zip(input) {
+        std::thread::spawn(move || stdin.write_all(&input));
+    }
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
     let deadline = Instant::now() + limit;
@@ -588,9 +639,9 @@ fn run_within(mut command: Command, limit: Duration) -> Result<Output, SpawnErro
     }
     let status = child.wait().map_err(describe_spawn_failure)?;
     span.record("exit", status.code().unwrap_or(-1));
-    Ok(Output {
+    Ok(RawOutput {
         code: status.code(),
-        stdout: String::from_utf8_lossy(&stdout.join().unwrap_or_default()).into_owned(),
+        stdout: stdout.join().unwrap_or_default(),
         stderr: String::from_utf8_lossy(&stderr.join().unwrap_or_default()).into_owned(),
     })
 }
@@ -1422,6 +1473,35 @@ mod tests {
                 .unwrap()
                 .trim()
         );
+    }
+
+    #[test]
+    fn raw_bytes_go_in_and_come_back_as_they_are() {
+        let _environment = uze_testkit::env::scope();
+        let root = repository("git-raw");
+        let bytes = [b"  caf\xe9\0\r\n".as_slice(), &[0xff; 1 << 20]].concat();
+        let ask = |args: &[&str], input: &[u8]| {
+            write_raw(&root, None, args, &[], input, NETWORK_TIMEOUT).unwrap()
+        };
+
+        let id = ask(&["hash-object", "-w", "--stdin"], &bytes).stdout;
+        let id = String::from_utf8(id).unwrap();
+
+        assert_eq!(ask(&["cat-file", "blob", id.trim()], b"").stdout, bytes);
+    }
+
+    /// A locked key that knew of a terminal would ask there, over the
+    /// workspace it is showing.
+    #[test]
+    fn a_raw_write_is_not_told_of_a_terminal() {
+        let mut environment = uze_testkit::env::scope();
+        environment.set("GPG_TTY", "/dev/pts/uze");
+        let root = repository("git-raw-terminal");
+        let args = ["-c", "alias.told=!echo told:$GPG_TTY", "told"];
+
+        let told = write_raw(&root, None, &args, &[], b"", NETWORK_TIMEOUT).unwrap();
+
+        assert_eq!(told.stdout, b"told:\n", "{}", told.stderr);
     }
 
     #[test]
