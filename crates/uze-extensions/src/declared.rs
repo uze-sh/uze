@@ -1330,6 +1330,7 @@ impl Extension for DeclaredExtension {
             content: Content::Tree {
                 heading: String::new(),
                 scroll: self.first_row(surface),
+                head: self.rows_drawn(surface).head,
                 sight,
                 root,
             },
@@ -1444,7 +1445,7 @@ impl Extension for DeclaredExtension {
 
     fn measured(&self, surface: &str, rows: ContentRows) {
         self.rows.borrow_mut().insert(surface.to_owned(), rows);
-        if self.seeking.borrow_mut().remove(surface) {
+        if self.seeking.borrow_mut().remove(surface) || rows.from_top {
             self.scroll
                 .borrow_mut()
                 .insert(surface.to_owned(), rows.first);

@@ -527,6 +527,14 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Whether the slot the view is drawn in scrolls, so a head has
+    /// something to stay over.
+    fn scrolls(&self) -> bool {
+        ["view", "drawer", "overlay"]
+            .iter()
+            .any(|slot| self.env.context["slot"] == *slot)
+    }
+
     /// A UI value, named with or without its `ui.` prefix.
     fn ui(&self, id: &str) -> Option<&str> {
         let id = id.strip_prefix("ui.").unwrap_or(id);
@@ -825,6 +833,7 @@ fn make_node<'a>(
     let mut built = view::Node::new(id, kind);
     built.grow = builder.flag_prop(node, scopes, "grow");
     built.min_width = builder.count_prop(node, scopes, "min-width");
+    built.sticky = builder.scrolls() && builder.flag_prop(node, scopes, "sticky");
     built.children = children;
     Some(built)
 }

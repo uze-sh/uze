@@ -24,16 +24,16 @@ passes: it is proved by the mutation beside it, which must turn it red. -->
 
 ## 4. The head
 
-- [ ] 4.1 RED `tree/tests.rs::a_head_is_kept_only_while_it_leaves_the_rest_room`, at 4, 5, 6, 10 and 30 rows with heads of 1, 2 and 6. Carry `sticky` on `view::Node`; `h` as D1 defines it, and whether it is kept (D3)
-- [ ] 4.2 RED `tree/tests.rs::what_is_under_a_head_scrolls_and_the_head_does_not`: cells, hits in both windows, none of the body's over the head, `at_end` at the end and before it, `animates` from the head alone and from the body alone, the bar's track, visible and total; and, with the same head, a view that fits, a section that folds, a band and a status row, whose cells are those without `sticky` (GUARD, by keeping a head where nothing scrolls). Paint the two windows and merge them by D2's table
-- [ ] 4.3 RED `tree/tests.rs::a_chosen_row_is_brought_under_the_head_and_never_behind_it`, upwards and downwards, with a list in the head too, whose chosen row is never hidden
-- [ ] 4.4 RED `tree/tests.rs::an_item_taller_than_the_room_under_a_head_shows_its_top_there`, and through the client that Enter acts on it
-- [ ] 4.5 RED `tree/tests.rs::a_resize_past_the_heads_threshold_keeps_the_last_row_shown`
-- [ ] 4.6 RED `declared_gestures.rs::a_head_that_outgrows_half_while_scrolled`: the view goes to its top and the pressed tab is on screen. `ContentRows` carries the head
-- [ ] 4.7 RED `declared_gestures.rs::a_drawers_head_stays_while_its_list_is_scrolled_paged_and_dragged`, in a side drawer, a bottom drawer of 8 rows, a view and an overlay: wheel over the head and over the body, PageDown and PageUp, the bar dragged to both ends, a tab of the head clicked while scrolled
-- [ ] 4.8 RED `src/ui/orchestrator/tests/declared.rs::a_fitted_drawer_cut_short_by_the_frame_keeps_its_head`; its card as tall as without `sticky` when it fits is the GUARD in it, by adding `h` to `content_rows`
-- [ ] 4.9 RED `extension_test.rs::tests::a_head_a_size_does_not_keep_is_noted_and_fails_nothing`, and its line in `plugin check`
-- [ ] 4.10 RED `tree/tests.rs::a_frame_under_a_head_costs_what_it_shows`: `NODE_CAP` items under a head, and `List gap=65535` of as many, drawn within 30 ms in a debug build and 5 ms in a release one; `stacked` and `list` stop past the window. `crates/uze-extensions/tests/budget.rs` binds the same tree inside its target
+- [x] 4.1 RED `tree/tests.rs::a_head_is_kept_only_while_it_leaves_the_rest_room`, at 4, 5, 6, 10 and 30 rows with heads of 1, 2 and 6. Carry `sticky` on `view::Node`; `h` as D1 defines it, and whether it is kept (D3)
+- [x] 4.2 RED `tree/tests.rs::what_is_under_a_head_scrolls_and_the_head_does_not`: cells, hits in both windows, none of the body's over the head, `at_end` at the end and before it, `animates` from the head alone and from the body alone, the bar's track, visible and total; and, with the same head, a view that fits, a section that folds, a band and a status row, whose cells are those without `sticky` (GUARD, by keeping a head where nothing scrolls). Paint the two windows and merge them by D2's table
+- [x] 4.3 RED `tree/tests.rs::a_chosen_row_is_brought_under_the_head_and_never_behind_it`, upwards and downwards, with a list in the head too, whose chosen row is never hidden
+- [x] 4.4 RED `tree/tests.rs::an_item_taller_than_the_room_under_a_head_shows_its_top_there`, and through the client that Enter acts on it
+- [x] 4.5 RED `tree/tests.rs::a_resize_past_the_heads_threshold_keeps_the_last_row_shown`
+- [x] 4.6 RED `declared_gestures.rs::a_head_that_outgrows_half_while_scrolled`: the view goes to its top and the pressed tab is on screen. `ContentRows` carries the head
+- [x] 4.7 RED `declared_gestures.rs::a_drawers_head_stays_while_its_list_is_scrolled_paged_and_dragged`, in a side drawer, a bottom drawer of 8 rows, a view and an overlay: wheel over the head and over the body, PageDown and PageUp, the bar dragged to both ends (but in an overlay, whose bar takes no drag today), a tab of the head clicked while scrolled
+- [x] 4.8 RED `declared_gestures.rs::a_fitted_drawer_cut_short_by_the_frame_keeps_its_head`; its card as tall as without `sticky` when it fits is the GUARD in it, by adding `h` to `content_rows`
+- [x] 4.9 RED `tests/packages/authoring.rs::a_head_a_size_does_not_keep_is_noted_and_fails_nothing`: the author's harness notes it, and `plugin check` prints the note
+- [x] 4.10 RED `tree/tests.rs::a_frame_under_a_head_costs_what_it_shows`: `NODE_CAP` items under a head, and `List gap=65535` of as many, drawn within 10 ms in a debug build and 2 ms in a release one; `stacked` and `list` stop past the window. `crates/uze-extensions/tests/budget.rs`: binding the same tree costs what it does without the head
 
 ## 5. Icons
 

@@ -624,13 +624,16 @@ pub enum Content {
         heading: String,
         /// First row to show. The host clamps it to what the tree takes.
         scroll: usize,
-        /// The `List` the keys act on, when there is one.
+        /// The rows of the head the last frame kept, as [`ContentRows::head`]
+        /// said them.
+        head: usize,
+        /// The `List` or `Table` the keys act on, when there is one.
         sight: Option<Sight>,
         root: Node,
     },
 }
 
-/// The `List` of a tree whose chosen row the host looks for as it draws,
+/// The `List` or `Table` of a tree whose chosen row the host looks for as it draws,
 /// since only the drawing knows where a row stands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Sight {
@@ -652,6 +655,9 @@ pub struct Node {
     pub grow: bool,
     /// The fewest cells it is drawn in, so a column of numbers lines up.
     pub min_width: u16,
+    /// Kept in sight while what follows it scrolls, when it leads the root's
+    /// children; ignored anywhere else.
+    pub sticky: bool,
     pub children: Vec<Node>,
 }
 
@@ -662,6 +668,7 @@ impl Node {
             kind,
             grow: false,
             min_width: 0,
+            sticky: false,
             children: Vec::new(),
         }
     }
@@ -1335,6 +1342,13 @@ pub struct ContentRows {
     /// Whether the chosen row of the list the keys act on is out of sight,
     /// or cut at an edge.
     pub chosen_hidden: bool,
+    /// The rows of the head kept over the ones that scroll, none of them
+    /// counted above.
+    pub head: usize,
+    /// Whether the frame showed the view from its top of its own accord: the
+    /// head it kept outgrew the room, and what was pressed there would have
+    /// left the screen with it.
+    pub from_top: bool,
 }
 
 impl ContentRows {

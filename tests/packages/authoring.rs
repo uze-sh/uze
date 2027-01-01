@@ -1351,3 +1351,68 @@ fn every_plugin_of_the_repositorys_marketplace_checks_clean() {
     assert!(listed.len() > 1, "the official plugin and its examples");
     let _ = fs::remove_dir_all(root);
 }
+
+/// A head a test's size leaves no room to keep is said, and fails nothing:
+/// giving way is the right answer at that size.
+#[test]
+fn a_head_a_size_does_not_keep_is_noted_and_fails_nothing() {
+    let root = uze_testkit::temp::scratch("authoring-cli-extension-head");
+    let at = root.join("my-market");
+    assert!(
+        create_marketplace(&root, &at)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(
+        uze(&root)
+            .args([
+                "agent",
+                "plugin",
+                "create",
+                "greet",
+                "--market",
+                "tools",
+                "--extension",
+                "board"
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let plugin = at.join("plugins/greet");
+    let extension = plugin.join("extensions/board");
+    let lines = |count: usize, props: &str| -> String {
+        (0..count)
+            .map(|nth| format!("Text \"line {nth}\"{props}\n"))
+            .collect()
+    };
+    let view = lines(6, " sticky=#true") + &lines(30, "");
+    let component = extension.join("board.uze");
+    let written = fs::read_to_string(&component).unwrap();
+    let (before, rest) = written.split_once("<view>").unwrap();
+    let (_, after) = rest.split_once("</view>").unwrap();
+    fs::write(&component, format!("{before}<view>\n{view}</view>{after}")).unwrap();
+    let test = |name: &str, size: &str| {
+        format!(
+            "test \"{name}\" {{\n    surface \"board\"\n    size {size}\n    expect-text \"line 1\"\n}}\n"
+        )
+    };
+    fs::write(
+        extension.join("tests/board.test.kdl"),
+        test("roomy", "46 30") + &test("short", "46 9"),
+    )
+    .unwrap();
+    let (passed, output) = check(&root, &plugin);
+    assert!(passed, "{output}");
+    assert!(
+        output.contains("test \"short\": head of 6 rows not kept at 46x9 (kept while ≤ half of"),
+        "{output}"
+    );
+    assert!(output.contains("rows and ≥ 3 left)"), "{output}");
+    assert!(!output.contains("test \"roomy\""), "{output}");
+    assert!(output.contains("2 tests passed"), "{output}");
+    let _ = fs::remove_dir_all(root);
+}

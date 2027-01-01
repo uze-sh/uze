@@ -139,6 +139,7 @@ impl Extension for Probe {
             content: Content::Tree {
                 heading: String::new(),
                 scroll: 0,
+                head: 0,
                 sight: None,
                 root,
             },

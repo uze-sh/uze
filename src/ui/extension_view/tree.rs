@@ -155,6 +155,79 @@ pub(crate) struct TreeDrawn {
     pub(crate) chosen_hidden: bool,
     /// Whether the tree's last row is on screen.
     pub(crate) at_end: bool,
+    pub(crate) head: Head,
+}
+
+/// The nodes that open a view and ask to stay while the rest scrolls, and
+/// what one frame that had to scroll did with them.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Head {
+    /// The rows they take, the gap under them included.
+    pub(crate) rows: usize,
+    /// Whether they were kept in sight. Otherwise the view scrolled as one
+    /// block, since they would have left it too little room.
+    pub(crate) kept: bool,
+    /// The rows the content had.
+    pub(crate) room: usize,
+    /// Whether the last frame kept them and they have grown out of this
+    /// one, which showed the view from its top.
+    pub(crate) outgrew: bool,
+}
+
+impl Head {
+    /// The rows a kept one always leaves under it.
+    pub(crate) const ROWS_UNDER: usize = 3;
+
+    /// What becomes of `root`'s head in `room` rows, `before` the rows of
+    /// the one the last frame kept.
+    fn over(root: &Node, width: u16, room: usize, before: usize) -> Self {
+        let rows = head_rows(root, width);
+        let kept = rows > 0 && rows * 2 <= room && room.saturating_sub(rows) >= Self::ROWS_UNDER;
+        Self {
+            rows,
+            kept,
+            room,
+            outgrew: !kept && before > 0 && rows > before,
+        }
+    }
+}
+
+/// The row `root` lays its first drawn child that is not sticky on: none
+/// when it stacks nothing, or nothing that scrolls.
+fn head_rows(root: &Node, width: u16) -> usize {
+    match root.kind {
+        NodeKind::Stack { gap } => stack_rows(&root.children, gap, width)
+            .find(|laid| !laid.child.sticky)
+            .map_or(0, |laid| laid.at),
+        _ => 0,
+    }
+}
+
+/// A child of a stack, by its index, and the rows it takes from the stack's
+/// first.
+struct Laid<'n> {
+    index: usize,
+    child: &'n Node,
+    at: usize,
+    rows: usize,
+}
+
+/// The drawn children of a stack where it lays them, one above another.
+fn stack_rows(children: &[Node], gap: u16, width: u16) -> impl Iterator<Item = Laid<'_>> {
+    children
+        .iter()
+        .enumerate()
+        .filter(|(_, child)| !draws_nothing(child))
+        .scan(0, move |next, (index, child)| {
+            let (at, rows) = (*next, height(child, width));
+            *next = at + rows + usize::from(gap);
+            Some(Laid {
+                index,
+                child,
+                at,
+                rows,
+            })
+        })
 }
 
 /// Draws `root` into `area` from row `scroll`, registering a hit for every
@@ -167,16 +240,17 @@ pub(super) fn render_tree(
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
-    render_tree_seeking(frame, area, scroll, root, None, held, hits)
+    render_tree_seeking(frame, area, scroll, (root, 0), None, held, hits)
 }
 
 /// [`render_tree`], saying whether the chosen row of the list `sought`
-/// came out on screen.
+/// came out on screen, the `over` rows of the tree's head being drawn
+/// apart, over `area`.
 fn render_tree_seeking(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     scroll: usize,
-    root: &Node,
+    (root, over): (&Node, usize),
     sought: Option<usize>,
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
@@ -211,11 +285,12 @@ fn render_tree_seeking(
         painter.more(at.min(scroll + rows), more);
     }
     let sliding = painter.sliding;
-    // A list below the window is not even reached, so its row is not found.
+    // A list below the window is not even reached, so its row is not found;
+    // one wholly over it stands in the head, which is on screen.
     let chosen_hidden = painter.sought.is_some_and(|sought| {
         sought
             .row
-            .is_none_or(|row| nearest_showing(&row, scroll, room) != scroll)
+            .is_none_or(|row| row.end > over && nearest_showing(&row, scroll, room) != scroll)
     });
     // A cut line's target only reads the pointer: behind every target that
     // answers a press, so a row whose text is cut is still what a click on
@@ -234,6 +309,7 @@ fn render_tree_seeking(
         bar: None,
         chosen_hidden,
         at_end: !overflows,
+        head: Head::default(),
     }
 }
 
@@ -271,6 +347,16 @@ fn nearest_showing(row: &Range<usize>, scroll: usize, room: usize) -> usize {
     scroll.max(row.end.saturating_sub(room)).min(row.start)
 }
 
+/// A [`Content::Tree`], as its surface asks for it to be drawn.
+pub(super) struct TreeContent<'v> {
+    pub(super) heading: &'v str,
+    pub(super) scroll: usize,
+    /// The rows of the head the last frame kept.
+    pub(super) head: usize,
+    pub(super) sight: Option<Sight>,
+    pub(super) root: &'v Node,
+}
+
 /// A tree as a view's content: its heading over it, the way a view's lines
 /// have one, and the standard scrollbar on the edge beside it when it is
 /// taller than the room. `air` is the blank rows kept over the tree, none
@@ -278,13 +364,19 @@ fn nearest_showing(row: &Range<usize>, scroll: usize, room: usize) -> usize {
 pub(super) fn render_tree_content(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    tree: (&str, usize, Option<Sight>, &Node),
+    tree: TreeContent<'_>,
     modes: &[Mode],
     air: u16,
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
-    let (heading, scroll, sight, root) = tree;
+    let TreeContent {
+        heading,
+        scroll,
+        head,
+        sight,
+        root,
+    } = tree;
     let mut body = area;
     if !heading.is_empty() || !modes.is_empty() {
         frame.render_widget(
@@ -323,20 +415,61 @@ pub(super) fn render_tree_content(
     );
     let total = height(root, content.width);
     let room = usize::from(content.height);
-    let scroll = scroll.min(total.saturating_sub(room));
+    let head = match total > room {
+        true => Head::over(root, content.width, room, head),
+        false => Head::default(),
+    };
+    let over = if head.kept { head.rows } else { 0 };
+    // Counted from the first row under the head, so what is left to scroll
+    // is the same number with one and without.
+    let scroll = match head.outgrew {
+        true => 0,
+        false => scroll.min(total.saturating_sub(room)),
+    };
     let scroll = sight
         .filter(|sight| sight.bring)
         .and_then(|sight| chosen_row(frame, content, root, sight.list, held))
-        .map_or(scroll, |row| nearest_showing(&row, scroll, room));
+        .filter(|row| row.end > over)
+        .map_or(scroll, |row| {
+            let under_the_head = row.start - over..row.end - over;
+            nearest_showing(&under_the_head, scroll, room - over)
+        });
     let list = sight.map(|sight| sight.list);
-    let mut drawn = render_tree_seeking(frame, content, scroll, root, list, held, hits);
-    let bar = Scrollbar::measure(
-        Rect::new(body.right(), body.y, Scrollbar::width(), body.height),
-        usize::from(content.height),
-        total,
-    );
+    let (kept, under) = content_under(content, cells_of(over));
+    let mut drawn =
+        render_tree_seeking(frame, under, scroll + over, (root, over), list, held, hits);
+    drawn.head = head;
+    if head.kept {
+        let above = render_tree_seeking(frame, kept, 0, (root, 0), None, held, hits);
+        drawn.animates |= above.animates;
+    }
+    let track = match head.kept {
+        true => Rect::new(
+            body.right(),
+            under.y,
+            Scrollbar::width(),
+            body.bottom() - under.y,
+        ),
+        false => Rect::new(body.right(), body.y, Scrollbar::width(), body.height),
+    };
+    let bar = Scrollbar::measure(track, room - over, total - over);
     drawn.bar = render_scrollbar(frame, bar, scroll, hits, ViewHit::DragContentScrollbar);
     drawn
+}
+
+/// `content` cut under its first `over` rows: those, and the rest.
+fn content_under(content: Rect, over: u16) -> (Rect, Rect) {
+    (
+        Rect {
+            height: over,
+            ..content
+        },
+        Rect {
+            y: content.y + over,
+            height: content.height - over,
+            ..content
+        },
+    )
 }
 
 /// The rows [`render_tree_content`] needs to draw all of `root` under its
@@ -2100,22 +2233,17 @@ impl Painter<'_, '_> {
     }
 
     fn stacked(&mut self, children: &[Node], gap: u16, x: u16, width: u16, y: usize) -> bool {
-        let mut at = y;
-        for (index, child) in children.iter().enumerate() {
-            if draws_nothing(child) {
-                continue;
-            }
+        for laid in stack_rows(children, gap, width) {
+            let at = y + laid.at;
             if self.past_the_window(at) {
                 break;
             }
-            let rows = height(child, width);
-            if self.held.fold && !self.fits(at, rows) {
-                return self.fold_at(at, drawn(&children[index..]));
+            if self.held.fold && !self.fits(at, laid.rows) {
+                return self.fold_at(at, drawn(&children[laid.index..]));
             }
-            if !self.node(child, x, width, at) {
+            if !self.node(laid.child, x, width, at) {
                 return false;
             }
-            at += rows + usize::from(gap);
         }
         true
     }

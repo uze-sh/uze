@@ -867,6 +867,36 @@ fn a_table_with_an_action_hands_it_the_item_of_the_row() {
 }
 
 #[test]
+fn a_head_is_asked_for_only_where_the_view_scrolls() {
+    let items = vec![
+        n(NodeName::Text)
+            .arg("head")
+            .literal("sticky", json!(true))
+            .item(),
+        n(NodeName::Text).arg("body").item(),
+    ];
+    for (slot, scrolls) in [
+        (Slot::View, true),
+        (Slot::Drawer, true),
+        (Slot::Overlay, true),
+        (Slot::Band, false),
+        (Slot::Bar, false),
+        (Slot::Status, false),
+    ] {
+        let mut compiled = extension(compiled_view(items.clone(), Vec::new(), Vec::new()));
+        compiled.manifest.surfaces[0].slot = slot;
+        let mut engine = DeclaredExtension::new(compiled, "en");
+        engine.set_data(SOURCE, Ok(json!({})));
+        let sticky: Vec<bool> = tree(&engine)
+            .children
+            .iter()
+            .map(|child| child.sticky)
+            .collect();
+        assert_eq!(sticky, [scrolls, false], "{}", slot.name());
+    }
+}
+
+#[test]
 fn every_node_kind_reads_its_properties() {
     let items = vec![
         n(NodeName::Row)

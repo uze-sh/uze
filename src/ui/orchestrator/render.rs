@@ -7,7 +7,6 @@
 
 use super::*;
 use crate::ui::Rows;
-use crate::ui::extension_view::measured_rows;
 use crate::ui::theme::{self, Symbol, Token};
 use crate::ui::widget::{
     self, ChipState, Edge, POPUP_H_PAD, POPUP_V_PAD, Rule, Status, StatusKind, Surface,
@@ -710,7 +709,7 @@ fn render_extension(
     }));
     metrics.marquee |= metrics.surface.as_ref().is_some_and(|drawn| drawn.marquee);
     if let Some(drawn) = &metrics.surface {
-        model.tell_rows(tag, measured_rows(drawn.content_bar, drawn.chosen_hidden));
+        model.tell_rows(tag, drawn.told_rows());
     }
     crate::ui::extension_view::render_row_menu(frame, view, area, model.menu_at, &mut view_hits);
     hits.extend(view_hits.into_iter().map(|(rect, hit)| {

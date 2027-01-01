@@ -178,7 +178,8 @@ pub(crate) fn render_extensions(
     let mut text = String::new();
     for extension in extensions {
         let run = runs.get(&extension.id);
-        let tested = run.is_some_and(|run| run.passed > 0 || !run.written.is_empty());
+        let tested = run
+            .is_some_and(|run| run.passed > 0 || !run.written.is_empty() || !run.notes.is_empty());
         let ran = rehearsals.get(&extension.id);
         if extension.errors.is_empty() && extension.warnings.is_empty() && !tested && ran.is_none()
         {
@@ -213,6 +214,10 @@ pub(crate) fn render_extensions(
             ));
         }
         if let Some(run) = run {
+            for note in &run.notes {
+                let said = Clean::text(note);
+                text.push_str(&format!("{}\n", progress::label(said.as_str())));
+            }
             for written in &run.written {
                 text.push_str(&format!("{} wrote {written}\n", progress::success_icon()));
             }

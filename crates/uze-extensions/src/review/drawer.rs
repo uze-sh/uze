@@ -216,6 +216,7 @@ fn tree(heading: String, root: Node) -> View {
         content: Content::Tree {
             heading,
             scroll: 0,
+            head: 0,
             sight: None,
             root,
         },

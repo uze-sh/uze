@@ -36,6 +36,7 @@ impl Extension for Keyed {
             content: Content::Tree {
                 heading: "Keyed".to_owned(),
                 scroll: 0,
+                head: 0,
                 sight: None,
                 root: Node::new(
                     0,

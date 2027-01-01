@@ -348,7 +348,7 @@ did, with no new protocol number.
   past the window; the walk over the rest is `height`, already paid for the
   total. A frame of a head over the largest tree a view may hold
   (`NODE_CAP`), and of a `List gap=65535` of as many items, stays under
-  30 ms in a debug build and 5 ms in a release one.
+  10 ms in a debug build and 2 ms in a release one.
 - [A sticky head taller than half the drawer looks as if `sticky` were
   ignored] → The reference says when a head is kept, and `plugin check`
   notes each test whose size does not keep it.
