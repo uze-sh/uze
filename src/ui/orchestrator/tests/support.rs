@@ -958,6 +958,20 @@ impl Driven<'_> {
         self.attach.pump(&self.events)
     }
 
+    /// Pumps, as the attach loop does, until `done` or a minute passes, and
+    /// answers whether it was.
+    pub(super) fn pumped_until(&mut self, done: impl Fn(&WorkspaceModel) -> bool) -> bool {
+        let deadline = Instant::now() + std::time::Duration::from_secs(60);
+        while Instant::now() < deadline {
+            let _ = self.pump();
+            if done(&self.attach.model) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        false
+    }
+
     /// Waits out the task evaluations still out and the costs write. That
     /// is not every thread the pumps started: a source's script or a job
     /// building the application may still write under the home, so
