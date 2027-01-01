@@ -225,6 +225,20 @@ fn a_link_opens_by_click_and_by_key_alike() {
     }
 }
 
+/// The terminal is told of each link of the client's own frame.
+#[test]
+fn the_terminal_is_told_of_the_links_in_sight() {
+    for slot in PLACES {
+        let scratch = Scratch::new("link-told");
+        let mut linked = linked(slot, &scratch, LINKS, &mail(&[ONE, TWO]));
+        let area = linked.desk.driven.area;
+        let model = &mut linked.desk.driven.attach.model;
+        let both = [("!0".to_owned(), ONE), ("!1".to_owned(), TWO)];
+        let both = both.map(|(text, address)| (text, address.to_owned()));
+        assert_eq!(links_told_at(model, area), both, "{slot}");
+    }
+}
+
 #[test]
 fn an_action_opens_by_its_key_and_by_its_control() {
     let view = r#"<view>

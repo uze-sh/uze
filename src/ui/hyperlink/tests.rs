@@ -360,6 +360,45 @@ fn what_covers_a_link_takes_it_away() {
 }
 
 #[test]
+fn a_link_drawn_over_another_has_its_cells_to_itself() {
+    const UNDER: &str = "https://gitlab.com/1";
+    const OVER: &str = "https://gitlab.com/2";
+    for (over, row) in [
+        ("issue2", format!("[issue2]({OVER})")),
+        ("issue1", format!("[issue1]({OVER})")),
+        ("iss", format!("[iss]({OVER})[ue1]({UNDER})")),
+    ] {
+        let mut frame = screen(8, 1);
+        link(&mut frame, (0, 0), "issue1", "one", UNDER);
+        let covered = Rect::new(0, 0, u16::try_from(over.len()).unwrap(), 1);
+        Clear.render(covered, &mut frame);
+        link(&mut frame, (0, 0), over, "two", OVER);
+        settle_frame(&mut frame);
+        assert_eq!(shown(&frame).row(0), row);
+    }
+}
+
+/// What a covered link cannot write it does not spend.
+#[test]
+fn a_covered_link_costs_the_frame_nothing() {
+    let mut frame = full(60, 500);
+    for _ in 0..3 {
+        for row in 0..60 {
+            let text = "a link of some words";
+            link(
+                &mut frame,
+                (0, row),
+                text,
+                "row",
+                "https://gitlab.com/short",
+            );
+        }
+    }
+    settle_frame(&mut frame);
+    assert_eq!(linked_rows(&frame).len(), 60);
+}
+
+#[test]
 fn an_address_the_sequence_cannot_carry_is_a_link_without_it() {
     let long = |bytes: usize| {
         let start = "https://gitlab.com/";

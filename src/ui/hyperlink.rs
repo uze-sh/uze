@@ -13,6 +13,7 @@
 //! what tells the terminal that they are one link.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::num::NonZeroU16;
 
@@ -107,6 +108,16 @@ pub(crate) fn stamp(
     STAMPED.with_borrow_mut(|stamped| stamped.push(Stamped { opening, cells }));
 }
 
+/// The links as they stand once all were drawn: a cell stamped for two is
+/// the last one's, which was drawn over the other.
+fn owners(mut links: Vec<Stamped>) -> Vec<Stamped> {
+    let mut taken = HashSet::new();
+    for link in links.iter_mut().rev() {
+        link.cells.retain(|cell| taken.insert(cell.at));
+    }
+    links
+}
+
 /// Takes every stamp out of `buffer` with no sequence in its place: for a
 /// frame that is read and never written to a terminal.
 pub(crate) fn leave_out(buffer: &mut Buffer) {
@@ -128,7 +139,7 @@ pub(crate) fn leave_out(buffer: &mut Buffer) {
 /// writes the frame, the pass that takes controls out of it included.
 pub(crate) fn settle(buffer: &mut Buffer) {
     let mut left = FRAME_MAX;
-    for link in STAMPED.take() {
+    for link in owners(STAMPED.take()) {
         let spent: usize = link
             .cells
             .iter()

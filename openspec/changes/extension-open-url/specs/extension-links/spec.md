@@ -261,11 +261,15 @@ judged address and an identifier of its own, the same from frame to frame.
 Every byte of that address SHALL be printable ASCII other than a semicolon. An
 address that holds one, is over 512 bytes, or is past what one frame may spend
 on links SHALL be drawn without the sequence and opened as any other. A cell
-written over after the link SHALL carry no link.
+written over after the link SHALL carry no link, or the link written over it.
 
 #### Scenario: A menu opens over a link
 - **WHEN** a menu covers part of a link
 - **THEN** the covered cells carry no hyperlink, and the others still do
+
+#### Scenario: A link over a link
+- **WHEN** a link is drawn over the cells of another, with the same text
+- **THEN** those cells carry the address of the one on top alone
 
 #### Scenario: Nothing but the address
 - **WHEN** a link's text and every field of its item hold control characters

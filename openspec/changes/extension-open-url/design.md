@@ -628,6 +628,10 @@ last pass gives the sequence to a noted cell whose stamp is still there and
 whose colours and modifiers are still those noted, and takes every stamp out of
 the frame.
 
+A link drawn over another stamps the same cells again, perhaps with the same
+glyphs: the last link stamped on a cell has it, and the one under writes
+nothing there and spends nothing of the frame's budget on it.
+
 So a menu, a toast or a drawer over a link takes the link away by being drawn,
 and no surface has to know about links to cover one. The style is compared for
 what covers without writing a symbol: a scrim only dims.

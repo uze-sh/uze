@@ -283,6 +283,37 @@ fn drawn_frame_at(model: &mut WorkspaceModel, area: Rect) -> ratatui::buffer::Bu
     drawn
 }
 
+/// The links the terminal is told of in a frame of `area`'s size, row by
+/// row: the text of each and the address it goes to.
+pub(super) fn links_told_at(model: &mut WorkspaceModel, area: Rect) -> Vec<(String, String)> {
+    let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
+    let (mut hits, mut metrics) = (Vec::new(), render::FrameMetrics::default());
+    terminal
+        .draw(|frame| render::render(frame, model, &identities_fixture(), &mut hits, &mut metrics))
+        .unwrap();
+    let mut frame = terminal.backend().buffer().clone();
+    crate::ui::settle_frame(&mut frame);
+    let mut told: Vec<(String, String)> = Vec::new();
+    let mut before = None;
+    for cell in &frame.content {
+        let link = cell.symbol().strip_prefix("\u{1b}]8;").map(|link| {
+            let (opening, rest) = link.split_once("\u{1b}\\").expect("it ends");
+            let (glyph, _) = rest.split_once('\u{1b}').expect("it closes");
+            (opening.to_owned(), glyph.to_owned())
+        });
+        if let Some((opening, glyph)) = &link {
+            if before.as_ref() == Some(opening) {
+                told.last_mut().expect("one is open").0.push_str(glyph);
+            } else {
+                let (_, address) = opening.split_once(';').expect("two parts");
+                told.push((glyph.clone(), address.to_owned()));
+            }
+        }
+        before = link.map(|(opening, _)| opening);
+    }
+    told
+}
+
 /// The whole frame as text, row by row — for asserting not just that
 /// something was drawn, but where.
 pub(super) fn frame_rows(model: &mut WorkspaceModel) -> Vec<String> {
