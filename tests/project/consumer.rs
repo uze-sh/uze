@@ -953,7 +953,6 @@ mod drift {
         let plan = app.project().plan(&fx.project_root).unwrap();
 
         assert_eq!(plan.missing, vec!["flow".to_owned()]);
-        assert!(plan.has_changes);
         assert!(
             app.plugins().list().unwrap().is_empty(),
             "planning installs nothing"
@@ -973,7 +972,8 @@ mod drift {
 
         declaring(&fx, &[]);
 
-        assert!(!app.project().plan(&fx.project_root).unwrap().has_changes);
+        let plan = app.project().plan(&fx.project_root).unwrap();
+        assert!(plan.missing.is_empty(), "{plan:?}");
         assert!(matches!(
             app.project()
                 .install(&fx.project_root, &AlwaysTrust)

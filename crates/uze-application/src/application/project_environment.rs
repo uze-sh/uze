@@ -142,7 +142,6 @@ impl Project<'_> {
             .collect();
 
         Ok(ProjectEnvironmentPlan {
-            has_changes: !missing.is_empty() || stale_projection.is_some(),
             held_differently: self.held_differently(&canonical, &manifest),
             unread_files: if super::earlier::regions::applies_at(&canonical) {
                 uze_core::project_earlier::unread_files(&canonical)
@@ -192,13 +191,12 @@ impl Project<'_> {
         manifest
             .declared_plugins()
             .filter_map(|(plugin, marketplace)| {
-                let declared = manifest.marketplaces.get(marketplace)?;
                 let installed = self
                     .0
                     .package_by_name(&format!("{plugin}@{marketplace}"))
                     .ok()?;
-                let source = Self::declared_fetch_source(canonical, marketplace, declared).ok()?;
-                let wanted = MarketplaceRequest::declared(&source).ok()?;
+                let (_, wanted) =
+                    Self::declared_request(canonical, manifest, plugin, marketplace).ok()?;
                 Some(HeldDifferently {
                     plugin: plugin.to_owned(),
                     marketplace: marketplace.to_owned(),
@@ -310,54 +308,52 @@ impl Project<'_> {
                 name_authority,
             );
         };
-        let manifest = manifest::load(&canonical)?.unwrap_or_default();
-        if let Some(declared) = manifest.marketplace_of(plugin)
-            && declared != marketplace
-        {
-            return Err(UzeError::MarketplaceMismatch {
-                plugin: plugin.to_owned(),
-                expected: declared.to_owned(),
-                found: marketplace.to_owned(),
-            });
-        }
+        // Asked before anything is installed, and again under the mutation
+        // lock the declaration is written under.
+        Self::declarable(&canonical, plugin, marketplace)?;
         // What the plugin's copies were judged against before this add:
         // a copy matching it is the plugin's and follows the new revision.
         let previous = self.installed_rules(plugin, marketplace);
 
         // Declared only once the Store holds it, so no declaration names a
         // package this machine failed to install.
-        let (report, declaration) = if marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE {
-            let report = self.install_built_in(plugin, authority)?;
-            (report, DeclaredMarketplace::default())
-        } else {
-            let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
-            let registered = uze_core::state::marketplace_get(&self.0.home, marketplace)?
-                .ok_or_else(|| UzeError::UnknownMarketplace(marketplace.to_owned()))?;
-            let request = Self::request_to_add(
-                marketplace,
-                &registered,
-                manifest.marketplaces.get(marketplace),
-            )?;
-            let report = self.resolve_and_install(
-                plugin,
-                marketplace,
-                &request,
-                authority,
-                name_authority,
-                registered.origin(),
-            )?;
-            let linked_source = registered.link.map(|link| {
-                request
-                    .repository
-                    .subpath
-                    .directory_in(&link)
-                    .unwrap_or(link)
-            });
-            (
-                report,
-                declared_marketplace_for(&request, linked_source, &canonical),
-            )
-        };
+        let (report, declaration, _mutation) =
+            if marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE {
+                let report = self.install_built_in(plugin, authority)?;
+                let mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
+                Self::declarable(&canonical, plugin, marketplace)?;
+                (report, DeclaredMarketplace::default(), mutation)
+            } else {
+                let mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
+                let manifest = Self::declarable(&canonical, plugin, marketplace)?;
+                let registered = uze_core::state::marketplace_get(&self.0.home, marketplace)?
+                    .ok_or_else(|| UzeError::UnknownMarketplace(marketplace.to_owned()))?;
+                let request = Self::request_to_add(
+                    marketplace,
+                    &registered,
+                    manifest.marketplaces.get(marketplace),
+                )?;
+                let report = self.resolve_and_install(
+                    plugin,
+                    marketplace,
+                    &request,
+                    authority,
+                    name_authority,
+                    registered.origin(),
+                )?;
+                let linked_source = registered.link.map(|link| {
+                    request
+                        .repository
+                        .subpath
+                        .directory_in(&link)
+                        .unwrap_or(link)
+                });
+                (
+                    report,
+                    declared_marketplace_for(&request, linked_source, &canonical),
+                    mutation,
+                )
+            };
         manifest::declare_plugin(&canonical, plugin, marketplace, &declaration)?;
         let rules = self.follow_rules(&checkout_of(&canonical), plugin, marketplace, previous)?;
         Ok(AddPluginReport {
@@ -365,6 +361,24 @@ impl Project<'_> {
             rules,
             ..report
         })
+    }
+
+    /// The project's manifest, once it lists `plugin` under no other
+    /// marketplace than `marketplace`.
+    fn declarable(
+        canonical: &Path,
+        plugin: &str,
+        marketplace: &str,
+    ) -> Result<manifest::ProjectManifest> {
+        let manifest = manifest::load(canonical)?.unwrap_or_default();
+        match manifest.marketplace_of(plugin) {
+            Some(declared) if declared != marketplace => Err(UzeError::MarketplaceMismatch {
+                plugin: plugin.to_owned(),
+                expected: declared.to_owned(),
+                found: marketplace.to_owned(),
+            }),
+            _ => Ok(manifest),
+        }
     }
 
     /// What adding a plugin of `marketplace` reads: where this machine
@@ -409,9 +423,10 @@ impl Project<'_> {
             // The Store is idempotent by origin: installing what it now
             // holds answers with that package's report and changes nothing.
             SettledBuiltIn::Replaced(_) | SettledBuiltIn::Unchanged => {
+                let held = self.0.package_by_name(&format!("{plugin}@{marketplace}"))?;
                 let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
                 self.0.plugins().install_materialized(
-                    crate::bootstrap::materialize(plugin)?,
+                    uze_core::MaterializedPackage::borrowed(held.root, held.provenance),
                     marketplace,
                     None,
                     authority,
@@ -458,6 +473,7 @@ impl Project<'_> {
                 plugin: plugin.to_owned(),
             }
         })?;
+        let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
         let Some(manifest) = manifest::load(&canonical)? else {
             return Ok(RemoveProjectPluginReport::NothingDeclared);
         };
@@ -536,10 +552,13 @@ impl Project<'_> {
         };
         let manifest = manifest::load(&canonical)?.unwrap_or_default();
 
-        let declared: Vec<(String, String)> = manifest
+        let declared: Vec<_> = manifest
             .declared_plugins()
             .filter(|(name, _)| plugin.is_none_or(|wanted| wanted == *name))
-            .map(|(name, marketplace)| (name.to_owned(), marketplace.to_owned()))
+            .map(|(name, marketplace)| {
+                let request = Self::declared_request(&canonical, &manifest, name, marketplace);
+                (name.to_owned(), marketplace.to_owned(), request)
+            })
             .collect();
         if let Some(wanted) = plugin
             && declared.is_empty()
@@ -551,13 +570,9 @@ impl Project<'_> {
 
         let wanted: Vec<(String, MarketplaceRequest)> = declared
             .iter()
-            .filter_map(|(_, marketplace)| {
-                let declared = manifest.marketplaces.get(marketplace)?;
-                let source = Self::declared_fetch_source(&canonical, marketplace, declared).ok()?;
-                Some((
-                    marketplace.clone(),
-                    MarketplaceRequest::declared(&source).ok()?,
-                ))
+            .filter_map(|(_, marketplace, request)| {
+                let (_, request) = request.as_ref().ok()?;
+                Some((marketplace.clone(), request.clone()))
             })
             .collect();
         super::marketplace::prefetch_mirrors(
@@ -573,24 +588,14 @@ impl Project<'_> {
         let mut outcomes = Vec::new();
         let mut rules = Vec::new();
         let checkout = checkout_of(&canonical);
-        for (name, marketplace) in declared {
+        for (name, marketplace, request) in declared {
             let previous_rules = self.installed_rules(&name, &marketplace);
             if marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE {
                 outcomes.push(self.update_built_in(name.clone(), authority)?);
                 rules.extend(self.follow_rules(&checkout, &name, &marketplace, previous_rules)?);
                 continue;
             }
-            let declared_marketplace =
-                manifest.marketplaces.get(&marketplace).ok_or_else(|| {
-                    UzeError::MarketplaceMismatch {
-                        plugin: name.clone(),
-                        expected: marketplace.clone(),
-                        found: "not declared in agents.yaml".to_owned(),
-                    }
-                })?;
-            let fetch_source =
-                Self::declared_fetch_source(&canonical, &marketplace, declared_marketplace)?;
-            let request = MarketplaceRequest::declared(&fetch_source)?;
+            let (fetch_source, request) = request?;
             {
                 let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
                 self.register_marketplace(
@@ -1021,21 +1026,13 @@ impl Project<'_> {
             {
                 continue;
             }
-            let declared = manifest.marketplaces.get(marketplace).ok_or_else(|| {
-                UzeError::MarketplaceMismatch {
-                    plugin: plugin.to_owned(),
-                    expected: marketplace.to_owned(),
-                    found: "not declared in agents.yaml".to_owned(),
-                }
-            })?;
             // A marketplace this machine cannot reach *by declaration* — a
             // path only its author has — is skipped and named, not fatal.
             // A project declaring one is not broken for everybody else who
             // clones it, and failing the whole command over it hands a
             // contributor nothing where they could have had all but one.
-            let reason = match Self::declared_fetch_source(canonical, marketplace, declared) {
-                Ok(source) => {
-                    let request = MarketplaceRequest::declared(&source)?;
+            let reason = match Self::declared_request(canonical, manifest, plugin, marketplace) {
+                Ok((source, request)) => {
                     reachable.push((plugin, source, (marketplace.to_owned(), request)));
                     continue;
                 }
@@ -1129,6 +1126,26 @@ impl Project<'_> {
         };
         uze_core::state::marketplace_add_declared(&self.0.home, marketplace, source)?;
         Ok(())
+    }
+
+    /// Where the manifest says `marketplace` is read from, for `plugin` of
+    /// it, and what that source asks of it.
+    fn declared_request(
+        canonical: &Path,
+        manifest: &manifest::ProjectManifest,
+        plugin: &str,
+        marketplace: &str,
+    ) -> Result<(PackageSource, MarketplaceRequest)> {
+        let declared = manifest.marketplaces.get(marketplace).ok_or_else(|| {
+            UzeError::MarketplaceMismatch {
+                plugin: plugin.to_owned(),
+                expected: marketplace.to_owned(),
+                found: "not declared in agents.yaml".to_owned(),
+            }
+        })?;
+        let source = Self::declared_fetch_source(canonical, marketplace, declared)?;
+        let request = MarketplaceRequest::declared(&source)?;
+        Ok((source, request))
     }
 
     /// Where a declaration says to read the marketplace from. A relative
@@ -1429,8 +1446,6 @@ pub struct ProjectEnvironmentPlan {
     /// elsewhere, and silence about that is what lets somebody find out by
     /// handing a teammate a repository that does not work.
     pub unreproducible_marketplaces: Vec<String>,
-    /// Whether an install would change anything.
-    pub has_changes: bool,
 }
 
 /// A region an earlier release wrote into `AGENTS.md`, still there: agents

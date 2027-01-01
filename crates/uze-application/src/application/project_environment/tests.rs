@@ -364,7 +364,10 @@ fn add_declares_and_copies_and_remove_takes_both_back() {
     assert_eq!(written.len(), 1, "{written:?}");
     assert_eq!(fs::read_to_string(world.copy()).unwrap(), RULE);
     let plan = app.project().plan(&world.project).unwrap();
-    assert!(!plan.has_changes, "{plan:?}");
+    assert!(
+        plan.missing.is_empty() && plan.stale_projection.is_none(),
+        "{plan:?}"
+    );
 
     let elsewhere = app
         .project()
@@ -442,7 +445,6 @@ fn a_plan_names_what_this_machine_lacks_and_a_path_no_clone_has() {
 
     assert_eq!(plan.missing, [PLUGIN]);
     assert_eq!(plan.unreproducible_marketplaces, [MARKET]);
-    assert!(plan.has_changes);
 }
 
 #[test]
@@ -466,7 +468,10 @@ fn a_plan_trusts_a_path_inside_the_project_and_owes_nothing_for_an_undeclared_pl
         [MARKET],
         "the vendored path reproduces"
     );
-    assert!(plan.missing.is_empty() && !plan.has_changes, "{plan:?}");
+    assert!(
+        plan.missing.is_empty() && plan.stale_projection.is_none(),
+        "{plan:?}"
+    );
 }
 
 #[test]
@@ -484,7 +489,6 @@ fn a_plan_names_a_region_an_earlier_release_left() {
 
     let stale = plan.stale_projection.expect("the region is named");
     assert_eq!(stale.projected_identity, "package:greet:tools:instructions");
-    assert!(plan.has_changes);
 }
 
 #[test]
@@ -665,7 +669,10 @@ fn adding_a_built_in_plugin_declares_it_and_installs_this_uzes_bytes() {
         [("workspace".to_owned(), built_in().to_owned())]
     );
     let plan = app.project().plan(&world.project).unwrap();
-    assert!(!plan.has_changes, "{plan:?}");
+    assert!(
+        plan.missing.is_empty() && plan.stale_projection.is_none(),
+        "{plan:?}"
+    );
 
     let update = app
         .project()
@@ -1011,6 +1018,25 @@ fn a_marketplace_the_project_declares_at_another_repository_is_a_conflict() {
         "{refused:?}"
     );
     assert!(app.plugins().list().unwrap().is_empty());
+}
+
+#[test]
+fn a_removal_is_refused_while_another_command_changes_this_machine() {
+    let world = World::new("project-remove-contended");
+    let app = world.registered("home");
+    world.add(&app);
+    let held = uze_core::persistence::MutationLock::acquire(&app.home).unwrap();
+
+    let refused = app.project().remove(PLUGIN, &world.project);
+
+    assert!(
+        matches!(refused, Err(UzeError::MutationInProgress { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(world.declared(), [(PLUGIN.to_owned(), MARKET.to_owned())]);
+    drop(held);
+    app.project().remove(PLUGIN, &world.project).unwrap();
+    assert!(world.declared().is_empty());
 }
 
 #[test]

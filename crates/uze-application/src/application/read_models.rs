@@ -1690,7 +1690,6 @@ pub(crate) mod tests {
             unread_files: Vec::new(),
             stale_projection: None,
             unreproducible_marketplaces: Vec::new(),
-            has_changes: false,
         }
     }
 
