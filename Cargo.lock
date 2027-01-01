@@ -3556,6 +3556,7 @@ dependencies = [
  "uze-application",
  "uze-contract",
  "uze-core",
+ "uze-dots",
  "uze-extensions",
  "uze-git",
  "uze-integrations",

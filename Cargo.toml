@@ -155,6 +155,8 @@ bincode = "=1.3.3"
 # with what `docs/extensions/` commits (`tests/architecture/generated_docs.rs`);
 # the feature is off in every shipped build.
 uze-contract = { path = "crates/uze-contract", features = ["schema"] }
+# The architecture suite holds its record's ladder to the release floor.
+uze-dots = { path = "crates/uze-dots" }
 
 [target.'cfg(unix)'.dev-dependencies]
 # One test asks whether it runs as root, which only a Unix kernel answers;
