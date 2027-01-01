@@ -967,3 +967,114 @@ fn a_surface_opened_again_has_nothing_focused_nor_typed_into() {
     assert!(!engine.typing(VIEW));
     assert_eq!(focused(&engine), None);
 }
+
+/// Rows with a field each, in a form running `action`.
+fn fields_in_rows(action: &str) -> DeclaredExtension {
+    let field = n(NodeName::Field)
+        .arg("{name}")
+        .literal("id", json!("note"));
+    let form = n(NodeName::Form)
+        .literal("action", json!(action))
+        .prop("item", "{.}")
+        .child(field);
+    only(vec![n(NodeName::Stack).each("rows").child(form).item()])
+}
+
+/// A field is where its text is kept: what else its row says may change
+/// under what is typed, and the row may move, with an `id` or without.
+#[test]
+fn a_field_is_typed_into_while_it_is_drawn_whatever_else_its_row_says() {
+    let rows = |rows: Value| Ok(json!({ "rows": rows }));
+    let typing_after = |before: Value, after: Value| {
+        let mut engine = fields_in_rows("say");
+        engine.set_data(super::tests::SOURCE, rows(before));
+        let field = node_of(&engine, is_field, 0);
+        engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+        type_text(&mut engine, "a");
+        engine.set_data(super::tests::SOURCE, rows(after));
+        type_text(&mut engine, "b");
+        (
+            engine.typing(VIEW),
+            engine.ui(VIEW).unwrap()["note"].clone(),
+        )
+    };
+    let kept = (true, "ab".to_owned());
+    let unnamed = |name: &str| json!({ "name": name });
+    let named = |id: &str, name: &str| json!({ "id": id, "name": name });
+    for (before, after) in [
+        (json!([unnamed("a")]), json!([unnamed("b")])),
+        (
+            json!([unnamed("a"), unnamed("z")]),
+            json!([unnamed("b"), unnamed("z")]),
+        ),
+        (json!([unnamed("a"), unnamed("z")]), json!([unnamed("a")])),
+        (json!([named("x", "a")]), json!([named("x", "b")])),
+        (
+            json!([named("x", "a")]),
+            json!([named("y", "b"), named("x", "a")]),
+        ),
+    ] {
+        assert_eq!(
+            typing_after(before.clone(), after.clone()),
+            kept,
+            "{before} {after}"
+        );
+    }
+    let (typing, held) = typing_after(json!([named("x", "a")]), json!([named("y", "a")]));
+    assert!(!typing && held == "a", "another row's");
+}
+
+/// What is typed in a form is typed to be sent by it: with another action
+/// it is another form, and nothing more goes into it.
+#[test]
+fn a_form_that_sends_to_another_action_ends_the_typing_in_it() {
+    let mut compiled = extension(compiled_view(
+        vec![n(NodeName::Text).arg("a view").item()],
+        Vec::new(),
+        Vec::new(),
+    ));
+    compiled.manifest.sources[0].output = uze_contract::Output::View;
+    for action in ["say", "shout"] {
+        let copies = Does::Clipboard(action.to_owned());
+        let action = ActionDecl::new(action, action, VIEW, copies);
+        compiled.manifest.actions.push(action);
+    }
+    let mut engine = DeclaredExtension::new(compiled, "en");
+    let shown = |action: &str, word: &str| {
+        let field = json!({ "type": "Field", "args": [word], "props": { "id": "said" } });
+        let form = json!({ "type": "Form", "props": { "action": action }, "children": [field] });
+        Ok(json!({ "type": "Stack", "children": [form] }))
+    };
+    engine.set_data(super::tests::SOURCE, shown("say", "one"));
+    let field = node_of(&engine, is_field, 0);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    engine.set_data(super::tests::SOURCE, shown("say", "two"));
+    assert!(engine.typing(VIEW), "the same form");
+    engine.set_data(super::tests::SOURCE, shown("shout", "two"));
+    assert!(!engine.typing(VIEW));
+}
+
+/// Naming the controls of a view reads each item once, however many
+/// controls it holds and however deep they stand.
+#[test]
+fn naming_the_controls_reads_each_item_once() {
+    let button = || {
+        n(NodeName::Button)
+            .arg("{name}")
+            .literal("action", json!("go"))
+            .prop("item", "{.}")
+    };
+    let row = n(NodeName::Row)
+        .each("rows")
+        .child(button())
+        .child(button());
+    let mut engine = only(vec![n(NodeName::Stack).each("groups").child(row).item()]);
+    let rows: Vec<Value> = (0..200).map(|row| json!({ "name": row })).collect();
+    let data = json!({ "groups": [{ "rows": rows }] });
+    let size = data.to_string().len();
+    engine.set_data(super::tests::SOURCE, Ok(data));
+    super::bind::DIGESTED.with(|digested| digested.set(0));
+    tree(&engine);
+    let read = super::bind::DIGESTED.with(std::cell::Cell::get);
+    assert!(read > 0 && read <= size * 2, "{read} of {size}");
+}
