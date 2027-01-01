@@ -293,7 +293,10 @@ fn a_drawers_field_out_of_sight_gives_the_keys_back() {
     desk.click("Filter");
     desk.key("a");
     assert!(desk.driven.attach.model.drawer_typing());
-    desk.wheel(MouseEventKind::ScrollUp, 40);
+    // No further than it takes: another notch would be a gesture after it.
+    while desk.typing() {
+        desk.wheel(MouseEventKind::ScrollUp, 1);
+    }
     assert!(!desk.driven.attach.model.drawer_focused());
     desk.key("b");
     desk.paste("c");

@@ -1065,15 +1065,27 @@ fn a_form_that_sends_to_another_action_ends_the_typing_in_it() {
     assert!(!engine.typing(VIEW));
 }
 
+fn brings(engine: &DeclaredExtension) -> bool {
+    match engine.view(VIEW, SPACE).unwrap().content {
+        view::Content::Tree { sight, .. } => sight.is_some_and(|sight| sight.bring),
+        _ => false,
+    }
+}
+
+/// The hint bar names the controls' keys only while there is one to move to.
+#[test]
+fn a_frame_that_left_no_control_a_target_asks_for_another() {
+    let engine = inputs(Vec::new());
+    frame(&engine, |_| Some(true));
+    assert!(engine.drew(VIEW, &[]));
+    assert!(!engine.drew(VIEW, &[]));
+}
+
 /// A press on what shows of a field cut at an edge opens it where its caret
 /// is seen.
 #[test]
 fn a_press_on_a_field_asks_for_it_in_sight() {
     let mut engine = inputs(Vec::new());
-    let brings = |engine: &DeclaredExtension| match engine.view(VIEW, SPACE).unwrap().content {
-        view::Content::Tree { sight, .. } => sight.is_some_and(|sight| sight.bring),
-        _ => false,
-    };
     let comment = node_of(&engine, is_field, 1);
     frame(&engine, |_| Some(true));
     assert!(!brings(&engine));
@@ -1105,6 +1117,17 @@ fn enter_in_a_field_sends_no_form_the_frame_did_not_show() {
     engine.command(VIEW, Command::Newline, SPACE);
     assert_eq!(asked(&mut engine), 0, "no frame showed the typing");
     assert!(engine.typing(VIEW));
+
+    let mut engine = typing();
+    frame(&engine, |node| Some(!is_field(&node.kind)));
+    let hidden = view::ContentRows {
+        chosen_hidden: true,
+        ..Default::default()
+    };
+    engine.measured(VIEW, hidden);
+    engine.command(VIEW, Command::Newline, SPACE);
+    assert_eq!(asked(&mut engine), 0, "its text is out of sight");
+    assert!(brings(&engine) && engine.typing(VIEW));
 
     let mut engine = typing();
     frame(&engine, |node| (!is_form(&node.kind)).then_some(true));

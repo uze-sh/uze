@@ -182,7 +182,7 @@ fn a_gesture_that_is_not_text_ends_the_wait() {
             match gesture {
                 "wheel" => desk.wheel(MouseEventKind::ScrollDown, 1),
                 "press" => desk.click("the top"),
-                "quiet" => quiet_for(&mut desk, Duration::from_secs(1)),
+                "quiet" => quiet_for(&mut desk, Instant::now(), Duration::from_secs(1)),
                 key => desk.key(key),
             }
             assert_eq!(desk.typed(), "", "{slot}: {gesture} reached the agent");
@@ -198,8 +198,8 @@ fn a_gesture_that_is_not_text_ends_the_wait() {
     }
 }
 
-fn quiet_for(desk: &mut Desk<'_>, long: Duration) {
-    let now = Instant::now();
+/// No key for `long` since `now`.
+fn quiet_for(desk: &mut Desk<'_>, now: Instant, long: Duration) {
     desk.driven.attach.model.pass_engines(now);
     desk.driven.attach.model.pass_engines(now + long);
     desk.driven.frame();
@@ -213,8 +213,9 @@ fn typing_on_keeps_the_wait_going() {
         let scratch = Scratch::new("cut-quiet");
         let mut desk = typing(slot, &scratch);
         desk.answer(data(false));
-        for _ in 0..3 {
-            quiet_for(&mut desk, Duration::from_millis(900));
+        let (start, pause) = (Instant::now(), Duration::from_millis(900));
+        for paused in 0..3 {
+            quiet_for(&mut desk, start + pause * paused, pause);
             types_for_nothing(&mut desk, slot);
         }
     }
