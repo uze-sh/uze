@@ -54,7 +54,7 @@ passes: it is proved by the mutation beside it, which must turn it red. -->
 
 ## 7. In the real terminal
 
-- [ ] 7.1 A journey, `04-workspace/35-a-drawer-keeps-its-head-and-its-table-answers.yml`, tagged `gate`: a drawer with sticky tabs over a table longer than it is, scrolled to its end by the wheel, its tab changed, a row chosen with the arrows and run with Enter, one clicked. It checks the records the action's script wrote to the store, never the screen, and asks no `confirm=`. Three runs in the `uze-journeys` container
-- [ ] 7.2 Look at it in a real terminal in a world of its own: both themes, the three glyph sets, a side drawer and a short bottom one
-- [ ] 7.3 Every existing snapshot passes unwritten: `uze agent plugin check` on `plugins/workspace`, `plugins/pingpong` and each plugin of `tests/_fixtures/canonical`, `every_plugin_of_the_repositorys_marketplace_checks_clean`, and `git diff --stat -- '*.snap'` lists new files only
-- [ ] 7.4 The gate of the pull request, and `openspec validate --all --strict`
+- [x] 7.1 A journey, `04-workspace/35-a-drawer-keeps-its-head-and-its-table-answers.yml`, tagged `gate`: a drawer with sticky tabs over a table longer than it is, scrolled to its end by the wheel, its tab changed, a row chosen with the arrows and run with Enter, one clicked. It checks the records the action's script wrote to the store, never the screen, and asks no `confirm=`. Three runs in the `uze-journeys` container
+- [x] 7.2 Look at it in a real terminal in a world of its own: both themes, the three glyph sets, a side drawer and a short bottom one
+- [x] 7.3 Every existing snapshot passes unwritten: `uze agent plugin check` on `plugins/workspace`, `plugins/pingpong` and each plugin of `tests/_fixtures/canonical`, `every_plugin_of_the_repositorys_marketplace_checks_clean`, and `git diff --stat -- '*.snap'` lists new files only
+- [x] 7.4 The gate of the pull request, and `openspec validate --all --strict`

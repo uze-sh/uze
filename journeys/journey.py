@@ -578,6 +578,12 @@ class Screen:
         time.sleep(0.07)
         self.literal(f"\033[<{modifier};{to_col};{to_row}m")
 
+    def wheel(self, col: int, row: int, notches: int, up: bool) -> None:
+        # One SGR report a notch, and no release: a wheel has none.
+        for _ in range(notches):
+            self.literal(f"\033[<{64 if up else 65};{col};{row}M")
+            time.sleep(0.02)
+
     def type_text(self, text: str) -> None:
         for char in text:
             self.literal(char)
@@ -608,13 +614,14 @@ GESTURES = (
     "rclick",
     "dclick",
     "drag",
+    "wheel",
     "type",
     "key",
     "shell",
     "kill",
     "wait",
 )
-AIMED = ("click", "rclick", "dclick", "drag")
+AIMED = ("click", "rclick", "dclick", "drag", "wheel")
 
 
 @dataclass
@@ -754,6 +761,11 @@ class Runner:
         row, col = self._target(step)
         span = int(step.get("span", len(step["drag"])))
         self.screen.drag((col, row), (col + span - 1, row), bool(step.get("shift")))
+
+    def _wheel(self, step: dict) -> None:
+        row, col = self._target(step)
+        notches = int(step.get("notches", 1))
+        self.screen.wheel(col, row, notches, bool(step.get("up")))
 
     def _type(self, step: dict) -> None:
         if clear := step.get("clear"):
@@ -1501,7 +1513,9 @@ def validate(spec: dict, path: Path | None = None) -> list[str]:
             # A gate is a pattern, and one that cannot compile is found here
             # rather than as a crash mid-run, one gesture into the journey.
             gates = ["expect"] + (["until"] if step.get("wait") == "screen" else [])
-            if step.get("wait") == "agents" and not isinstance(step.get("agents"), dict):
+            if step.get("wait") == "agents" and not isinstance(
+                step.get("agents"), dict
+            ):
                 problems.append(
                     f"{where}: `wait: agents` states no `agents:` — what it waits "
                     "for, as the `agents` check states it"
