@@ -15,7 +15,7 @@ use uze_testkit::{
     temp::TestEnvironment,
 };
 
-use crate::store_ownership::{is_on_demand_scratch, uze_home_references};
+use crate::store_ownership::{may_be_absent, uze_home_references};
 use crate::util::{install_fake_harnesses, uze_bin};
 
 /// A machine UZE set up for every fake harness, with a plugin delivered
@@ -307,7 +307,7 @@ fn default_uninstall_leaves_every_harness_pointed_at_something_that_exists() {
     let uze_home = env.uze_home.to_string_lossy().into_owned();
     let dangling: Vec<_> = uze_home_references(&env)
         .into_iter()
-        .filter(|(_, path)| !is_on_demand_scratch(path, &uze_home))
+        .filter(|(_, path)| !may_be_absent(path, &uze_home))
         .filter(|(_, path)| !Path::new(path).exists())
         .collect();
     assert!(dangling.is_empty(), "pointed at what is gone: {dangling:?}");
@@ -350,7 +350,7 @@ fn default_uninstall_on_the_layout_before_vendor_stores_moves_it_first() {
     let uze_home = env.uze_home.to_string_lossy().into_owned();
     let dangling: Vec<_> = uze_home_references(&env)
         .into_iter()
-        .filter(|(_, path)| !is_on_demand_scratch(path, &uze_home))
+        .filter(|(_, path)| !may_be_absent(path, &uze_home))
         .filter(|(_, path)| !Path::new(path).exists())
         .collect();
     assert!(dangling.is_empty(), "pointed at what is gone: {dangling:?}");

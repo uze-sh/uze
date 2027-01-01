@@ -775,13 +775,16 @@ fn install(
     let retry_name = name.clone();
     let retry_marketplace = marketplace.clone();
     let spec = format!("{name}@{marketplace}");
+    let asked = (name.clone(), marketplace);
     spawn_trust_sensitive(
         Mutation::asked(model, format!("Installing {name}…"), home, sender),
         grant,
         name,
         move |app, authority| {
-            app.marketplace()
-                .install_plugin(&spec, authority)
+            app.plugins()
+                .asked_for(&asked.0, &asked.1, || {
+                    app.marketplace().install_plugin(&spec, authority)
+                })
                 .and_then(|report| {
                     let missed: Vec<&str> = report
                         .undelivered()

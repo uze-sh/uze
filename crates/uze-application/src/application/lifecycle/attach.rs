@@ -719,6 +719,7 @@ impl UzeApplication {
     /// An installed set that cannot be read rebuilds nothing, and says so
     /// for every integration.
     pub(crate) fn republish_all(&self) -> Vec<PublicationOutcome> {
+        self.bring_rule_folders_in_step();
         let packages = match self.installed_packages_checked() {
             Ok(packages) => packages,
             Err(error) => {

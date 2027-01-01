@@ -286,6 +286,7 @@ impl Plugins<'_> {
         // Updates are allowed to replace a protected official plugin — the
         // protection is against `remove`, not `update`.
         let switched_off = self.0.switched_off_harnesses(installed.id.as_str());
+        let asked_by_person = self.0.store.was_asked_by_person(&installed.id)?;
         let removal = self.detach_and_remove(id, true)?;
         if let RemovePluginReport::Blocked { report, plan } = removal {
             let _ = fs::remove_dir_all(&superseded);
@@ -311,6 +312,9 @@ impl Plugins<'_> {
                 if restored.is_ok() {
                     self.0
                         .switch_off_again(installed.id.as_str(), &switched_off);
+                    if asked_by_person {
+                        self.0.record_asked_by_person(&installed.id);
+                    }
                 }
                 let message = match restored {
                     Ok(()) => {
@@ -342,6 +346,9 @@ impl Plugins<'_> {
         };
         self.0
             .switch_off_again(installed.id.as_str(), &switched_off);
+        if asked_by_person {
+            self.0.record_asked_by_person(&installed.id);
+        }
         let _ = fs::remove_dir_all(&superseded);
         Ok(UpdatePluginReport::Updated {
             plugin: Box::new(report.plugin),

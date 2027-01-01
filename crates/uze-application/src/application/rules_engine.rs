@@ -27,6 +27,15 @@ pub struct RulesSetup {
 pub(crate) const SESSION_RECORD_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 impl UzeApplication {
+    /// Says again in the clones record where the rules of the installed
+    /// plugins are. A record that does not read stays as it is: what is
+    /// installed never depends on it, and the schema report names it.
+    pub(crate) fn bring_rule_folders_in_step(&self) {
+        if let Err(error) = super::dots::clones_record(&self.home).bring_rules_in_step() {
+            tracing::warn!(%error, "where the plugins' rules are could not be recorded");
+        }
+    }
+
     /// Delivers the rules engine to `integration` when its route needs one,
     /// and records a receipt per artifact. A route that needs none (native,
     /// unsupported) is reported as it is, with nothing delivered.
