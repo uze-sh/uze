@@ -277,7 +277,7 @@ fn wanted(manifest: &Manifest) -> BTreeSet<Grant> {
 
 /// What the consent record compares for `manifest`: its grants and what
 /// each of its programs declares it reads.
-fn wants_of(manifest: &Manifest) -> Wants {
+pub(super) fn wants_of(manifest: &Manifest) -> Wants {
     Wants {
         grants: spelled(&wanted(manifest)),
         reads: manifest
@@ -643,14 +643,7 @@ impl Extensions<'_> {
         let key = load.compiled.identity.to_string();
         let grants = wanted(manifest);
         let recorded = consent::consent(&self.0.home, &key);
-        // Accepted as confined on a machine that no longer confines: what
-        // the operator agreed to is not what would run (S18).
-        let confinement_lost = runs_programs(manifest)
-            && recorded
-                .as_ref()
-                .is_some_and(|consent| consent.enforced_at_accept == Some(true))
-            && !confinement().is_available();
-        if confinement_lost {
+        if confinement_lost(manifest, recorded.as_ref()) {
             return Ok(ExtensionState::NeedsConsent { grants });
         }
         let wants = wants_of(manifest);
@@ -685,6 +678,15 @@ impl Extensions<'_> {
             ExtensionState::NeedsEnabling
         })
     }
+}
+
+/// Whether `manifest`'s programs were accepted as confined on a machine that
+/// no longer confines: what the operator agreed to is not what would run
+/// (S18).
+pub(super) fn confinement_lost(manifest: &Manifest, recorded: Option<&ExtensionConsent>) -> bool {
+    runs_programs(manifest)
+        && recorded.is_some_and(|consent| consent.enforced_at_accept == Some(true))
+        && !confinement().is_available()
 }
 
 fn quoted_list(wanted: &[String]) -> String {

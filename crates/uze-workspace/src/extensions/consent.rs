@@ -225,6 +225,16 @@ pub fn consent(home: &UzeHome, key: &str) -> Option<Consent> {
     consents(home).remove(key)
 }
 
+/// [`consent`] as it stands once no process is rewriting the record, waited
+/// for up to `patience`: an answer being taken back is not read as it was.
+/// `None` is nothing accepted; a record that cannot be read, or that a newer
+/// build wrote, is an error rather than an absence.
+pub fn settled_consent(home: &UzeHome, key: &str, patience: Duration) -> Result<Option<Consent>> {
+    let _held = crate::file_lock::Held::acquire(&home.consent_lock_path(), patience)?;
+    let mut record = uze_document::read::<ExtensionsRecord>(&home.consent_path())?.or_default();
+    Ok(record.extensions.remove(key))
+}
+
 /// Records that the operator accepted `wants` for the files digesting to
 /// `digest`, at `now`. The projects it was enabled in stay enabled: they
 /// are the operator's earlier answer, about the same extension.

@@ -772,7 +772,10 @@ mod tests {
         let text = fs::read_to_string(&manifest).unwrap();
         fs::write(
             &manifest,
-            text.replace("wants \"read:checkout\"", "wants \"store\""),
+            text.replace(
+                "wants \"read:checkout\"",
+                "wants \"store\" \"open-url:gitlab.com\"",
+            ),
         )
         .unwrap();
         let fetches = report_of(&world, Some(&folder));

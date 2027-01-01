@@ -477,3 +477,82 @@ fn removing_an_extension_forgets_what_was_accepted() {
         "installed again, it is consented to from nothing"
     );
 }
+
+#[test]
+fn a_site_opens_only_while_it_stands_accepted() {
+    use uze_application::SiteAnswer::{
+        Held, MayOpen, NotAllowed, NotEnabledHere, Undecided, Unreadable,
+    };
+
+    let env = TestEnvironment::isolated();
+    let (app, band_dir) = installed_from_a_linked_marketplace(&env);
+    let band = the(&app, "gsd-band").identity;
+    let (here, elsewhere) = (project(&env, "a"), project(&env, "b"));
+    let home = UzeHome::at(&env.uze_home);
+    let may_open = |host: &str| app.extensions().may_open(&band, &here, host);
+    let sites = || {
+        let allowed = app.extensions().sites_allowed(&band, &here);
+        allowed.into_iter().collect::<Vec<_>>()
+    };
+    let accept = || {
+        app.extensions()
+            .consent(
+                &band,
+                &app.extensions().digest(&band).unwrap(),
+                Asker::Operator,
+            )
+            .unwrap();
+    };
+
+    wants(&band_dir, "\"read:checkout\" \"open-url:gitlab.com\"");
+    assert_eq!((may_open("gitlab.com"), sites()), (Undecided, vec![]));
+    accept();
+    assert_eq!((may_open("gitlab.com"), sites()), (NotEnabledHere, vec![]));
+    app.extensions()
+        .enable(&band, &here, Asker::Operator)
+        .unwrap();
+    assert_eq!(
+        (may_open("gitlab.com"), sites()),
+        (MayOpen, vec!["gitlab.com".to_owned()])
+    );
+    assert_eq!(may_open("github.com"), NotAllowed);
+    assert_eq!(
+        app.extensions().may_open(&band, &elsewhere, "gitlab.com"),
+        NotEnabledHere
+    );
+
+    wants(
+        &band_dir,
+        "\"read:checkout\" \"open-url:gitlab.com\" \"open-url:github.com\"",
+    );
+    assert_eq!((may_open("gitlab.com"), sites()), (Held, vec![]));
+    assert_eq!(may_open("github.com"), Held);
+    accept();
+    assert_eq!(may_open("github.com"), MayOpen);
+
+    {
+        let _rewriting = uze_core::persistence::FileLock::acquire(
+            &home.consent_lock_path(),
+            std::time::Duration::from_secs(5),
+            std::time::Duration::from_millis(5),
+        )
+        .unwrap();
+        assert_eq!(may_open("gitlab.com"), Unreadable);
+    }
+    assert_eq!(may_open("gitlab.com"), MayOpen);
+
+    app.extensions().disable(&band, &here).unwrap();
+    assert_eq!((may_open("gitlab.com"), sites()), (NotEnabledHere, vec![]));
+    app.extensions()
+        .enable(&band, &here, Asker::Operator)
+        .unwrap();
+    assert_eq!(may_open("gitlab.com"), MayOpen);
+
+    let record = fs::read(home.consent_path()).unwrap();
+    fs::write(home.consent_path(), "{ not a record").unwrap();
+    assert_eq!((may_open("gitlab.com"), sites()), (Unreadable, vec![]));
+    fs::write(home.consent_path(), record).unwrap();
+
+    app.extensions().remove(&band).unwrap();
+    assert_eq!((may_open("gitlab.com"), sites()), (Undecided, vec![]));
+}
