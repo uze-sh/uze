@@ -231,8 +231,9 @@ What `trailing` holds, and what it refuses on it:
   two cannot meet even where the check was not run.
 - **At most eight nodes**: the row is one line.
 - **A `Button`'s action** is declared on the surface and has a `key` a
-  drawer may answer: a function key, or a character with ctrl or alt, and
-  none the workspace holds. What types or edits is the agent's, and the
+  drawer may answer: a function key, or a character with ctrl or alt (no
+  symbol with both, which a console reports for AltGr), and none the
+  workspace holds. What types or edits is the agent's, and the
   moves, Enter and Esc are the drawer's. One predicate in `uze-contract`
   says which, for the check, the workspace and a test that presses a key. `item` is refused:
   a key hands an action the row chosen in the surface, so a button handing
@@ -277,6 +278,12 @@ by `when`, `unless` or `show`, and none while the surface waits, needs review,
 does not apply or failed. One with no room on the row is present. A control
 that hands over its own item (`Button item=`, a row's `action`) is one for the
 key only while a row is chosen, since the key has nothing else to hand over.
+**A chosen row is itself the control** of an action that acts on one (what it
+does reads a `{field}`, or it is a `call` or a `run`, which are handed the
+row) and that no node of the view names: a plain `List` with a keyed `copy`
+needs no button. One the view does name is its control's to offer, so a
+button hidden by `when` still takes its key along. A `Form` is no control for
+a key, which has none of its fields; the form is sent through itself.
 The engine answers it, and refuses a press that fails it, so the keyboard,
 the index and a test cannot disagree.
 
@@ -330,10 +337,10 @@ it, a `Text` or a `Badge` longer than 24 cells is cut there at its end.
 6. the chosen tab is cut at its end.
 
 What a node too wide gave up is not left blank: **what still fits comes
-back**, the title first, then the others in the reverse of the order they
-left. So the order is a rank (chosen tab, buttons, title down to 12 cells,
-the other tabs, quiet nodes, the rest of the title), and each takes its room
-if what ranks over it leaves that. A row one column narrower never ranks
+back**, in the reverse of the order things leave. So the order is a rank
+(chosen tab, buttons, title down to 12 cells, the other tabs and then the
+`+N` that counts the rest, quiet nodes, the rest of the title), and each
+takes its room if what ranks over it leaves that. A row one column narrower never ranks
 higher: reading what stands in that order, the first difference is something
 lost. Something lower may therefore return, and only where something over it
 has just left.

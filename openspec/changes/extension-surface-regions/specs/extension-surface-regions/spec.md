@@ -165,12 +165,21 @@ scroll the body.
 While a drawer holds the keys, an action its surface declares SHALL answer
 its key and be listed in the action index only while the view as bound holds
 a control for it, drawn or left out for want of room. A control that hands
-over its own item SHALL count only while a row is chosen. Any other keystroke
-SHALL still go to the pane.
+over its own item SHALL count only while a row is chosen, and a form never. A
+chosen row SHALL be the control of an action on rows that the view names
+nowhere. Any other keystroke SHALL still go to the pane.
 
 #### Scenario: The action's key
-- **WHEN** a drawer holds the keys and the key of an action declared on its surface is pressed
+- **WHEN** a drawer holds the keys, shows a control for an action declared on its surface, and that action's key is pressed
 - **THEN** the action runs once, on the row chosen in the drawer if there is one
+
+#### Scenario: The key of an action on a row
+- **WHEN** a drawer's view holds a plain `List`, an action that copies `{text}` has a key, and no node names that action
+- **THEN** with a row chosen the key copies that row and the index lists the action, and with none chosen the key goes to the pane and the index does not list it
+
+#### Scenario: The key of a form's action
+- **WHEN** a drawer's `Form` names an action with a key and the key is pressed
+- **THEN** nothing runs and the key goes to the pane, and the form's own button still sends its fields
 
 #### Scenario: The control is not there
 - **WHEN** a drawer shows `start` only while no session runs, one runs, and the key of `start` is pressed

@@ -778,16 +778,20 @@ header {
   body under them are then reached by pointer alone.
 - A header's `Button` names an action with a `key`, and takes no `item`:
   clicked or by its key, it is handed the row chosen in the drawer. Its key is
-  a function key or a character with `ctrl` or `alt`, and none the workspace
-  holds.
-- In a drawer, an action answers its key only while the view holds a control
-  for it: a `Button` with `when` or `show` takes its key along. A control that
-  hands over its own `item` counts once a row is chosen. The drawer takes keys
-  after a click in it.
+  a function key or a character with `ctrl` or `alt` (no symbol with both,
+  which AltGr types), and none the workspace holds.
+- In a drawer, an action answers its key only while something there stands for
+  it. A `Button`: with `when` or `show` it takes its key along, and with its
+  own `item` it counts once a row is chosen. Or the row chosen in the list,
+  for an action that acts on a row (a `{field}` in what it does, a `call`, a
+  `run`) and that no node of the view names. Never a `Form`, which is sent
+  through itself: a key has none of its fields. So a test clicks a row before
+  it presses such a key. The drawer takes keys after a click in it.
 - On a narrow drawer things leave in one order: the title's end, the texts
   and marks from the last written, the tabs around the chosen one (`+2` says
   how many), the title, the buttons, so write what matters most first. What fits
-  the room a wide one left comes back, the title first. A
+  the room a wide one left comes back: a button, the title, the other tabs or
+  their `+2`, then the texts and marks. A
   test at a size that drops a node says so in the check, as a note, and
   `expect-absent "Text" because="no room"` asserts it.
 - Until the source answers, the title and tabs written literally are drawn;
