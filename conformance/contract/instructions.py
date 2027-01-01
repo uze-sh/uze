@@ -23,8 +23,9 @@ record naming the agent, UZE's own launcher):
   carries the instructions too.
 - An agent in the operator's checkout: its request carries the
   instructions and states the project's root as the working directory.
-  The same process then starts a new conversation, and compacts it: the
-  turn after each carries the instructions, once.
+  The same process then starts a new conversation, whose turn spawns a
+  subagent, and compacts it: the first request of the turn after each
+  carries the instructions, once, and so does the subagent.
 
 Both read the provider's structural summary, never the pane and never
 UZE's report. What a model does with the instructions is not measured.
@@ -50,6 +51,7 @@ from . import continuity
 #: What the static provider answers the operator's turn with.
 STATIC_ANSWER = "UZE_CONFORMANCE_OK"
 SPAWN_PROMPT = f"{INSTRUCTIONS['spawn']} delegate this to a subagent"
+CLEARED_PROMPT = f"{INSTRUCTIONS['cleared_turn']} start over"
 
 
 def _records():
@@ -158,8 +160,10 @@ def _slot(world, bindings):
 
 def _primary(world, bindings):
     driver = copy.copy(bindings)
-    driver.final_markers = (STATIC_ANSWER,)
-    prov_ip = start_provider(world, "static")
+    # A turn with no call scripted ends with the static answer.
+    driver.final_markers = tuple({*bindings.final_markers, STATIC_ANSWER})
+    mode, env = bindings.sequence([_spawn_call(bindings)], CLEARED_PROMPT)
+    prov_ip = start_provider(world, mode, env)
     out = {"ready": False, "turn": None}
     with driver.relaunch_in(
         world, prov_ip, continuity.PROJECT, primary_prelude(bindings)
@@ -171,9 +175,7 @@ def _primary(world, bindings):
             out["turn"] = driver.hook_turn(tui, f"{INSTRUCTIONS['turn']} carry on")
             tui.snapshot("instructions-primary-turn", out["turn"].plain)
             driver.clear(tui)
-            out["cleared"] = driver.hook_turn(
-                tui, f"{INSTRUCTIONS['cleared_turn']} start over"
-            )
+            out["cleared"] = driver.hook_turn(tui, CLEARED_PROMPT)
             tui.snapshot("instructions-primary-cleared", out["cleared"].plain)
             driver.compact(tui)
             out["compacted"] = driver.hook_turn(
@@ -216,6 +218,19 @@ def _compacted(request):
 
 def _own_turn(request, key):
     return bool(request.get("instruction_turns", {}).get(INSTRUCTIONS[key]))
+
+
+def _first_of(requests, key):
+    """The first model call of the turn whose prompt `key` opens."""
+    return next(
+        (
+            r
+            for r in requests
+            if r.get("offers_tools")
+            and r.get("instruction_prompts", {}).get(INSTRUCTIONS[key])
+        ),
+        None,
+    )
 
 
 def _directories(requests):
@@ -312,11 +327,11 @@ def _assert_primary(bindings, out):
         f"the agent's requests state {stated} as the working directory; it works in "
         f"{continuity.PROJECT}",
     )
-    _assert_a_new_conversation(out)
+    _assert_a_new_conversation(bindings, out)
     _assert_a_compacted_one(bindings, out)
 
 
-def _assert_a_new_conversation(out):
+def _assert_a_new_conversation(bindings, out):
     turn = [r for r in out["requests"] if _carries(r, "cleared_turn")]
     carried_over = [r for r in turn if _carries(r, "turn")]
     check(
@@ -325,25 +340,44 @@ def _assert_a_new_conversation(out):
         f"{out['cleared'].detail}; {len(turn)} requests of the turn after /clear, "
         f"{len(carried_over)} still carrying the turn before it",
     )
+    first = _first_of(turn, "cleared_turn")
     counts = [r["instruction_count"] for r in turn]
     check(
         "instructions-reach-a-new-conversation-once",
-        # A title or a summary asked on the side carries none.
-        max(counts, default=0) == 1,
-        f"the requests of the turn after /clear carry the instructions {counts} times",
+        first is not None and first["instruction_count"] == 1 and max(counts) == 1,
+        f"the first request of the turn after /clear is number "
+        f"{turn.index(first) + 1 if first else 'none'} of those that carry it, which "
+        f"carry the instructions {counts} times",
+    )
+    # A provider that scripts every turn has had one spawned before it too.
+    since = out["requests"][out["requests"].index(turn[0]) :] if turn else []
+    subagent = [r for r in since if _own_turn(r, "subagent_turn")]
+    counts = [r["instruction_count"] for r in subagent]
+    declared.presence(
+        bindings,
+        "instructions-reach-a-subagent-of-a-new-conversation",
+        "instructions-reach-a-subagent",
+        bool(subagent) and set(counts) == {1},
+        f"{len(subagent)} requests of the subagent's own after /clear, carrying the "
+        f"instructions {counts} times",
+        measured=bool(subagent),
     )
 
 
 def _assert_a_compacted_one(bindings, out):
     turn = [r for r in out["requests"] if _carries(r, "compacted_turn")]
-    counts = [r["instruction_count"] for r in turn if _compacted(r)]
+    first = _first_of(turn, "compacted_turn")
+    counts = [r["instruction_count"] for r in turn]
     declared.presence(
         bindings,
         "instructions-outlive-a-compaction-once",
         "instructions-outlive-a-compaction-once",
-        max(counts, default=0) == 1,
-        f"{out['compacted'].detail}; {len(turn)} requests of the turn after the "
-        f"compaction, {len(counts)} carrying its summary and the instructions "
-        f"{counts} times",
+        first is not None
+        and _compacted(first)
+        and first["instruction_count"] == 1
+        and max(counts) == 1,
+        f"{out['compacted'].detail}; the requests of the turn after the compaction "
+        f"carry the instructions {counts} times, the first "
+        f"{'with' if first and _compacted(first) else 'without'} its summary",
         measured=bool(turn),
     )
