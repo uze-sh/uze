@@ -30,9 +30,9 @@ If one does not, `uze install` fixes it.
 
 Nothing. `AGENTS.md` is yours, and no uze command adds to it or changes it.
 
-What a plugin asks of every agent in your project arrives as a rule with
-`trigger: always_on`, copied into `.agents/rules/` when your `agents.yaml`
-declares the plugin ([Rules](/docs/plugins/rules)). An agent the workspace
+What a plugin asks of every agent arrives as a rule with
+`trigger: always_on`, read from the plugin you added or from the copies of a
+project that declares it ([Rules](/docs/plugins/rules)). An agent the workspace
 launches gets its own instructions (where it works, how its work is
 delivered, how to name it) with its context when it starts
 ([Agents](/docs/workspace/agents)), and an agent asked to write a plugin
@@ -51,7 +51,8 @@ install are not affected: they reach every agent everywhere.
 
 Rules the project keeps in `.agents/rules` reach every agent, inside the
 workspace or out of it: Antigravity reads them natively, and Claude Code, Codex
-and OpenCode receive them through the rules engine `uze setup` installs. See
+and OpenCode receive them through the rules engine `uze setup` installs. Rules
+that apply by file path reach Antigravity only inside the workspace. See
 [Rules](/docs/plugins/rules).
 
 The workspace shows the same answer per agent: the harness's details under

@@ -19,10 +19,10 @@ globs: "**/src/ui/**/*.rs"
 Colours come from the theme: name a `Token`, never an RGB value.
 ```
 
-Antigravity reads `.agents/rules/` itself. Claude Code, Codex and OpenCode
-receive the same files through the rules engine `uze setup` installs. Every
-harness reads the one directory and the one format, so a rule is written
-once.
+Antigravity reads `.agents/rules/` itself, except for `glob` rules, which a
+launch of the workspace's hands it. Claude Code, Codex and OpenCode receive
+the same files through the rules engine `uze setup` installs. Every harness is
+given the one directory in the one format, so a rule is written once.
 
 A subfolder of `.agents/rules/` is read only once `.agents/rules.json`
 registers it, the way Antigravity reads it and so UZE and the engine too:
@@ -111,8 +111,9 @@ non-zero on a manifest that does not parse or naming each file that is not
 a deliverable rule and why
 (no frontmatter, an unknown trigger, a missing `globs` or `description`, a
 pattern outside the dialect). On success it lists each rule with its
-trigger and patterns. Run it after every change to a rule, and before you
-say a rule is done. `uze status` reports the same findings for a person.
+trigger and patterns, and then the rules this checkout is given from outside
+it, by the plugin each is from: those are not the project's to edit. Run it
+after every change to a rule, and before you say a rule is done. `uze status` reports the same findings for a person.
 
 ## Moving rules from a harness-specific directory
 
@@ -134,8 +135,8 @@ check.
 A rule in `.agents/rules/` belongs to this project. When the same
 convention holds for every repository of a team or a stack, and someone is
 about to copy the file into a second project, it belongs in a plugin
-instead: written once in the plugin's `rules/`, and copied into every
-project that declares the plugin. Keep a rule in the project when it names
+instead: written once in the plugin's `rules/`, given to every project of
+whoever adds the plugin, and copied into every project that declares it. Keep a rule in the project when it names
 this project's own layout, or when only this project follows it.
 
 A plugin's rules arrive in a folder of the plugin's own,

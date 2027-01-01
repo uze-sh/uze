@@ -160,6 +160,36 @@ a solution of one project. It asks for a shared repository to hold one person's 
   project's own file, people without UZE read it, and it is handed over once, without the
   Store's beside it. `status` names it, and deleting the copy hands over to the Store's.
 
+## Decisions taken while implementing
+
+- **The record keeps its version.** `rules` in a solution's entry and `personal` are
+  additions to `state/clones.json` that a reader of version 1 ignores. Every change of
+  the record writes both from what the Store holds, and so does whatever publishes the
+  machine's packages again. A solution's `rules` follow the `dots.yaml` the record is in step
+  with: while the file on disk is another, what is held stays, so one half written loses no rule.
+- **Who asked is one fact on the package's own registration,** that a person did. Which
+  solutions declare it is read from their files, so it is not kept a second time. It is
+  carried across an update, and an install that failed to reach every harness but left the
+  package counts. `uze remove` in a project leaves it; taking the package off the machine
+  drops it.
+- **A value the engine cannot read makes the whole record say nothing.** Reading the rest
+  would hand over part of a level, and nobody could tell which.
+- **The engine starts no process it did not before.** `jq` reads the record in the call
+  that reads the payload, and Git is asked for the clone in the call that finds the checkout.
+  A launch asks Git only on a machine that has a solution.
+- **A launch asks only for a harness that takes rules with it.** The workspace passes what
+  the application gathers, and neither names the harness.
+- **Antigravity's answers wait in a directory per conversation,** each written aside and moved
+  in, and the directory is moved away whole before it is printed. A conversation is named by
+  the identifier the harness gives, and one with any other character than letters, digits,
+  `-` and `_` is not served. The engine runs in the checkout the launch was for, not in what
+  the payload names.
+- **`uze agent rules check` lists what comes from outside the checkout** apart from the
+  project's own, and a file there that is no rule does not fail the check: it is its
+  author's to fix.
+- **The Lab's scene installs its plugins with `uze` and names no folder.** It writes the
+  solution and its entry, as `uze dots add` will, and replaces that by the command when it exists.
+
 ## Open requirements
 
 None may be reported as working before its task is done.
