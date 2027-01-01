@@ -104,15 +104,15 @@ impl Act {
         let on_its_own = |own: &str, item: &Value| own == action && (holds || item.is_null());
         match self {
             Self::OnChosen { action: own } => own == action,
-            Self::Button { action: own, item }
-            | Self::Form {
-                action: own, item, ..
-            } => on_its_own(own, item),
+            Self::Button { action: own, item } => on_its_own(own, item),
             Self::Cells { regions } => regions.iter().any(|(own, item)| on_its_own(own, item)),
             Self::Rows { action: own, .. } => chosen.is_some() && own.as_deref() == Some(action),
-            Self::Tabs { .. } | Self::Toggle { .. } | Self::Select { .. } | Self::Field { .. } => {
-                false
-            }
+            // A key has none of what a form holds: it is sent through itself.
+            Self::Form { .. }
+            | Self::Tabs { .. }
+            | Self::Toggle { .. }
+            | Self::Select { .. }
+            | Self::Field { .. } => false,
         }
     }
 
@@ -141,6 +141,8 @@ pub(super) struct Built {
     pub header: Option<Header>,
     pub root: view::Node,
     pub acts: BTreeMap<usize, Act>,
+    /// The actions its view has a node for, drawn or not.
+    pub named_actions: BTreeSet<String>,
     pub regions: BTreeMap<Region, Vec<TraceNode>>,
     pub items: Vec<TraceNode>,
     pub templates: BTreeMap<String, Vec<TraceNode>>,
@@ -190,6 +192,7 @@ impl Built {
             header: Some(Header::default()),
             root: view::Node::new(0, kind),
             acts: BTreeMap::new(),
+            named_actions: BTreeSet::new(),
             regions: TraceNode::regions(view),
             items: TraceNode::skeleton(&view.items),
             templates: skeletons(view),
@@ -363,6 +366,12 @@ impl<'a> Builder<'a> {
             header,
             root,
             acts: self.acts,
+            named_actions: self
+                .view
+                .named_actions()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
             regions,
             items,
             templates: self.templates,

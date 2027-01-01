@@ -1876,6 +1876,60 @@ fn a_drawers_key_does_nothing_its_controls_do_not_show() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// An action on the row chosen needs no control written for it: the row is
+/// it, so its key is the pane's until one is chosen.
+#[test]
+fn a_row_chosen_is_the_control_of_what_acts_on_it() {
+    let root = uze_testkit::temp::scratch("gestures-row-keys");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let plain = TITLED
+        .replace("        Button \"Sync\" action=\"sync\"\n", "")
+        .replace(" action=\"read\"", "");
+    let mut drawer = headed(&root, &home, ("", &plain), 3);
+    let (x, y) = on_screen(&mut drawer.driven, "Post").expect("the title");
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    let _ = drawer.driven.sent();
+    assert_eq!(listed(&drawer), [""; 0]);
+    drawer.key("ctrl+s");
+    assert_eq!(typed(&mut drawer.driven), "\u{13}", "the pane's");
+    assert_eq!(drawer.recorded(), []);
+
+    press_the_second_row(&mut drawer);
+    assert!(listed(&drawer).contains(&"sync".to_owned()));
+    drawer.key("ctrl+s");
+    assert_eq!(typed(&mut drawer.driven), "");
+    let (ran, item) = drawer.recorded().pop().expect("it ran");
+    assert_eq!((ran.as_str(), item.as_str()), ("sync", "m1"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A key has none of what a form holds, so a form is sent through itself.
+#[test]
+fn a_forms_action_is_never_run_by_its_key() {
+    let root = uze_testkit::temp::scratch("gestures-form-keys");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let form = TITLED
+        .replace("        Button \"Sync\" action=\"sync\"\n", "")
+        .replace(
+            "Text \"kept over the list\" sticky=#true",
+            "Form action=\"sync\" submit=\"send it\" { Field id=\"to\" }",
+        );
+    let sends = "action \"sync\" label=\"Sync\" on=\"inbox\" key=\"ctrl-s\" \
+                 { clipboard \"to {form.to}\"; with \"form.to\"; }\n";
+    let mut drawer = headed_beside(&root, &home, ("", &form), sends, 3, false);
+    press_the_second_row(&mut drawer);
+    assert!(!listed(&drawer).contains(&"sync".to_owned()));
+    drawer.key("ctrl+s");
+    assert_eq!(typed(&mut drawer.driven), "\u{13}", "the pane's");
+    assert_eq!(recorded_of(&drawer, "sync"), [""; 0]);
+
+    let (x, y) = drawer.at("send it");
+    drawer.driven.press(x, y);
+    assert_eq!(recorded_of(&drawer, "sync").len(), 1, "sent by its button");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// Their controls each hand over an item of their own, which neither a key
 /// nor the index has.
 #[test]

@@ -3924,11 +3924,14 @@ and what fits the room it gave up is drawn.
 ### In a drawer, no control means no key
 
 An action answers its key, and stands in the index, only while the view as
-bound holds a control for it, and never while the surface waits, needs
-review or failed.
+bound holds a control for it, or a row is chosen that it acts on and the
+view names it nowhere; never while the surface waits, needs review or
+failed.
 
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_key_does_nothing_its_controls_do_not_show`
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_drawer_whose_controls_carry_their_own_item_lists_no_action`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_row_chosen_is_the_control_of_what_acts_on_it`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_forms_action_is_never_run_by_its_key`
 
 ### What leaves a header keeps a key
 

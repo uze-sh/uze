@@ -890,7 +890,8 @@ impl DeclaredExtension {
     /// manifest offers it there, and on a drawer a control for it stands in
     /// what the drawer draws: on a surface beside the agent's prompt, a key
     /// does nothing the screen does not show. A control the row had no room
-    /// for still stands.
+    /// for still stands. An action on a row that the view names nowhere has
+    /// the chosen row for its control.
     pub fn answers(&self, surface: &str, action: &str) -> bool {
         let manifest = &self.compiled.manifest;
         let offered = manifest
@@ -899,7 +900,23 @@ impl DeclaredExtension {
         let beside_a_prompt = manifest
             .surface(surface)
             .is_some_and(|surface| surface.slot == uze_contract::Slot::Drawer);
-        offered && (!beside_a_prompt || self.shows_a_control_of(surface, action))
+        offered
+            && (!beside_a_prompt
+                || self.shows_a_control_of(surface, action)
+                || self.acts_on_the_chosen_row(surface, action))
+    }
+
+    fn acts_on_the_chosen_row(&self, surface: &str, action: &str) -> bool {
+        let declared = self.compiled.manifest.action(action);
+        declared.is_some_and(action::acts_on_a_row)
+            && self
+                .selected_item(surface)
+                .is_some_and(|item| !item.is_null())
+            && self
+                .with_built(surface, self.last_space(surface), |built| {
+                    !built.named_actions.contains(action)
+                })
+                .unwrap_or_default()
     }
 
     fn shows_a_control_of(&self, surface: &str, action: &str) -> bool {

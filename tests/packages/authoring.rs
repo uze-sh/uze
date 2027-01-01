@@ -1634,6 +1634,45 @@ fn a_pressed_key_reaches_only_what_the_drawer_shows() {
     assert!(output.contains("`delete` does nothing"), "{output}");
 }
 
+/// The files a page of the site writes out, by the path each block names
+/// under `extensions/`.
+fn published_files(page: &str) -> Vec<(String, String)> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(page);
+    let page = fs::read_to_string(path).unwrap();
+    let blocks = page.split("\n```").filter_map(|block| {
+        let (fence, body) = block.split_once('\n')?;
+        let named = fence.split_once("title=\"extensions/")?.1;
+        let (name, _) = named.split_once('"')?;
+        Some((name.to_owned(), format!("{body}\n")))
+    });
+    blocks.collect()
+}
+
+/// The site's worked example is one a reader copies whole, so it passes the
+/// check they are told to run.
+#[test]
+fn the_sites_worked_example_checks_clean() {
+    let files = published_files("web/content/docs/workspace/extensions.mdx");
+    let tests = files.iter().filter(|(name, _)| name.contains("/tests/"));
+    assert!(tests.count() > 0 && files.len() > 5, "{files:#?}");
+    let example = Drawer::new("authoring-site-example", "Text \"unused\"", "{}", "");
+    fs::remove_dir_all(&example.extension).unwrap();
+    for (name, body) in files {
+        let path = example.plugin.join("extensions").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+    // Its `snapshot` is one the reader writes first.
+    let written = uze(&example.root)
+        .args(["agent", "plugin", "check", "--update-snapshots"])
+        .arg(&example.plugin)
+        .output()
+        .unwrap();
+    assert!(written.status.success(), "{written:?}");
+    let (passed, output) = example.check();
+    assert!(passed, "{output}");
+}
+
 #[test]
 fn what_a_size_drops_from_a_header_is_noted_and_fails_nothing() {
     let absent = "    expect-absent \"Text\" because=\"no room\"";

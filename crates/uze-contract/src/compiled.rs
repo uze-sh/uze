@@ -4,7 +4,7 @@
 //! catalog does not allow before one of these exists, so whoever holds a
 //! [`CompiledView`] may trust its shape and never parses a document again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -78,6 +78,15 @@ impl CompiledView {
         self.parts()
             .map(|(_, items)| items)
             .chain(self.templates.values().map(Vec::as_slice))
+    }
+
+    /// The actions a node of the view names, drawn or not.
+    pub fn named_actions(&self) -> BTreeSet<&str> {
+        let mut named = BTreeSet::new();
+        for items in self.lists() {
+            actions_named_in(items, &mut named);
+        }
+        named
     }
 
     /// Whether the header has a row: one whose title is hidden and that
@@ -221,6 +230,17 @@ fn nowhere_near_the_top(
         }
         nowhere_near_the_top(&node.children, path, misplaced);
         path.pop();
+    }
+}
+
+fn actions_named_in<'a>(items: &'a [Item], named: &mut BTreeSet<&'a str>) {
+    for item in items {
+        let Item::Node(node) = item else { continue };
+        if let Some(Binding::Literal(serde_json::Value::String(action))) = node.props.get("action")
+        {
+            named.insert(action);
+        }
+        actions_named_in(&node.children, named);
     }
 }
 

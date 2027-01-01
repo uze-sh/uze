@@ -237,7 +237,7 @@ fn run_one(
                             at,
                             format!(
                                 "`{chord}` does nothing while the drawer shows no control for \
-                                 `{action}`{}",
+                                 `{action}` and no row it acts on is chosen{}",
                                 stage.drawn_rows()
                             ),
                         ));

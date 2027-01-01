@@ -2849,7 +2849,9 @@ fn a_drawer_answers_an_action_while_it_shows_a_control_for_it() {
                 .item(),
         ],
     );
-    let all = ["sync", "stop", "start", "take", "read", "unshown"];
+    let all = [
+        "sync", "stop", "start", "take", "read", "unshown", "copy", "call",
+    ];
     let hosted = |slot: uze_contract::Slot| {
         let mut compiled = view.compiled().clone();
         compiled.manifest.surfaces[0].slot = slot;
@@ -2861,7 +2863,14 @@ fn a_drawer_answers_an_action_while_it_shows_a_control_for_it() {
                 on: VIEW.to_owned(),
                 key: None,
                 confirm: None,
-                does: uze_contract::Does::Refresh(vec![SOURCE.to_owned()]),
+                does: match *id {
+                    "stop" | "copy" => uze_contract::Does::Clipboard("{.}".to_owned()),
+                    "call" => uze_contract::Does::Call {
+                        function: "call".to_owned(),
+                        file: None,
+                    },
+                    _ => uze_contract::Does::Refresh(vec![SOURCE.to_owned()]),
+                },
                 with: Vec::new(),
                 then: None,
             })
@@ -2890,7 +2899,8 @@ fn a_drawer_answers_an_action_while_it_shows_a_control_for_it() {
     );
     assert_eq!(answers(&mut drawer), ["sync", "start"]);
     drawer.command(VIEW, Command::SelectNext, SPACE);
-    let chosen = ["sync", "start", "take", "read"];
+    // `stop` acts on a row too, but the view has a control for it.
+    let chosen = ["sync", "start", "take", "read", "copy", "call"];
     assert_eq!(answers(&mut drawer), chosen, "with a row to hand over");
     drawer.header_left_out(VIEW, &[0]);
     assert_eq!(answers(&mut drawer), chosen, "no room is no absence");

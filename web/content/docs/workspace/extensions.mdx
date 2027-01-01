@@ -293,10 +293,11 @@ test "the bar counts the open items" {
     expect-text "2 open"
 }
 
-test "the drawer lists them, and ctrl+y copies one" {
+test "the drawer lists them, and ctrl+y copies the one chosen" {
     surface "list"
     given "items" fixture="fixtures/items.json"
     expect-text "Check the plugin"
+    click "Check the plugin"
     press "ctrl+y"
     expect-action "copy"
     snapshot "list"
@@ -333,7 +334,9 @@ reached: tabs with `Tab`, an action by its `key` or from the index (`F1`),
 once a click gave the drawer the keys.
 
 An action answers its `key` in a drawer only while the drawer holds a control
-for it. A button hidden by `when` takes its key along.
+for it. A button hidden by `when` takes its key along. An action on a row that
+no node names, such as `copy` in the worked example, answers once a row is
+chosen.
 
 ### Lists, tables and a head that stays
 
