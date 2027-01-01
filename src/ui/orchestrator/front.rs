@@ -228,6 +228,12 @@ impl WorkspaceModel {
         }
     }
 
+    /// Whether a question of uze's waits for an answer in front: until it
+    /// has one, nothing else is opened, under it or behind it.
+    pub(super) fn a_question_stands(&self) -> bool {
+        matches!(self.front(), Front::Question(_) | Front::OfferChoice)
+    }
+
     /// Whether the sidebar, the strip and a drawer answer: nothing is in
     /// front but what stands in the pane, which covers only the pane.
     pub(super) fn chrome_answers(&self) -> bool {

@@ -35,6 +35,11 @@ impl Attach<'_> {
             return None;
         }
         self.model.pressing_toast = true;
+        // What its offer opens would be under the question in front, or
+        // over it unanswered: the message stays, and offers it after.
+        if matches!(hit, WorkspaceHit::ToastAction(_)) && self.model.a_question_stands() {
+            return Some(Flow::Continue);
+        }
         Some(self.click(hit, rect, mouse, viewport))
     }
 

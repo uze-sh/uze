@@ -249,6 +249,11 @@ impl Attach<'_> {
     /// surface safe.
     pub(super) fn perform(&mut self, action: Action, viewport: &Viewport) -> Flow {
         match action {
+            // A question in front is answered before anything else is
+            // opened.
+            Action::SwitchMode | Action::OpenActionIndex if self.model.a_question_stands() => {
+                return Flow::Continue;
+            }
             Action::SwitchMode => {
                 self.open_manage();
                 return Flow::Continue;

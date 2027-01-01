@@ -24,7 +24,7 @@ impl WorkspaceModel {
         let Some(slot) = self.remembered.declared.slot(id) else {
             return;
         };
-        if !slot.is_overlay() || !self.offers_declared(&slot.owner) {
+        if !slot.is_overlay() || !self.offers_declared(&slot.owner) || self.a_question_stands() {
             return;
         }
         self.close_overlay();

@@ -463,6 +463,48 @@ fn the_question_under_another_is_answered_after_it() {
     );
 }
 
+/// While a question stands nothing else is opened: not the index, not the
+/// manage modal, not a menu, not what a message offers.
+#[test]
+fn nothing_opens_while_a_question_stands() {
+    let stage = Stage::new("layers-refused");
+    let mut driven = stage.workspace();
+    let row = on_screen(&mut driven, "Agent one").expect("an agent's row");
+    for question in QUESTIONS {
+        put_away_all(&mut driven);
+        driven.attach.model.remembered.commands_awaiting.clear();
+        stage.raise(&mut driven, question);
+        driven
+            .attach
+            .model
+            .commands_await(stage.awaiting.clone(), false);
+        driven.frame();
+        let before = standing(&driven.attach.model);
+
+        for action in [Action::OpenActionIndex, Action::SwitchMode] {
+            let chord = uze_keys::active().chord_for(action, &[uze_keys::Scope::Global]);
+            driven.press_key(key_event(chord.expect("a key of its own")));
+            assert_eq!(standing(&driven.attach.model), before, "{action:?}");
+        }
+        driven.mouse(row.0, row.1, MouseEventKind::Down(MouseButton::Right));
+        assert_eq!(
+            standing(&driven.attach.model),
+            before,
+            "a menu, {question:?}"
+        );
+
+        let offer = driven.hit(|hit| matches!(hit, WorkspaceHit::ToastAction(_)));
+        driven.press(offer.x, offer.y);
+        driven.mouse(offer.x, offer.y, MouseEventKind::Up(MouseButton::Left));
+        let model = &mut driven.attach.model;
+        assert_eq!(standing(model), before, "what is offered, {question:?}");
+        assert_eq!(model.toast_stack().len(), 1, "and it is still offered");
+        let inbox = slot_of(model, "inbox");
+        model.open_overlay(inbox);
+        assert_eq!(standing(model), before, "an overlay, {question:?}");
+    }
+}
+
 /// No menu opens over, or under, whatever covers the row it would be of,
 /// and no control under it lights.
 #[test]
