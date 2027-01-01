@@ -27,9 +27,12 @@ pub(crate) struct Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        if let Some((path, _file)) = self.owned.take() {
+        if let Some((path, file)) = self.owned.take() {
             HELD.with(|held| held.borrow_mut().retain(|held| held != &path));
-            // Closing the file releases the `flock`.
+            // Not left to the close: a child another thread is spawning
+            // carries a copy of the descriptor until its `exec`, and with it
+            // the lock.
+            uze_platform::lock::unlock(&file);
         }
     }
 }
@@ -105,6 +108,20 @@ fn try_lock(file: &File) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use std::io;
+
+    /// A duplicated descriptor shares the open file description exactly as
+    /// the copy a forked child carries until its `exec` does.
+    #[test]
+    fn a_dropped_guard_is_free_while_a_copy_of_its_descriptor_is_open() {
+        let repository = uze_testkit::git::Repository::empty("git-lock-copied");
+        let held = acquire(repository.root(), Duration::ZERO).unwrap();
+        let (_, file) = held.owned.as_ref().expect("taken, not re-entered");
+        let _copy = file.try_clone().unwrap();
+
+        drop(held);
+
+        assert!(acquire(repository.root(), Duration::ZERO).is_ok());
+    }
 
     #[test]
     fn a_failure_that_waiting_cannot_clear_is_reported_as_itself() {

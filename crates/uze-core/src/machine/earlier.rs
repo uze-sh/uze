@@ -94,16 +94,16 @@ fn spelled(path: &Path, project: &str) -> PathBuf {
 
 /// A lock file taken without waiting; `None` while another process holds
 /// it. No file means nobody does.
-struct LockedOrAbsent(#[allow(dead_code)] Option<std::fs::File>);
+struct LockedOrAbsent(#[allow(dead_code)] Option<crate::persistence::FileLock>);
 
 impl LockedOrAbsent {
     fn try_at(path: &Path) -> Option<Self> {
         let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) else {
             return Some(Self(None));
         };
-        crate::persistence::try_lock_exclusive(&file)
+        crate::persistence::FileLock::try_on(file)
             .ok()
-            .map(|()| Self(Some(file)))
+            .map(|lock| Self(Some(lock)))
     }
 }
 
@@ -609,6 +609,7 @@ mod tests {
         assert!(was.is_file(), "the writer goes on finding it");
         assert!(lock_path.exists(), "and goes on being excluded");
 
+        uze_platform::lock::unlock(&holder);
         drop(holder);
         carry_all(&home);
 

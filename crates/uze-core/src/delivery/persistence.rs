@@ -476,6 +476,13 @@ impl Drop for FileLock {
 }
 
 impl FileLock {
+    /// Takes the lock on `file` without waiting; an error of kind
+    /// [`std::io::ErrorKind::WouldBlock`] is somebody else holding it.
+    pub(crate) fn try_on(file: File) -> std::io::Result<Self> {
+        try_lock_exclusive(&file)?;
+        Ok(Self { file })
+    }
+
     /// Waits up to `patience` for the lock at `path`, asking again every
     /// `retry`. Waiting longer is [`UzeError::MutationInProgress`], never a
     /// write without it.
@@ -727,58 +734,26 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
-    /// A child between its `fork` and its `exec` carries a copy of every
-    /// descriptor of this process, and close-on-exec has not fired yet. One
-    /// forked while a guard was held must not keep the lock past the guard.
-    // Forks a process, as only Unix does.
-    #[cfg(unix)]
+    /// A duplicated descriptor shares the open file description exactly as
+    /// the copy a forked child carries until its `exec` does.
     #[test]
-    fn a_dropped_guard_is_free_while_a_child_forked_under_it_has_not_execed() {
-        use std::os::fd::AsRawFd;
-        use std::os::unix::process::CommandExt;
-
-        let root = uze_testkit::temp::scratch("lock-forked");
+    fn a_dropped_guard_is_free_while_a_copy_of_its_descriptor_is_open() {
+        let root = uze_testkit::temp::scratch("lock-copied");
         let home = UzeHome::at(&root);
         let file_lock = root.join("record.lock");
-        let (mut forked, says_forked) = std::io::pipe().unwrap();
-        let (may_exec, lets_exec) = std::io::pipe().unwrap();
-
         let mutation = MutationLock::acquire(&home).unwrap();
         let record = FileLock::acquire(&file_lock, Duration::ZERO, Duration::ZERO).unwrap();
-        let (says, waits, lets) = (
-            says_forked.as_raw_fd(),
-            may_exec.as_raw_fd(),
-            lets_exec.as_raw_fd(),
-        );
-        let mut command = std::process::Command::new("true");
-        // SAFETY: only `write`, `close` and `read`, all async-signal-safe.
-        unsafe {
-            command.pre_exec(move || {
-                let mut byte = 0u8;
-                libc::write(says, (&raw const byte).cast(), 1);
-                // The child's own copy of the writing end, without which the
-                // read below would never see it closed.
-                libc::close(lets);
-                libc::read(waits, (&raw mut byte).cast(), 1);
-                Ok(())
-            });
-        }
-        let (mutation_again, record_again) = std::thread::scope(|scope| {
-            let child = scope.spawn(move || command.status());
-            std::io::Read::read_exact(&mut forked, &mut [0u8; 1]).unwrap();
-            drop(mutation);
-            drop(record);
-            let answers = (
-                MutationLock::acquire(&home).map(drop),
-                FileLock::acquire(&file_lock, Duration::ZERO, Duration::ZERO).map(drop),
-            );
-            drop(lets_exec);
-            assert!(child.join().unwrap().unwrap().success());
-            answers
-        });
+        let _copies = [
+            mutation._lock.file.try_clone().unwrap(),
+            record.file.try_clone().unwrap(),
+        ];
 
-        mutation_again.expect("the mutation lock its guard let go of");
-        record_again.expect("the file lock its guard let go of");
+        drop(mutation);
+        drop(record);
+
+        MutationLock::acquire(&home).expect("the mutation lock its guard let go of");
+        FileLock::acquire(&file_lock, Duration::ZERO, Duration::ZERO)
+            .expect("the file lock its guard let go of");
         let _ = fs::remove_dir_all(root);
     }
 

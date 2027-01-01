@@ -60,6 +60,14 @@ pub(super) struct WorkspaceLock {
     pub(super) file: fs::File,
 }
 
+/// Not left to the close: a child another thread is spawning carries a copy
+/// of the descriptor until its `exec`, and with it the claim.
+impl Drop for WorkspaceLock {
+    fn drop(&mut self) {
+        unlock(&self.file);
+    }
+}
+
 impl WorkspaceLock {
     pub(super) fn acquire() -> Result<Self, RuntimeError> {
         let mut file = open_workspace_lock()?;
