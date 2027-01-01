@@ -587,6 +587,31 @@ fn nothing_the_pointer_does_on_the_overview_reaches_the_pane() {
     }
 }
 
+/// What is pasted while the overview stands over the pane is not the
+/// program's behind it, and is again once the overview is put away.
+#[test]
+fn nothing_pasted_on_the_overview_reaches_the_pane() {
+    let stage = Stage::new("layers-overview-paste");
+    let mut driven = stage.workspace();
+    super::selection::pane_showing(&mut driven.attach.model, "a line", false);
+    let _ = driven.sent();
+    driven.paste("a line of text");
+    let pane = driven.attach.model.focused_pane();
+    let prompts = &driven.attach.model.remembered.prompt_buffers;
+    assert!(
+        !prompts.contains_key(&pane),
+        "nor is it kept as typed there"
+    );
+    let sent = driven.sent();
+    assert!(!reaches_the_pane(&sent), "{sent:?}");
+
+    driven.attach.toggle_space_overview();
+    driven.frame();
+    let _ = driven.sent();
+    driven.paste("a line of text");
+    assert!(reaches_the_pane(&driven.sent()));
+}
+
 /// What the button held when something came over it is let go of: the drag
 /// goes no further and the release finishes nothing.
 #[test]
