@@ -1944,6 +1944,7 @@ fn a_view_reading_a_preference_is_drawn_again_when_it_changes() {
     }];
     let mut extension = DeclaredExtension::new(compiled, "en");
     extension.set_data(SOURCE, Ok(json!({})));
+    assert_eq!(texts(&tree(&extension)), ["true"], "before any is read");
     extension.configure(&json!({}));
     assert_eq!(texts(&tree(&extension)), ["true"], "the default");
     extension.configure(&json!({ "detail": false }));
