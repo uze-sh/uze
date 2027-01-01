@@ -23,6 +23,7 @@
 mod declaration;
 mod error;
 mod name;
+mod operation;
 mod placed;
 mod remote;
 mod solution;
@@ -30,6 +31,7 @@ mod solution;
 pub use declaration::Declaration;
 pub use error::{DotsError, Result};
 pub use name::Name;
+pub use operation::Operation;
 pub use remote::Remote;
 pub use solution::{Snapshot, Solution};
 

@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use uze_core::UzeError;
 
+use crate::Name;
+
 pub type Result<T> = std::result::Result<T, DotsError>;
 
 #[derive(Debug, thiserror::Error)]
@@ -22,6 +24,13 @@ pub enum DotsError {
     InvalidName(String),
     #[error("the repository's address is refused: {0}")]
     InvalidRemote(String),
+    #[error("another uze is working on `{0}`; run this again when it finishes")]
+    Busy(Name),
+    #[error(
+        "`{project}` is already declared as {remote}; give this one another name, or correct the \
+         `git` of that one"
+    )]
+    ProjectDeclared { project: Name, remote: String },
     #[error(transparent)]
     Core(#[from] UzeError),
 }
