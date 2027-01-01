@@ -147,9 +147,10 @@ on "cancel" must not save first.
   row it wraps to is pressable, and the row's own action is not run.
 - What would open is named before it is pressed, wherever something that
   opens a page is pointed at or focused, a button and a row as much as a
-  link: `opens <address>` at the left of the foot, or on a drawer's bottom
-  edge, in the place of the hints it covers (`extension_view::page`). The
-  site is whole for as long as it fits, and is never the part cut; the path
+  link: `opens <address>` at the right end of the foot, or of a drawer's
+  bottom edge (`extension_view::page`). The hints keep the left and give up
+  the room it takes, and what the extension has to say stands there only
+  while no page is named. The site is whole for as long as it fits, and is never the part cut; the path
   is elided in its middle, with the ellipsis. Beside it stands `copy`, with
   its key, which copies the whole address and opens nothing.
 - What opened is said in a toast that goes on its own, its detail the
