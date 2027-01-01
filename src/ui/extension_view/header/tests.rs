@@ -269,84 +269,212 @@ const PRESS: ViewHit = ViewHit::Node {
     act: NodeAct::Press,
 };
 
+/// What stands on `drawn`, by rank: its chosen tab, each button as written,
+/// the title, the tabs to the chosen one's right and to its left, what counts
+/// the rest, and each quiet node as written. A row one column narrower never ranks over it.
+fn rank(header: &Header, drawn: &Drawn) -> Vec<usize> {
+    let lead = match &header.title {
+        Heading::Node(node) => Some(node.as_ref()),
+        _ => None,
+    };
+    let stands = |node: &Node| usize::from(!drawn.headed.left_out.contains(&node.id));
+    let all = || lead.into_iter().chain(&header.trailing);
+    let kinds = |buttons: bool| {
+        all()
+            .filter(move |node| !matches!(node.kind, NodeKind::Tabs { .. }))
+            .filter(move |node| matches!(node.kind, NodeKind::Button { .. }) == buttons)
+            .map(stands)
+    };
+    let titled = match &header.title {
+        Heading::Text(text) => drawn.row().starts_with(&format!(" {}", &text[..1])),
+        _ => false,
+    };
+    let (right, left) = all()
+        .find_map(|node| match &node.kind {
+            NodeKind::Tabs { tabs } => Some((node.id, strip::chosen(tabs))),
+            _ => None,
+        })
+        .map_or((0, 0), |(id, chosen)| {
+            let beside = |at: &dyn Fn(usize) -> bool| {
+                let on = |hit: &ViewHit| {
+                    matches!(hit, ViewHit::Node { node, act: NodeAct::Tab(index) }
+                        if *node == id && at(*index))
+                };
+                drawn.hits.iter().filter(|(_, hit)| on(hit)).count()
+            };
+            (
+                beside(&|index| index > chosen),
+                beside(&|index| index < chosen),
+            )
+        });
+    let counted = usize::from((1..4).any(|more| drawn.row().contains(&format!("+{more}"))));
+    kinds(true)
+        .chain([usize::from(titled), right, left, counted])
+        .chain(kinds(false))
+        .collect()
+}
+
+fn pips(id: usize, done: u16, total: u16) -> Node {
+    Node::new(id, NodeKind::Pips { done, total })
+}
+
+/// Rows of every shape a header has, each with a unique first letter for a
+/// title.
+fn rows_of_every_shape() -> Vec<Header> {
+    let states = |chosen| tabs(3, chosen, &["open", "merged", "closed"]);
+    let lead = |chosen| Heading::Node(Box::new(states(chosen)));
+    let long = "synchronise every mailbox now";
+    vec![
+        crowded(NOW - 5_000),
+        titled("Milestone", vec![states(0), press(4, long)]),
+        titled("Milestone", vec![pips(1, 4, 60), words(2, "4 open")]),
+        titled(
+            "Milestone",
+            vec![press(4, long), since(1, NOW), press(5, "x"), words(2, "4")],
+        ),
+        titled(
+            "Work",
+            vec![
+                words(1, LONG),
+                pips(2, 1, 3),
+                states(1),
+                words(5, "a"),
+                press(4, "go"),
+            ],
+        ),
+        header(lead(1), vec![words(1, "4 open"), press(4, long)]),
+        header(lead(2), vec![pips(1, 1, 30), words(2, "ok")]),
+        header(Heading::Hidden, vec![words(1, LONG), press(4, "sync")]),
+    ]
+}
+
+/// The longest run of cells inside the row's padding that nothing takes.
+fn blank(header: &Header, width: u16) -> u16 {
+    let arranged = arrange("Contributions", header, width, held(None, NOW).clock);
+    let taken = |x: u16| {
+        let over = |placed: &Placed| (placed.x..placed.x + placed.width).contains(&x);
+        arranged.placed.iter().any(over)
+    };
+    let inside = TRAILING_PAD..width.saturating_sub(TRAILING_PAD);
+    let (_, longest) = inside.fold((0, 0), |(run, longest), x| {
+        let run = if taken(x) { 0 } else { run + 1 };
+        (run, longest.max(run))
+    });
+    longest
+}
+
 #[test]
 fn what_does_not_fit_leaves_in_order_and_whole() {
     everywhere(|set| {
-        let crowded = crowded(NOW - 5_000);
-        let all = rest(&crowded, 120);
-        assert!(all.headed.left_out.is_empty(), "{set}");
-        let capped = text::elide_laid_out(LONG, usize::from(HEADER_NODE_MAX));
-        assert!(all.row().contains(&capped), "{set}: {}", all.row());
-
-        // How far along the order each width is; narrower is never less.
-        let mut before = 0;
-        for width in (0..=90).rev() {
-            let drawn = rest(&crowded, width);
-            let row = drawn.row();
-            let at = format!("{set} at {width}: {row:?}");
-            let left = &drawn.headed.left_out;
-            let standing: Vec<usize> = (0..3)
-                .filter(|index| drawn.hits.iter().any(|(_, hit)| *hit == tab(*index)))
+        for (shape, header) in rows_of_every_shape().iter().enumerate() {
+            let all = rest(header, 160);
+            assert!(all.headed.left_out.is_empty(), "{set}: {}", all.row());
+            // What each node is drawn as alone, and the cells it takes so.
+            let alone: BTreeMap<usize, String> = header
+                .trailing
+                .iter()
+                .filter(|node| !matches!(node.kind, NodeKind::Tabs { .. }))
+                .map(|node| {
+                    let bare = Header {
+                        title: Heading::Hidden,
+                        trailing: vec![node.clone()],
+                    };
+                    (node.id, rest(&bare, 160).row().trim_start().to_owned())
+                })
                 .collect();
-            let title = row.starts_with(" A");
-            let button = drawn.hits.iter().any(|(_, hit)| *hit == PRESS);
-            let cut = !row.contains("closed");
+            let mut above = rank(header, &all);
+            for width in (0..160).rev() {
+                let drawn = rest(header, width);
+                let row = drawn.row();
+                let at = format!("{set}, shape {shape} at {width}: {row:?}");
+                let now = rank(header, &drawn);
+                assert!(now <= above, "{at}: {above:?} to {now:?}");
+                above = now;
 
-            let gone = [2, 1, 4];
-            assert!(gone.starts_with(left), "{at}: {left:?}");
-            let step = match left.len() {
-                0 => 0,
-                1 => 1,
-                2 if standing.len() == 3 && title => 2,
-                2 if title => 3,
-                2 => 4,
-                _ if !cut => 5,
-                _ => 6,
-            };
-            assert!(
-                step >= before && step <= before + 1,
-                "{at}: {before} to {step}"
-            );
-            before = step;
-            assert_eq!(row.contains(&capped), !left.contains(&1), "{at}");
-            assert_eq!(button, !left.contains(&4), "{at}");
-            assert!(!left.contains(&3), "{at}");
-            if button {
-                assert!(row.contains("sync"), "{at}");
-            }
-            if width >= 2 + theme::width(Symbol::Ellipsis) {
-                assert!(standing.contains(&2), "{at}: the chosen one always");
-            }
-
-            let missing = 3 - standing.len();
-            for more in 1..3 {
-                let says = row.contains(&format!("+{more}"));
-                assert!(!says || more == missing, "{at}");
-            }
-            if title {
-                assert!(cells(&row[..row.find("  ").unwrap_or(row.len())]) > TITLE_MIN);
-            }
-
-            for (index, (rect, hit)) in drawn.hits.iter().enumerate() {
-                assert!(rect.width > 0 && rect.right() < width, "{at}: {hit:?}");
-                for (other, _) in &drawn.hits[index + 1..] {
-                    assert!(!rect.intersects(*other), "{at}");
+                for (id, said) in &alone {
+                    let stands = !drawn.headed.left_out.contains(id);
+                    assert!(!stands || row.contains(said.trim()), "{at}: {said:?}");
                 }
-                let said: String = (rect.x..rect.right())
-                    .map(|x| drawn.buffer[(x, 0)].symbol())
-                    .collect();
-                let whole = match hit {
-                    _ if *hit == tab(0) => "open",
-                    _ if *hit == tab(1) => "merged",
-                    _ if *hit == tab(2) && !cut => "closed",
-                    _ if *hit == PRESS => "sync",
-                    _ => continue,
-                };
-                assert_eq!(said.trim(), whole, "{at}");
+                let free = blank(header, width);
+                for id in &drawn.headed.left_out {
+                    let mut nodes = header.trailing.iter();
+                    let left = nodes.find(|node| node.id == *id).unwrap();
+                    let takes = match Asks::of(left, held(None, NOW).clock, 160) {
+                        Asks::Cells(candidate) => candidate.width,
+                        _ => panic!("{at}: {id} asks for nothing"),
+                    };
+                    assert!(
+                        free < takes + NODE_GAP + TITLE_GAP,
+                        "{at}: {id} fits {free} cells"
+                    );
+                }
+
+                for (index, (rect, hit)) in drawn.hits.iter().enumerate() {
+                    assert!(rect.width > 0 && rect.right() < width, "{at}: {hit:?}");
+                    for (other, _) in &drawn.hits[index + 1..] {
+                        assert!(!rect.intersects(*other), "{at}");
+                    }
+                }
             }
         }
-        assert_eq!(before, 6, "{set}: every step was met");
     });
+}
+
+#[test]
+fn the_tabs_stand_whole_around_the_chosen_one_and_the_rest_are_counted() {
+    let crowded = crowded(NOW - 5_000);
+    for width in 0..=90 {
+        let drawn = rest(&crowded, width);
+        let row = drawn.row();
+        let standing: Vec<usize> = (0..3)
+            .filter(|index| drawn.hits.iter().any(|(_, hit)| *hit == tab(*index)))
+            .collect();
+        let at = format!("at {width}: {row:?}");
+        if width >= 3 {
+            assert!(standing.contains(&2), "{at}: the chosen one always");
+        }
+        for more in 1..3 {
+            let says = row.contains(&format!("+{more}"));
+            assert!(!says || more == 3 - standing.len(), "{at}");
+        }
+        for (rect, hit) in &drawn.hits {
+            let said: String = (rect.x..rect.right())
+                .map(|x| drawn.buffer[(x, 0)].symbol())
+                .collect();
+            let whole = match hit {
+                _ if *hit == tab(0) => "open",
+                _ if *hit == tab(1) => "merged",
+                _ if *hit == tab(2) && width >= 8 => "closed",
+                _ if *hit == PRESS => "sync",
+                _ => continue,
+            };
+            assert_eq!(said.trim(), whole, "{at}");
+        }
+        if row.starts_with(" A") {
+            let title = &row[1..row[1..].find("  ").map_or(row.len(), |end| end + 1)];
+            assert!(cells(title) >= TITLE_MIN, "{at}");
+        }
+    }
+}
+
+/// What something wide gave up is filled by what fits it, the title first.
+#[test]
+fn the_room_something_wide_gives_up_is_used() {
+    let button = "synchronise every mailbox now";
+    let wide = titled(
+        "Milestone",
+        vec![tabs(3, 0, &["open", "merged"]), press(4, button)],
+    );
+    assert!(rest(&wide, 70).row().contains(button));
+    let drawn = rest(&wide, 36);
+    assert_eq!(drawn.headed.left_out, [4]);
+    assert_eq!(drawn.row(), " Milestone            open · merged");
+    assert_eq!(drawn.end(), 35);
+
+    let counted = titled("Work", vec![pips(1, 4, 60), words(2, "4 open")]);
+    let drawn = rest(&counted, 40);
+    assert_eq!(drawn.headed.left_out, [1]);
+    assert!(drawn.row().ends_with("  4 open"), "{}", drawn.row());
 }
 
 #[test]
@@ -378,48 +506,194 @@ fn a_title_alone_is_cut_rather_than_left_out() {
 #[test]
 fn the_pointer_and_the_clock_move_nothing() {
     const SECOND: u64 = 1_000;
-    const HOUR: u64 = 3_600 * SECOND;
-    let beats = [
-        9 * SECOND,
+    const MINUTE: u64 = 60 * SECOND;
+    const HOUR: u64 = 60 * MINUTE;
+    const DAY: u64 = 24 * HOUR;
+    // Each side of every time at which what a clock says changes its form.
+    let edges = [
         10 * SECOND,
-        59 * SECOND,
-        60 * SECOND,
-        HOUR - SECOND,
+        MINUTE,
+        10 * MINUTE,
         HOUR,
-        23 * HOUR + 59 * 60 * SECOND,
-        24 * HOUR,
+        10 * HOUR,
+        DAY,
+        100 * HOUR,
+        10 * DAY,
+        100 * DAY,
+        1_000 * DAY,
+        200_000 * DAY,
     ];
+    let beats: Vec<u64> = edges
+        .iter()
+        .flat_map(|edge| [edge - SECOND, *edge, edge + SECOND])
+        .collect();
+    let until = |left: u64| {
+        let mut row = crowded(0);
+        row.trailing[1].kind = NodeKind::Elapsed {
+            since_ms: Some(0),
+            until_ms: Some(NOW + left),
+            role: Role::Muted,
+        };
+        row
+    };
+    let since = |past: u64| crowded(NOW.saturating_sub(past));
     everywhere(|set| {
-        let crowded = crowded(NOW);
-        for width in 0..=90 {
-            let at_rest = draw(&crowded, width, held(None, NOW));
-            let pointed = at_rest.hits.iter().map(|(_, hit)| Some(*hit));
-            for hovered in pointed.chain([None]) {
-                for beat in beats {
-                    let drawn = draw(&crowded, width, held(hovered, NOW + beat));
-                    let at = format!("{set} at {width}, {beat}ms, on {hovered:?}");
-                    assert_eq!(drawn.hits, at_rest.hits, "{at}");
-                    assert_eq!(drawn.headed.left_out, at_rest.headed.left_out, "{at}");
-                    let but_the_clock = |drawn: &Drawn| {
-                        let mut row = drawn.row();
-                        if !drawn.headed.left_out.contains(&2) {
-                            let strip = drawn.at("open");
-                            let clock = strip - NODE_GAP - ELAPSED_WIDTH..strip - NODE_GAP;
-                            let blank: BTreeMap<u16, &str> = clock.map(|x| (x, " ")).collect();
-                            row = (0..width)
-                                .map(|x| {
-                                    let drawn = drawn.buffer[(x, 0)].symbol();
-                                    blank.get(&x).copied().unwrap_or(drawn)
-                                })
-                                .collect();
-                        }
-                        row
-                    };
-                    assert_eq!(but_the_clock(&drawn), but_the_clock(&at_rest), "{at}");
+        for (way, room) in [("since", ELAPSED_WIDTH), ("until", COUNTDOWN_WIDTH)] {
+            let row_at = |beat| match way {
+                "since" => since(beat),
+                _ => until(beat),
+            };
+            for width in (0..=90).step_by(if set == "default" { 1 } else { 7 }) {
+                let at_rest = rest(&row_at(SECOND), width);
+                let pointed = at_rest.hits.iter().map(|(_, hit)| Some(*hit));
+                for hovered in pointed.chain([None]) {
+                    for beat in &beats {
+                        let drawn = draw(&row_at(*beat), width, held(hovered, NOW));
+                        let at = format!("{set} {way} at {width}, {beat}ms, on {hovered:?}");
+                        assert_eq!(drawn.hits, at_rest.hits, "{at}");
+                        assert_eq!(drawn.headed.left_out, at_rest.headed.left_out, "{at}");
+                        let but_the_clock = |drawn: &Drawn| -> Vec<String> {
+                            let stands = !drawn.headed.left_out.contains(&2);
+                            let end = match drawn.hits.iter().find(|(_, hit)| *hit != PRESS) {
+                                Some((first, _)) => first.x - NODE_GAP,
+                                None => 0,
+                            };
+                            (0..width)
+                                .filter(|x| !stands || !(end - room..end).contains(x))
+                                .map(|x| drawn.buffer[(x, 0)].symbol().to_owned())
+                                .collect()
+                        };
+                        assert_eq!(but_the_clock(&drawn), but_the_clock(&at_rest), "{at}");
+                    }
                 }
             }
         }
     });
+}
+
+#[test]
+fn a_clock_past_its_cells_is_said_by_its_hours_and_its_days() {
+    const SECOND: u64 = 1_000;
+    const HOUR: u64 = 3_600 * SECOND;
+    let clock = |since_ms, until_ms| {
+        let clock = NodeKind::Elapsed {
+            since_ms,
+            until_ms,
+            role: Role::Muted,
+        };
+        let only = header(Heading::Hidden, vec![Node::new(1, clock)]);
+        rest(&only, 40).row().trim().to_owned()
+    };
+    for (left, said) in [
+        (10 * HOUR - SECOND, "9:59:59"),
+        (10 * HOUR, "10h00m"),
+        (100 * HOUR, "4d04h"),
+        (99 * 24 * HOUR, "99d00h"),
+        (100 * 24 * HOUR, "100d"),
+        (u64::MAX - NOW, "99999d"),
+    ] {
+        assert_eq!(clock(None, Some(NOW + left)), said);
+    }
+    assert_eq!(clock(Some(NOW - 100 * 24 * HOUR), None), "100d");
+    assert_eq!(clock(Some(NOW - 23 * HOUR), None), "23h00m");
+}
+
+/// The table of what a header holds and what the painter draws are one
+/// list: each node it allows puts ink on the row.
+#[test]
+fn every_node_a_header_may_hold_is_drawn() {
+    use uze_contract::NodeName;
+    let node = |name: NodeName| match name {
+        NodeName::Text => words(1, "4 open"),
+        NodeName::Badge => Node::new(
+            1,
+            NodeKind::Badge {
+                text: "new".to_owned(),
+                role: Role::Info,
+            },
+        ),
+        NodeName::Icon => Node::new(
+            1,
+            NodeKind::Icon {
+                glyph: IconGlyph::Host("clock".to_owned()),
+                role: Role::Info,
+            },
+        ),
+        NodeName::Pips => pips(1, 1, 3),
+        NodeName::Elapsed => since(1, NOW - 5_000),
+        NodeName::Activity => Node::new(1, NodeKind::Activity { busy: true }),
+        NodeName::Tabs => tabs(1, 0, &["open", "merged"]),
+        NodeName::Button => press(1, "sync"),
+        unknown => panic!("no header draws `{unknown}` yet"),
+    };
+    for spec in uze_contract::REGIONS {
+        for name in spec.nodes {
+            let held = node(*name);
+            let row = match spec.region.starts_empty() {
+                true => header(Heading::Hidden, vec![held]),
+                false => header(Heading::Node(Box::new(held)), vec![]),
+            };
+            let drawn = rest(&row, 46);
+            assert!(!drawn.row().is_empty(), "{name} in {:?}", spec.region);
+            assert!(drawn.headed.left_out.is_empty(), "{name}");
+        }
+    }
+    let unheard = Node::new(
+        7,
+        NodeKind::Rule {
+            label: None,
+            role: Role::Muted,
+        },
+    );
+    for row in [
+        titled("Work", vec![unheard.clone()]),
+        header(Heading::Node(Box::new(unheard)), vec![]),
+    ] {
+        assert_eq!(
+            rest(&row, 46).headed.left_out,
+            [7],
+            "said, never passed over"
+        );
+    }
+}
+
+/// What a row costs is bounded by the row, whatever the data holds.
+#[test]
+fn a_header_is_measured_no_further_than_it_is_drawn() {
+    use crate::ui::widget::text::tests::WALKED;
+    let long = "x".repeat(250);
+    let many: Vec<&str> = std::iter::repeat_n(long.as_str(), 500).collect();
+    let short: Vec<&str> = std::iter::repeat_n("a", 500).collect();
+    let walked = |row: &Header| {
+        WALKED.set(0);
+        let _ = rest(row, 46);
+        WALKED.get()
+    };
+    let note = Node::new(
+        2,
+        NodeKind::Text {
+            spans: vec![Span::new("y".repeat(200), Role::Muted); 400],
+            truncate: true,
+            still: false,
+        },
+    );
+    for (what, row) in [
+        ("long tabs", titled("Work", vec![tabs(3, 250, &many)])),
+        ("many tabs", titled("Work", vec![tabs(3, 250, &short)])),
+        ("a long text", titled("Work", vec![note])),
+    ] {
+        let walked = walked(&row);
+        assert!(walked < 46 * 8, "{what}: {walked} graphemes");
+    }
+    let pips = titled("Work", vec![pips(1, 60_000, 60_000), words(2, "4 open")]);
+    let Asks::Cells(candidate) = Asks::of(&pips.trailing[0], held(None, NOW).clock, 44) else {
+        panic!("it asks for cells");
+    };
+    let Standing::Quiet { line, .. } = candidate.kind else {
+        panic!("it is quiet");
+    };
+    assert!(line.spans.is_empty(), "never laid out");
+    assert!(rest(&pips, 46).row().ends_with("4 open"));
 }
 
 #[test]

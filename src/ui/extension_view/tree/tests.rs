@@ -1089,7 +1089,7 @@ fn tabs_that_do_not_fit_keep_the_chosen_one() {
             // The header's strip, in the same room less what parts them,
             // keeps to the same rule.
             let widths: Vec<u16> = labels.iter().map(|label| label.len() as u16 + 2).collect();
-            let range = strip::standing(&widths, chosen, 0, width);
+            let range = strip::standing(widths.len(), chosen, 0, width, |index| widths[index]);
             let whole = drawn.hits.iter().filter(|(rect, _)| rect.width > 2).count();
             if width > 2 {
                 assert_eq!(whole, range.len(), "{width}, {chosen}");

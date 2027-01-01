@@ -3,7 +3,7 @@
 //!
 //! [`arrange`] decides which nodes stand, where each starts and how wide it
 //! is, from the row at rest: without the pointer, without a slide, and with
-//! a clock at its widest. Drawing only inks that arrangement, and a hit is
+//! a clock in the cells kept for it. Drawing only inks that arrangement, and a hit is
 //! the rect it drew in, so nothing the pointer or a beat of the clock does
 //! moves a cell of the row.
 
@@ -11,8 +11,8 @@ use uze_contract::HEADER_NODE_MAX;
 use uze_extensions::view::{Header, Heading, Node, NodeAct, NodeKind, Tab};
 
 use super::tree::{
-    COUNTDOWN_WIDTH, Clock, ELAPSED_WIDTH, TreeFrame, activity_line, badge_line, button,
-    clock_said, draws_nothing, natural, pips_line, tree_animates,
+    COUNTDOWN_WIDTH, Clock, ELAPSED_WIDTH, TreeFrame, activity_line, badge_line, button, countdown,
+    draws_nothing, elapsed, natural, pip_width, pips_line, tree_animates,
 };
 use super::*;
 use crate::ui::widget::{Button, segmented::Segment, segmented::segmented};
@@ -144,7 +144,8 @@ struct Segments {
     more: Option<String>,
 }
 
-/// A node on its way to the row, and the cells it takes whole.
+/// A node on its way to the row, and the cells it takes whole: a `Tabs`,
+/// those of its chosen tab.
 struct Candidate<'n> {
     node: &'n Node,
     width: u16,
@@ -157,83 +158,162 @@ enum Standing<'n> {
     Button(&'n str),
 }
 
-impl<'n> Candidate<'n> {
-    /// `None` for a node that draws nothing at all, such as an icon the
-    /// glyph set has no glyph for: it takes no cell and no gap.
-    fn of(node: &'n Node, clock: Clock) -> Option<Self> {
-        let (kind, width) = match &node.kind {
-            NodeKind::Tabs { tabs } => (Standing::Tabs(tabs), strip_width(tabs)),
-            NodeKind::Button { label, .. } => {
-                let width = neutral(label, false).width();
-                return Some(Self {
-                    node,
-                    width,
-                    kind: Standing::Button(label),
-                });
-            }
-            _ => {
-                let (line, own, at_end) = quiet(node, clock)?;
-                let width = own.max(node.min_width.min(HEADER_NODE_MAX));
-                (Standing::Quiet { line, at_end }, width)
-            }
-        };
-        (width > 0).then_some(Self { node, width, kind })
-    }
-
-    fn is_quiet(&self) -> bool {
-        matches!(self.kind, Standing::Quiet { .. })
-    }
-
-    fn is_button(&self) -> bool {
-        matches!(self.kind, Standing::Button(_))
-    }
+/// What a node asks of a header's row.
+enum Asks<'n> {
+    Cells(Candidate<'n>),
+    /// Not a cell nor a gap: nothing to draw, such as an icon the glyph set
+    /// has no glyph for.
+    Nothing,
+    /// A node no header draws, which the check lets into none. Said to be
+    /// left out rather than passed over.
+    Unheard,
 }
 
 /// A quiet node's line, the cells it takes whatever the clock says, and
 /// whether it is drawn against their end.
-fn quiet(node: &Node, clock: Clock) -> Option<(Line<'static>, u16, bool)> {
-    if draws_nothing(node) {
-        return None;
+type Quiet = (Line<'static>, u16, bool);
+
+impl<'n> Asks<'n> {
+    /// What `node` asks on a row of `room` cells. One wider than the row is
+    /// said to be, and not laid out any further.
+    fn of(node: &'n Node, clock: Clock, room: u16) -> Self {
+        if draws_nothing(node) {
+            return Self::Nothing;
+        }
+        let quiet: Option<Quiet> = match &node.kind {
+            NodeKind::Tabs { tabs } if tabs.is_empty() => None,
+            NodeKind::Tabs { tabs } => {
+                let chosen = &tabs[strip::chosen(tabs)].label;
+                return Self::Cells(Candidate {
+                    node,
+                    width: cells_to(chosen, room),
+                    kind: Standing::Tabs(tabs),
+                });
+            }
+            NodeKind::Button { label, .. } => {
+                let width = neutral(label, false).width();
+                return Self::cells(node, width, Standing::Button(label));
+            }
+            NodeKind::Text { spans, .. } => Some((capped(spans), 0, false)),
+            NodeKind::Badge { text: label, role } => {
+                Some((badge_line(label, *role, HEADER_NODE_MAX), 0, false))
+            }
+            NodeKind::Icon { glyph, role } => {
+                let ink = Style::default().fg(color(*role));
+                let drawn = TextSpan::styled(theme::icon(glyph).0, ink);
+                Some((Line::from(drawn), 0, false))
+            }
+            NodeKind::Pips { done, total } => {
+                let width = total.saturating_mul(pip_width());
+                Some(match width > room {
+                    true => (Line::default(), width, false),
+                    false => (pips_line(*done, *total), 0, false),
+                })
+            }
+            NodeKind::Activity { busy } => {
+                Some((activity_line(*busy, clock), natural(node), false))
+            }
+            NodeKind::Elapsed {
+                since_ms,
+                until_ms,
+                role,
+            } => clock_said(*since_ms, *until_ms, clock).map(|(said, width)| {
+                let ink = Style::default().fg(color(*role));
+                (Line::from(TextSpan::styled(said, ink)), width, true)
+            }),
+            NodeKind::Stack { .. }
+            | NodeKind::Box(_)
+            | NodeKind::Row { .. }
+            | NodeKind::Marks(_)
+            | NodeKind::Progress { .. }
+            | NodeKind::List { .. }
+            | NodeKind::Table { .. }
+            | NodeKind::Toggle { .. }
+            | NodeKind::Log { .. }
+            | NodeKind::Notice { .. }
+            | NodeKind::Withheld { .. }
+            | NodeKind::Rule { .. }
+            | NodeKind::Details
+            | NodeKind::Entry { .. }
+            | NodeKind::Markdown { .. }
+            | NodeKind::Code { .. }
+            | NodeKind::Gauge { .. }
+            | NodeKind::Chart { .. }
+            | NodeKind::Stat { .. }
+            | NodeKind::Digits { .. }
+            | NodeKind::Kbd { .. }
+            | NodeKind::Grid { .. }
+            | NodeKind::Cells { .. }
+            | NodeKind::Image { .. }
+            | NodeKind::Sprite { .. }
+            | NodeKind::Select { .. }
+            | NodeKind::Field { .. }
+            | NodeKind::Form { .. } => return Self::Unheard,
+        };
+        let Some((line, least, at_end)) = quiet else {
+            return Self::Nothing;
+        };
+        let own = line
+            .spans
+            .iter()
+            .map(|span| cells(&span.content))
+            .fold(0, u16::saturating_add)
+            .max(least);
+        let width = own.max(node.min_width.min(HEADER_NODE_MAX));
+        Self::cells(node, width, Standing::Quiet { line, at_end })
     }
-    let (line, least, at_end) = match &node.kind {
-        NodeKind::Text { spans, .. } => (capped(spans), 0, false),
-        NodeKind::Badge { text: label, role } => {
-            (badge_line(label, *role, HEADER_NODE_MAX), 0, false)
+
+    fn cells(node: &'n Node, width: u16, kind: Standing<'n>) -> Self {
+        match width {
+            0 => Self::Nothing,
+            _ => Self::Cells(Candidate { node, width, kind }),
         }
-        NodeKind::Icon { glyph, role } => {
-            let (drawn, _) = theme::icon(glyph);
-            let ink = Style::default().fg(color(*role));
-            (Line::from(TextSpan::styled(drawn, ink)), 0, false)
-        }
-        NodeKind::Pips { done, total } => (pips_line(*done, *total), 0, false),
-        NodeKind::Activity { busy } => (activity_line(*busy, clock), natural(node), false),
-        NodeKind::Elapsed {
-            since_ms,
-            until_ms,
-            role,
-        } => {
-            let said = clock_said(*since_ms, *until_ms, clock)?;
-            let widest = match until_ms {
-                Some(_) => COUNTDOWN_WIDTH,
-                None => ELAPSED_WIDTH,
-            };
-            let ink = Style::default().fg(color(*role));
-            (Line::from(TextSpan::styled(said, ink)), widest, true)
-        }
-        _ => return None,
-    };
-    let own = line
-        .spans
-        .iter()
-        .map(|span| cells(&span.content))
-        .fold(0, u16::saturating_add);
-    Some((line, own.max(least), at_end))
+    }
+}
+
+/// What a clock on a row says, and the cells it takes whatever it says: a
+/// time that no longer fits them is said by its hours or its days, so a
+/// beat of the clock never moves the row.
+fn clock_said(since_ms: Option<u64>, until_ms: Option<u64>, clock: Clock) -> Option<(String, u16)> {
+    if let Some(until) = until_ms {
+        let said = countdown(until, clock.now_ms);
+        let left = until.saturating_sub(clock.now_ms).div_ceil(1_000) * 1_000;
+        let said = match cells(&said) <= COUNTDOWN_WIDTH {
+            true => said,
+            false => time_past(left),
+        };
+        return Some((said, COUNTDOWN_WIDTH));
+    }
+    let past = clock.now_ms.saturating_sub(since_ms?);
+    Some((time_past(past), ELAPSED_WIDTH))
+}
+
+/// `ms` in at most [`ELAPSED_WIDTH`] cells.
+fn time_past(ms: u64) -> String {
+    const DAY: u64 = 86_400_000;
+    const MOST_DAYS: u64 = 99_999;
+    let said = elapsed(0, ms);
+    match cells(&said) <= ELAPSED_WIDTH {
+        true => said,
+        false => format!("{}d", (ms / DAY).min(MOST_DAYS)),
+    }
 }
 
 /// `spans` on one line, cut at [`HEADER_NODE_MAX`] cells.
 fn capped(spans: &[Span]) -> Line<'static> {
+    let most = usize::from(HEADER_NODE_MAX);
+    let mut used = 0;
+    let mut read = 0;
+    for span in spans {
+        if used > most {
+            break;
+        }
+        used += text::laid_out_to(&span.text, most - used.min(most));
+        read += 1;
+    }
+    let spans = &spans[..read];
     let whole: String = spans.iter().map(|span| span.text.as_str()).collect();
-    let kept = text::elide_laid_out(&whole, usize::from(HEADER_NODE_MAX));
+    let kept = text::elide_laid_out(&whole, most);
     if kept == whole {
         return Line::from(spans.iter().map(styled).collect::<Vec<_>>());
     }
@@ -262,6 +342,11 @@ fn cells(said: &str) -> u16 {
     u16::try_from(text::laid_out(said)).unwrap_or(u16::MAX)
 }
 
+/// [`cells`], read no further than past `room`.
+fn cells_to(said: &str, room: u16) -> u16 {
+    u16::try_from(text::laid_out_to(said, usize::from(room))).unwrap_or(u16::MAX)
+}
+
 fn neutral(label: &str, hovered: bool) -> Button {
     button(label, false, hovered)
 }
@@ -270,21 +355,15 @@ fn separator_width() -> u16 {
     cells(&theme::glyph(Symbol::HintSeparator))
 }
 
-fn tab_widths(tabs: &[Tab]) -> Vec<u16> {
-    tabs.iter().map(|tab| cells(&tab.label)).collect()
-}
-
-fn strip_width(tabs: &[Tab]) -> u16 {
-    strip::width(&tab_widths(tabs), separator_width())
-}
-
 /// The tabs of `tabs` that stand in `room` cells, and the cells they and
 /// the mark for the rest take.
 fn segments_in(node: usize, tabs: &[Tab], room: u16) -> (Segments, u16) {
-    let widths = tab_widths(tabs);
+    let between = separator_width();
     let chosen = strip::chosen(tabs);
-    let range = strip::standing(&widths, chosen, separator_width(), room);
-    let used = strip::width(&widths[range.clone()], separator_width()).min(room);
+    let wide = |index: usize| cells_to(&tabs[index].label, room);
+    let range = strip::standing(tabs.len(), chosen, between, room, wide);
+    let widths: Vec<u16> = range.clone().map(wide).collect();
+    let used = strip::width(&widths, between).min(room);
     let more = strip::more(tabs.len() - range.len())
         .filter(|more| used.saturating_add(MORE_GAP + cells(more)) <= room);
     let taken = more
@@ -304,123 +383,176 @@ fn segments_in(node: usize, tabs: &[Tab], room: u16) -> (Segments, u16) {
     (segments, taken)
 }
 
-/// What the row still holds while it is made to fit.
-struct Row<'n> {
-    /// The cells inside the row's padding.
-    room: u16,
-    /// A text title, while it stands.
-    title: Option<String>,
-    /// A `Tabs` standing for the title.
-    lead: Option<Candidate<'n>>,
-    trailing: Vec<Candidate<'n>>,
+/// An end of the row.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum End {
+    Start,
+    Trailing,
 }
 
-impl<'n> Row<'n> {
-    fn title_min(&self) -> u16 {
-        self.title
-            .as_deref()
-            .map_or(0, |title| cells(title).min(TITLE_MIN))
+/// The cells of the row, as what stands on it takes them.
+#[derive(Clone, Copy)]
+struct Room {
+    cells: u16,
+    /// What the start takes: a title at its least, or a `Tabs` for one.
+    start: u16,
+    /// What the nodes at the end take, and how many they are.
+    trailing: u16,
+    nodes: u16,
+}
+
+impl Room {
+    fn with(self, end: End, width: u16) -> Self {
+        match end {
+            End::Start => Self {
+                start: self.start.saturating_add(width),
+                ..self
+            },
+            End::Trailing => Self {
+                trailing: self.trailing.saturating_add(width),
+                nodes: self.nodes + 1,
+                ..self
+            },
+        }
     }
 
-    fn tabs(&self) -> Option<&Candidate<'n>> {
-        self.lead
-            .iter()
-            .chain(&self.trailing)
-            .find(|candidate| matches!(candidate.kind, Standing::Tabs(_)))
+    /// The cells from the first trailing node to the row's end.
+    fn trailing(self) -> u16 {
+        let gaps = self.nodes.saturating_sub(1).saturating_mul(NODE_GAP);
+        self.trailing.saturating_add(gaps)
     }
 
-    fn has_controls(&self) -> bool {
-        self.tabs().is_some() || self.trailing.iter().any(Candidate::is_button)
-    }
-
-    /// The cells everything but the tabs takes, its gaps included, with a
-    /// text title at its least.
-    fn beside_the_tabs(&self) -> u16 {
-        let end: u16 = self
-            .trailing
-            .iter()
-            .filter(|candidate| !matches!(candidate.kind, Standing::Tabs(_)))
-            .map(|candidate| candidate.width)
-            .fold(0, u16::saturating_add);
-        let between = u16::try_from(self.trailing.len().saturating_sub(1)).unwrap_or(u16::MAX);
-        let start = self.title_min();
-        let apart = match (start > 0 || self.lead.is_some()) && !self.trailing.is_empty() {
+    fn taken(self) -> u16 {
+        let apart = match self.start > 0 && self.nodes > 0 {
             true => TITLE_GAP,
             false => 0,
         };
-        end.saturating_add(between.saturating_mul(NODE_GAP))
-            .saturating_add(start)
+        self.start
             .saturating_add(apart)
+            .saturating_add(self.trailing())
     }
 
-    fn fits_with_tabs_of(&self, tabs: u16) -> bool {
-        self.beside_the_tabs().saturating_add(tabs) <= self.room
+    fn left(self) -> u16 {
+        self.cells.saturating_sub(self.taken())
     }
 
-    /// Takes the last of `which` off the end of the row.
-    fn leave(&mut self, which: impl Fn(&Candidate<'n>) -> bool, left_out: &mut Vec<usize>) -> bool {
-        let Some(at) = self.trailing.iter().rposition(which) else {
-            return false;
-        };
-        left_out.push(self.trailing.remove(at).node.id);
-        true
+    /// Takes `width` cells at `end`, when they are there.
+    fn takes(&mut self, end: End, width: u16) -> bool {
+        let with = self.with(end, width);
+        let fits = with.taken() <= with.cells;
+        if fits {
+            *self = with;
+        }
+        fits
     }
 }
 
-/// Where everything on the row stands, `width` cells across. What is short
-/// of room gives way in one order: the title down to [`TITLE_MIN`], the
-/// quiet nodes, the tabs around the chosen one, the title, the buttons, and
-/// last the chosen tab's end.
+/// Where everything on the row stands, `width` cells across. The room goes
+/// by rank, each given what it asks when what ranks over it leaves that: the
+/// chosen tab, the buttons, the title down to [`TITLE_MIN`], the other tabs,
+/// the quiet nodes, and the rest of the title. So what leaves first is what
+/// ranks least, the last written before the first, and when something wide
+/// leaves, whatever fits the room it gave up comes back.
 fn arrange(title: &str, header: &Header, width: u16, clock: Clock) -> Arranged {
+    let cells_across = width.saturating_sub(TRAILING_PAD.saturating_mul(2));
+    let mut room = Room {
+        cells: cells_across,
+        start: 0,
+        trailing: 0,
+        nodes: 0,
+    };
+    let mut left_out = Vec::new();
+    let mut asks = |node| match Asks::of(node, clock, cells_across) {
+        Asks::Cells(candidate) => Some(candidate),
+        Asks::Nothing => None,
+        Asks::Unheard => {
+            left_out.push(node.id);
+            None
+        }
+    };
     let said = match &header.title {
-        Heading::Surface => Some(title.to_owned()),
-        Heading::Text(text) => Some(text.clone()),
+        Heading::Surface => Some(title),
+        Heading::Text(text) => Some(text.as_str()),
         Heading::Node(_) | Heading::Hidden => None,
     };
     let lead = match &header.title {
-        Heading::Node(node) => Candidate::of(node, clock),
+        Heading::Node(node) => asks(node),
         _ => None,
     };
-    let mut row = Row {
-        room: width.saturating_sub(TRAILING_PAD.saturating_mul(2)),
-        title: said.clone(),
-        lead,
-        trailing: header
-            .trailing
-            .iter()
-            .filter_map(|node| Candidate::of(node, clock))
-            .collect(),
+    let trailing: Vec<Candidate<'_>> = header.trailing.iter().filter_map(asks).collect();
+    let mut stands = vec![false; trailing.len()];
+
+    let strip = lead
+        .as_ref()
+        .map(|lead| (End::Start, lead))
+        .into_iter()
+        .chain(trailing.iter().map(|node| (End::Trailing, node)))
+        .find_map(|(end, candidate)| match candidate.kind {
+            Standing::Tabs(tabs) => Some((end, candidate, tabs)),
+            _ => None,
+        });
+    let chosen = strip
+        .as_ref()
+        .map_or(0, |(_, candidate, _)| candidate.width.min(cells_across));
+    if let Some((end, ..)) = strip {
+        room = room.with(end, chosen);
+    }
+    for (stands, candidate) in stands.iter_mut().zip(&trailing) {
+        if matches!(candidate.kind, Standing::Button(_)) {
+            *stands = room.takes(End::Trailing, candidate.width);
+        }
+    }
+    let least = said.map_or(0, |said| cells_to(said, TITLE_MIN).min(TITLE_MIN));
+    let bare = strip.is_none() && room.nodes == 0;
+    let titled = match bare {
+        true => room.takes(End::Start, least.min(cells_across)),
+        false => room.takes(End::Start, least),
     };
-    let mut left_out = Vec::new();
-    let whole = row.tabs().map_or(0, |tabs| tabs.width);
-    while !row.fits_with_tabs_of(whole) && row.leave(Candidate::is_quiet, &mut left_out) {}
-    let chosen = row.tabs().map_or(0, |candidate| match candidate.kind {
-        Standing::Tabs(tabs) => cells(&tabs[strip::chosen(tabs)].label),
-        _ => 0,
+    let strip = strip.map(|(end, candidate, tabs)| {
+        let (segments, taken) = segments_in(candidate.node.id, tabs, chosen + room.left());
+        match end {
+            End::Start => room.start += taken - chosen,
+            End::Trailing => room.trailing += taken - chosen,
+        }
+        (segments, taken)
     });
-    if row.has_controls() && !row.fits_with_tabs_of(chosen) {
-        row.title = None;
+    for (stands, candidate) in stands.iter_mut().zip(&trailing) {
+        match candidate.kind {
+            Standing::Quiet { .. } => *stands = room.takes(End::Trailing, candidate.width),
+            Standing::Tabs(_) => *stands = true,
+            Standing::Button(_) => {}
+        }
     }
-    while !row.fits_with_tabs_of(chosen) && row.leave(Candidate::is_button, &mut left_out) {}
-    if !row.has_controls() {
-        row.title = said;
-    }
+
+    let title = said.filter(|_| titled).map(|said| {
+        let least = room.start;
+        text::elide_laid_out(said, usize::from(least + room.left()))
+    });
+    left_out.extend(
+        trailing
+            .iter()
+            .zip(&stands)
+            .filter(|(_, stands)| !**stands)
+            .map(|(candidate, _)| candidate.node.id),
+    );
+    let standing = trailing.into_iter().zip(stands);
+    let standing = standing.filter_map(|(candidate, stands)| stands.then_some(candidate));
     Arranged {
-        placed: place(row),
+        placed: place(room, title, lead, standing, strip),
         left_out,
     }
 }
 
-fn place(row: Row<'_>) -> Vec<Placed> {
-    let room_of_tabs = row.room.saturating_sub(row.beside_the_tabs());
-    let title_min = row.title_min();
-    let Row {
-        room,
-        title,
-        lead,
-        trailing,
-    } = row;
-    let piece = |candidate: Candidate<'_>| {
+/// What stands, each from its column: the title or the node in its place
+/// from the start, and `trailing` up to the row's end.
+fn place<'n>(
+    room: Room,
+    title: Option<String>,
+    lead: Option<Candidate<'n>>,
+    trailing: impl Iterator<Item = Candidate<'n>>,
+    mut strip: Option<(Segments, u16)>,
+) -> Vec<Placed> {
+    let mut piece = |candidate: Candidate<'_>, x: u16| {
         let animates = tree_animates(candidate.node);
         let (what, width) = match candidate.kind {
             Standing::Quiet { line, at_end } => (Piece::Quiet { line, at_end }, candidate.width),
@@ -431,36 +563,23 @@ fn place(row: Row<'_>) -> Vec<Placed> {
                 },
                 candidate.width,
             ),
-            Standing::Tabs(tabs) => {
-                let (segments, width) = segments_in(candidate.node.id, tabs, room_of_tabs);
+            Standing::Tabs(_) => {
+                let (segments, width) = strip.take()?;
                 (Piece::Tabs(segments), width)
             }
         };
-        Placed {
-            x: TRAILING_PAD,
+        Some(Placed {
+            x,
             width,
             what,
             animates,
-        }
+        })
     };
-    let mut placed: Vec<Placed> = lead.map(piece).into_iter().collect();
-    let mut trailing: Vec<Placed> = trailing.into_iter().map(piece).collect();
-    let gaps = u16::try_from(trailing.len().saturating_sub(1)).unwrap_or(u16::MAX);
-    let end = trailing
-        .iter()
-        .map(|placed| placed.width)
-        .fold(gaps.saturating_mul(NODE_GAP), u16::saturating_add);
-    let mut x = TRAILING_PAD + room.saturating_sub(end);
-    for placed in &mut trailing {
-        placed.x = x;
-        x = x.saturating_add(placed.width).saturating_add(NODE_GAP);
-    }
-    if let Some(title) = title {
-        let left = match trailing.is_empty() {
-            true => room,
-            false => room.saturating_sub(end).saturating_sub(TITLE_GAP),
-        };
-        let said = text::elide_laid_out(&title, usize::from(left.max(title_min).min(room)));
+    let mut placed: Vec<Placed> = lead
+        .and_then(|lead| piece(lead, TRAILING_PAD))
+        .into_iter()
+        .collect();
+    if let Some(said) = title {
         placed.push(Placed {
             x: TRAILING_PAD,
             width: cells(&said),
@@ -471,7 +590,14 @@ fn place(row: Row<'_>) -> Vec<Placed> {
             animates: false,
         });
     }
-    placed.extend(trailing);
+    let mut x = TRAILING_PAD + room.cells.saturating_sub(room.trailing());
+    for candidate in trailing {
+        let Some(stood) = piece(candidate, x) else {
+            continue;
+        };
+        x = x.saturating_add(stood.width).saturating_add(NODE_GAP);
+        placed.push(stood);
+    }
     placed
 }
 

@@ -1373,7 +1373,7 @@ fn modes_of(tabs: &[Tab]) -> Vec<Mode> {
         .collect()
 }
 
-fn pip_width() -> u16 {
+pub(super) fn pip_width() -> u16 {
     theme::width(Symbol::PipFilled).max(theme::width(Symbol::PipEmpty))
 }
 
@@ -2658,7 +2658,7 @@ impl Painter<'_, '_> {
         let chosen = strip::chosen(tabs);
         let mut modes = modes_of(tabs);
         let widths: Vec<u16> = modes.iter().map(mode_width).collect();
-        let range = strip::standing(&widths, chosen, 0, room);
+        let range = strip::standing(tabs.len(), chosen, 0, room, |index| widths[index]);
         if widths[chosen] > room {
             let label = usize::from(room.saturating_sub(MODE_PAD * 2));
             modes[chosen].label = text::elide_laid_out(&modes[chosen].label, label);
