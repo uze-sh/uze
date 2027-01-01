@@ -136,12 +136,8 @@ impl Attach<'_> {
             return Flow::Continue;
         }
         self.model.tell_another_key(&event);
-        let pressed = match &event {
-            Event::Mouse(mouse) => self.model.hit_at(mouse.column, mouse.row),
-            _ => None,
-        };
         let flow = self.route(event.clone(), viewport);
-        self.model.follow_the_typing(&event, pressed);
+        self.model.follow_the_typing(&event);
         flow
     }
 

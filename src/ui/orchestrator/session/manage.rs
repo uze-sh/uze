@@ -19,6 +19,7 @@ impl Attach<'_> {
         }) else {
             return;
         };
+        self.model.leaves_the_tab();
         let _ = send_request(
             &mut self.stream,
             &ClientRequest::CreateSpace {

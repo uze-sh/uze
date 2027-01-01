@@ -402,6 +402,7 @@ impl Attach<'_> {
         match action {
             Action::NewShellTab => {
                 self.model.put_away_space_overview();
+                self.model.leaves_the_tab();
                 let _ = send_request(
                     &mut self.stream,
                     &ClientRequest::CreateTab {
@@ -418,6 +419,7 @@ impl Attach<'_> {
             }
             Action::CloseTab => {
                 if let Some(tab) = self.model.selected_tab() {
+                    self.model.leaves_the_tab();
                     close_tab_keeping_a_shell(&mut self.stream, &self.model, &self.identities, tab);
                 }
             }
@@ -489,6 +491,7 @@ impl Attach<'_> {
     pub(in crate::ui::orchestrator) fn land_on_tab(&mut self, tab: TabId, columns: u16, rows: u16) {
         self.model.put_away_space_overview();
         self.asked_for_a_tab = true;
+        self.model.leaves_the_tab();
         self.model.acknowledge_completed_tab(tab);
         let _ = send_request(&mut self.stream, &ClientRequest::SelectTab { tab });
         if let Some(pane) = self.model.pane_for_tab(tab) {
@@ -531,6 +534,7 @@ impl Attach<'_> {
             self.model
                 .acknowledge_completed_tab(own.unwrap_or(selected));
         }
+        self.model.leaves_the_tab();
         let _ = match landing.and_then(|(_, own)| own) {
             Some(tab) => send_request(&mut self.stream, &ClientRequest::SelectTab { tab }),
             None => send_request(&mut self.stream, &ClientRequest::SelectSpace { space }),

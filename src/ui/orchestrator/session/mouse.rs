@@ -95,10 +95,12 @@ impl Attach<'_> {
         else {
             return;
         };
+        let space = space.id;
+        self.model.leaves_the_tab();
         let _ = send_request(
             &mut self.stream,
             &ClientRequest::CreateTab {
-                space: Some(space.id),
+                space: Some(space),
                 label: "shell 1".into(),
                 agent: None,
                 columns,
@@ -1675,6 +1677,7 @@ impl Attach<'_> {
                     self.model.take_pane_back();
                 }
                 self.model.acknowledge_completed_tab(tab);
+                self.model.leaves_the_tab();
                 let _ = send_request(
                     &mut self.stream,
                     &ClientRequest::SelectTab { tab: selected },
@@ -1706,9 +1709,11 @@ impl Attach<'_> {
                 }
             }
             WorkspaceHit::CloseTab(tab) => {
+                self.model.leaves_the_tab();
                 close_tab_keeping_a_shell(&mut self.stream, &self.model, &self.identities, tab);
             }
             WorkspaceHit::NewTab => {
+                self.model.leaves_the_tab();
                 let _ = send_request(
                     &mut self.stream,
                     &ClientRequest::CreateTab {

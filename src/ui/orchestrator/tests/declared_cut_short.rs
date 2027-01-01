@@ -2,6 +2,7 @@
 //! what they type next was for the field, and is for nothing else until
 //! they show they saw it go. What they end themselves ends as they ended it.
 
+use super::WorkspaceHit;
 use super::declared_gestures::*;
 use super::declared_keys::*;
 use super::support::*;
@@ -241,6 +242,67 @@ fn typing_the_person_ended_holds_nothing_back() {
             };
             assert!(heard, "{slot}: {ended}");
         }
+    }
+}
+
+/// A gesture that leaves the field typed into changes nothing of what is
+/// owed to it, whatever key or press it was: a chord nothing is bound to, a
+/// function key, a message put away.
+#[test]
+fn a_gesture_that_leaves_the_field_typed_into_ends_nothing() {
+    type Gesture = fn(&mut Desk<'_>);
+    let gestures: [(&str, Gesture); 4] = [
+        ("a chord", |desk| desk.key("ctrl+y")),
+        ("a function key", |desk| desk.key("f9")),
+        ("a shifted one", |desk| desk.key("shift+f9")),
+        ("a message put away", |desk| {
+            let model = &mut desk.driven.attach.model;
+            let told = crate::ui::widget::ToastKind::Done;
+            model.raise_toast(told, "synced", "to main", None);
+            desk.driven.frame();
+            let shown = |hit: &WorkspaceHit| matches!(hit, WorkspaceHit::DismissToast(_));
+            let hits = &desk.driven.attach.model.hits;
+            let (at, _) = *hits.iter().find(|(_, hit)| shown(hit)).expect("the toast");
+            desk.driven.press(at.x, at.y);
+            desk.driven.frame();
+        }),
+    ];
+    for slot in ["view", "overlay"] {
+        for (said, gesture) in gestures {
+            for (why, cut) in CUTS {
+                let scratch = Scratch::new("still-typing");
+                let mut desk = typing(slot, &scratch);
+                gesture(&mut desk);
+                assert!(desk.typing(), "{slot}: {said} leaves it typed into");
+                cut(&mut desk);
+                types_for_nothing(&mut desk, &format!("{slot}, {said}, {why}"));
+            }
+        }
+    }
+}
+
+/// Another agent chosen by its row is the person's own way out of the field:
+/// what they type next is for that agent. One that came to the front unasked
+/// is not.
+#[test]
+fn a_tab_the_person_asked_for_holds_nothing_back() {
+    for asked in [true, false] {
+        let scratch = Scratch::new("asked-for");
+        let mut desk = typing("view", &scratch);
+        let other = tab_called(&desk, "Agent two");
+        if asked {
+            desk.click("Agent two");
+            assert!(desk.typing(), "until the server says so");
+        }
+        let model = &mut desk.driven.attach.model;
+        let before = model.session.clone().expect("a session");
+        select_tab(model, other);
+        let session = model.session.replace(before).expect("a session");
+        let event = super::ClientEvent::SessionUpdated { session };
+        model.apply(event, &identities_fixture());
+        desk.driven.frame();
+        desk.key("z");
+        assert_eq!(desk.typed(), if asked { "z" } else { "" }, "{asked}");
     }
 }
 
