@@ -1,0 +1,68 @@
+# uze snapshot · protocol 1 · view 100x30 · dark
+ Status
+
+   progress  pips  marks  activity  elapsed  digits  log
+
+  ███ █ █   ███ ███
+    █ █ █ █ █   █ █
+  ███ ███   ███ ███
+  █     █ █   █ █ █
+  ███   █   ███ ███
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+esc close  ·  i inspector
+---
+ aaaaaa
+
+   aaaaaaaa  aaaa  aaaaa  aaaaaaaa  aaaaaaa  bbbbbb  aaa
+
+  ccc c c   ccc ccc
+    c c c c c   c c
+  ccc ccc   ccc ccc
+  c     c c   c c c
+  ccc   c   ccc ccc
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ddd aaaaa  e  d aaaaaaaaa
+---
+a text.muted
+b text.bright
+c state.warning
+d accent
+e text.faint

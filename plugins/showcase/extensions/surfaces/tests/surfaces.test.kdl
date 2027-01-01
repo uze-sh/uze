@@ -1,0 +1,38 @@
+test "a floating card is as tall as what it holds" {
+    surface "card"
+    expect-text "feat/rate-limit"
+    snapshot "card"
+}
+
+test "a drawer along the bottom" {
+    surface "bottom"
+    expect-text "running"
+    snapshot "bottom"
+}
+
+test "a band over the agent's pane" {
+    surface "band"
+    expect-text "3 commits ahead"
+}
+
+test "a row of the sidebar's header" {
+    surface "row"
+    expect-text "3 ahead"
+}
+
+test "an item of the bar" {
+    surface "item"
+    expect-text "3 ahead"
+}
+
+test "a section opens the overlay" {
+    surface "block"
+    expect-text "lint"
+    click "Open the overlay"
+    expect-action "open-over"
+}
+
+test "an overlay is a card over the frame" {
+    surface "over"
+    expect-text "A card over the frame"
+}

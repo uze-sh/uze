@@ -14,13 +14,13 @@ test "a run is chosen with the arrows and pressed with Enter" {
     press "down"
     press "down"
     press "enter"
-    expect-action "copy-run" name="run 119"
+    expect-action "open-run" name="run 119"
 }
 
 test "a run is pressed where it is drawn" {
     surface "runs"
     click "run 118"
-    expect-action "copy-run" name="run 118"
+    expect-action "open-run" name="run 118"
 }
 
 test "a drawer too short for its head scrolls it away with the runs" {

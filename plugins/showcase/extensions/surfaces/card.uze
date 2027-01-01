@@ -1,0 +1,9 @@
+<view>
+Stack gap=1 {
+    Details {
+        Entry "Branch" "{branch}"
+        Entry "Ahead" "{ahead} commits" role="info"
+    }
+    Text "As tall as this text, over the pane" role="muted"
+}
+</view>

@@ -1,0 +1,11 @@
+<view>
+Stack gap=1 {
+    List each="checks" {
+        Row gap=1 {
+            Text "{name}" grow=#true
+            Text "{state}" role="muted"
+        }
+    }
+    Button "Open the overlay" action="open-over"
+}
+</view>

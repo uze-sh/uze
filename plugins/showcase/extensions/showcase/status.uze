@@ -1,0 +1,72 @@
+<view>
+Stack gap=1 {
+    Tabs id="shown" sticky=#true {
+        Tab "Progress" value="progress"
+        Tab "Pips" value="pips"
+        Tab "Marks" value="marks"
+        Tab "Activity" value="activity"
+        Tab "Elapsed" value="elapsed"
+        Tab "Digits" value="digits"
+        Tab "Log" value="log"
+    }
+    Stack show="ui.shown=progress" {
+        Stack gap=1 {
+            Progress ratio=0.6 role="info"
+            Progress ratio=0.6 role="info" style="line"
+            Progress {
+                Segment each="phases" weight="{plans}" ratio="{done}" role="{tone:state}"
+            }
+        }
+    }
+    Stack show="ui.shown=pips" {
+        Row gap=1 {
+            Text "Reviews"
+            Pips done=2 total=5
+        }
+    }
+    Stack show="ui.shown=marks" {
+        Row gap=1 {
+            Text "Last builds"
+            Marks {
+                Mark each="builds" role="{tone:.}"
+            }
+        }
+    }
+    Stack show="ui.shown=activity" {
+        Stack {
+            Row gap=1 {
+                Activity busy=#true
+                Text "Building"
+            }
+            Row gap=1 {
+                Activity busy=#false
+                Text "Idle" role="muted"
+            }
+        }
+    }
+    Stack show="ui.shown=elapsed" {
+        Stack gap=1 {
+            Row gap=1 {
+                Text "Project started" min-width=16
+                Elapsed since="{started}" role="info" min-width=12
+            }
+            Row gap=1 {
+                Text "Release in" min-width=16
+                Elapsed until="{release}" role="warning" min-width=12
+            }
+        }
+    }
+    Stack show="ui.shown=digits" {
+        Digits "24:58" role="warning"
+    }
+    Stack show="ui.shown=log" {
+        Log lines="{log}"
+    }
+}
+
+lookup "tone" default="muted" {
+    passed "success"
+    failed "danger"
+    running "info"
+}
+</view>

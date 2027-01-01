@@ -8,7 +8,7 @@ Stack {
         Icon "comment" role="muted"
         Text "{count} runs, newest first" role="muted"
     }
-    Table "Run" "State" each="runs" action="copy-run" show="ui.shown=runs" {
+    Table "Run" "State" each="runs" action="open-run" show="ui.shown=runs" {
         Row {
             Text "{name}"
             Row gap=1 { Icon "{mark:state}" role="{tone:state}"; Text "{state}"; }

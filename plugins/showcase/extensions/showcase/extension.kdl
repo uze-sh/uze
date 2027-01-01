@@ -1,15 +1,33 @@
+// Showcase: every component of the catalog, one family to a screen and one
+// component to a tab. Everything is drawn from fixtures and no action runs
+// a script or a program, so nothing here asks for consent.
+//
+// The page that shows each one recorded is docs/extensions/components in
+// uze's repository. Its snippets are copied out of these files.
 protocol 1
 id "showcase"
 name "Showcase"
-description "One surface per family of the catalog"
+description "Every component an extension can draw, one family to a screen"
 
-wants "clipboard"
-
-surface "measures" slot="view" view="measures.uze" source="usage" title="Measures"
+// The screens, in the order the catalog page follows. Each has a door in
+// the bar: the views first, then the drawers.
+surface "layout" slot="view" view="layout.uze" source="sample" title="Layout"
+surface "text" slot="view" view="text.uze" source="sample" title="Text"
 surface "blocks" slot="view" view="blocks.uze" source="usage" title="Blocks"
+surface "measures" slot="view" view="measures.uze" source="usage" title="Measures"
+surface "status" slot="view" view="status.uze" source="sample" title="Status"
+surface "input" slot="view" view="input.uze" source="sample" title="Input"
+surface "media" slot="view" view="media.uze" source="sample" title="Media"
+surface "data" slot="view" view="data.uze" source="sample" title="Data"
 surface "structure" slot="drawer" view="structure.uze" source="usage" title="Structure"
-
 surface "runs" slot="drawer" view="runs.uze" source="runs" title="Runs"
+
+// What an action here opens: a card that says the press arrived.
+surface "pressed" slot="overlay" view="pressed.uze" source="sample" title="Pressed"
+
+source "sample" {
+    fixture "fixtures/sample.json"
+}
 
 source "usage" {
     fixture "fixtures/usage.json"
@@ -19,6 +37,38 @@ source "runs" {
     fixture "fixtures/runs.json"
 }
 
-action "copy-run" label="Copy the run" on="runs" {
-    clipboard "{name}"
+// Read by the Data screen as {pref.team} and {pref.detail}, and set by the
+// operator on the Extensions screen.
+preferences {
+    text "team" label="Team" default="Platform"
+    toggle "detail" label="Show who is on call" default=#true
+}
+
+// A sheet of 16x16 frames, four to a row, and the states that play them.
+sprite "pet" sheet="media/pet.png" frame="16x16" columns=4 fallback="ready" {
+    state "ready" frames="0-1" fps=2
+    state "working" frames="2-5" fps=8
+}
+
+action "press" label="Press" on="input" {
+    open "pressed"
+}
+
+// The question names the item the button carried.
+action "deploy" label="Deploy" on="input" confirm="Deploy {name}?" {
+    open "pressed"
+}
+
+// `with` is what lets the question read the form's fields.
+action "invite" label="Invite" on="input" confirm="Invite {form.who} as {form.access}?" {
+    with "form.*"
+    open "pressed"
+}
+
+action "open-run" label="Open the run" on="runs" {
+    open "pressed"
+}
+
+action "open-day" label="Open the day" on="media" {
+    open "pressed"
 }

@@ -1,0 +1,54 @@
+<view>
+Stack gap=1 {
+    Tabs id="shown" sticky=#true {
+        Tab "Each" value="each"
+        Tab "When" value="when"
+        Tab "Lookup" value="lookup"
+        Tab "Preference" value="preference"
+    }
+    Stack show="ui.shown=each" {
+        Stack gap=1 {
+            Stack each="teams" {
+                Text "{name}" strong=#true
+                Text "{.}, in {^.name}" each="people" role="muted"
+            }
+        }
+    }
+    Stack show="ui.shown=when" {
+        List each="services" {
+            Row gap=2 {
+                Text "{name}" min-width=12
+                Text "{incident}" role="danger" when="incident"
+                Text "no incident" role="faint" unless="incident"
+            }
+        }
+    }
+    Stack show="ui.shown=lookup" {
+        List each="services" {
+            Row gap=1 {
+                Icon "{mark:state}" role="{tone:state}"
+                Text "{name}" min-width=12
+                Text "{state}" role="{tone:state}"
+            }
+        }
+    }
+    Stack show="ui.shown=preference" {
+        Stack {
+            Text "{pref.team}" strong=#true
+            Text "On call: {on_call}" role="muted" when="pref.detail"
+        }
+    }
+}
+
+lookup "mark" {
+    healthy "check"
+    degraded "warning"
+    down "cross"
+}
+
+lookup "tone" default="muted" {
+    healthy "success"
+    degraded "warning"
+    down "danger"
+}
+</view>

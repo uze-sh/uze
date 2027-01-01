@@ -1,0 +1,55 @@
+<view>
+Stack gap=1 {
+    Tabs id="shown" sticky=#true {
+        Tab "Stack" value="stack"
+        Tab "Row" value="row"
+        Tab "Box" value="box"
+        Tab "Grid" value="grid"
+    }
+    Stack show="ui.shown=stack" {
+        Stack gap=1 {
+            Text "Read the plan"
+            Text "Write the failing test"
+            Text "Make it pass"
+        }
+    }
+    Stack show="ui.shown=row" {
+        Stack gap=1 {
+            Row gap=2 {
+                Text "src/limiter.rs" grow=#true
+                Text "+42" role="success"
+                Text "-7" role="danger"
+            }
+            Row gap=2 align="center" {
+                Text "centred"
+                Text "as one" role="muted"
+            }
+        }
+    }
+    Stack show="ui.shown=box" {
+        Box direction="row" wrap=#true gap=1 {
+            Box each="services" width="30%" height=3 padding-x=1 ground="{ground:state}" tone="soft" {
+                Text "{name}" strong=#true
+                Text "{state}"
+            }
+            Box width="30%" border="round" border-role="info" padding-x=1 {
+                Text "framed"
+            }
+        }
+    }
+    Stack show="ui.shown=grid" {
+        Grid gap=2 {
+            Stack each="services" min-width=20 {
+                Text "{name}" strong=#true
+                Text "{region}" role="muted"
+            }
+        }
+    }
+}
+
+lookup "ground" default="" {
+    healthy "success"
+    degraded "warning"
+    down "danger"
+}
+</view>
