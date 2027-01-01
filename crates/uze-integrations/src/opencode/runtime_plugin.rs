@@ -22,7 +22,7 @@ use std::{
 
 use uze_core::{Result, UzeError};
 
-use super::earlier::{RETIRED_PLUGIN_FILE, RETIRED_PLUGIN_FILES};
+use super::earlier::RETIRED_PLUGIN_FILES;
 
 /// The plugin's directory in OpenCode's global plugin directory.
 pub(crate) const DIRECTORY: &str = "uze";
@@ -99,12 +99,16 @@ pub(super) enum PluginState {
 /// The `IntegrationOwned` kind of the receipt setup records for the plugin.
 pub(crate) const KIND: &str = "runtime-plugin";
 
-/// The plugin's receipt artifacts, one per file. The server part's keeps the
-/// selector it had as a file of its own, so its receipt takes that one's
-/// place.
+/// The selector of the server part's receipt. A receipt is recorded over the
+/// one with its selector, and machines hold this one from when the whole
+/// plugin was a file of that name: under another, that receipt would stay,
+/// owning a file that is gone.
+pub(super) const SERVER_SELECTOR: &str = "uze.ts";
+
+/// The plugin's receipt artifacts, one per file.
 pub(crate) fn artifacts(config_root: &Path) -> [uze_core::integration::ManagedArtifact; 2] {
     let [server, terminal] = paths(config_root);
-    [(RETIRED_PLUGIN_FILE, server), (TERMINAL, terminal)].map(|(selector, path)| {
+    [(SERVER_SELECTOR, server), (TERMINAL, terminal)].map(|(selector, path)| {
         uze_core::integration::ManagedArtifact::IntegrationOwned {
             kind: KIND.to_owned(),
             selector: selector.to_owned(),

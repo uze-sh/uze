@@ -8,12 +8,10 @@ use std::path::{Path, PathBuf};
 
 use uze_core::document::earlier::{Earlier, Lasts};
 
+use super::runtime_plugin::{OWNED, SERVER_SELECTOR};
+
 /// The file an earlier release wrote the rules plugin to, by itself.
 pub(crate) const RETIRED_RULES_FILE: &str = "uze-rules.ts";
-
-/// The file an earlier release wrote the whole plugin to, before it was a
-/// directory.
-pub(crate) const RETIRED_PLUGIN_FILE: &str = "uze.ts";
 
 /// Files earlier releases wrote in the plugin directory, each with the
 /// first line that proves the file there is still one of them. Setup takes
@@ -27,7 +25,7 @@ pub(crate) const RETIRED_PLUGIN_FILES: &[(&str, &str)] = &[
         RETIRED_RULES_FILE,
         "// Generated rules plugin — do not edit; it is written again.",
     ),
-    (RETIRED_PLUGIN_FILE, super::runtime_plugin::OWNED),
+    (SERVER_SELECTOR, OWNED),
 ];
 
 /// This vertical's entries. Setup retires the plugin files on every run
@@ -38,11 +36,8 @@ pub(crate) fn earlier() -> Vec<Earlier> {
         Earlier {
             name: "OpenCode plugin files of their own, now parts of one plugin directory",
             lasts: Lasts::Unbounded,
-            spelled: &[
-                "uze-agent-context.ts",
-                RETIRED_RULES_FILE,
-                RETIRED_PLUGIN_FILE,
-            ],
+            // Not `SERVER_SELECTOR`, which the plugin's receipt still goes by.
+            spelled: &["uze-agent-context.ts", RETIRED_RULES_FILE],
             site: file!(),
         },
         Earlier {
@@ -74,13 +69,15 @@ mod tests {
     use super::*;
 
     /// Every file setup retires is one an entry names, so the release that
-    /// bounds the entry knows which files it takes with it.
+    /// bounds the entry knows which files it takes with it; the one whose
+    /// name is still in use is not the entry's alone to spell.
     #[test]
     fn every_retired_plugin_file_is_named_by_an_entry() {
         let entries = earlier();
         for (name, _) in RETIRED_PLUGIN_FILES {
             assert!(
-                entries.iter().any(|entry| entry.spelled.contains(name)),
+                *name == SERVER_SELECTOR
+                    || entries.iter().any(|entry| entry.spelled.contains(name)),
                 "`{name}` is retired by setup but named by no entry"
             );
         }
