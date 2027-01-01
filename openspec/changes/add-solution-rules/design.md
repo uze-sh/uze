@@ -1,0 +1,206 @@
+## Context
+
+See proposal.md for why, and ADR-063 for the measurements. What main holds: the rules
+engine hands over the rules of the checkout it runs in, and a plugin's rules are copied
+into a project that declares it and registered in its `.agents/rules.json`.
+
+The proof of concept is on branch `test/dots-poc`, not in main. Its engine takes the
+path of a clones record, finds the solution of a checkout, and hands over the solution's
+`.agents/rules/` and the folders where its plugins are installed, with nothing copied.
+It was measured in the Lab on Claude Code, Codex and OpenCode:
+one run per harness, the synthetic provider, a record written by hand. A worker got its
+project's rules, the solution's always-on and glob rules and its plugin's glob rule, and
+nothing of the solution's `AGENTS.md`, skills or agents, nor of a plugin only the person
+had installed. The maestro got its own rules and the solution's plugin's. The product's
+own contract in the Lab is a task here.
+
+## Goals / Non-Goals
+
+**Goals:** one place each rule is kept, the solution or the installed plugin; the same
+rules whether or not UZE launched the harness.
+
+**Non-Goals:** removing the copies (`retire-agents-yaml`).
+
+## Settled decisions
+
+### D1. The rules are read from the Store
+
+```json
+"acme": {
+  "path": "/home/me/.uze/dots/acme",
+  "read": "sha256:5d41…",
+  "projects": { "back": "/home/me/src/back" },
+  "rules": { "web@acme": "/home/me/.uze/sources/plugins/acme/web/rules" }
+}
+```
+
+`rules` holds the plugins `dots.yaml` declares, this machine has installed and that
+ship rules. Whatever installs, updates or removes a plugin, and whatever refreshes the
+entry, writes it. So an update of the plugin is an update of its rules, there is no copy to
+compare, and nothing drifts.
+
+A linked marketplace's plugin is in the Store like any other, as the link leaves it.
+
+*Alternatives:* copies registered in the solution, which an earlier round measured: reviewed
+in the team's repository, and one more thing to keep in step with the installed plugin.
+Copies in every project: the file this work removes. Machine-wide delivery of a solution's
+plugins: one team's conventions would govern every project. Composing them into the launch: an agent started
+by hand would get none, and a glob rule needs the moment of the touch.
+
+*Cost:* a change to a plugin's rule is reviewed where the plugin is written, and not in
+the solution.
+
+### D2. The engine, from `test/dots-poc`, with less in it
+
+- It looks for the repository's main clone among `projects`, or for its own directory
+  as a solution's `path`, and reads that solution's `rules`. In a checkout of no solution it reads
+  `personal` (D5).
+- A record that puts one clone in two solutions adds nothing: one clone belongs to one
+  (`add-dots`, D4).
+- It hands over the checkout's own rules first, then the solution's, then the plugins',
+  each by absolute path. In the solution's own directory the first two are the same files,
+  handed over once.
+- It reads a glob against the checkout the agent works in, whoever wrote the rule.
+- A record that is missing, does not parse or has a shape it does not know means the
+  checkout's own rules alone. It never stops a tool call.
+
+### D3. A solution's own rules are for all of it, its instructions for the maestro
+
+Decided by the operator. A team's small convention should not need a plugin to reach its
+projects. So `.agents/rules/*.md` of the solution applies to the maestro and in every project,
+and what is only for the maestro goes in `AGENTS.md`, a skill or an agent there, none of which
+reaches a project.
+
+Only the files directly in that folder. The solution's `rules.json` is read for whoever works
+in the solution, as any repository's, and adds nothing to the projects: a folder it registers
+belongs to another tool, and the plugins are already in the record.
+
+Every rule that applies is handed over, and none replaces another. A project that disagrees
+with a team's rule says so in its own, and the agent reads both, the project's first.
+
+*Cost:* a pull of the solution changes what every agent of its projects is told. It is the
+team's repository, reviewed as one.
+
+### D4. Antigravity asks the same engine, through two hooks of the launch
+
+Antigravity reads a project's `.agents/rules` itself, but attaches no glob rule to anything
+since 1.4.7 (google-antigravity/antigravity-cli#1349), and reads nothing a post-tool hook
+answers. So the engine is asked in two steps, by hooks in the `.agents/hooks.json` of the
+directory UZE already adds to a launch:
+
+1. `PostToolUse` translates the payload, asks the engine and keeps the answer in a file;
+2. `PreInvocation`, which runs before the next model call, hands it over as
+   `injectSteps[].systemMessage`.
+
+| Rule | Whose | How it arrives |
+| --- | --- | --- |
+| always-on, on-demand | the project's | the harness reads it, as today |
+| always-on, on-demand | the solution's and its plugins' | real files in the launch's directory, written again at each launch. A symbolic link did not arrive |
+| glob | all three, the project's included | the two hooks |
+
+- The engine is asked only about the tool call, so it repeats none of the files.
+- The notes of `antigravity/agent_context.rs` have a `PreInvocation` hook in the same file,
+  which that module writes or removes whole. One writer composes both, and the file stays when
+  there are no notes.
+- What is kept is kept per conversation, and taken whole before it is printed, so two
+  conversations never mix and a call never prints half of it.
+- Nothing is installed for the machine and nothing is written in a repository.
+
+*Measured* in the Lab on Linux, headless and signed in, three runs alike (`test/dots-poc`,
+world `worker-engine`): at the model call right after the write, a worker got the
+solution's glob rule, its plugin's and its own project's, nothing of the person's and nothing
+of the maestro's. Without the two hooks it got none of the three. The always-on and on-demand
+rules arrived from the files, in `systemInstruction`.
+
+*Limits, said in `status`:* hooks run only while signed in, so signed out no glob rule
+arrives; and only a launch UZE makes has them, so one started by hand gets neither these nor
+the solution's files.
+
+*Not measured:* the terminal interface with both hooks together, a resumed conversation,
+several tool calls between two model calls, a compaction, and Windows.
+
+*When the vendor fixes it,* a project's glob rule would arrive twice. The Lab contract sees
+that, and the engine is then told to leave the project's own glob rules to the harness. The
+solution's and the plugins' still need it.
+
+*Alternatives:* reporting glob rules as not applied there, which was the plan until this was
+measured; giving them as always-on files, which puts every rule in every request.
+
+### D5. The person's own plugins bring rules outside a solution, and only there
+
+Decided by the operator. The rules of the plugins the person installed with `uze add` apply
+in every checkout of no solution, and never inside one, where the team's are the same for
+everybody. A plugin the person installed and the solution also declares applies there as the
+solution's. Running `uze add` from inside a project nobody declared does not limit the plugin
+to it: it is installed for the machine, and nothing in that project would say otherwise.
+
+Who asked is kept per installed package: `person` when `uze add` named it, and the
+solutions that declare it. Nothing keeps that today. The clones record gains `personal`,
+with the rule folders of the person's own, in the shape a solution's `rules` has.
+
+A package from before the record has nobody on record and is not the person's, and neither is
+one that only an `agents.yaml` declared. Its rules reach that project as its copies, which go on
+being written until `retire-agents-yaml`, and no other. `status` says so and names `uze add`.
+
+There is no folder of UZE's for handwritten personal rules: each harness has its own file for
+what a person always wants said.
+
+The engine of branch `test/dots-poc` was measured with `personal` in a record written by hand,
+one run each on Claude Code, Codex and OpenCode: an agent in a repository of no solution got
+the personal plugin's rule and nothing of the solution, and neither a worker nor the maestro
+got the personal one.
+
+*Alternative:* outside a solution a plugin's rules reach nobody, and whoever wants them makes
+a solution of one project. It asks for a shared repository to hold one person's taste.
+
+## Decisions marked for review
+
+- **R1. A copy the project still has wins over the Store's.** Until `retire-agents-yaml`
+  a project may hold a registered copy of the same plugin's rules. It is the
+  project's own file, people without UZE read it, and it is handed over once, without the
+  Store's beside it. `status` names it, and deleting the copy hands over to the Store's.
+
+## Open requirements
+
+None may be reported as working before its task is done.
+
+- **A record UZE wrote.** The Lab ran the engine over one written by hand.
+- **Antigravity (D4)**, in the product and where D4 says nobody measured.
+- **Windows.** The engine is a POSIX script and does not run there.
+- **Real models.** A rule of a solution reaching a worker was measured in the Lab, never
+  with a real model, and only on Linux.
+
+## Diagrams
+
+`core-components.mmd` gains the record the engine reads.
+
+## Candidate ADRs
+
+None beyond ADR-063.
+
+## Order
+
+After `add-dots`, and after `project-rules` is archived, whose requirement on each harness's
+route is modified here. `plugin-rules` was archived by `remove-agents-lock` 1.1, with its task
+5.2 replaced by the journey here. Its promise that a project that declares nothing receives no
+rule of a plugin is what D5 changes, and this delta then gains the `MODIFIED` for it. Two tasks
+of `project-rules` are open and go elsewhere before it is archived: its journey, 6.5, to
+`add-product-journeys`, and the upstream request, 8.4, to `prove-plugin-delivery`.
+
+## Risks / Trade-offs
+
+- [A harness reads a record half written] → it is replaced atomically, and one that does
+  not parse means the checkout's own rules.
+- [A plugin is removed while a session runs] → its folder is gone, the engine hands over
+  what is left, and the next refresh takes the entry out.
+- [Every plugin a person installed starts to bring its rules to their lone projects] → it is
+  what `uze add` already promised for its other capabilities, and `status` lists them.
+- [Two places to look while `agents.yaml` lives] → R1, for two deliveries.
+
+## Migration Plan
+
+Additive. A project in no solution sees no difference.
+
+## Open Questions
+
+None that block the work.

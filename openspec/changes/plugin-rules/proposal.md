@@ -1,3 +1,25 @@
+> **Superseded in part.** Everything here shipped but task 5.2, and stays true
+> until the changes below land.
+>
+> **By `remove-agents-lock`:** in "The copies are committed and verified against
+> the lock", the lock: a copy is compared with the plugin the machine has
+> installed. "An edited copy is reported, never overwritten" keeps its promise
+> under that comparison.
+>
+> **By `add-solution-rules`:** how the rules of a solution's plugins reach its
+> projects. The engine reads them from the installed plugin, with no copy. Task 5.2,
+> the journey that clones a project with its copies, is replaced by that change's.
+>
+> **By `retire-agents-yaml`:** the copies themselves. It removes "A project that
+> declares the plugin receives its rules in its checkout", "A plugin's rules live in a
+> folder of its own, registered in `.agents/rules.json`", the committed copies, "An
+> edited copy is reported, never overwritten", "Updating and removing a plugin carries
+> its rules" and "Status reports each plugin's rules". Copies already committed go on
+> being read as the project's own. It also settles "Machine-scope installation does not
+> deliver rules", once the operator answers what applies outside a solution.
+>
+> **Still this change's:** "A plugin ships rules in the canonical rule format".
+
 ## Why
 
 `project-rules` lets one project write rules for its agents. An
