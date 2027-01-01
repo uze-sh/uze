@@ -374,7 +374,7 @@ a digest.
 A link is read, though, never merely skipped: it contributes its name and the
 path it points at, so a marketplace cannot add, remove or repoint an
 in-package symlink — which containment explicitly permits when relative —
-behind an unchanged `integrity`. Its target is framed by a content length no
+behind an unchanged digest. Its target is framed by a content length no
 file can have, so a tree without symlinks digests to exactly the stream it
 always did.
 
@@ -645,7 +645,7 @@ marketplace pointing elsewhere is still drift.
 
 ### A package of extensions only never touches a harness
 
-A package that carries nothing a harness reads is stored, locked and found
+A package that carries nothing a harness reads is stored and found
 by the workspace, and delivered to no harness on install, update, setup or
 removal. What an earlier build delivered of one is taken back off through
 its receipts, and an artifact someone changed since stays with its receipt.

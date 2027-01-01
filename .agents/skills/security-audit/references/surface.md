@@ -156,8 +156,6 @@ Each `findings.md` lists them in full. The short version:
   removed before ingest.
 - **Package containment:** symlinks, `..`, FIFOs, case collisions and the
   size, entry and depth budgets all hold.
-- **Lock integrity:** the full-tree digest is checked on project
-  installs.
 - **Compiled hook wrappers:** they quote correctly and fail closed.
 - **Names:** agent, skill and package ids are charset-validated.
 - **Terminal output:** the sanitizer strips ESC, CSI, OSC, C1, bidi and
