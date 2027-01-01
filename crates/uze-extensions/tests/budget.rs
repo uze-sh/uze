@@ -7,10 +7,11 @@
 //! measured 0.03 ms for a prototype binder in a release build; these run
 //! unoptimized on whatever machine, so each surface's cost is the fastest
 //! of many builds, which a loaded machine cannot raise. Unoptimized, the
-//! gallery's heaviest view (`snake`) binds in about 0.4 ms on Linux and
-//! 1.1 ms on CI's Windows runners, whose slower cores a fastest-of-many
-//! cannot hide; so an optimized build is held to the target itself and an
-//! unoptimized one to twice it, which still fails a binder that doubles.
+//! gallery's heaviest view (the showcase's `runs`, forty rows) binds in
+//! about 0.6 ms on Linux. CI's Windows runners have slower cores, which a
+//! fastest-of-many cannot hide: `snake`, 0.4 ms on Linux, took 1.1 ms
+//! there. So an optimized build is held to the target itself and an
+//! unoptimized one to twice it.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -27,12 +28,20 @@ const MEMORY_TARGET: usize = 1024 * 1024;
 /// Builds measured per surface.
 const BUILDS: usize = 41;
 
-/// Every extension the gallery ships, by its directory.
+/// Every extension the gallery ships, by its directory: each canonical
+/// fixture's, and the showcase's, which draws every component there is.
 fn gallery() -> Vec<PathBuf> {
-    let canonical = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/_fixtures/canonical");
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let canonical = std::fs::read_dir(repository.join("tests/_fixtures/canonical")).unwrap();
+    let showcase = repository.join("plugins/showcase");
+    assert!(showcase.join("extensions").is_dir(), "the showcase moved");
     let mut found = Vec::new();
-    for plugin in std::fs::read_dir(&canonical).unwrap().flatten() {
-        let Ok(extensions) = std::fs::read_dir(plugin.path().join("extensions")) else {
+    for plugin in canonical
+        .flatten()
+        .map(|entry| entry.path())
+        .chain([showcase])
+    {
+        let Ok(extensions) = std::fs::read_dir(plugin.join("extensions")) else {
             continue;
         };
         found.extend(extensions.flatten().map(|entry| entry.path()));
