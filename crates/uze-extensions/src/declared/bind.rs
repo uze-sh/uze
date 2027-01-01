@@ -160,10 +160,7 @@ impl<'a> Mark<'a> {
     }
 
     fn id(&self) -> Option<String> {
-        match self.item.get("id") {
-            Some(id @ (Value::String(_) | Value::Number(_))) => Some(id.to_string()),
-            _ => None,
-        }
+        id_of(&self.item)
     }
 
     /// What the item is known by: its `id` when it has one, else all it
@@ -175,6 +172,13 @@ impl<'a> Mark<'a> {
 
     fn digest(&self) -> u64 {
         *self.digest.get_or_init(|| digest_of(&self.item))
+    }
+}
+
+fn id_of(item: &Value) -> Option<String> {
+    match item.get("id") {
+        Some(id @ (Value::String(_) | Value::Number(_))) => Some(id.to_string()),
+        _ => None,
     }
 }
 
@@ -1153,6 +1157,8 @@ fn make_node<'a>(
         NodeName::Select => select(builder, node, scopes, trace, id),
         NodeName::Form => {
             let item = builder.prop(node, scopes, "item");
+            trace.for_an_unnamed_item |=
+                (item.as_deref()).is_some_and(|item| item.is_object() && id_of(item).is_none());
             builder.forms.push(FormBuilt {
                 node: id,
                 named: builder.form_named(node, item.as_ref()),

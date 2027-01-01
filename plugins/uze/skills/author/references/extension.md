@@ -181,13 +181,15 @@ Form action="comment" submit="Comment" item="{.}" {
   to the one before. Choosing a row of a list takes the keyboard back. In a
   drawer it takes letters only while it is typed into, and that ends when the
   keyboard goes back to the agent or the field leaves the screen. An answer
-  that takes the field away, or changes its form's `action`, ends the typing
+  that takes the field away, or changes its form's `action` or `item`, ends the typing
   and what is typed on reaches nothing until the person does something else:
   keep a field in the view while its data refreshes. A list's
   `filter="ui.<id>"` keeps the rows whose fields hold what was typed.
 - `Form` draws its fields and a button; Enter in one of its fields or a
   click on the button runs `action` with `form.<id>` of each field, cleaned
-  like any item.
+  like any item. Give its `item` an `id`: what is typed is kept while the
+  item is the same one by it, and without one any change to the item ends the
+  typing, which the check warns about.
 - In a view and an overlay, → and ← move focus over the `Button`s,
   `Toggle`s, `Select`s, `Field`s and `Form`s in the order drawn, from the
   chosen row when a list has one, and Enter or Space does what a click does.

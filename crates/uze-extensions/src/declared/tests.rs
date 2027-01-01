@@ -1407,6 +1407,29 @@ fn fields_of(gaps: &[super::FixtureGap]) -> Vec<&str> {
         .collect()
 }
 
+/// The author hears of a form whose item has nothing to be known by, which
+/// is the one whose typing any change to it ends.
+#[test]
+fn a_form_for_an_item_with_no_id_is_a_gap_of_the_fixture() {
+    let form = || {
+        n(NodeName::Form)
+            .literal("action", json!("say"))
+            .child(n(NodeName::Field).arg("Text").literal("id", json!("body")))
+    };
+    let gaps = |form: N, item: Value| {
+        let view = compiled_view(vec![form.item()], Vec::new(), Vec::new());
+        let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({ "open": item }))]);
+        let gaps = super::fixture_gaps(&extension(view), &fixtures, "en");
+        gaps.into_iter().map(|found| found.gap).collect::<Vec<_>>()
+    };
+    let about = || form().prop("item", "{open}");
+    assert_eq!(gaps(about(), json!({ "pr": 1 })), [super::Gap::FormItemId]);
+    for known in [json!({ "id": 7, "pr": 1 }), json!("one"), json!(3)] {
+        assert_eq!(gaps(about(), known.clone()), [], "{known}");
+    }
+    assert_eq!(gaps(form(), json!({ "pr": 1 })), [], "about nothing");
+}
+
 #[test]
 fn a_name_no_icon_has_draws_nothing_and_says_so() {
     let items = vec![
