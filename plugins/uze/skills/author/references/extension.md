@@ -718,7 +718,9 @@ workspace (`SKILL.md`, *Install and iterate*).
 
 A view is built from the catalog's nodes, PascalCase, each documented in
 the language server's hover and, with every property and icon, in
-[`reference.md`](reference.md):
+[`reference.md`](reference.md). Each one is recorded, with the KDL that
+draws it, in the [component catalog](https://github.com/uze-sh/uze/blob/main/docs/extensions/components/README.md),
+whose source is the `showcase` plugin (`uze add -m showcase@uze`):
 
 - layout: `Box`, `Stack`, `Row`, `Grid`, `Tabs`/`Tab`, `Rule`
 - text: `Text`, `Markdown`, `Code`, `Log`, `Kbd`
