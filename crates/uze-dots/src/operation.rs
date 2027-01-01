@@ -330,9 +330,15 @@ projects:
         let read = world.solution.read().unwrap();
         assert_eq!(read.projects.len(), 1);
         assert_eq!(read.marketplaces["acme"].plugins, ["flow"]);
+    }
 
-        operation.undeclare_plugin("uze", "workspace").unwrap();
-        assert!(!world.text().contains("uze"), "{}", world.text());
+    #[test]
+    fn the_built_in_marketplace_goes_with_its_last_plugin_and_takes_no_other_line() {
+        let kept = ["# head\n", "# tail\nprojects:\n"];
+        let built_in = "marketplaces:\n  # about uze\n  uze:\n    plugins: [workspace]\n";
+        let world = World::new(&format!("{}{built_in}{}", kept[0], kept[1]));
+        assert!(world.begin().undeclare_plugin("uze", "workspace").unwrap());
+        assert_eq!(world.text(), kept.concat());
     }
 
     #[test]

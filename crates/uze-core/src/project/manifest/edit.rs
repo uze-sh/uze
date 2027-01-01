@@ -313,7 +313,7 @@ impl ManifestDocument {
                 == Some(1)
         };
         if last_one {
-            if self.is_the_only_root_key(mapping_path) {
+            if !mapping_path.contains('.') {
                 return self.drop_root_block(mapping_path);
             }
             self.document
@@ -326,30 +326,22 @@ impl ManifestDocument {
             .map_err(|error| self.refusal(&full, error.to_string()))
     }
 
-    fn is_the_only_root_key(&self, key: &str) -> bool {
-        !key.contains('.')
-            && self
-                .document
-                .as_value()
-                .as_mapping()
-                .is_some_and(|root| root.len() == 1)
-    }
-
-    /// Removes a root key's whole block by its lines. The library, asked to
-    /// remove the last key of a document, leaves `{}` in place of the file
-    /// and drops the comments around it; the comments are the author's.
+    /// Removes a root key's whole block by its lines. The library takes the
+    /// comments above the key with it, the file's own header among them, and
+    /// leaves `{}` in place of a document whose last key goes. What is
+    /// written at the margin is the author's, and stays.
     fn drop_root_block(&mut self, key: &str) -> Result<()> {
         let mut text = String::new();
         let mut inside = false;
         for line in self.document.source().split_inclusive('\n') {
             let bare = line.trim_end_matches(['\n', '\r']);
-            let at_margin = !bare.is_empty() && !bare.starts_with([' ', '#']);
-            if at_margin {
+            let comment = bare.starts_with('#');
+            // A brace at the margin closes the value the key opened.
+            let opens_a_key = !bare.is_empty() && !bare.starts_with([' ', '#', '}', ']']);
+            if opens_a_key {
                 inside = opens_root_key(bare, key);
-            } else if bare.starts_with('#') {
-                inside = false;
             }
-            if !inside {
+            if comment || !inside {
                 text.push_str(line);
             }
         }
@@ -700,6 +692,32 @@ marketplaces:
         let mut document = open("# kept\nworkspace:\n  slots: 2\n");
         document.unset_key(Section::Workspace, "slots").unwrap();
         assert_eq!(document.source().trim_end(), "# kept");
+    }
+
+    #[test]
+    fn a_section_that_goes_leaves_every_comment_outside_it() {
+        for (before, after) in [
+            (
+                "# head\nmarketplaces:\n  # about ai\n  ai: { path: ../ai }\n# tail\nworkspace:\n  delivery: pr\n",
+                "# head\n# tail\nworkspace:\n  delivery: pr\n",
+            ),
+            (
+                "# head\r\nworkspace:\r\n  delivery: pr\r\n# about ours\r\nmarketplaces:\r\n  ai:\r\n    path: ../ai\r\n",
+                "# head\r\nworkspace:\r\n  delivery: pr\r\n# about ours\r\n",
+            ),
+            (
+                "marketplaces:\n# at the margin\n  ai:\n# again\n    path: ../ai\nworkspace:\n  delivery: pr\n",
+                "# at the margin\n# again\nworkspace:\n  delivery: pr\n",
+            ),
+            (
+                "# head\nmarketplaces: {\n  ai: { path: ../ai }\n}\nworkspace:\n  delivery: pr\n",
+                "# head\nworkspace:\n  delivery: pr\n",
+            ),
+        ] {
+            let mut document = open(before);
+            document.unset_in("marketplaces", "ai").unwrap();
+            assert_eq!(document.source(), after);
+        }
     }
 
     #[test]
