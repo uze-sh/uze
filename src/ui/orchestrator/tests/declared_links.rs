@@ -551,3 +551,63 @@ fn each_hint_of_a_link_does_what_its_key_does() {
         }
     }
 }
+
+/// Whoever writes the extension reads in the inspector where each link goes,
+/// why one is only text, and what a press opened.
+#[test]
+fn the_inspector_says_where_each_link_goes() {
+    let scratch = Scratch::new("link-inspected");
+    let data = mail(&[ONE, "http://gitlab.com/plain"]);
+    let mut linked = linked("drawer", &scratch, LINKS, &data);
+    linked.desk.click("!0");
+    let declared = &linked.desk.driven.attach.model.remembered.declared;
+    let slot = declared.slot(linked.desk.slot).unwrap();
+    let inspected = declared.engine(&slot.owner).unwrap().inspect("inbox");
+    let goes: Vec<_> = inspected
+        .nodes
+        .iter()
+        .filter(|line| line.starts_with("opens "))
+        .collect();
+    assert_eq!(goes, [&format!("opens {ONE}")]);
+    let why = "absent: a link: ";
+    assert!(
+        inspected.nodes.iter().any(|line| line.contains(why)),
+        "{why}: {:#?}",
+        inspected.nodes
+    );
+    assert_eq!(inspected.recorded, [format!("open-url {ONE}")]);
+}
+
+/// The key that copies an address is the extension's own to suggest, and is
+/// the link's only while the foot says so.
+#[test]
+fn a_key_is_the_links_only_while_its_site_is_named() {
+    for slot in ["drawer", "view"] {
+        let scratch = Scratch::new("link-key");
+        let (root, home) = scratch.at();
+        let manifest = manifest(slot).replace(
+            "label=\"Archive\"",
+            &format!("label=\"Archive\" key=\"{}\"", copies().replace('+', "-")),
+        );
+        let view = [("inbox.uze", LINKS)];
+        let mut model = hosting_declared(root, home, &manifest, &view, &mail(&[ONE]));
+        accepted(&mut model, home);
+        let mut linked = Linked {
+            desk: desk_of(slot, model, home),
+            clock: Instant::now(),
+        };
+        linked.waits(0);
+        linked.waits(301);
+        linked.desk.click("the top");
+        linked.desk.key("down");
+        linked.desk.key(&copies());
+        let ran = |linked: &mut Linked<'_>| linked.desk.engine().recorded().len();
+        assert_eq!(ran(&mut linked), 1, "{slot}: the extension's");
+        linked.clipboard();
+
+        linked.focuses_the_link();
+        linked.desk.key(&copies());
+        assert_eq!(linked.clipboard().as_deref(), Some(ONE), "{slot}");
+        assert_eq!(ran(&mut linked), 1, "{slot}: and it ran no more");
+    }
+}
