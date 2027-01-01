@@ -192,6 +192,12 @@ impl WorkspaceModel {
         !self.sealed() && matches!(self.front(), Front::Overview | Front::Pane)
     }
 
+    /// Whether what nobody of uze's takes, a letter or a paste, is the pane's
+    /// program's.
+    pub(super) fn pane_takes_keys(&self) -> bool {
+        !self.sealed() && self.front() == Front::Pane
+    }
+
     /// Whether something drawn over the workspace answers a press before
     /// the workspace does: a dialog, a popup, a menu, a question. What
     /// such a thing answers is its own, and moves nothing beneath it. What

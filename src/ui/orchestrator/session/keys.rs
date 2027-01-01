@@ -178,7 +178,7 @@ impl Attach<'_> {
             Front::ContextMenu => self.model.context_menu = None,
             // A key that is not the confirmation withdraws the question.
             Front::Recent => self.model.recent.asking = false,
-            Front::Pane if !self.model.sealed() => {
+            Front::Pane if self.model.pane_takes_keys() => {
                 self.pane_key(key, chord);
                 return;
             }

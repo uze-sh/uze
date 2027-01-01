@@ -589,6 +589,55 @@ fn a_paste_goes_where_a_letter_does() {
     }
 }
 
+/// The pane is behind the space's overview, and hears neither.
+#[test]
+fn a_paste_over_the_overview_goes_to_no_pane() {
+    let scratch = Scratch::new("paste-overview");
+    let mut desk = desk("drawer", scratch.at(), FIELD_OF_A_LETTER, &mail(1));
+    desk.driven.attach.toggle_space_overview();
+    desk.driven.frame();
+    desk.key("x");
+    desk.paste("pq");
+    assert_eq!(desk.typed(), "");
+    desk.driven.attach.toggle_space_overview();
+    desk.driven.frame();
+    desk.paste("pq");
+    assert_eq!(desk.typed(), "pq");
+}
+
+/// The inspector beside a view has the keys once it is opened: the view
+/// stands on nothing and is typed into no more.
+#[test]
+fn the_inspector_takes_the_keys_from_the_view_beside_it() {
+    let scratch = Scratch::new("inspector");
+    let data = json!({ "once": { "subject": "once" } });
+    let mut desk = desk("view", scratch.at(), CONTROLS_AND_A_FIELD, &data);
+    desk.key("tab");
+    assert!(desk.lit().is_some());
+    desk.key("i");
+    assert!(desk.driven.attach.model.inspector_holds_keys());
+    assert_eq!(desk.lit(), None);
+    desk.key("esc");
+    desk.click("Filter");
+    desk.key("a");
+    let model = &mut desk.driven.attach.model;
+    model.inspecting = true;
+    model.inspector.keys = true;
+    model.dirty = true;
+    desk.driven.frame();
+    desk.key("b");
+    assert_eq!(desk.held("who"), "a");
+    assert!(!desk.typing());
+}
+
+const CONTROLS_AND_A_FIELD: &str = r#"<view>
+Stack {
+    Button "Once" action="archive" item="{once}"
+    Field id="who" placeholder="Filter"
+}
+</view>
+"#;
+
 const TWO_FIELDS: &str = r#"<view>
 Stack {
     Text "the top"
