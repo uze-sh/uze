@@ -9,9 +9,10 @@ Writes `docs/extensions/components/media/<scene>.gif`, one per scene of
 workspace draws: a GIF is never edited by hand.
 
 The other demos are one `tui-record` spec to one video. Here some forty short
-ones share two takes, so the workspace is opened once per terminal size, each
-scene is performed in it, and the take is cut into one cast per scene: what
-came before a scene is painted at once in its first frame, and nothing is
+ones share two takes, one machine and one agent to each, and every scene opens
+the workspace anew on it. The choices, drawers and scrolling of a surface live
+in the client, so a scene starts from the same state whichever ran before it.
+What leads up to a scene is painted at once in its first frame, and nothing is
 dropped from within it. The look is `.demo/_shared/video.yml`'s.
 
 Needs tmux, asciinema 2 and agg, the release build
@@ -31,8 +32,10 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -47,7 +50,6 @@ THEME = (
     "15181a,e06c75,98c379,e5c07b,61afef,c678dd,56b6c2,abb2bf,"
     "4b5263,f07178,b5e890,f0d399,7cc4ff,d7a3ea,7fdbd4,f2f4f6"
 )
-SIDEBAR = 31
 # How long a GIF rests on its last frame before it starts again.
 REST = 2
 
@@ -59,18 +61,17 @@ class Missed(Exception):
 class Screen:
     """The recorded terminal: what it shows now, and the gestures sent to it."""
 
-    def __init__(self, session: str) -> None:
-        self.session = session
+    def __init__(self, server: str) -> None:
+        # A tmux server of the recording's own, without the person's settings.
+        self.tmux = ["tmux", "-L", server, "-f", "/dev/null"]
 
     def text(self) -> str:
         return subprocess.run(
-            ["tmux", "capture-pane", "-t", self.session, "-p"],
-            capture_output=True,
-            text=True,
+            [*self.tmux, "capture-pane", "-p"], capture_output=True, text=True
         ).stdout
 
     def send(self, *keys: str) -> None:
-        subprocess.run(["tmux", "send-keys", "-t", self.session, *keys], check=True)
+        subprocess.run([*self.tmux, "send-keys", *keys], check=True)
 
     def expect(self, pattern: str, seconds: float = 15) -> None:
         deadline = time.monotonic() + seconds
@@ -150,17 +151,8 @@ def tab(door: str, label: str, shows: str) -> Callable[[Screen], None]:
 
 
 def open_door(screen: Screen, door: str) -> None:
-    """Opens the surface `door` names, afresh: pressed while its surface is in
-    front, a door puts it away."""
-    for _ in range(2):
-        screen.send("Escape")
-        time.sleep(0.3)
-    title = rf"(?m)(^|│) *{door.capitalize()}\b"
-    if re.search(title, screen.text()):
-        press_door(screen, door)
-        time.sleep(0.6)
     press_door(screen, door)
-    screen.expect(title)
+    screen.expect(rf"(?m)(^|│) *{door.capitalize()}\b")
 
 
 def press_door(screen: Screen, door: str) -> None:
@@ -315,16 +307,15 @@ def open_overlay(screen: Screen) -> None:
     time.sleep(1)
 
 
-def cleared(screen: Screen) -> None:
-    screen.send("Escape")
-    time.sleep(0.6)
+def nothing_open(screen: Screen) -> None:
+    screen.expect("3 commits ahead")
     screen.rest_pointer()
 
 
 SURFACES = [
-    Scene("surface-drawer", cleared, open_card),
-    Scene("surface-drawer-bottom", cleared, open_bottom),
-    Scene("surface-overlay", cleared, open_overlay),
+    Scene("surface-drawer", nothing_open, open_card),
+    Scene("surface-drawer-bottom", nothing_open, open_bottom),
+    Scene("surface-overlay", nothing_open, open_overlay),
 ]
 
 
@@ -353,12 +344,15 @@ class World:
     checkout's `plugins/showcase` installed in it from a marketplace staged
     there, so what is filmed is the source as it stands."""
 
-    def __init__(self, take: Take) -> None:
+    def __init__(self) -> None:
         # Out of HOME and of the temporary directory: one names the person
         # recording, and an extension takes nothing in the other for a checkout.
         self.root = Path(tempfile.mkdtemp(prefix="uze-showcase-", dir="/var/tmp"))
         self.home = self.root / "home"
         self.project = self.root / "demo"
+        self.env: dict[str, str] = {}
+
+    def build(self, take: Take) -> None:
         for made in (self.home, self.project, self.root / "bin", self.root / "run"):
             made.mkdir()
         (self.root / "run").chmod(0o700)
@@ -387,6 +381,11 @@ class World:
             source, target = REPO / "plugins/showcase" / part, market / "showcase" / part
             target.parent.mkdir(parents=True, exist_ok=True)
             (shutil.copytree if source.is_dir() else shutil.copy)(source, target)
+        # A countdown to the committed date reads in years.
+        for sample in market.rglob("fixtures/sample.json"):
+            data = json.loads(sample.read_text(encoding="utf-8"))
+            data["release"] = f"{datetime.now(UTC) + timedelta(hours=1):%Y-%m-%dT%H:%M:%SZ}"
+            sample.write_text(json.dumps(data), encoding="utf-8")
         (market / "marketplace.json").write_text(
             json.dumps(
                 {
@@ -420,6 +419,10 @@ class World:
         self.run([str(UZE), "add", "-m", "showcase@demo"])
         self.run([str(UZE), "config", "theme", "set", "dark"])
         self.run([str(UZE), "config", "icons", "nerd"])
+        self.settle_layout(take)
+
+    def settle_layout(self, take: Take) -> None:
+        """The layout every scene opens on: what the last one left is gone."""
         state = self.home / ".uze/state"
         state.mkdir(parents=True, exist_ok=True)
         (state / "layout.json").write_text(
@@ -442,66 +445,70 @@ class World:
             sys.exit(f"{shlex.join(command)} failed:\n{ran.stdout}{ran.stderr}")
 
     def close(self) -> None:
-        subprocess.run(
-            [str(UZE), "workspace", "stop"],
-            cwd=self.project,
-            env=self.env,
-            capture_output=True,
-        )
+        if self.env:
+            subprocess.run(
+                [str(UZE), "workspace", "stop"],
+                cwd=self.project,
+                env=self.env,
+                capture_output=True,
+            )
         shutil.rmtree(self.root)
 
 
 def record(take: Take, scenes: list[Scene]) -> None:
-    world = World(take)
-    cast = world.root / "take.cast"
+    world = World()
+    try:
+        world.build(take)
+        with workspace(world, take, world.root / "agent.cast") as screen:
+            start_agent(screen, world)
+        for scene in scenes:
+            print(f"  {scene.name}", flush=True)
+            world.settle_layout(take)
+            cast = world.root / f"{scene.name}.take"
+            with workspace(world, take, cast) as screen:
+                screen.expect("The agent in front works here")
+                time.sleep(2)
+                scene.reach(screen)
+                time.sleep(1)
+                begin = settled(cast)
+                scene.perform(screen)
+                end = settled(cast)
+            render(scene, cast, begin, end)
+    finally:
+        world.close()
+
+
+@contextmanager
+def workspace(world: World, take: Take, cast: Path) -> Iterator[Screen]:
+    """The workspace open in a terminal of its own, recorded to `cast`, until
+    its client has quit: one still running when its server is stopped starts
+    another, which nothing would end."""
     launcher = world.root / "launch"
     assigned = " ".join(f"{k}={shlex.quote(v)}" for k, v in world.env.items())
     launcher.write_text(
         f"#!/bin/sh\ncd {world.project}\nexec env -i {assigned} {UZE} workspace\n"
     )
     launcher.chmod(0o755)
-    session = world.root.name
+    screen = Screen(world.root.name)
     subprocess.run(
-        ["tmux", "new-session", "-d", "-s", session]
+        [*screen.tmux, "new-session", "-d"]
         + ["-x", str(take.columns), "-y", str(take.rows)]
         + [f"asciinema rec -q -c {launcher} {cast}"],
         check=True,
     )
-    screen = Screen(session)
-    spans: list[tuple[Scene, int, int]] = []
     try:
         screen.expect("uze", 40)
-        time.sleep(3)
-        start_agent(screen, world)
-        for scene in scenes:
-            print(f"  {scene.name}", flush=True)
-            scene.reach(screen)
-            time.sleep(1)
-            begin = settled(cast)
-            scene.perform(screen)
-            spans.append((scene, begin, settled(cast)))
-        screen.send("C-q")
-        time.sleep(1.5)
-        lines = cast.read_text(encoding="utf-8").splitlines()
-        for scene, begin, end in spans:
-            render(scene, lines, begin, end, world.root)
+        yield screen
     finally:
-        end_client(session)
-        world.close()
-
-
-def end_client(session: str) -> None:
-    """Quits the workspace's client and waits for it: one still running when
-    its server is stopped starts another, which nothing would end."""
-    for _ in range(40):
-        alive = ["tmux", "has-session", "-t", session]
-        if subprocess.run(alive, capture_output=True).returncode:
-            return
-        # Apart: an Escape with a key right behind it is that key with Alt.
-        for key in ("Escape", "C-q"):
-            subprocess.run(["tmux", "send-keys", "-t", session, key], capture_output=True)
-            time.sleep(0.5)
-    subprocess.run(["tmux", "kill-session", "-t", session], capture_output=True)
+        for _ in range(20):
+            alive = subprocess.run([*screen.tmux, "has-session"], capture_output=True)
+            if alive.returncode:
+                break
+            # Apart: an Escape with a key right behind it is that key with Alt.
+            for key in ("Escape", "C-q"):
+                subprocess.run([*screen.tmux, "send-keys", key], capture_output=True)
+                time.sleep(0.5)
+        subprocess.run([*screen.tmux, "kill-server"], capture_output=True)
 
 
 def settled(cast: Path) -> int:
@@ -513,10 +520,11 @@ def settled(cast: Path) -> int:
     return cast.read_bytes().count(b"\n")
 
 
-def render(scene: Scene, lines: list[str], begin: int, end: int, scratch: Path) -> None:
-    """Cuts `scene` out of its take and draws it. Everything before it is
+def render(scene: Scene, take: Path, begin: int, end: int) -> None:
+    """Cuts `scene` out of what was recorded and draws it. Everything before it is
     written in the first instant: dropping it would leave the cells it
     painted, and nothing repaints, blank."""
+    lines = take.read_text(encoding="utf-8").splitlines()
     header = json.loads(lines[0])
     events = [json.loads(line) for line in lines[1:end]]
     before, shown = events[: begin - 1], events[begin - 1 :]
@@ -531,7 +539,7 @@ def render(scene: Scene, lines: list[str], begin: int, end: int, scratch: Path) 
     ]
     if leaked:
         sys.exit(f"{scene.name} shows {leaked}: nothing written")
-    cast = scratch / f"{scene.name}.cast"
+    cast = take.with_suffix(".cast")
     cast.write_text(text, encoding="utf-8")
     MEDIA.mkdir(parents=True, exist_ok=True)
     out = MEDIA / f"{scene.name}.gif"
@@ -561,7 +569,6 @@ def start_agent(screen: Screen, world: World) -> None:
     # A press on the pane puts the menu away.
     screen.mouse(12, 80)
     screen.expect("The agent in front works here")
-    time.sleep(6)
 
 
 def main() -> None:
