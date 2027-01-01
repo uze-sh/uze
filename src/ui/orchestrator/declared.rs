@@ -259,6 +259,9 @@ impl Hosted for DeclaredExtension {
             if trace.folded {
                 nodes.push(format!("folded at {NODE_CAP} nodes"));
             }
+            for page in self.pages(surface) {
+                nodes.push(format!("opens {}", page.address.as_str()));
+            }
         }
         // What a fixture holds is a third party's text: drawn only once
         // it is clean, like everything else the extension supplies.
@@ -353,7 +356,11 @@ fn builtins() -> Vec<(&'static str, Box<dyn Hosted>)> {
 
 fn recorded_line(action: &RecordedAction) -> String {
     let ran = if action.declared { "" } else { " · not run" };
-    Clean::label(&format!("{} {}{ran}", action.action, action.item)).into_string()
+    let what = match &action.opens {
+        Some(page) => page.as_str().to_owned(),
+        None => action.item.to_string(),
+    };
+    Clean::label(&format!("{} {what}{ran}", action.action)).into_string()
 }
 
 /// The traced view as an indented outline, one node a line: how often it

@@ -62,33 +62,33 @@ struct Linked<'a> {
     clock: Instant,
 }
 
-/// The extension accepted in `home` and enabled where the agent stands.
-fn accepted(home: &UzeHome, identity: &uze_application::ExtensionIdentity, place: &str) {
-    let app = UzeApplication::new(home.clone(), Vec::new());
-    let extensions = app.extensions();
-    let shown = extensions.digest(identity).unwrap();
-    extensions
-        .consent(identity, &shown, Asker::Operator)
-        .unwrap();
-    extensions
-        .enable(identity, std::path::Path::new(place), Asker::Operator)
-        .unwrap();
-}
-
-fn linked<'a>(slot: &str, scratch: &'a Scratch, view: &str, data: &Value) -> Linked<'a> {
-    let (root, home) = scratch.at();
-    let mut model = hosting_declared(root, home, &manifest(slot), &[("inbox.uze", view)], data);
-    let identity = model
-        .remembered
-        .declared
+/// The one extension `model` hosts, accepted in `home` and enabled where its
+/// agent stands.
+pub(super) fn accepted(model: &mut super::WorkspaceModel, home: &UzeHome) {
+    let declared = &model.remembered.declared;
+    let identity = declared
         .extensions
         .keys()
         .next()
         .expect("it is hosted")
         .clone();
-    accepted(home, &identity, "/repo");
+    let app = UzeApplication::new(home.clone(), Vec::new());
+    let extensions = app.extensions();
+    let shown = extensions.digest(&identity).unwrap();
+    extensions
+        .consent(&identity, &shown, Asker::Operator)
+        .unwrap();
+    extensions
+        .enable(&identity, std::path::Path::new("/repo"), Asker::Operator)
+        .unwrap();
     let known = model.remembered.declared.known();
-    answered(&mut model, home, super::ExtensionJob::Discover(known));
+    answered(model, home, super::ExtensionJob::Discover(known));
+}
+
+fn linked<'a>(slot: &str, scratch: &'a Scratch, view: &str, data: &Value) -> Linked<'a> {
+    let (root, home) = scratch.at();
+    let mut model = hosting_declared(root, home, &manifest(slot), &[("inbox.uze", view)], data);
+    accepted(&mut model, home);
     let mut linked = Linked {
         desk: desk_of(slot, model, home),
         clock: Instant::now(),
