@@ -352,7 +352,11 @@ did, with no new protocol number.
   whole tree, which every frame paid before this change too: a view of
   `NODE_CAP` texts that each wrap to a dozen lines takes some 16 ms of a
   release build with or without a head. Wrapping was that dear before, and
-  this change does not make it cheap.
+  this change does not make it cheap. The once holds for content in a
+  `Stack`, a `List` or a `Table`: a `Box` and a `Grid` still measure what
+  they hold again at each level, past the window too, and bringing the
+  chosen row into sight measures the tree once more. Both were so before
+  this change and are left to their own.
 - [A sticky head taller than half the drawer looks as if `sticky` were
   ignored] → The reference says when a head is kept, and `plugin check`
   notes each test whose size does not keep it.
