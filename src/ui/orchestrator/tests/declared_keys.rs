@@ -14,20 +14,28 @@ use uze_extensions::view::{NodeAct, ViewHit};
 use uze_extensions::{ExtensionHit, contract::Extension as _};
 
 /// A plugin's surface in front of an agent whose pane is drawn.
-struct Desk<'a> {
-    driven: Driven<'a>,
-    slot: u32,
+pub(super) struct Desk<'a> {
+    pub(super) driven: Driven<'a>,
+    pub(super) slot: u32,
 }
 
 /// Opens the surface of `view` over `data`, in `slot`, the drawer 80
 /// columns wide, in front of the first of two agents.
-fn desk<'a>(
+pub(super) fn desk<'a>(
     slot: &str,
     (root, home): (&std::path::Path, &'a uze_application::UzeHome),
     view: &str,
     data: &serde_json::Value,
 ) -> Desk<'a> {
-    let mut model = hosting_in(slot, root, home, view, data);
+    desk_of(slot, hosting_in(slot, root, home, view, data), home)
+}
+
+/// [`desk`], over the surface `model` hosts.
+pub(super) fn desk_of<'a>(
+    slot: &str,
+    mut model: WorkspaceModel,
+    home: &'a uze_application::UzeHome,
+) -> Desk<'a> {
     for pane in panes_of(&model) {
         let agent = super::render::blank_pane(pane, 80, 24);
         model.panes.insert(pane, agent);
@@ -55,28 +63,28 @@ fn panes_of(model: &WorkspaceModel) -> Vec<super::PaneId> {
 }
 
 impl Desk<'_> {
-    fn key(&mut self, name: &str) {
+    pub(super) fn key(&mut self, name: &str) {
         self.key_before_the_frame(name);
         self.driven.frame();
     }
 
-    fn key_before_the_frame(&mut self, name: &str) {
+    pub(super) fn key_before_the_frame(&mut self, name: &str) {
         self.driven
             .press_key(key_event(uze_keys::Chord::parse(name).unwrap()));
     }
 
-    fn paste(&mut self, text: &str) {
+    pub(super) fn paste(&mut self, text: &str) {
         self.driven.paste(text);
         self.driven.frame();
     }
 
-    fn click(&mut self, text: &str) {
+    pub(super) fn click(&mut self, text: &str) {
         let (x, y) = on_screen(&mut self.driven, text).unwrap_or_else(|| panic!("{text}"));
         self.driven.press(x, y);
         self.driven.frame();
     }
 
-    fn wheel(&mut self, kind: MouseEventKind, notches: usize) {
+    pub(super) fn wheel(&mut self, kind: MouseEventKind, notches: usize) {
         let model = &self.driven.attach.model;
         let card = model.dock_drawn.get().unwrap_or(self.driven.area);
         for _ in 0..notches {
@@ -86,57 +94,57 @@ impl Desk<'_> {
         }
     }
 
-    fn shows(&mut self, text: &str) -> bool {
+    pub(super) fn shows(&mut self, text: &str) -> bool {
         on_screen(&mut self.driven, text).is_some()
     }
 
-    fn engine(&mut self) -> &mut uze_extensions::declared::DeclaredExtension {
+    pub(super) fn engine(&mut self) -> &mut uze_extensions::declared::DeclaredExtension {
         let declared = &mut self.driven.attach.model.remembered.declared;
         let (_, engine) = declared.slot_engine_mut(self.slot).expect("hosted");
         engine.declared_mut().expect("a declared engine")
     }
 
     /// Its source answers `data`, with no frame drawn since.
-    fn told(&mut self, data: serde_json::Value) {
+    pub(super) fn told(&mut self, data: serde_json::Value) {
         self.engine().set_data("mail", Ok(data));
         self.driven.attach.model.dirty = true;
     }
 
-    fn answer(&mut self, data: serde_json::Value) {
+    pub(super) fn answer(&mut self, data: serde_json::Value) {
         self.told(data);
         self.driven.frame();
     }
 
     /// What the field under `id` holds.
-    fn held(&mut self, id: &str) -> String {
+    pub(super) fn held(&mut self, id: &str) -> String {
         let held = self.engine().ui("inbox").and_then(|ui| ui.get(id));
         held.cloned().unwrap_or_default()
     }
 
     /// What the actions pressed so far were handed, by `id`.
-    fn ran(&mut self) -> Vec<String> {
+    pub(super) fn ran(&mut self) -> Vec<String> {
         let recorded = self.engine().recorded().iter();
         recorded
             .map(|recorded| recorded.item["id"].as_str().unwrap_or("none").to_owned())
             .collect()
     }
 
-    fn typed(&mut self) -> String {
+    pub(super) fn typed(&mut self) -> String {
         typed(&mut self.driven)
     }
 
-    fn typing(&mut self) -> bool {
+    pub(super) fn typing(&mut self) -> bool {
         self.engine().typing("inbox")
     }
 
     /// The label of the button drawn as the one Enter presses.
-    fn lit(&mut self) -> Option<String> {
+    pub(super) fn lit(&mut self) -> Option<String> {
         let (buffer, hits, _) = frame_and_hits_at(&mut self.driven.attach.model, self.driven.area);
         lit_in(&buffer, &hits, self.slot)
     }
 }
 
-fn lit_in(
+pub(super) fn lit_in(
     buffer: &ratatui::buffer::Buffer,
     hits: &[(Rect, WorkspaceHit)],
     slot: u32,
@@ -161,16 +169,16 @@ fn lit_in(
 }
 
 /// A scratch home, gone when the test is.
-struct Scratch(std::path::PathBuf, uze_application::UzeHome);
+pub(super) struct Scratch(std::path::PathBuf, uze_application::UzeHome);
 
 impl Scratch {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let root = uze_testkit::temp::scratch(&format!("declared-keys-{name}"));
         let home = uze_application::UzeHome::at(root.join("uze"));
         Self(root, home)
     }
 
-    fn at(&self) -> (&std::path::Path, &uze_application::UzeHome) {
+    pub(super) fn at(&self) -> (&std::path::Path, &uze_application::UzeHome) {
         (&self.0, &self.1)
     }
 }
@@ -252,14 +260,14 @@ fn a_field_that_went_is_not_typed_into_when_it_is_back() {
         assert_eq!(desk.held("who"), "a", "{slot}: nobody opened it again");
         let pane = desk.typed();
         match slot {
-            "drawer" => assert_eq!(pane, "b\tcmore", "the keys went back with it"),
+            "drawer" => assert_eq!(pane, "cmore", "what came after it ended"),
             _ => assert_eq!(pane, "", "{slot}"),
         }
     }
 }
 
 /// Gone and back before a frame is drawn or a key pressed, as two answers
-/// in a row are.
+/// in a row are: what is typed was for the one that went.
 #[test]
 fn a_field_that_went_between_two_frames_was_still_gone() {
     let scratch = Scratch::new("field-blink");
@@ -272,38 +280,31 @@ fn a_field_that_went_between_two_frames_was_still_gone() {
     desk.key("b");
     assert_eq!(
         (desk.held("who"), desk.typed()),
-        (String::new(), "b".into())
+        (String::new(), String::new())
     );
 }
 
+/// Scrolled away by the person, a drawer's field is one they left.
 #[test]
 fn a_drawers_field_out_of_sight_gives_the_keys_back() {
-    for moved in ["refresh", "wheel"] {
-        let scratch = Scratch::new("field-hidden");
-        let before = if moved == "refresh" { 2 } else { 30 };
-        let mut desk = desk("drawer", scratch.at(), FIELD_UNDER_A_LIST, &mail(before));
-        if moved == "wheel" {
-            desk.wheel(MouseEventKind::ScrollDown, 40);
-        }
-        desk.click("Filter");
-        desk.key("a");
-        assert!(desk.driven.attach.model.drawer_typing(), "{moved}");
-        match moved {
-            "refresh" => desk.answer(mail(60)),
-            _ => desk.wheel(MouseEventKind::ScrollUp, 40),
-        }
-        assert!(!desk.driven.attach.model.drawer_focused(), "{moved}");
-        desk.key("b");
-        desk.paste("c");
-        desk.key("enter");
-        assert_eq!(desk.held("who"), "a", "{moved}");
-        assert_eq!(desk.typed(), "bc\r", "{moved}: the agent's, each once");
-        // Back in sight, it is a field nobody opened.
-        desk.wheel(MouseEventKind::ScrollDown, 80);
-        assert!(desk.shows(" a"), "{moved}");
-        desk.key("d");
-        assert_eq!((desk.held("who"), desk.typed()), ("a".into(), "d".into()));
-    }
+    let scratch = Scratch::new("field-hidden");
+    let mut desk = desk("drawer", scratch.at(), FIELD_UNDER_A_LIST, &mail(30));
+    desk.wheel(MouseEventKind::ScrollDown, 40);
+    desk.click("Filter");
+    desk.key("a");
+    assert!(desk.driven.attach.model.drawer_typing());
+    desk.wheel(MouseEventKind::ScrollUp, 40);
+    assert!(!desk.driven.attach.model.drawer_focused());
+    desk.key("b");
+    desk.paste("c");
+    desk.key("enter");
+    assert_eq!(desk.held("who"), "a");
+    assert_eq!(desk.typed(), "bc\r", "the agent's, each once");
+    // Back in sight, it is a field nobody opened.
+    desk.wheel(MouseEventKind::ScrollDown, 80);
+    assert!(desk.shows(" a"));
+    desk.key("d");
+    assert_eq!((desk.held("who"), desk.typed()), ("a".into(), "d".into()));
 }
 
 #[test]
@@ -606,6 +607,8 @@ fn a_drawer_behind_another_tab_takes_nothing_typed() {
     desk.click("Filter");
     assert!(desk.driven.attach.model.drawer_typing());
     let other = tab_called(&desk, "Agent two");
+    // The person asked for it, and the session answers.
+    desk.key_before_the_frame("alt+down");
     select_tab(&mut desk.driven.attach.model, other);
     assert!(!desk.driven.attach.model.drawer_typing());
     desk.driven.paste("for the other");
@@ -613,7 +616,7 @@ fn a_drawer_behind_another_tab_takes_nothing_typed() {
     assert_eq!(desk.typed(), "for the other");
 }
 
-fn tab_called(desk: &Desk<'_>, label: &str) -> super::TabId {
+pub(super) fn tab_called(desk: &Desk<'_>, label: &str) -> super::TabId {
     let mut tabs = desk.driven.attach.model.tabs();
     tabs.find(|tab| tab.label == label).expect("the tab").id
 }
@@ -646,8 +649,11 @@ fn a_tab_that_came_to_the_front_and_went_ends_the_typing() {
         desk.driven.frame();
         assert!(!desk.driven.attach.model.drawer_focused(), "{whole}");
         desk.key("b");
-        assert_eq!(desk.typed(), "b", "{whole}");
-        assert!(!desk.held("who").contains('b'), "{whole}");
+        assert_eq!(desk.typed(), "", "{whole}: nobody asked for the other");
+        desk.key("esc");
+        desk.key("c");
+        assert_eq!(desk.typed(), "c", "{whole}");
+        assert!(!desk.held("who").contains(['b', 'c']), "{whole}");
     }
 }
 
@@ -861,464 +867,6 @@ fn nothing_typed_reaches_a_field_under_something_else() {
             assert_eq!(pane, if slot == "drawer" { "de" } else { "" }, "{named}");
         }
     }
-}
-
-/// Every kind of control, some of them there only while the data says so.
-const ANYTHING: &str = r#"<view>
-Stack {
-    Text "the top"
-    Field "Filter" id="who" when="filtered"
-    Button "Once" action="archive" item="{once}"
-    List id="mail" each="mail" action="read" {
-        Row gap=1 {
-            Text "{subject}" min-width=14
-            Button "Keep {id}" action="archive" item="{.}" when="open"
-            Button "Drop {id}" action="archive" item="{.}"
-        }
-    }
-    Stack each="asked" { Field "Subject" id="what"; }
-    Form action="say" submit="Comment" { Field "Text" id="body"; }
-}
-</view>
-"#;
-
-/// The fields of [`ANYTHING`], by the label drawn beside each.
-const FIELDS: [(&str, &str); 3] = [("Filter", "who"), ("Subject", "what"), ("Text", "body")];
-
-/// Numbers of a seed, the same on every machine.
-struct Chance(u64);
-
-impl Chance {
-    fn below(&mut self, most: usize) -> usize {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut mixed = self.0;
-        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        ((mixed ^ (mixed >> 31)) % most as u64) as usize
-    }
-
-    fn one_in(&mut self, of: usize) -> bool {
-        self.below(of) == 0
-    }
-
-    /// Some of the rows, in any order, as a source might answer next.
-    fn data(&mut self) -> serde_json::Value {
-        let mut ids: Vec<usize> = (0..24).filter(|_| self.one_in(3)).collect();
-        for at in (1..ids.len()).rev() {
-            ids.swap(at, self.below(at + 1));
-        }
-        ids.truncate([2, 5, 24][self.below(3)]);
-        let rows: Vec<_> = ids
-            .iter()
-            .map(|id| {
-                let open = self.one_in(2);
-                json!({ "id": format!("m{id}"), "subject": format!("Row {id}"), "open": open })
-            })
-            .collect();
-        let asked = vec![json!({ "id": "asked" }); self.below(2)];
-        let filtered = !self.one_in(3);
-        json!({ "mail": rows, "asked": asked, "filtered": filtered, "once": { "id": "once" } })
-    }
-}
-
-/// What a person sees in the last frame: the field its caret is in, and the
-/// button drawn as the one Enter presses.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Seen {
-    caret: Option<&'static str>,
-    lit: Option<String>,
-}
-
-/// One walk of random events over one surface, with what its frames showed.
-struct Walk<'a> {
-    desk: Desk<'a>,
-    slot: &'static str,
-    chance: Chance,
-    seen: Seen,
-    /// Whether a click or a key of the person's opened the field since the
-    /// surface last lost the keys.
-    opened: bool,
-    told: Vec<String>,
-}
-
-impl Walk<'_> {
-    fn look(&mut self) {
-        self.desk.driven.frame();
-        let area = self.desk.driven.area;
-        let slot = self.desk.slot;
-        let model = &mut self.desk.driven.attach.model;
-        let (buffer, hits, _) = frame_and_hits_at(model, area);
-        let caret = crate::ui::theme::glyph(uze_theme::Symbol::CursorText);
-        let row_of = |rect: &Rect| -> String {
-            let row = |from: u16| {
-                (from..rect.right())
-                    .map(|x| buffer[(x, rect.y)].symbol())
-                    .collect::<String>()
-            };
-            row(rect.left().saturating_sub(12))
-        };
-        let caret = hits
-            .iter()
-            .filter(|(_, hit)| {
-                matches!(hit, WorkspaceHit::Extension(ExtensionHit {
-                    slot: of,
-                    hit: ViewHit::Node { act: NodeAct::Edit, .. },
-                }) if *of == slot)
-            })
-            .map(|(rect, _)| row_of(rect))
-            .find(|row| row.contains(&caret))
-            .and_then(|row| FIELDS.iter().find(|(label, _)| row.contains(label)))
-            .map(|(_, id)| *id);
-        let lit = lit_in(&buffer, &hits, slot);
-        self.seen = Seen { caret, lit };
-        if !self.stands() || (self.slot == "drawer" && !self.lent()) {
-            self.opened = false;
-        }
-        self.told.push(format!("        {:?}", self.seen));
-    }
-
-    fn model(&mut self) -> &mut WorkspaceModel {
-        &mut self.desk.driven.attach.model
-    }
-
-    fn lent(&self) -> bool {
-        self.desk.driven.attach.model.drawer_focused()
-    }
-
-    /// Whether the surface is in front, under nothing.
-    fn stands(&self) -> bool {
-        let model = &self.desk.driven.attach.model;
-        model.surface_with_the_keys() == Some(self.desk.slot)
-            || (self.slot == "drawer"
-                && model.open_drawer() == Some(self.desk.slot)
-                && model.front() == super::front::Front::Pane)
-    }
-
-    fn fields(&mut self) -> Vec<(&'static str, String)> {
-        FIELDS.map(|(_, id)| (id, self.desk.held(id))).to_vec()
-    }
-
-    /// As the loop does before it reads what was typed.
-    fn caught_up(&mut self) {
-        let model = self.model();
-        if model.dirty && model.keys_await_a_frame() {
-            self.look();
-        }
-    }
-
-    fn says(&self) -> String {
-        let from = self.told.len().saturating_sub(24);
-        let last = self.told[from..].join("\n");
-        format!("{} of {}:\n{last}", self.slot, self.told[0])
-    }
-
-    /// A character or a paste: into the field whose caret the last frame
-    /// drew, that the person opened, or to the pane, once, and never both.
-    fn types(&mut self, pasted: Option<&str>) {
-        self.caught_up();
-        let text = pasted.unwrap_or("z");
-        let line = match text {
-            "z" => "z",
-            _ => "pq",
-        };
-        let before = self.fields();
-        let (stood, opened, seen) = (self.stands(), self.opened, self.seen.clone());
-        let hidden = self.desk.typing() && seen.caret.is_none() && self.slot != "drawer";
-        match pasted {
-            Some(text) => self.desk.driven.paste(text),
-            None => self.desk.key_before_the_frame("z"),
-        }
-        let pane = self.desk.typed();
-        let after = self.fields();
-        let changed: Vec<_> = before
-            .iter()
-            .zip(&after)
-            .filter(|(before, after)| before != after)
-            .collect();
-        match changed[..] {
-            [] => {
-                let to_the_pane = match (self.slot, stood) {
-                    ("drawer", true) => text,
-                    _ if self.model().front() == super::front::Front::Pane => text,
-                    _ => "",
-                };
-                assert_eq!(pane, to_the_pane, "{}", self.says());
-            }
-            [((id, before), (_, after))] => {
-                assert!(opened && stood, "nobody opened {id}: {}", self.says());
-                assert!(seen.caret == Some(*id) || hidden, "{}", self.says());
-                assert_eq!(after, &format!("{before}{line}"), "{}", self.says());
-                assert_eq!(pane, "", "{}", self.says());
-            }
-            _ => panic!("two fields took it: {}", self.says()),
-        }
-    }
-
-    /// A key that is no character: what it runs is what the last frame drew
-    /// focused, or the chosen row when it drew nothing so.
-    fn presses(&mut self, key: &'static str) {
-        self.caught_up();
-        let ran = self.desk.engine().recorded().len();
-        let before = self.fields();
-        let (stood, lent, seen) = (self.stands(), self.lent(), self.seen.clone());
-        let typing = self.desk.typing();
-        self.desk.key_before_the_frame(key);
-        let recorded: Vec<_> = self.desk.engine().recorded()[ran..]
-            .iter()
-            .map(|ran| {
-                (
-                    ran.action.clone(),
-                    ran.item["id"].as_str().map(str::to_owned),
-                )
-            })
-            .collect();
-        let pane = self.desk.typed();
-        assert!(recorded.len() < 2, "{}", self.says());
-        for (action, item) in &recorded {
-            assert!(
-                stood && ["enter", "space"].contains(&key),
-                "{}",
-                self.says()
-            );
-            let item = item.as_deref().unwrap_or_default();
-            let drawn = match action.as_str() {
-                "archive" if item == "once" => vec!["once".to_owned()],
-                "archive" => vec![format!("keep {item}"), format!("drop {item}")],
-                "say" => vec!["comment".to_owned()],
-                _ => {
-                    assert_eq!(seen.lit, None, "{}", self.says());
-                    continue;
-                }
-            };
-            let sent = action == "say" && typing && key == "enter";
-            // A narrow row cuts what its last button says.
-            let lit = (seen.lit.as_ref())
-                .is_some_and(|lit| drawn.iter().any(|label| label.starts_with(lit)));
-            assert!(lit || sent, "{recorded:?} {}", self.says());
-        }
-        let theirs = self.slot != "drawer" || (lent && stood && (key != "space" || typing));
-        let to_the_pane =
-            self.model().front() == super::front::Front::Pane || self.slot == "drawer";
-        if stood && !theirs && to_the_pane && key != "esc" {
-            assert!(!pane.is_empty(), "{key} went nowhere: {}", self.says());
-        }
-        if stood && theirs && self.slot != "drawer" {
-            assert_eq!(pane, "", "{}", self.says());
-        }
-        if !pane.is_empty() {
-            assert_eq!(self.fields(), before, "{}", self.says());
-            assert!(recorded.is_empty(), "{}", self.says());
-        }
-        if ["enter", "space", "tab", "shift+tab"].contains(&key) && self.desk.typing() {
-            self.opened = true;
-        }
-    }
-
-    fn click(&mut self) {
-        let slot = self.desk.slot;
-        // A field half of the time, being the fewest of what there is.
-        let a_field = self.chance.one_in(2);
-        let targets: Vec<Rect> = self
-            .model()
-            .hits
-            .iter()
-            .filter(|(_, hit)| match hit {
-                WorkspaceHit::Extension(ExtensionHit { slot: of, hit }) if *of == slot => {
-                    let edits = matches!(
-                        hit,
-                        ViewHit::Node {
-                            act: NodeAct::Edit,
-                            ..
-                        }
-                    );
-                    edits || !a_field
-                }
-                _ => false,
-            })
-            .map(|(rect, _)| *rect)
-            .collect();
-        let at = match (targets.len(), self.chance.one_in(6)) {
-            (0, _) | (_, true) => on_screen(&mut self.desk.driven, "the top"),
-            (count, _) => targets
-                .get(self.chance.below(count))
-                .map(|rect| (rect.x, rect.y)),
-        };
-        let Some((x, y)) = at else { return };
-        let on = self.model().hit_at(x, y);
-        // Something of uze's own stands over it, and would open.
-        if matches!(on, Some(WorkspaceHit::ManageSurface)) {
-            return;
-        }
-        self.told.push(format!("    at {x} {y}, {on:?}"));
-        self.desk.driven.press(x, y);
-        self.opened = self.desk.typing();
-    }
-
-    fn opens(&mut self) {
-        let slot = self.desk.slot;
-        let area = Rect::new(0, 0, 200, 60);
-        let model = &mut self.desk.driven.attach.model;
-        match self.slot {
-            "view" if model.open_slot == Some(slot) => model.close_surface(),
-            "view" => super::open_surface(model, slot),
-            "overlay" if model.open_overlay == Some(slot) => model.close_overlay(),
-            "overlay" => model.open_overlay(slot),
-            _ => model.toggle_drawer(slot, area),
-        }
-        self.desk.driven.attach.model.dirty = true;
-        self.opened = false;
-    }
-
-    fn step(&mut self) {
-        const KEYS: [&str; 12] = [
-            "tab",
-            "tab",
-            "tab",
-            "shift+tab",
-            "enter",
-            "enter",
-            "enter",
-            "space",
-            "down",
-            "up",
-            "backspace",
-            "esc",
-        ];
-        let what = self.chance.below(40);
-        self.told.push(format!("{what}"));
-        match what {
-            0..=11 => {
-                let key = KEYS[self.chance.below(KEYS.len())];
-                // It would run whatever the index lists.
-                let listed = self.model().action_index.is_some();
-                let key = if listed && key == "enter" { "esc" } else { key };
-                self.told.push(format!("    {key}"));
-                self.presses(key);
-            }
-            12..=18 => self.types(None),
-            19 | 20 => self.types(Some("pq")),
-            21 | 22 => self.types(Some("pq\rr\u{1b}[31ms")),
-            23..=29 => self.click(),
-            30..=33 => {
-                let data = self.chance.data();
-                self.told.push(format!("    {data}"));
-                self.desk.told(data);
-                if self.chance.one_in(4) {
-                    return;
-                }
-            }
-            34 => {
-                let down = match self.chance.one_in(2) {
-                    true => MouseEventKind::ScrollDown,
-                    false => MouseEventKind::ScrollUp,
-                };
-                let notches = 1 + self.chance.below(6);
-                self.desk.wheel(down, notches);
-            }
-            35 => self.opens(),
-            36 => {
-                let (first, other) = (
-                    tab_called(&self.desk, "Agent one"),
-                    tab_called(&self.desk, "Agent two"),
-                );
-                let model = self.model();
-                let front = model.selected_tab();
-                let tab = if front == Some(first) { other } else { first };
-                select_tab(model, tab);
-                model.dirty = true;
-                if self.slot == "drawer" {
-                    self.opened = false;
-                }
-            }
-            _ => match self.chance.below(3) {
-                0 => {
-                    let index = self.model().action_index.take();
-                    self.model().action_index = match index {
-                        Some(_) => None,
-                        None => Some(super::ActionIndexOverlay {
-                            scopes: vec![uze_keys::Scope::Global],
-                            offered: Vec::new(),
-                            filter: String::new(),
-                            selected: 0,
-                            grabbed: false,
-                        }),
-                    };
-                    self.model().dirty = true;
-                }
-                1 => {
-                    let width = [24, 30, 40, 80][self.chance.below(4)];
-                    self.model().dock_width = Some(width);
-                    self.model().dirty = true;
-                }
-                _ => {
-                    self.desk.driven.area.height = [12, 18, 24, 40][self.chance.below(4)];
-                    self.model().dirty = true;
-                }
-            },
-        }
-        self.look();
-    }
-}
-
-fn walk(slot: &'static str, seed: u64, steps: usize) -> [usize; 3] {
-    let scratch = Scratch::new(&format!("walk-{slot}-{seed}"));
-    let mut chance = Chance(seed);
-    let data = chance.data();
-    let mut walk = Walk {
-        desk: desk(slot, scratch.at(), ANYTHING, &data),
-        slot,
-        chance,
-        seen: Seen::default(),
-        opened: false,
-        told: vec![format!("seed {seed}")],
-    };
-    walk.look();
-    let mut met = [0; 3];
-    for _ in 0..steps {
-        // The engine keeps the last of them, and a walk counts them.
-        if walk.desk.engine().recorded().len() + 1 == uze_extensions::declared::RECORDED_MAX {
-            break;
-        }
-        walk.step();
-        met[0] += usize::from(walk.seen.caret.is_some());
-        met[1] += usize::from(walk.seen.lit.is_some());
-    }
-    met[2] = walk.desk.engine().recorded().len();
-    met
-}
-
-/// Whatever is clicked, typed, pasted, answered, scrolled, opened, closed
-/// or brought to the front, in any order: what is typed reaches a field
-/// only while the person who opened it sees its caret, a key presses only
-/// what the frame drew as its own, and what is not the surface's is the
-/// pane's, once.
-#[test]
-fn what_is_typed_goes_where_the_frame_says_in_any_order() {
-    walks(5, 160);
-}
-
-#[test]
-#[ignore = "the same over far more walks, run by hand"]
-fn what_is_typed_goes_where_the_frame_says_in_far_more_orders() {
-    walks(700, 150);
-}
-
-fn walks(seeds: u64, steps: usize) {
-    std::thread::scope(|threads| {
-        for slot in ["drawer", "view", "overlay"] {
-            threads.spawn(move || {
-                let mut met = [0; 3];
-                for seed in 0..seeds {
-                    let walked = walk(slot, seed, steps);
-                    met.iter_mut()
-                        .zip(walked)
-                        .for_each(|(met, walked)| *met += walked);
-                }
-                let often = met.iter().all(|met| *met > seeds as usize);
-                assert!(often, "{slot} met {met:?}");
-            });
-        }
-    });
 }
 
 /// What stands over everything lets no text through to what is under it.

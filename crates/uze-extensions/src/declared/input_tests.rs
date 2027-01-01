@@ -494,6 +494,7 @@ fn a_form_sends_the_fields_its_action_reads_cleaned() {
     let mut engine = inputs(vec![script("comment", &["form.*", "ui.sort"])]);
     let comment = node_of(&engine, is_field, 1);
     engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE);
+    tree(&engine);
     type_text(&mut engine, "looks good");
     // Enter in a form's field sends the form.
     let sent = engine.command(VIEW, Command::Newline, SPACE);
@@ -786,6 +787,7 @@ fn enter_that_sends_a_form_from_its_field_leaves_focus_on_the_form() {
     tree(&engine);
     let comment = node_of(&engine, is_field, 1);
     engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE);
+    tree(&engine);
     engine.command(VIEW, Command::Newline, SPACE);
     assert_eq!(focused(&engine).as_deref(), Some("comment"));
     assert!(!engine.typing(VIEW));
@@ -1052,6 +1054,73 @@ fn a_form_that_sends_to_another_action_ends_the_typing_in_it() {
     assert!(engine.typing(VIEW), "the same form");
     engine.set_data(super::tests::SOURCE, shown("shout", "two"));
     assert!(!engine.typing(VIEW));
+}
+
+/// Enter in a field sends the form the person sees: one out of sight, or not
+/// drawn yet, is not it.
+#[test]
+fn enter_in_a_field_sends_no_form_the_frame_did_not_show() {
+    let typing = || {
+        let mut engine = inputs(vec![script("comment", &["form.*"])]);
+        let comment = node_of(&engine, is_field, 1);
+        engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE);
+        engine
+    };
+    let asked = |engine: &mut DeclaredExtension| run_jobs(engine, answered(Value::Null)).0.len();
+    let but_the_form = |node: &view::Node| Some(!is_form(&node.kind));
+    let mut engine = typing();
+    frame(&engine, but_the_form);
+    engine.command(VIEW, Command::Newline, SPACE);
+    assert_eq!(asked(&mut engine), 0, "only brought into sight");
+    assert_eq!(focused(&engine).as_deref(), Some("comment"));
+    engine.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(asked(&mut engine), 1, "once it is seen");
+
+    let mut engine = typing();
+    engine.command(VIEW, Command::Newline, SPACE);
+    assert_eq!(asked(&mut engine), 0, "no frame showed the typing");
+    assert!(engine.typing(VIEW));
+
+    let mut engine = typing();
+    frame(&engine, |node| (!is_form(&node.kind)).then_some(true));
+    engine.command(VIEW, Command::Newline, SPACE);
+    assert_eq!(asked(&mut engine), 0, "no room for its button");
+}
+
+/// The Enter on its way for a control that went is for nothing else; any
+/// other key says the person has seen it go.
+#[test]
+fn any_other_key_ends_the_wait_for_an_enter_meant_for_what_went() {
+    for other in [None, Some(())] {
+        let mut engine = only(vec![
+            n(NodeName::List)
+                .literal("id", json!("rows"))
+                .literal("action", json!("open"))
+                .each("rows")
+                .child(n(NodeName::Text).arg("{name}"))
+                .item(),
+            n(NodeName::Button)
+                .arg("Go")
+                .literal("action", json!("go"))
+                .when("there")
+                .item(),
+        ]);
+        let data = |there: bool| Ok(json!({ "rows": [{ "name": "a" }], "there": there }));
+        engine.set_data(super::tests::SOURCE, data(true));
+        walked(&mut engine, &[Command::SelectNext, Command::FocusNext]);
+        assert_eq!(focused(&engine).as_deref(), Some("go"));
+        engine.set_data(super::tests::SOURCE, data(false));
+        tree(&engine);
+        if other.is_some() {
+            Extension::another_key(&mut engine, VIEW);
+        }
+        engine.command(VIEW, Command::Activate, SPACE);
+        assert_eq!(pressed(&engine).len(), usize::from(other.is_some()));
+        if other.is_none() {
+            engine.command(VIEW, Command::Activate, SPACE);
+            assert_eq!(pressed(&engine).len(), 1, "one Enter, no more");
+        }
+    }
 }
 
 /// Naming the controls of a view reads each item once, however many

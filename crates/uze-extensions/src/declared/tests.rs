@@ -2501,10 +2501,11 @@ fn enter_as_a_composed_tree_lands_is_held_back() {
     assert_eq!(extension.recorded().len(), 1, "and then it runs, once");
 }
 
-/// The Enter that sends what is being typed is aimed at no row, so a tree
-/// landing under it does not hold it back.
+/// The Enter that sends what is being typed sends the form on screen: one a
+/// tree just landed under waits for the person to have seen it, and what
+/// was typed waits with it.
 #[test]
-fn enter_sending_a_field_as_a_composed_tree_lands_is_not_held_back() {
+fn enter_in_a_form_waits_out_the_guard_of_the_tree_that_landed() {
     let mut compiled = extension(compiled_view(
         vec![n(NodeName::Text).arg("a view").item()],
         Vec::new(),
@@ -2553,8 +2554,16 @@ fn enter_sending_a_field_as_a_composed_tree_lands_is_not_held_back() {
     extension.command(VIEW, Command::Type('x'), SPACE);
 
     extension.set_data(SOURCE, form("new"));
+    tree(&extension);
     extension.command(VIEW, Command::Activate, SPACE);
-    assert_eq!(extension.recorded().len(), 1, "sent once, at once");
+    assert!(
+        extension.recorded().is_empty(),
+        "the form was just replaced"
+    );
+    assert!(extension.typing(VIEW));
+    pass(&mut extension, start + RELAYOUT_GUARD * 2);
+    extension.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(extension.recorded().len(), 1, "and then it is sent, once");
     assert!(!extension.typing(VIEW));
 }
 

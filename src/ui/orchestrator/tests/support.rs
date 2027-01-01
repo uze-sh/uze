@@ -805,6 +805,7 @@ pub(super) fn identities() -> Vec<AgentIdentity> {
 /// the channels a background read answers through.
 pub(super) struct Driven<'a> {
     pub(super) attach: Attach<'a>,
+    burst: super::Burst,
     server: uze_terminal::Stream,
     events: std::sync::mpsc::Receiver<ClientEvent>,
     /// The reader thread's end, held so the channel stays connected.
@@ -832,12 +833,15 @@ impl Driven<'_> {
     /// Draws the frame the next click is tested against, storing its
     /// hits on the model exactly as the attach loop does.
     pub(super) fn frame(&mut self) {
-        self.attach.model.dirty = false;
-        full_frame_at(&mut self.attach.model, self.area);
-        self.attach.model.settle_after_the_frame();
-        if self.attach.model.dirty {
+        // A frame is drawn again when it said the keys are not as it drew
+        // them, and the one after that is as it says.
+        for _ in 0..2 {
             full_frame_at(&mut self.attach.model, self.area);
-            self.attach.model.settle_after_the_frame();
+            self.attach.model.frame_drawn();
+            self.burst.frame_is_due();
+            if !self.attach.model.dirty {
+                break;
+            }
         }
     }
 
@@ -868,23 +872,11 @@ impl Driven<'_> {
         kind: MouseEventKind,
         modifiers: crossterm::event::KeyModifiers,
     ) -> Flow {
-        let area = self.area;
-        let layout = compute_layout(
-            area,
-            self.attach.model.sidebar_width,
-            self.attach.model.reserved(),
-        );
-        let viewport = Viewport {
-            size: ratatui::layout::Size::new(area.width, area.height),
-            columns: layout.pane.width,
-            rows: layout.pane.height,
-            layout,
-        };
         let event = crossterm::event::Event::Mouse(crossterm::event::MouseEvent {
             modifiers,
             ..mouse_at(column, row, kind)
         });
-        self.attach.handle(event, &viewport)
+        self.event(event)
     }
 
     /// One key, through the same dispatch the attach loop uses.
@@ -903,24 +895,40 @@ impl Driven<'_> {
     }
 
     fn event(&mut self, event: crossterm::event::Event) -> Flow {
-        // As the loop holds what is typed until the frame it is meant for.
-        let model = &self.attach.model;
-        if model.dirty && model.keys_await_a_frame() {
+        self.burst(vec![event])
+    }
+
+    /// `events` as the loop takes them, with no frame between two but where
+    /// it draws one.
+    pub(super) fn burst(&mut self, events: Vec<crossterm::event::Event>) -> Flow {
+        let mut waiting = events.into_iter();
+        loop {
+            let viewport = self.viewport();
+            let flow = self
+                .attach
+                .take_burst(&mut self.burst, &viewport, || Ok(waiting.next()))
+                .expect("nothing is read from a terminal");
+            let over = self.burst.held.is_none() && waiting.len() == 0;
+            if over || matches!(flow, Flow::Exit(_)) {
+                return flow;
+            }
             self.frame();
         }
+    }
+
+    fn viewport(&self) -> Viewport {
         let area = self.area;
         let layout = compute_layout(
             area,
             self.attach.model.sidebar_width,
             self.attach.model.reserved(),
         );
-        let viewport = Viewport {
+        Viewport {
             size: ratatui::layout::Size::new(area.width, area.height),
             columns: layout.pane.width,
             rows: layout.pane.height,
             layout,
-        };
-        self.attach.handle(event, &viewport)
+        }
     }
 
     /// One turn of everything that is not an event — what absorbs a
@@ -1064,6 +1072,7 @@ pub(super) fn driven(model: WorkspaceModel, home: &UzeHome) -> Driven<'_> {
             // runs inside.
             asker: uze_application::Asker::Operator,
         },
+        burst: super::Burst::default(),
         server,
         events: events_rx,
         events_sender: Some(events),

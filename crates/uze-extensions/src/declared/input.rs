@@ -14,7 +14,7 @@
 //! target drawn for it, the surface put away or left by the keys. So nothing
 //! that comes back later, a row, a surface or the keys, takes it up again.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 use uze_contract::Clean;
@@ -41,15 +41,20 @@ pub(super) struct Keys {
     hands: Option<Hands>,
     /// The controls the last frame drew a target for, scrolled out of sight
     /// or not: where focus stops. `None` until one was drawn.
-    placed: Option<BTreeSet<String>>,
+    /// Each with whether it was in sight.
+    placed: Option<BTreeMap<String, bool>>,
     /// The control the last frame drew the keys on, and whether with a
     /// caret: what the person is looking at.
     shown: Option<(String, bool)>,
     /// The control that had focus went, and no key was pressed since. The
-    /// Enter on its way was for it, so it is for nothing else.
+    /// Enter on its way was for it, so it is for nothing else. Typing cut
+    /// short is the host's to answer for: what follows it is text, which
+    /// may be for nothing of this surface's.
     went: bool,
-    /// The field typed into went out of the person's sight, and the surface
-    /// has no more use for the keys.
+    /// The person scrolled the surface since its last frame.
+    scrolled: bool,
+    /// The person scrolled the field typed into out of their sight, and the
+    /// surface has no more use for the keys.
     done: bool,
 }
 
@@ -58,8 +63,7 @@ impl Keys {
     /// longer there.
     fn lose(&mut self) {
         if let Some(hands) = self.hands.take() {
-            self.went = true;
-            self.done = hands.typing;
+            self.went = !hands.typing;
         }
     }
 }
@@ -96,33 +100,49 @@ impl DeclaredExtension {
     pub(super) fn drew(&self, surface: &str, drawn: &[ControlDrawn]) -> bool {
         let space = self.last_space(surface);
         let named = |built: &Built| {
-            let named = drawn.iter().filter_map(|drawn| {
-                let control = built.controls.iter().find(|held| held.node == drawn.node)?;
-                Some((control.name.clone(), *drawn))
+            let drawn: BTreeMap<usize, bool> = drawn
+                .iter()
+                .map(|drawn| (drawn.node, drawn.in_sight))
+                .collect();
+            let controls = built.controls.iter().filter_map(|control| {
+                let in_sight = drawn.get(&control.node)?;
+                Some((control.name.clone(), *in_sight))
             });
-            named.collect::<Vec<_>>()
+            controls.collect::<BTreeMap<_, _>>()
         };
-        let named = self.with_built(surface, space, named).unwrap_or_default();
+        let placed = self.with_built(surface, space, named).unwrap_or_default();
         let mut keys = self.keys.borrow_mut();
         let keys = keys.entry(surface.to_owned()).or_default();
-        let on = keys.hands.as_ref().and_then(|hands| {
-            let (_, drawn) = named.iter().find(|(name, _)| *name == hands.control)?;
-            Some((hands.clone(), *drawn))
-        });
-        keys.shown = on
+        let scrolled = std::mem::take(&mut keys.scrolled);
+        let in_sight = keys
+            .hands
             .as_ref()
-            .filter(|(_, drawn)| drawn.in_sight)
-            .map(|(hands, _)| (hands.control.clone(), hands.typing));
-        let stands = on.is_some_and(|(hands, drawn)| {
-            !hands.typing || drawn.in_sight || !self.stands_beside_a_prompt(surface)
-        });
-        let went = !stands && keys.hands.is_some();
+            .and_then(|hands| placed.get(&hands.control).copied());
+        keys.shown = keys
+            .hands
+            .as_ref()
+            .filter(|_| in_sight == Some(true))
+            .map(|hands| (hands.control.clone(), hands.typing));
+        let out_of_sight = in_sight == Some(false)
+            && keys.hands.as_ref().is_some_and(|hands| hands.typing)
+            && self.stands_beside_a_prompt(surface);
+        let went = keys.hands.is_some() && (in_sight.is_none() || out_of_sight);
         if went {
             keys.lose();
+            keys.done = out_of_sight && scrolled;
         }
-        let placed: BTreeSet<String> = named.into_iter().map(|(name, _)| name).collect();
         let before = keys.placed.replace(placed);
         went || before.is_some_and(|before| before.is_empty() != drawn.is_empty())
+    }
+
+    /// The person moved what `surface` shows.
+    pub(super) fn scrolled_by_hand(&mut self, surface: &str) {
+        self.keys_of(surface).scrolled = true;
+    }
+
+    /// A key other than Enter was pressed while `surface` had the keys.
+    pub(super) fn another_key(&mut self, surface: &str) {
+        self.keys_of(surface).went = false;
     }
 
     /// Whether what the last frame drew the keys on is no longer where they
@@ -222,7 +242,7 @@ impl DeclaredExtension {
             .filter(|name| {
                 keys.placed
                     .as_ref()
-                    .is_some_and(|placed| placed.contains(name))
+                    .is_some_and(|placed| placed.contains_key(name))
             })
             .map(|control| Hands {
                 control,
@@ -258,7 +278,7 @@ impl DeclaredExtension {
         };
         let controls = built.controls.iter();
         controls
-            .filter(|control| placed.contains(&control.name))
+            .filter(|control| placed.contains_key(&control.name))
             .map(|control| control.node)
             .collect()
     }
@@ -332,8 +352,9 @@ impl DeclaredExtension {
     /// focus: one it did not show is brought into sight instead.
     ///
     /// With none focused, Enter on the row chosen in the list the keys act
-    /// on is a press on it, in sight as well. The first Enter after the
-    /// focused control went is neither: it was for what is no longer there.
+    /// on is a press on it, in sight as well. An Enter with no other key
+    /// pressed since the focused control went is neither: it was for what is no
+    /// longer there.
     pub(super) fn activate(&mut self, surface: &str, space: Size) -> Outcome {
         let focused = self.focused(surface, space);
         if std::mem::take(&mut self.keys_of(surface).went) {
@@ -429,17 +450,13 @@ impl DeclaredExtension {
                 self.write(surface, key, value);
                 Outcome::Stay
             }
-            Command::Newline | Command::Activate => {
-                self.stop_editing(surface);
-                let Some(node) = form else {
-                    return Some(Outcome::Stay);
-                };
-                self.focus_on(surface, node, space);
-                match self.act(surface, space, node) {
-                    Some(form) => self.submit(surface, form),
-                    None => Outcome::Stay,
+            Command::Newline | Command::Activate => match form {
+                Some(form) => self.send_from_its_field(surface, form, space),
+                None => {
+                    self.stop_editing(surface);
+                    Outcome::Stay
                 }
-            }
+            },
             Command::Close => {
                 self.stop_editing(surface);
                 Outcome::Stay
@@ -454,6 +471,39 @@ impl DeclaredExtension {
             }
             _ => Outcome::Stay,
         })
+    }
+
+    /// Enter in a field of form `node`: sent as [`Self::activate`] presses
+    /// what has focus, so never a form the last frame did not show with what
+    /// it holds. One out of sight has focus and is brought into it, for the
+    /// next Enter to send.
+    fn send_from_its_field(&mut self, surface: &str, node: usize, space: Size) -> Outcome {
+        let name = self.with_built(surface, space, |built| {
+            let control = built.controls.iter().find(|held| held.node == node)?;
+            Some(control.name.clone())
+        });
+        let placed = self.keys_of(surface).placed.as_ref();
+        let in_sight = name.flatten().and_then(|name| placed?.get(&name).copied());
+        let Some(in_sight) = in_sight.filter(|_| !self.just_laid_out(surface)) else {
+            return Outcome::Stay;
+        };
+        if !in_sight {
+            self.focus_on(surface, node, space);
+            self.bring_into_sight(surface);
+            return Outcome::Stay;
+        }
+        if self.rows_drawn(surface).chosen_hidden {
+            self.bring_into_sight(surface);
+            return Outcome::Stay;
+        }
+        if self.keys_moved(surface) {
+            return Outcome::Stay;
+        }
+        self.focus_on(surface, node, space);
+        match self.act(surface, space, node) {
+            Some(form) => self.submit(surface, form),
+            None => Outcome::Stay,
+        }
     }
 
     /// Text pasted into the field typed into: its first line.

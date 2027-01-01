@@ -130,6 +130,21 @@ impl Attach<'_> {
             }
         )
         .entered();
+        self.model.notice_typing_cut_short();
+        if self.model.is_for_nothing(&event) {
+            return Flow::Continue;
+        }
+        self.model.tell_another_key(&event);
+        let pressed = match &event {
+            Event::Mouse(mouse) => self.model.hit_at(mouse.column, mouse.row),
+            _ => None,
+        };
+        let flow = self.route(event.clone(), viewport);
+        self.model.follow_the_typing(&event, pressed);
+        flow
+    }
+
+    fn route(&mut self, event: Event, viewport: &Viewport) -> Flow {
         self.settle_drawer_keys(&event);
         if let Event::Mouse(mouse) = event
             && let Some(flow) = self.toast_gesture(mouse, viewport)

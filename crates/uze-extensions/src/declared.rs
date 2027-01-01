@@ -1541,6 +1541,7 @@ impl Extension for DeclaredExtension {
         if target != ScrollTarget::Content {
             return;
         }
+        self.scrolled_by_hand(surface);
         self.scroll_by(
             surface,
             match direction {
@@ -1551,6 +1552,7 @@ impl Extension for DeclaredExtension {
     }
 
     fn scroll_to(&mut self, surface: &str, first: usize, _space: Size) {
+        self.scrolled_by_hand(surface);
         let furthest = self.rows_drawn(surface).furthest();
         self.scroll_from(surface, first.min(furthest));
     }
@@ -1574,6 +1576,10 @@ impl Extension for DeclaredExtension {
 
     fn done_with_the_keys(&self, surface: &str) -> bool {
         DeclaredExtension::done_with_the_keys(self, surface)
+    }
+
+    fn another_key(&mut self, surface: &str) {
+        DeclaredExtension::another_key(self, surface);
     }
 
     fn leave_the_keys(&mut self, surface: &str) -> bool {

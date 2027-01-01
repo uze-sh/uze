@@ -71,6 +71,7 @@ mod agents;
 use agents::StatusAnswer;
 mod answers;
 mod approval;
+mod cut_short;
 mod declared;
 mod extension_offer;
 use declared::*;
@@ -636,9 +637,7 @@ pub(crate) fn attach_workspace(
     // Every way out of the loop — a quit, a runtime gone, an error — must
     // hand the model's memory back, so the loop runs inside one call whose
     // result is read only after that handover.
-    // An event read while draining a burst and put back for after the
-    // frame (see the drain at the end of the loop).
-    let mut held: Option<Event> = None;
+    let mut burst = Burst::default();
     let mut painter = crate::ui::graphics::Painter::default();
     // Which terminal this is decides how a notification is shown in it,
     // and it does not change while the client runs.
@@ -710,8 +709,7 @@ pub(crate) fn attach_workspace(
             }
             attach.model.absorb_overview_frame(metrics.overview);
             attach.model.absorb_manage_frame(metrics.manage);
-            attach.model.dirty = false;
-            attach.model.settle_after_the_frame();
+            attach.model.frame_drawn();
         }
         for pixels in painter.take_ready() {
             terminal.emit(&pixels);
@@ -735,34 +733,19 @@ pub(crate) fn attach_workspace(
                 &mut spawn_desktop,
             );
         }
-        // Everything already waiting is handled before the next frame: a
-        // burst of keys or wheel ticks is one frame, not one per event.
-        let mut timeout = POLL;
-        let mut handled = 0;
-        while handled < EVENTS_PER_FRAME {
-            let event = match held.take() {
-                Some(event) => event,
-                None => {
-                    if !event::poll(timeout).map_err(io_error)? {
-                        break;
-                    }
-                    event::read().map_err(io_error)?
-                }
-            };
-            timeout = Duration::ZERO;
-            let moved = attach.model.keys_await_a_frame();
-            let admitted = burst_admits(handled, &event, attach.model.dirty, moved);
-            if admitted == Admit::Hold {
-                held = Some(event);
-                break;
+        burst.frame_is_due();
+        let mut timeout = match burst.held {
+            Some(_) => Duration::ZERO,
+            None => POLL,
+        };
+        let taken = attach.take_burst(&mut burst, &viewport, || {
+            if !event::poll(std::mem::take(&mut timeout)).map_err(io_error)? {
+                return Ok(None);
             }
-            handled += 1;
-            if let Flow::Exit(exit) = attach.handle(event, &viewport) {
-                return Ok(exit);
-            }
-            if admitted == Admit::HandleAndDraw {
-                break;
-            }
+            event::read().map(Some).map_err(io_error)
+        })?;
+        if let Flow::Exit(exit) = taken {
+            return Ok(exit);
         }
     })();
     // The modal is closed on the way out so what it arranged is in the
@@ -789,6 +772,23 @@ fn handshake_form(workspace: &uze_application::WorkspaceLayout) -> SidebarForm {
     SidebarForm::remembered(workspace.focus_mode)
 }
 
+/// The input handled between two frames: everything already waiting is
+/// handled before the next one, so a burst of keys or wheel ticks is one
+/// frame, not one per event.
+#[derive(Debug, Default)]
+struct Burst {
+    /// How many events were handled since the last frame.
+    handled: usize,
+    /// One read and put back for after the next frame.
+    held: Option<Event>,
+}
+
+impl Burst {
+    fn frame_is_due(&mut self) {
+        self.handled = 0;
+    }
+}
+
 /// What a burst of input does with the next event it reads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Admit {
@@ -812,6 +812,41 @@ fn burst_admits(handled: usize, event: &Event, dirty: bool, moved: bool) -> Admi
         Event::Mouse(_) if handled > 0 && dirty => Admit::Hold,
         Event::Resize(..) => Admit::HandleAndDraw,
         _ => Admit::Handle,
+    }
+}
+
+impl Attach<'_> {
+    /// Handles what `read` has waiting, until nothing is or a frame has to
+    /// be drawn first.
+    fn take_burst(
+        &mut self,
+        burst: &mut Burst,
+        viewport: &Viewport,
+        mut read: impl FnMut() -> Result<Option<Event>>,
+    ) -> Result<Flow> {
+        while burst.handled < EVENTS_PER_FRAME {
+            let event = match burst.held.take() {
+                Some(event) => event,
+                None => match read()? {
+                    Some(event) => event,
+                    None => break,
+                },
+            };
+            let moved = self.model.keys_await_a_frame();
+            let admitted = burst_admits(burst.handled, &event, self.model.dirty, moved);
+            if admitted == Admit::Hold {
+                burst.held = Some(event);
+                break;
+            }
+            burst.handled += 1;
+            if let Flow::Exit(exit) = self.handle(event, viewport) {
+                return Ok(Flow::Exit(exit));
+            }
+            if admitted == Admit::HandleAndDraw {
+                break;
+            }
+        }
+        Ok(Flow::Continue)
     }
 }
 
@@ -2177,6 +2212,9 @@ struct WorkspaceModel {
     /// back there or as soon as they stand elsewhere
     /// ([`WorkspaceModel::settle_the_keys`]).
     dock_lent: Option<declared::DrawerStand>,
+    /// What the person types into on an extension's surface, and whether it
+    /// was cut short.
+    field_typing: cut_short::FieldTyping,
     /// Whether the frame being drawn left an extension's keys elsewhere than
     /// it drew them, so another has to be. Behind a cell because drawing
     /// says so, through `&self`.

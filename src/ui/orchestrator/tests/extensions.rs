@@ -268,11 +268,16 @@ fn the_content_scrollbar_answers_in_the_panes_margin() {
     driven.press(track.x, track.bottom() - 1);
     assert_ne!(place(&driven), top, "a press low on the groove scrolls");
 
+    // A frame would measure the groove of a view with no lines in it.
+    driven.attach.model.dirty = false;
     driven.mouse(track.x, track.y, MouseEventKind::Up(MouseButton::Left));
+    driven.attach.model.dirty = false;
     driven.press(track.x, track.y);
     assert_eq!(place(&driven), top, "and one at its top goes back");
 
+    driven.attach.model.dirty = false;
     driven.mouse(track.x, track.y, MouseEventKind::Up(MouseButton::Left));
+    driven.attach.model.dirty = false;
     driven.mouse(track.x, track.y, MouseEventKind::ScrollDown);
     assert_ne!(place(&driven), top, "the wheel over it scrolls the content");
 }

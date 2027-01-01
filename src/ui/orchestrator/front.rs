@@ -279,8 +279,9 @@ impl WorkspaceModel {
 
     /// Settles what a frame just drawn said of the keys: another is drawn
     /// when it is not what that one showed.
-    pub(super) fn settle_after_the_frame(&mut self) {
-        self.dirty |= self.keys_redrawn.take();
+    pub(super) fn frame_drawn(&mut self) {
+        self.dirty = self.keys_redrawn.take();
+        self.notice_typing_cut_short();
         self.settle_the_keys();
     }
 

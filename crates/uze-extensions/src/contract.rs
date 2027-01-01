@@ -331,11 +331,15 @@ pub trait Extension: Send {
         false
     }
 
-    /// Whether `surface` has no more use for the keys it was lent: what took
-    /// them is out of sight.
+    /// Whether `surface` has no more use for the keys it was lent: the person
+    /// scrolled what took them out of sight.
     fn done_with_the_keys(&self, _surface: &str) -> bool {
         false
     }
+
+    /// A key other than Enter was pressed while `surface` had the keys,
+    /// whoever it was for.
+    fn another_key(&mut self, _surface: &str) {}
 
     /// The keys are somewhere else: whatever had them on `surface` has them
     /// no more, and not again until the person gives them. Answers whether

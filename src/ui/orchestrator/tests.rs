@@ -29,6 +29,7 @@ mod declared;
 mod declared_actions;
 #[cfg(test)]
 mod declared_anywhere;
+mod declared_cut_short;
 mod declared_events;
 #[cfg(test)]
 mod declared_gestures;

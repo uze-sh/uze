@@ -197,6 +197,7 @@ impl WorkspaceModel {
     /// Tells every hosted engine this pass: the clock, its surfaces in
     /// view, and what happened to what it watches since the last one.
     pub(in crate::ui::orchestrator) fn pass_engines(&mut self, now: Instant) {
+        self.field_typing.pass(now);
         self.tell_agents(now);
         let visible = self.surfaces_in_view();
         let declared = &mut self.remembered.declared;

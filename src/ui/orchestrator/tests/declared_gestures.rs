@@ -11,7 +11,7 @@ use uze_extensions::ExtensionHit;
 use uze_extensions::view::{NodeAct, ViewHit};
 use uze_theme::Token;
 
-const MANIFEST: &str = r#"protocol 1
+pub(super) const MANIFEST: &str = r#"protocol 1
 id "inbox"
 name "Inbox"
 description "What waits for the operator"
@@ -93,7 +93,7 @@ pub(super) fn hosting_in(
 }
 
 /// The extension `declared` says, drawing `views` over `data`.
-fn hosting_declared(
+pub(super) fn hosting_declared(
     root: &std::path::Path,
     home: &uze_application::UzeHome,
     declared: &str,
