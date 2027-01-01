@@ -23,6 +23,29 @@ control does, once it is in sight. It SHALL be drawn focused.
 - **WHEN** the view is scrolled until the focused button is out of sight and the operator presses Enter
 - **THEN** the button is brought into sight and nothing runs
 
+### Requirement: Focus belongs to what is drawn
+Focus SHALL stop only at a control the frame has a click target for. A
+repeated control SHALL be known by its row's item, never by its position.
+When the control or its item goes, focus SHALL end and never move to a
+neighbour, and the next Enter SHALL do nothing. Pressing a button with the
+pointer SHALL leave no control focused.
+
+#### Scenario: A row that no longer offers it
+- **WHEN** Enter runs a row's focused button, the answer takes that button away, and the operator presses Enter again
+- **THEN** nothing runs, and no other row's button has focus
+
+#### Scenario: A row that moved
+- **WHEN** a row's button has focus and the source answers with another row before it
+- **THEN** the same row's button has focus
+
+#### Scenario: No room for it
+- **WHEN** a drawer is too narrow for the second button of a row and the operator presses Tab
+- **THEN** focus passes over that button
+
+#### Scenario: A click after Tab
+- **WHEN** one button has focus, the operator clicks another and presses Enter
+- **THEN** only the clicked button's action ran, once
+
 ### Requirement: Tab moves over the controls of a view without tabs
 Tab and Shift+Tab SHALL switch the `Tabs` of a surface that has them, and
 move focus on and back over its controls where it has none. While a field
@@ -57,12 +80,36 @@ header's row.
 
 ### Requirement: A field takes what is typed wherever it stands
 While a `Field` of a view, an overlay or a drawer is typed into, letters,
-Space and a paste SHALL go into it. Esc SHALL end the typing and leave the
-surface open, and a hint bar SHALL say so.
+Space and the first line of a paste SHALL go into it. Esc SHALL end the
+typing and leave the surface open, which a hint bar SHALL say. A drawer SHALL
+show on its edge that it is typed into. A paste SHALL go wherever a letter
+would.
 
 #### Scenario: An overlay's field
 - **WHEN** the operator clicks a field of an overlay and types
 - **THEN** the field holds what was typed, and Esc ends the typing with the overlay still open
+
+#### Scenario: Something over it
+- **WHEN** the action index stands over an overlay whose field is typed into and the operator pastes
+- **THEN** the paste goes to the index and the field stays as it was
+
+#### Scenario: A field scrolled away in a view
+- **WHEN** the field typed into is scrolled out of sight and the operator types a letter
+- **THEN** the field is brought into sight with the letter in it
+
+### Requirement: Typing ends with its field
+Typing SHALL end when its field leaves the view, its surface closes or loses
+the keys, and in a drawer when the field goes out of sight. Nothing that
+comes back later SHALL resume it: the field, the surface or the keys. Only a
+click on a field or a key on the focused one SHALL start it.
+
+#### Scenario: A refresh takes the field and brings it back
+- **WHEN** a drawer's field is typed into, one answer removes it and the next brings it back, and the operator types a letter
+- **THEN** the letter reaches the agent's pane and the field stays as it was
+
+#### Scenario: Opened again
+- **WHEN** an overlay is closed while typed into and opened again
+- **THEN** none of its fields is typed into
 
 ### Requirement: A drawer's field takes nothing meant for the agent
 A drawer SHALL take a letter only while it holds the keys and one of its

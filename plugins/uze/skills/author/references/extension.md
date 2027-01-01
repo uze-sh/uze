@@ -180,7 +180,7 @@ Form action="comment" submit="Comment" item="{.}" {
   types into it, Esc stops typing, Tab moves to the next control and Shift+Tab
   to the one before. Choosing a row of a list takes the keyboard back. In a
   drawer it takes letters only while it is typed into, and that ends when the
-  keyboard goes back to the agent. A list's
+  keyboard goes back to the agent or the field leaves the screen. A list's
   `filter="ui.<id>"` keeps the rows whose fields hold what was typed.
 - `Form` draws its fields and a button; Enter in one of its fields or a
   click on the button runs `action` with `form.<id>` of each field, cleaned
@@ -188,6 +188,8 @@ Form action="comment" submit="Comment" item="{.}" {
 - In a view and an overlay, → and ← move focus over the `Button`s,
   `Toggle`s, `Select`s, `Field`s and `Form`s in the order drawn, from the
   chosen row when a list has one, and Enter or Space does what a click does.
+  Give each repeated item an `id`: focus follows the item by it when the
+  data changes, and without one it ends as soon as any of its fields does.
   Tab and Shift+Tab move it too where the view has no `Tabs`; in a drawer
   they and Enter are all it has, and a button in its `header` is never
   stopped at, having a key. A `bar`, `section`, `band` or `status` has

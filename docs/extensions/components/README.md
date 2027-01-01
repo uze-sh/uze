@@ -620,7 +620,7 @@ Stack gap=1 {
 }
 ```
 
-A click starts typing, or Enter with the keyboard on it, and Esc stops. In a drawer, typing also stops when the keyboard goes back to the agent, and until it starts every letter is the agent's. A list with `filter` narrows as the person types, with nothing run.
+A click starts typing, or Enter with the keyboard on it, and Esc stops. In a drawer, typing also stops when the keyboard goes back to the agent or the field leaves the screen, and until it starts every letter is the agent's. The drawer's edge is heavy while it lasts. A list with `filter` narrows as the person types, with nothing run.
 
 Properties: [`Field`](../reference.md#field).
 

@@ -3711,10 +3711,17 @@ enter or space does what a click does, once it is in sight. A drawer does
 the same with the keys it already holds and takes none more, and a slot the
 keys are never in draws no focus.
 
+Focus is on a control only while the frame has a click target for it. A
+repeated one is known by its row's item, so focus never slides to another
+row: it ends with what it was on, and the Enter on its way does nothing.
+
 > `crates/uze-extensions/src/declared/input_tests.rs::focus_moves_through_the_controls_in_the_order_drawn_and_back`
 > `crates/uze-extensions/src/declared/input_tests.rs::nothing_in_a_section_takes_focus`
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_views_controls_are_walked_and_pressed_from_the_keyboard`
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_controls_take_no_key_that_types_in_the_pane`
+> `src/ui/extension_view/tree/tests.rs::the_controls_told_of_are_the_ones_a_press_reaches`
+> `crates/uze-extensions/src/declared/input_tests.rs::a_rows_control_is_known_by_what_its_row_holds`
+> `crates/uze-extensions/src/declared/input_tests.rs::enter_waits_for_the_frame_that_shows_what_it_presses`
 
 ### A move with no key is still reachable from the keyboard
 
@@ -3939,12 +3946,19 @@ and what fits the room it gave up is drawn.
 > `src/ui/extension_view/header/tests.rs::the_pointer_and_the_clock_move_nothing`
 > `src/ui/extension_view/header/tests.rs::what_does_not_fit_leaves_in_order_and_whole`
 
-### A drawer takes a letter only into a field that shows its caret
+### What is typed goes to a field only while its caret is in sight
 
-A field of a drawer is typed into once a click or Enter opened it there, and
-only while the drawer holds the keys. Whatever gives them back ends the
-typing, so what follows is the agent's.
+A field is typed into once the person opened it there, and only while it is
+drawn with its caret and its surface holds the keys. Whatever breaks that
+ends the typing for good: the field, the surface or the keys coming back
+resume nothing. A paste goes where a letter does, and what is no field's is
+the pane's, once. In a view or an overlay, where no pane waits, a letter
+brings a field scrolled away back into sight and goes into it.
 
+> `src/ui/orchestrator/tests/declared_keys.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
+> `src/ui/orchestrator/tests/declared_keys.rs::a_field_that_went_is_not_typed_into_when_it_is_back`
+> `src/ui/orchestrator/tests/declared_keys.rs::a_paste_goes_where_a_letter_does`
+> `src/ui/orchestrator/tests/declared_keys.rs::a_drawer_typed_into_is_drawn_by_a_heavy_edge`
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_field_takes_what_is_typed_only_while_it_is_typed_into`
 
 ### In a drawer, no control means no key

@@ -372,11 +372,13 @@ Every control answers the keyboard as well as a click:
 | `Space` | As `Enter` | The agent's |
 
 From a row chosen with the arrows, `→` goes to that row's own buttons. A button
-in a drawer's header is reached by its key or a click.
+in a drawer's header is reached by its key or a click. Give each row an `id` in
+its data, so a button in focus stays with its row when the data changes.
 
 A field takes letters once you click it or press `Enter` on it, and `Esc` stops
 the typing. In a drawer, clicking outside it or pressing a `Ctrl` or `Alt` chord
-stops the typing too, and what you type next goes to the agent.
+stops the typing too, and so does a field that leaves the screen. What you type
+next goes to the agent. The drawer's edge is heavy while you are typing into it.
 
 ### Sources and actions
 

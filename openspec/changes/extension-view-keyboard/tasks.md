@@ -20,3 +20,12 @@
 - [x] 4.1 RED `declared_gestures.rs::a_field_takes_what_is_typed_in_a_view_and_in_an_overlay`, with what Esc is called while typing
 - [x] 4.2 RED `declared_gestures.rs::a_drawers_field_takes_what_is_typed_only_while_it_is_typed_into`
 - [x] 4.3 `declared_gestures.rs::a_drawers_header_keeps_tab_for_its_tabs_and_its_button_out_of_the_ring`
+
+## 5. What is on screen now
+
+- [x] 5.1 RED `declared_keys.rs::a_field_that_went_is_not_typed_into_when_it_is_back` and the tests beside it: focus and typing end with what they were on
+- [x] 5.2 RED `input_tests.rs::a_rows_control_is_known_by_what_its_row_holds`, and a control known by its item rather than its position
+- [x] 5.3 RED `tree/tests.rs::the_controls_told_of_are_the_ones_a_press_reaches`
+- [x] 5.4 RED `declared_keys.rs::a_paste_goes_where_a_letter_does`
+- [x] 5.5 RED `declared_keys.rs::a_drawer_typed_into_is_drawn_by_a_heavy_edge`, and the rule in the design system
+- [x] 5.6 `declared_keys.rs::what_is_typed_goes_where_the_frame_says_in_any_order`

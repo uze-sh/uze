@@ -25,9 +25,17 @@ several lists.
 ### D1 — One ring of controls, in the order drawn
 
 The binder notes each control as it places it, a form after its children,
-where its button is drawn. A control is remembered by its state key and,
-from the second the same place draws, by which one it is, as a list's row is
-remembered by its index.
+where its button is drawn. A control is known by its node, the action it
+runs, and the identity of every `each` item it stands in and of the item it
+hands over: the item's `id`, or what it holds when it has none. Two that
+still read the same are told apart by what they hold and then by their count,
+so neither answers for the other once there are more or fewer. Its position
+is never part of it: focus follows an item that moves and ends with one that
+goes, and never slides to a neighbour.
+
+Focus stops only where the last frame drew a target. The painter notes a
+control and registers its hit in one place, so a control its row has no room
+for is in neither.
 
 ### D2 — Focus starts at the chosen row
 
@@ -46,9 +54,9 @@ focus.
 
 ### D4 — A click focuses what it leaves different, not a button
 
-A toggle, a select and a field keep the keys after a click. A button has
-run: an Enter typed for the agent after a click in a drawer would run it
-again.
+A toggle, a select and a field keep the keys after a click. A button, a
+form's included, has run: focus is on nothing after it, so an Enter neither
+runs it again nor runs the control that had focus before the click.
 
 ### D5 — Previous for the built-in surfaces
 
@@ -64,16 +72,40 @@ the `Tabs` of D3: in the header or in the body, Tab is theirs, and the other
 controls of that drawer are then a click's. The row draws the same whatever
 has focus.
 
-### D7 — A drawer's field takes letters only while it is typed into
+### D7 — Focus and typing are true of the frame, never remembered
 
-Beside a live pane a letter is the agent's, so a field takes one only when
-three things hold: the drawer holds the keys, the field was opened by a click
-on it or by Enter, and it is drawn with its caret. Whatever gives the keys
-back (a press outside, a ctrl or alt chord, another agent or surface in
-front) ends the typing too, so no caret stands while letters go to the agent,
-and keys lent again never resume it. A paste follows the letters.
+A surface is typed into while the field the person opened is in the build,
+drawn in sight with its caret, and the surface holds the keys. Focus is on a
+control only while the frame has a target for it. Both are kept apart from
+the state a view resumes, and every build, every frame and every event say
+what still holds: what does not ends there and is erased. So a row, a
+refresh, a surface opened again or keys lent again resume nothing.
+
+- A drawer's field out of sight ends the typing and the keys go back to the
+  agent. In a view and an overlay no pane is waiting, so typing there stays
+  and what is typed brings the field into sight first.
+- A letter and a paste ask one question, which surface takes text now
+  (`WorkspaceModel::takes_text`), and the scopes a key is read in come from
+  the same answer. What stands over a surface takes both or neither.
+- A key that arrives after the keys moved waits for the frame that shows
+  where, so Enter runs only what was drawn focused.
+
+### D8 — The Enter after a focused control went does nothing
+
+A control that had focus and went leaves the next Enter with nothing to
+press: it was meant for what the person saw. That one Enter does nothing. The
+one after it presses the chosen row, as does one after choosing a row.
+
+### D9 — A drawer shows that it is typed into on its edge
+
+A drawer has no hint bar to name Esc on, and putting one there would take a
+row from a narrow surface for as long as it is open. Its hairline is the
+accent while it holds the keys, and heavy while a field of it is typed into:
+a change of weight, which reads in any theme and moves no cell.
 
 ## Risks / Trade-offs
 
-- A control repeated by `each` is remembered by position: when the data
-  changes order, focus stays at the position, as a chosen row does.
+- An item with no `id` is known by all it holds, so focus ends when any of
+  it changes. An `id` in the data keeps it.
+- The row chosen in a list is still kept by its position, so Enter on it
+  presses whatever row the data put there. Out of this change.
