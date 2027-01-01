@@ -1437,7 +1437,12 @@ impl WorkspaceModel {
             Some((id, true)) => self.open_overlay(id),
             Some((id, false)) => {
                 self.close_overlay();
-                open_surface(self, id);
+                // One already in the pane and holding the question just put
+                // to it is shown as it stands: opening it again puts it away
+                // first, and the question with it.
+                if self.open_slot != Some(id) || !self.view_asks() {
+                    open_surface(self, id);
+                }
             }
             None => {}
         }

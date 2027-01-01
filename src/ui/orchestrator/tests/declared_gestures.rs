@@ -932,7 +932,8 @@ fn a_drawer_the_terminal_has_no_room_for_holds_no_key() {
     }
 }
 
-/// The drawer beside the extension's own view, whose `Clear` asks first.
+/// The drawer beside the extension's own view: the view's `Clear` and a
+/// press on the drawer's rows ask first.
 /// `place` is what the drawer declares beside its slot.
 fn beside_a_view_that_asks<'a>(
     place: &str,
@@ -945,6 +946,10 @@ fn beside_a_view_that_asks<'a>(
             "surface \"note\" slot=\"view\" view=\"note.uze\" source=\"mail\" title=\"Note\"\n\nsource \"mail\" {",
         )
         .replace("slot=\"drawer\"", &format!("slot=\"drawer\"{place}"))
+        .replace(
+            "label=\"Read\" on=\"inbox\"",
+            "label=\"Read\" on=\"inbox\" confirm=\"Read {subject}?\"",
+        )
         + "action \"clear\" label=\"Clear\" on=\"note\" confirm=\"Clear it all?\" { clipboard \"cleared\"; }\n";
     let note = "<view>\nButton \"Clear\" action=\"clear\"\n</view>\n";
     let views = [("inbox.uze", MAIL), ("note.uze", note)];
@@ -1031,6 +1036,38 @@ fn nothing_under_a_question_the_view_asks_answers() {
         drawer.driven.frame();
         assert!(on_screen(&mut drawer.driven, "Clear it all?").is_none());
     }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// What a drawer asks about is asked in the extension's view, the one
+/// standing in the pane included: it is not opened anew over its question.
+#[test]
+fn a_drawers_question_is_asked_in_the_view_already_open_beside_it() {
+    let root = uze_testkit::temp::scratch("gestures-asks-open");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = beside_a_view_that_asks("", &root, &home);
+    let question = "Read Subject 0?";
+    let row = drawer.at("Subject 0");
+    for accepted in [false, true] {
+        drawer.driven.press(row.0, row.1);
+        drawer.driven.frame();
+        assert!(on_screen(&mut drawer.driven, question).is_some());
+        assert_eq!(drawer.driven.attach.model.clipboard, None, "not yet");
+        if accepted {
+            drawer.key("right");
+        }
+        drawer.key("enter");
+        assert!(on_screen(&mut drawer.driven, question).is_none());
+        assert!(
+            on_screen(&mut drawer.driven, "clear").is_some(),
+            "the view stays as it stood"
+        );
+    }
+    assert_eq!(
+        drawer.driven.attach.model.clipboard.as_deref(),
+        Some("m0"),
+        "the row that asked"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
