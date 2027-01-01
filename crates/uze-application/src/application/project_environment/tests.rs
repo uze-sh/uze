@@ -852,6 +852,37 @@ fn an_install_that_only_takes_out_an_earlier_region_says_it_reconciled() {
     }
 }
 
+/// What an earlier release installed for the extensions it carried is no
+/// entry of any list, so a machine's update says what became of it and goes
+/// on with the rest.
+#[test]
+fn a_machine_update_leaves_a_package_that_only_carried_extensions() {
+    let root = uze_testkit::temp::scratch("update-carried-extensions");
+    let source = root.join("workspace");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("plugin.json"), r#"{"name":"workspace"}"#).unwrap();
+    let app = UzeApplication::new(UzeHome::at(root.join("uze")), Vec::new());
+    let carried = uze_core::acquisition::acquire(&PackageSource::Local { path: source }).unwrap();
+    app.store
+        .ingest(&carried, uze_core::manifest::BUILT_IN_MARKETPLACE, None)
+        .unwrap();
+
+    let report = app
+        .project()
+        .update_machine(None, &uze_core::trust::AlwaysTrust)
+        .unwrap();
+
+    assert!(
+        matches!(
+            &report.outcomes[..],
+            [UpdateOutcome::Held { plugin, reason }]
+                if plugin == "workspace@uze" && reason.contains("uze remove workspace@uze -m")
+        ),
+        "{:?}",
+        report.outcomes
+    );
+}
+
 #[test]
 fn a_machine_update_says_what_moved_and_what_was_already_current() {
     let world = World::new("project-update-machine");

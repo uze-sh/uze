@@ -20,8 +20,9 @@ pub fn carry_all(home: &uze_core::UzeHome) {
 pub fn earlier() -> Vec<Earlier> {
     vec![
         Earlier {
-            name: "the official packages that only carried extensions, still declared",
-            // A project's own file names them until somebody edits it.
+            name: "the official packages that only carried extensions, still declared or installed",
+            // A project's own file names them until somebody edits it, and a
+            // machine keeps its copy until somebody removes it.
             lasts: Lasts::Unbounded,
             spelled: &[],
             site: file!(),
@@ -38,14 +39,24 @@ pub fn earlier() -> Vec<Earlier> {
     ]
 }
 
-/// The extensions `plugin` of the built-in marketplace carried and nothing
-/// else, when it is one that left the catalogue for them.
-pub(crate) fn extensions_once_in(plugin: &str) -> Option<&'static [&'static str]> {
+/// The extensions `plugin` carried and nothing else, when it is one of the
+/// built-in marketplace that left the catalogue for them.
+pub(crate) fn extensions_once_in(
+    plugin: &str,
+    marketplace: &str,
+) -> Option<&'static [&'static str]> {
     match plugin {
+        _ if marketplace != uze_core::manifest::BUILT_IN_MARKETPLACE => None,
         "workspace" => Some(&["gsd", "focus", "contributions"]),
         "showcase" => Some(&["showcase", "surfaces"]),
         _ => None,
     }
+}
+
+/// Whether the installed package `id` is one of them.
+pub(crate) fn only_carried_extensions(id: &str) -> bool {
+    id.split_once('@')
+        .is_some_and(|(plugin, marketplace)| extensions_once_in(plugin, marketplace).is_some())
 }
 
 /// The owned map's name for one of [`package_copies_dir`]'s copies, which

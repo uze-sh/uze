@@ -837,6 +837,16 @@ impl Project<'_> {
         };
         let mut outcomes = Vec::new();
         for id in targets {
+            if super::earlier::only_carried_extensions(&id) {
+                outcomes.push(UpdateOutcome::Held {
+                    reason: format!(
+                        "it carried extensions alone, which the workspace installs now; \
+                         `uze remove {id} -m` takes this copy off"
+                    ),
+                    plugin: id,
+                });
+                continue;
+            }
             let before = self.installed_revision(&id);
             if let Ok(installed) = self.0.package_by_name(&id)
                 && let Some(restoration) = self.0.plugins().restore_pinned(
@@ -1929,10 +1939,7 @@ impl SkippedPlugin {
     /// `plugin`, when it is an official package that left the catalogue for
     /// the extensions it carried.
     fn once_carrying_extensions(plugin: &str, marketplace: &str) -> Option<Self> {
-        if marketplace != uze_core::manifest::BUILT_IN_MARKETPLACE {
-            return None;
-        }
-        super::earlier::extensions_once_in(plugin)
+        super::earlier::extensions_once_in(plugin, marketplace)
             .map(|carried| Self::extensions(plugin, marketplace, carried))
     }
 
