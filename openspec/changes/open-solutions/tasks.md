@@ -27,6 +27,8 @@
 
 - [ ] 5.1 One function closes a space, whatever asked: the menu, the keyboard and the focused layout's menu. It answers from what the sidebar already read, and asks as D5 says. Tests: nothing to ask, an agent working, one with changes, and the last space
 
+- [ ] 5.2 `Close space` in every space's menu, an action of its own in `uze-keys` with its label, so a tab keeps `Close tab` and its key. Tests: both menus, a free space's and a solution's, and no space's menu with `Close tab`
+
 ## 6. Proof, docs and records
 
 - [ ] 6.1 Journeys: open a shared solution with one project unreachable, and retry it; make a solution from a space with agents in two projects and one folder with no remote, and find the old space as it was; close a space with uncommitted work, decline, then accept and resume the agent

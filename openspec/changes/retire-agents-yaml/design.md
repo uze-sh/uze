@@ -13,8 +13,8 @@ plugins, its projects and its rules. A project still takes its settings from its
 **Goals:** no file of UZE's in a project; a person with one repository loses nothing,
 and can later share what they have; one precedence, said where each value is shown.
 
-**Non-Goals:** a personal override of a team's setting; syncing `config.toml`; deleting
-anything in somebody's repository.
+**Non-Goals:** a personal override of a team's setting; syncing `config.toml`; committing
+anything in somebody's repository, or removing anything there without a yes.
 
 ## The files
 
@@ -58,12 +58,41 @@ Checkouts of agents stay under `.worktrees/` in the project's clone, kept out of
 its `git status` as today. Everything else UZE has to say to an agent goes
 through its launch or the rules engine.
 
-### D4. A file left behind is named, and nothing is deleted or asked
+### D4. One question moves what an earlier release left
 
-`agents.yaml` and rule copies are in the project's Git. Once what they say was carried,
-or nobody wanted it carried, they are inert. One `Earlier` entry each names them, as
-`remove-agents-lock` does with the lock. Committed copies are still rules in an open
-format, and the engine goes on handing them over as the project's own.
+Decided by the operator: one simple confirmation, with little ceremony. The first time the
+workspace opens a project that still has an `agents.yaml`, or when `uze install` runs there in a
+terminal, UZE asks once:
+
+```text
+UZE no longer reads agents.yaml in this project.
+Move its settings to your config.toml and remove agents.yaml and agents.lock?
+  flow@acme is not installed: uze add flow@acme
+  Nothing is committed. Colleagues on an earlier UZE lose the file once you commit its removal.
+[ Move ]  [ Not now ]
+```
+
+*Move* writes the project's table in `config.toml` first, where what is already there wins. Only
+after that write does it remove `agents.yaml`, an `agents.lock` UZE generated, and the rule
+copies UZE wrote. The removal shows in `git status`, and the person commits it. Installed plugins
+stay installed, a missing one is listed and not installed, and commands wait for approval as
+today. What has no place in `config.toml` is named in the question, before the answer.
+
+*Not now* leaves the files unread and named by `status`, and the workspace does not ask again
+for that project. `uze install` in the project asks again, and `status` says so.
+
+Nobody is asked without a terminal, nor an agent UZE launched, nor in an agent's checkout:
+there the files are only named, and nothing moves.
+
+*Where it lives.* The `earlier-releases` rule wants the names declared in an `Earlier` entry, and
+the act where it runs. So `project/earlier.rs` has the entries, `Lasts::Unbounded`, with the
+names and the small reader, and decides nothing. The act is a service in `uze-application`,
+`application/earlier/`, beside the one that takes old regions out of `AGENTS.md`. The question is
+asked by `src/cli` and `src/ui`. It is not part of `earlier::carry_all`, which moves paths of
+UZE's home and asks nobody.
+
+*Cost:* colleagues on an earlier release lose the file, with its plugins and settings, once the
+removal is committed and they pull it. The question says so.
 
 ### D5. In a solution every agent has a checkout of its own
 
@@ -134,15 +163,40 @@ In a project, `init` proposes what the project already has: its `agents.yaml`, a
 its table in `config.toml`, which wins where both say something. It shows what it
 would write before writing. Personal defaults from `[workspace]` are offered
 apart, because a taste is not a team's rule. A marketplace declared by `path:` is
-carried as its repository's remote, and named when it has none.
+carried as its repository's remote, and named when it has none. Its one yes also removes the
+files of D4, after `dots.yaml` and `config.toml` are written, and nobody is asked twice.
 
-`add` and `install` do not carry an `agents.yaml` of a project that enters: the
-solution already decided. They name it.
+`uze dots add` and `install` carry no `agents.yaml` of a project that enters into `dots.yaml`:
+the solution already decided. They name it, and R6 is how it leaves.
 
 ### R5. `uze agent artifacts check` takes directories
 
 Today it finds them through `agents.yaml`, which CI has because it is in the
 checkout. With nothing in the checkout, a pipeline says where to look.
+
+### R6. The edges of the question
+
+- **In a project of a solution** the question is the same and says that the solution's settings
+  apply there. Only `slots` and `idle_days` move to `config.toml` (D6). Every other setting that
+  differs from the solution's, and every plugin it does not declare, is named as not carried:
+  changing what a team shares is not a side effect of a cleanup. The solution's own space asks
+  nothing; the project opened by itself, or `uze install` in it, does.
+- **A rule copy is removed only when its bytes are the installed plugin's.** One that differs may
+  be a hand edit, and one whose plugin is not installed cannot be told. Both stay, are named, and
+  go on being handed over as the project's own.
+- **A plugin whose copies go and whose rules will no longer reach the project** is named with
+  `uze add`: installed only because an `agents.yaml` declared it, it has nobody on record as
+  asking (`add-solution-rules`, D5). Moving does not record the person, since that would bring
+  its rules to every project outside a solution.
+- **A file Git could not give back**, untracked or with uncommitted changes, is said so in the
+  question. No copy is kept elsewhere.
+- **Nothing half done.** An `agents.yaml` or a `config.toml` that does not parse moves nothing and
+  removes nothing, and says why. A file changed since the question was drawn is asked about
+  again. Where a removal fails after the write, what is left is named, and moving again is safe,
+  because `config.toml` wins.
+- **The answer** is kept with the project's records under `state/`. Losing it costs one more
+  question.
+- **Only an `agents.yaml` raises the question.** An `agents.lock` or copies alone are named.
 
 ## Order
 
@@ -166,8 +220,9 @@ None beyond ADR-063.
 
 ## Risks / Trade-offs
 
-- [A team already committing `agents.yaml` has to move] → `init` carries it, and
-  an unread `agents.yaml` is named wherever it is found.
+- [A team already committing `agents.yaml` has to move] → one question per person and project
+  (D4), or `init` carries it for all of them. The first who commits the removal takes the file
+  from the others: who already runs this release and has not moved takes it from Git's history.
 - [A pull of the solution brings a new command] → it waits for approval.
 - [A team wants one project without worktrees] → it is not offered (D5), and a second clone is
   what there is.
@@ -181,13 +236,12 @@ None beyond ADR-063.
 
 ## Migration Plan
 
-One release. An `agents.yaml` left in a project stays as an unread file, so an earlier
-binary keeps working in it: rolling back loses nothing that was not moved.
+One release. Until somebody says yes, `agents.yaml` stays as an unread file, and an earlier
+binary keeps working in it. After a yes, rolling back takes restoring the files from Git.
 
 **An act of the operator, outside the pull request:** this repository's own `agents.yaml`
-says how its agents deliver. Before the release is used on it, the operator makes a
-solution for it, or carries the file to `config.toml`, and then removes the file in a
-commit of its own. `make artifacts` takes directories by then, so nothing in CI reads it.
+says how its agents deliver. The operator opens it with this release, answers the question like
+anybody else, and commits the removal. `make artifacts` takes directories by then, so nothing in CI reads it.
 
 ## Open Questions
 

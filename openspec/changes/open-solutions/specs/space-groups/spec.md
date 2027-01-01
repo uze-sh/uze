@@ -154,6 +154,14 @@ Cloning SHALL be shown as a step.
 - **WHEN** the operator leads from the picker to cloning a URL and cancels
 - **THEN** the picker is there as it was, and nothing was written
 
+### Requirement: A space's menu says `Close space`
+The item that closes a space SHALL read `Close space` in the menu of every space. A tab's SHALL
+read `Close tab`.
+
+#### Scenario: What the menu says
+- **WHEN** the operator opens the menu of a free space, and then the one of a tab in it
+- **THEN** the first has `Close space` and no `Close tab`, and the second has `Close tab`
+
 ### Requirement: Closing a space asks only when it would interrupt something
 Closing a space SHALL ask first when an agent of it is working or has uncommitted
 changes, naming those agents, what ends and what is kept. Otherwise it SHALL close at once.

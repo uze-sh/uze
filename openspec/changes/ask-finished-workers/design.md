@@ -82,8 +82,9 @@ None.
 
 ## Order
 
-After `add-maestro`. A release may be cut between the two: there a click on a finished worker's
-status opens a shell in its checkout, and an interrupted one is under `recover <task>`.
+After `add-maestro`. **No release is cut from `open-solutions` until this one lands.** In `main`, in
+between, a click on a finished worker's status opens a shell in its checkout, and an interrupted one
+is under `recover <task>`.
 
 ## Risks / Trade-offs
 

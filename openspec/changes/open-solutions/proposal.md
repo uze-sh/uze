@@ -23,14 +23,16 @@ two belong together.
 - **A repository is added from the workspace**: a dialog with a folder picker, since paths are
   long, which also leads to cloning one from a URL.
 - **Closing a space asks** when an agent there is working or has uncommitted changes, and
-  says what is kept. Today it closes at once.
+  says what is kept. Today it closes at once. The item reads `Close space`, and no longer
+  `Close tab`.
 - **A solution's specs are read where they are**: `specs:` in `dots.yaml` points to
   directories of the solution or of its projects.
 
 There is no list of changes across repositories. Review stays what it is, of the row that is
 selected (design.md, D4).
 
-The sixth of the ten deliveries of ADR-063. No release is cut between it and `add-maestro`.
+The sixth of the ten deliveries of ADR-063. No release is cut from it until
+`ask-finished-workers` lands.
 
 ## Capabilities
 

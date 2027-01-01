@@ -118,6 +118,9 @@ sidebar's own reading is used, so nothing waits on Git. Otherwise it closes at o
 Shells and what runs in them end, and the question says that too. Every way of closing a space
 goes through it, and the last one closed is replaced as today.
 
+The item in a space's menu reads `Close space`, in a free space and in a solution's. Today it reads
+`Close tab`, because both menus share one action. A tab keeps `Close tab`.
+
 ### D6. Specs are a pointer
 
 A team writes its product's specs in the solution or in one of its projects, and both are
@@ -139,8 +142,9 @@ not choose another by itself.
 ## Order
 
 After `retire-agents-yaml`, whose settings are copied, and `add-dots`, whose record says where
-each clone is. **No release is cut between this delivery and `add-maestro`**, which gives a
-solution's space its maestro and puts `add` in the place of `new`. In between, in `main` only, such a
+each clone is. **No release is cut from this delivery until `ask-finished-workers` lands.**
+`add-maestro` gives a solution's space its maestro and puts `add` in the place of `new`, and
+`ask-finished-workers` lets a worker that finished or was interrupted go on. Until `add-maestro`, in `main` only, such a
 space has `new` as a free one has, and nothing is built for it. `sign-delivered-commits` may land in
 the same stretch.
 

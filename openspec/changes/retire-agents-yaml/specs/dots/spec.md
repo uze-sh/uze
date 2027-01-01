@@ -3,12 +3,12 @@
 ### Requirement: A project's configuration is carried into the solution it starts
 `uze dots init` in a project SHALL show what it would carry from the project's
 `agents.yaml` and its table in `config.toml`, the table winning where both declare
-a key, and SHALL write it to `dots.yaml` on the operator's yes. Values of the
-operator's own `[workspace]` SHALL be offered apart, and none carried unasked.
+a key, and SHALL write it to `dots.yaml` on the operator's yes, which then removes the files as
+a move does (`workspace-settings`). Values of the operator's own `[workspace]` SHALL be offered apart, and none carried unasked.
 
 #### Scenario: Both files
 - **WHEN** `agents.yaml` declares a plugin and `delivery: push`, and the project's table declares `target = "develop"`
-- **THEN** `dots.yaml` declares the three, once the operator agrees
+- **THEN** `dots.yaml` declares the three once the operator agrees, and then `agents.yaml` is removed and nothing is committed
 
 #### Scenario: A personal default
 - **WHEN** `config.toml`'s `[workspace]` declares `delivery = "merge"` and nothing else does
@@ -29,14 +29,15 @@ first no longer applies, and SHALL offer the other two to the operator's `config
 
 ### Requirement: Nothing of UZE's is written into a project
 UZE SHALL create, change or stage no file that Git would list in a project's
-repository, and SHALL delete none an earlier release left there.
+repository. It SHALL remove one an earlier release left there only on the operator's yes
+(`workspace-settings`).
 
 #### Scenario: A solution in daily use
 - **WHEN** a solution is installed, a plugin with rules is added, and an agent is launched and ends in `back`
 - **THEN** `git status` in `back` lists nothing UZE wrote
 
 #### Scenario: Files from before
-- **WHEN** `back` holds an `agents.yaml` and copied rules an earlier release wrote
+- **WHEN** `back` holds an `agents.yaml` and copied rules an earlier release wrote, and nobody said yes
 - **THEN** they keep their bytes, and `uze status` names them as no longer read or kept up
 
 ## MODIFIED Requirements

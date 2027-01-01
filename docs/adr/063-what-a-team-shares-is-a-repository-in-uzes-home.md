@@ -242,16 +242,17 @@ Costs accepted:
   on, and a branch that moved is shown. What a worker's launch does not restrict is stated on the maestro's page in
   the docs.
 - A project that wants its agent settings beside its code is not served. UZE's
-  own repository is one, and needs a solution of its own.
+  own repository is one: its settings move to the operator's `config.toml`, or to a solution.
 
 The parts land in this order, each one pull request and one change:
 `remove-agents-lock`, `marketplace-surfaces`, `add-dots`, `add-solution-rules`,
 `retire-agents-yaml`, `open-solutions`, `sign-delivered-commits`, `add-maestro`,
 `ask-finished-workers`, `extend-maestro`. `sign-delivered-commits` depends on none of them and
-may land at any time before `add-maestro`. No release is cut between `open-solutions` and
-`add-maestro`.
+may land at any time before `add-maestro`. No release is cut from `open-solutions` until
+`ask-finished-workers` lands.
 `agents.yaml` leaves only with `retire-agents-yaml`, in the release that gives its
-settings another home.
+settings another home. One question to the person moves a project's file to their `config.toml`
+and removes it, and UZE commits nothing.
 
 Each part removes what it leaves unused, in the same delivery: no module, verb,
 test or page waits for a later cleanup. What reads files an earlier release left on

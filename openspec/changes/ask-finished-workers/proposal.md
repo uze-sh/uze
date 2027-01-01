@@ -16,7 +16,8 @@ the first one did. The first one's session still exists, and can take one more t
 - **Where a harness does not hold up, a new worker takes over** the finished one's checkout:
   `uze agent team add --from <worker>`.
 
-The ninth of the ten deliveries of ADR-063.
+The ninth of the ten deliveries of ADR-063, and the first a release may be cut from since
+`open-solutions`.
 
 ## Capabilities
 

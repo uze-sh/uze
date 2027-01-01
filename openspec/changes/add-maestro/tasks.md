@@ -1,6 +1,6 @@
 ## 1. Order
 
-- [ ] 1.1 `open-solutions` and `sign-delivered-commits` are in main, with no release cut since the first, and the decisions marked for review (R1 to R11) are confirmed or changed, and design.md updated
+- [ ] 1.1 `open-solutions` and `sign-delivered-commits` are in main, with no release cut since the first (none is until `ask-finished-workers` lands), and the decisions marked for review (R1 to R11) are confirmed or changed, and design.md updated
 
 ## 2. Gates, measured before the rest is built on them
 

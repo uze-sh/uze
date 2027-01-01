@@ -18,11 +18,11 @@ configured before the next one exists.
 - **The root verbs act on the solution**: `uze add` in a solution's project declares in
   `dots.yaml`, and outside one it installs on the machine and declares nothing.
 - **The existing configuration is carried over**: `uze dots init` reads a project's
-  `agents.yaml` and its table in `config.toml`, and the workspace offers the former to a
-  project that stays alone.
-- **What an earlier release left stays where it is.** An `agents.yaml` and copied rules
-  are in the project's Git. UZE names them as no longer read and no longer kept up, and
-  deletes nothing.
+  `agents.yaml` and its table in `config.toml`.
+- **One question moves what an earlier release left.** The first time a project with an
+  `agents.yaml` is opened, or on `uze install` there, UZE asks once whether to move its settings
+  to the person's `config.toml` and remove `agents.yaml`, `agents.lock` and the rule copies UZE
+  wrote. It commits nothing, and on *Not now* the files stay, unread and named.
 - **Agents in a solution's projects start in a checkout of their own**, always: `dots.yaml` has
   no `worktree`. Outside a solution the setting stays as it is.
 - **What belongs to a machine stays personal**: `slots` and `idle_days` are read from
@@ -42,7 +42,8 @@ The fifth of the ten deliveries of ADR-063.
 ### Modified Capabilities
 
 - `dots`: the `workspace` section, and carrying a project's configuration over.
-- `plugin-convergence`: no copy of a rule left to compare.
+- `plugin-convergence`: no copy of a rule left to compare; a leftover `agents.lock` leaves with
+  `agents.yaml`, on a yes.
 - `command-grammar`: what a root verb acts on; where `add` declares; what
   `install` reproduces.
 - `module-boundary`, `agent-isolation`, `worktree-policy`, `status-actions`,
@@ -58,9 +59,9 @@ The fifth of the ten deliveries of ADR-063.
 ## Impact
 
 - `uze-core`: `project/manifest.rs`, project-root resolution and the code that copies
-  rules go; `project/earlier.rs` gains what is left behind.
+  rules go; `project/earlier.rs` gains the names of what is left behind.
 - `uze-dots`: the `workspace:` section, carried unread, and carrying over.
 - `uze-workspace`: `declaration.rs` reads settings it is handed, instead of a file.
-- `uze-application`: the root verbs and the settings resolver.
+- `uze-application`: the root verbs, the settings resolver, and moving an `agents.yaml`.
 - `src/cli` and `src/ui`: the verbs, the Settings section and the policy popup.
 - Docs (`project-files.mdx` becomes the page for settings), journeys, the Lab.

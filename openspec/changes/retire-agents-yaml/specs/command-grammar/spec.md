@@ -86,7 +86,8 @@ The system SHALL NOT infer whether another solution still wants a package.
 lacks, and clone its missing projects, for the solution `path` or the working
 directory belongs to. It
 SHALL NOT take a plugin. Outside a solution it SHALL say there is nothing
-declared and name `uze dots init` and `uze add`. A plugin handed to it SHALL be
+declared and name `uze dots init` and `uze add`, once it asked about an `agents.yaml` found there
+(`workspace-settings`). A plugin handed to it SHALL be
 refused with the `uze add` it meant.
 
 #### Scenario: Install converges the solution
@@ -94,8 +95,12 @@ refused with the `uze add` it meant.
 - **THEN** the plugins are installed and delivered, and the projects are cloned
 
 #### Scenario: Outside a solution
-- **WHEN** `uze install` runs in a repository no solution declares
+- **WHEN** `uze install` runs in a repository no solution declares, with no `agents.yaml`
 - **THEN** it exits with a usage error, and writes nothing
+
+#### Scenario: Outside a solution, with an `agents.yaml`
+- **WHEN** it runs there in a terminal and the operator says yes to moving the file
+- **THEN** the settings are in `config.toml`, no plugin is installed, and it exits with success
 
 #### Scenario: A plugin handed to install is refused
 - **WHEN** `uze install <plugin>@<marketplace>` runs

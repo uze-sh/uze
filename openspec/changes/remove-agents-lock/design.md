@@ -70,7 +70,8 @@ An `Earlier` entry in `project/earlier.rs`, `Lasts::Unbounded`, recognizes a fil
 that reads as a lock UZE generated, in the main working tree. `install` and
 `status` say it is no longer read. Nothing is asked and no answer is kept: a
 question, its record and a deletion in somebody's Git are more machinery than an
-inert file deserves. `retire-agents-yaml` treats `agents.yaml` the same way.
+inert file deserves. `retire-agents-yaml` has a question to ask anyway, about `agents.yaml`, and
+a yes there removes this file too.
 
 An uncommitted change to that file in a slot is still derived content: an older
 build may be writing it beside a newer one.

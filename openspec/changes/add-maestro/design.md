@@ -323,7 +323,7 @@ Proposed, and never explicitly confirmed by the operator.
   a worker that ended has no pane. The person commits, fixes or resolves there, as beside any
   agent, or tells the maestro, which starts another `--from` the branch. The hover says what the
   click does. Ready work is delivered. `ask-finished-workers` puts one more turn of the worker in the
-  place of the shell, and a release may be cut before it. UZE sends a worker no instruction by itself.
+  place of the shell, and no release is cut before it. UZE sends a worker no instruction by itself.
 
 - **R5. The maestro passes a request on and marks what is open.** In a Codex round the
   maestro filled in something it did not know, and put the invented value in the task.
@@ -425,8 +425,9 @@ states; `workspace-components.mmd` gains the team service and that process.
 ## Order
 
 After `open-solutions`, whose space the maestro comes with, and `sign-delivered-commits`, which
-signs what a worker commits. **No release is cut between `open-solutions` and this one**: alone, a
-solution's space would have `new` and no maestro, and nobody is given that.
+signs what a worker commits. **No release is cut from `open-solutions` until
+`ask-finished-workers` lands**: a solution's space would have `new` and no maestro, and then workers
+that cannot go on once they finish or are interrupted.
 
 ## Risks / Trade-offs
 
