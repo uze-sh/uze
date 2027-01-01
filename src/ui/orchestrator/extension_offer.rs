@@ -4,9 +4,10 @@
 //! all to choose from, as a project's commands are offered (ADR-055).
 //!
 //! The answer is the operator's alone: the dialog seals the keyboard while
-//! it is open. What an answer does not take is put away: never offered
-//! again there, and still marked as recommended in the Marketplace. One not
-//! installed is installed by the answer, and offered again at once to be
+//! it is open. What a confirmed answer leaves off is put away: never offered
+//! again there, and still marked as recommended in the Marketplace. Closing
+//! the question answers nothing for good: it comes back with the next session.
+//! One not installed is installed by the answer, and offered again at once to be
 //! enabled: nobody allows an extension whose files were not read.
 //! Programs are asked about on a step of their own, once for every row
 //! chosen, because agreeing to "reads the checkout" must never also agree
@@ -226,22 +227,21 @@ impl WorkspaceModel {
         if offers.is_empty() || self.remembered.extension_offers.contains_key(&project) {
             return;
         }
-        let detail = match offers.as_slice() {
-            [one] => format!(
-                "{}: {} runs nothing there yet",
-                self.project_named(&project),
-                one.name
+        let named = self.project_named(&project);
+        let (title, detail) = match offers.as_slice() {
+            [one] => (
+                "recommended extension",
+                format!("{named}: {} runs nothing there yet", one.name),
             ),
-            many => format!(
-                "{}: {} extensions run nothing there yet",
-                self.project_named(&project),
-                many.len()
+            many => (
+                "recommended extensions",
+                format!("{named}: {} run nothing there yet", many.len()),
             ),
         };
         self.remembered.extension_offers.insert(project, offers);
         self.raise_toast(
             ToastKind::Told,
-            "recommended extension",
+            title,
             detail,
             Some(("Review".to_owned(), WorkspaceHit::ReviewExtensions)),
         );
@@ -279,53 +279,69 @@ impl WorkspaceModel {
             .is_some_and(|open| open.step != OfferStep::Programs)
     }
 
+    /// Goes back to the list from either step past it, and closes the
+    /// question from the list: it answered nothing, so nothing is recorded,
+    /// and this session does not ask it again.
+    pub(super) fn dismiss_extension_offer(&mut self) {
+        self.dirty = true;
+        let Some(open) = self.extension_offer.as_mut() else {
+            return;
+        };
+        if open.step != OfferStep::List {
+            open.step = OfferStep::List;
+            open.on_allow = true;
+            return;
+        }
+        if let Some(open) = self.extension_offer.take() {
+            self.offered_already(&open.project);
+        }
+    }
+
+    /// Nothing of `project` waits to be reviewed any more, this session.
+    fn offered_already(&mut self, project: &Path) {
+        if let Some(offers) = self.remembered.extension_offers.get_mut(project) {
+            offers.clear();
+        }
+    }
+
     /// Takes an answer off the dialog. Allowing the list moves on to the
     /// programs when a row chosen runs any; allowing them, or a list that
-    /// owes none, answers. Putting the list away takes none of it; putting
-    /// the programs away leaves their rows off and takes the rest.
+    /// owes none, answers. Cancelling the list dismisses it; cancelling the
+    /// programs leaves their rows off, unrecorded, and takes the rest.
     pub(super) fn answer_extension_offer(&mut self, allow: bool) -> Option<OfferAnswer> {
         self.dirty = true;
         let open = self.extension_offer.as_mut()?;
+        let mut unanswered = Vec::new();
         match (open.step, allow) {
-            (OfferStep::Whole { .. }, false) => {
-                open.step = OfferStep::List;
+            (OfferStep::List | OfferStep::Whole { .. }, false) => {
+                self.dismiss_extension_offer();
                 return None;
             }
             (OfferStep::List | OfferStep::Whole { .. }, true) => {
-                if open.chosen_count() == 0 {
-                    return None;
-                }
                 if !open.owing_programs().is_empty() {
                     open.step = OfferStep::Programs;
                     open.on_allow = false;
                     return None;
                 }
             }
-            (OfferStep::Programs, false) => {
-                for index in open.owing_programs() {
-                    open.chosen[index] = false;
-                }
-            }
-            (OfferStep::List, false) | (OfferStep::Programs, true) => {}
+            (OfferStep::Programs, false) => unanswered = open.owing_programs(),
+            (OfferStep::Programs, true) => {}
         }
         let dialog = self.extension_offer.take()?;
-        if let Some(offers) = self.remembered.extension_offers.get_mut(&dialog.project) {
-            offers.clear();
-        }
-        let any = allow || dialog.step == OfferStep::Programs;
+        self.offered_already(&dialog.project);
         let mut taken = Vec::new();
         let mut put_away = Vec::new();
-        for (offer, chosen) in dialog.offers.into_iter().zip(dialog.chosen) {
-            if any && chosen {
-                taken.push(offer);
-            } else {
+        for (index, (offer, chosen)) in dialog.offers.into_iter().zip(dialog.chosen).enumerate() {
+            if !chosen {
                 put_away.push(offer);
+            } else if !unanswered.contains(&index) {
+                taken.push(offer);
             }
         }
-        if taken.is_empty() {
+        if taken.is_empty() && !put_away.is_empty() {
             self.raise_toast(
                 ToastKind::Told,
-                "put away",
+                "recommendations put away",
                 "still in the Marketplace",
                 None,
             );
@@ -439,7 +455,7 @@ impl Attach<'_> {
                 let allow = open.on_allow;
                 self.answer_extension_offer(allow);
             }
-            (_, Action::Dismiss) => self.answer_extension_offer(false),
+            (_, Action::Dismiss) => self.model.dismiss_extension_offer(),
             (OfferStep::Programs, Action::FocusNext | Action::FocusPrevious)
             | (OfferStep::List | OfferStep::Whole { .. }, Action::FocusNext) => {
                 open.on_allow = !open.on_allow;
@@ -466,8 +482,8 @@ impl Attach<'_> {
 
     /// A press while the question is open: on an answer it is that answer,
     /// on a row's mark it switches the row, on a row it marks it, and
-    /// anywhere outside the dialog it puts the question away, the way a
-    /// click outside closes every dialog here.
+    /// anywhere outside the dialog it does what its dismissing key does, the
+    /// way a click outside closes every dialog here.
     pub(super) fn extension_offer_press(&mut self, column: u16, row: u16) {
         let hit = self.model.hit_at(column, row);
         let Some(open) = self.model.extension_offer.as_mut() else {
@@ -491,7 +507,7 @@ impl Attach<'_> {
             }
             Some(WorkspaceHit::ExtensionOfferBar(first)) => open.first = first,
             Some(WorkspaceHit::ExtensionOfferBody) => {}
-            _ => self.answer_extension_offer(false),
+            _ => self.model.dismiss_extension_offer(),
         }
     }
 
@@ -571,6 +587,7 @@ fn render_programs(
             subject: Some(Line::from(subject)),
             body,
             confirm: Some("Allow and enable"),
+            dismiss: Some("back"),
             focus: Some(if open.on_allow { 1 } else { CANCEL }),
             field: None,
             ..Default::default()
@@ -734,7 +751,7 @@ fn render_list(
     if open.offers.iter().any(installs) {
         intro.push_str(" Installing runs nothing: enabling comes after.");
     }
-    intro.push_str(" What you leave off is not offered here again.");
+    intro.push_str(" What your answer leaves off is not offered here again.");
     let intro = text::fold(&intro, measure);
     // The subject, air, the intro, air; the list; the rule, the detail;
     // air, then the answers. The list and the detail share what is left,
@@ -758,6 +775,9 @@ fn render_list(
         [one] if installs(one) => format!("Install {}?", one.name),
         [one] => format!("Enable {} in {}?", one.name, open.named),
         _ if !open.enables_any() => "Install these extensions?".to_owned(),
+        _ if open.offers.iter().any(installs) => {
+            format!("Install and enable extensions in {}?", open.named)
+        }
         _ => format!("Enable extensions in {}?", open.named),
     };
     let shell = dialog::shell(frame, area, width, fixed + shown, &title, hint);
@@ -853,10 +873,9 @@ fn render_list(
 
 /// The keys the list answers to now, for its bottom border.
 fn list_hint(open: &ExtensionOfferDialog, whole: bool) -> Vec<(Action, &'static str)> {
-    let enable = if open.chosen_count() == 0 {
-        "select one first"
-    } else if open.on_allow {
+    let enable = if open.on_allow {
         match open.chosen_by_answer() {
+            (0, 0) => "leave all off",
             (_, 0) => "install",
             (0, _) => "enable",
             _ => "install and enable",
@@ -1173,11 +1192,9 @@ fn render_answers(
             WorkspaceHit::ExtensionOfferWhere,
         ));
     }
-    let count = open.chosen_count();
     let everywhere = if open.everywhere { " everywhere" } else { "" };
     let confirm = match open.chosen_by_answer() {
-        (0, 0) if open.enables_any() => "Enable".to_owned(),
-        (0, 0) => "Install".to_owned(),
+        (0, 0) => "Leave all off".to_owned(),
         (install, 0) => format!("Install {install}"),
         (0, enable) => format!("Enable {enable}{everywhere}"),
         (install, enable) => format!("Install {install}, enable {enable}{everywhere}"),
@@ -1191,15 +1208,7 @@ fn render_answers(
                 WorkspaceHit::ExtensionOfferAnswer(false),
             ),
             (
-                Button::new(
-                    confirm,
-                    if count == 0 {
-                        Token::TextFaint
-                    } else {
-                        Tone::Caution.token()
-                    },
-                )
-                .strong(open.on_allow && count > 0),
+                Button::new(confirm, Tone::Caution.token()).strong(open.on_allow),
                 WorkspaceHit::ExtensionOfferAnswer(true),
             ),
         ],

@@ -65,6 +65,9 @@ pub(crate) struct Dialog<'a> {
     /// The affirmative, in its own word — "Delete", not "OK". `None` makes
     /// the dialog a notice with one way out.
     pub(crate) confirm: Option<&'a str>,
+    /// What the key that dismisses it does, where that is not what the way
+    /// out's button answers: a step of a longer question goes back.
+    pub(crate) dismiss: Option<&'a str>,
     /// Which answer the keyboard is on, for the dialogs that carry one.
     pub(crate) focus: Option<usize>,
     /// What the answer needs typed, for the dialogs that ask for a line of
@@ -310,6 +313,20 @@ fn hint_line(dialog: &Dialog<'_>, scopes: &[uze_keys::Scope]) -> Line<'static> {
     let Some(confirm) = dialog.confirm.map(str::to_lowercase) else {
         return border_hint(scopes, &[(Action::Dismiss, "close")]);
     };
+    if let Some(dismiss) = dialog.dismiss {
+        let (on, other) = match dialog.focus {
+            Some(CANCEL) => ("cancel", confirm.as_str()),
+            _ => (confirm.as_str(), "cancel"),
+        };
+        return border_hint(
+            scopes,
+            &[
+                (Action::Activate, on),
+                (Action::FocusNext, other),
+                (Action::Dismiss, dismiss),
+            ],
+        );
+    }
     let answers = if dialog.focus == Some(CANCEL) {
         [
             (Action::Activate, "cancel"),

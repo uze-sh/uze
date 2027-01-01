@@ -166,10 +166,51 @@ fn where_field(screen: &str) -> &str {
         .trim_end()
 }
 
-/// Putting the dialog away allows nothing and is remembered: the project
-/// does not offer it again, in this session or the next.
+/// Closing the question is no answer: nothing is written, the next session
+/// offers it all again, and this one does not.
 #[test]
-fn what_is_put_away_is_not_offered_again() {
+fn closing_the_offer_answers_nothing_for_good() {
+    let world = World::new("offer-closed");
+    type Close = fn(&mut Driven<'_>);
+    let ways: [Close; 3] = [
+        |driven| driven.press_key(key(crossterm::event::KeyCode::Esc)),
+        |driven| driven.press(0, 0),
+        |driven| {
+            driven.press_key(key(crossterm::event::KeyCode::Tab));
+            driven.press_key(key(crossterm::event::KeyCode::Enter));
+        },
+    ];
+    for close in ways {
+        let mut driven = driven(WorkspaceModel::default(), &world.home).on_a_roomy_terminal();
+        let model = &mut driven.attach.model;
+        model.extensions_offered(world.project.clone(), many(&world, &["alpha", "beta"]));
+        model.review_extensions();
+        model.extension_offer.as_mut().unwrap().toggle(0);
+        driven.frame();
+        let toasts = driven.attach.model.toast_stack().len();
+
+        close(&mut driven);
+
+        assert!(driven.attach.model.extension_offer.is_none(), "closed");
+        assert!(!driven.attach.model.offers_waiting());
+        assert_eq!(driven.attach.model.toast_stack().len(), toasts);
+        driven
+            .attach
+            .model
+            .extensions_offered(world.project.clone(), world.offers());
+        assert!(
+            !driven.attach.model.offers_waiting(),
+            "asked once a session"
+        );
+    }
+    assert!(!world.home.consent_path().exists(), "nothing was recorded");
+    assert!(!world.offers().is_empty(), "the next session offers it");
+}
+
+/// A confirmed answer that leaves everything off allows nothing and is
+/// remembered: no session offers it again.
+#[test]
+fn what_an_answer_leaves_off_is_not_offered_again() {
     let world = World::new("offer-put-away");
     let mut driven = driven(WorkspaceModel::default(), &world.home);
     driven
@@ -182,10 +223,12 @@ fn what_is_put_away_is_not_offered_again() {
         screen.contains("not offered here again"),
         "said before it is so: {screen}"
     );
-    driven.press_key(key(crossterm::event::KeyCode::Esc));
+    driven.press_key(key(crossterm::event::KeyCode::Char(' ')));
+    let screen = frame_rows_at(&mut driven.attach.model, Rect::new(0, 0, 120, 40)).join("\n");
+    assert!(screen.contains("Leave all off"), "{screen}");
+    driven.press_key(key(crossterm::event::KeyCode::Enter));
     assert!(driven.attach.model.extension_offer.is_none(), "closed");
-    assert!(!driven.attach.model.offers_waiting());
-    wait_for_toast(&mut driven, "put away");
+    wait_for_toast(&mut driven, "recommendations put away");
     let deadline = Instant::now() + Duration::from_secs(10);
     while !world.offers().is_empty() {
         assert!(Instant::now() < deadline, "still offered");
@@ -438,12 +481,13 @@ fn a_client_started_in_an_agents_pane_cannot_enable_an_extension() {
 }
 
 /// The programs of every row chosen are asked about on one step after the
-/// list, and only allowing that step answers; putting it away leaves those
-/// rows off and enables the rest.
+/// list, and only allowing that step answers for them: cancelling it leaves
+/// those rows off without a record and enables the rest, and its dismissing
+/// key goes back to the list.
 #[test]
 fn an_offer_asks_about_programs_on_one_step_of_their_own() {
     let world = World::new("offer-programs");
-    let mut offers = many(&world, &["gpu", "notes"]);
+    let mut offers = many(&world, &["gpu", "notes", "board"]);
     offers[0].grants.push("exec:nvidia-smi".to_owned());
     offers[0].programs = vec![uze_application::ProgramPin {
         name: "nvidia-smi".to_owned(),
@@ -457,6 +501,7 @@ fn an_offer_asks_about_programs_on_one_step_of_their_own() {
     let mut model = WorkspaceModel::default();
     model.extensions_offered(world.project.clone(), offers.clone());
     model.review_extensions();
+    model.extension_offer.as_mut().unwrap().toggle(2);
     let list = frame_rows_at(&mut model, Rect::new(0, 0, 120, 40)).join("\n");
     assert!(list.contains("runs nvidia-smi"), "{list}");
     assert!(
@@ -476,14 +521,24 @@ fn an_offer_asks_about_programs_on_one_step_of_their_own() {
         programs.contains("Cancel leaves these off and goes on with the rest."),
         "{programs}"
     );
+    assert!(programs.contains("back"), "{programs}");
+    model.dismiss_extension_offer();
+    let open = model.extension_offer.as_ref().expect("still asked");
+    assert_eq!(open.step, OfferStep::List);
+    assert_eq!(open.chosen, [true, true, false], "and nothing unticked");
+    assert!(model.answer_extension_offer(true).is_none());
     let answer = model.answer_extension_offer(false).expect("the rest");
-    assert_eq!(
-        answer
-            .taken
+    let names = |offers: &[uze_application::ExtensionReport]| {
+        offers
             .iter()
-            .map(|offer| offer.name.as_str())
-            .collect::<Vec<_>>(),
-        ["notes"]
+            .map(|offer| offer.name.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&answer.taken), ["notes"]);
+    assert_eq!(
+        names(&answer.put_away),
+        ["board"],
+        "never the programs' own"
     );
 
     let mut model = WorkspaceModel::default();
@@ -494,8 +549,8 @@ fn an_offer_asks_about_programs_on_one_step_of_their_own() {
         model
             .answer_extension_offer(true)
             .map(|answer| answer.taken.len()),
-        Some(2),
-        "allowing the programs answers for both"
+        Some(3),
+        "allowing the programs answers for all"
     );
 }
 

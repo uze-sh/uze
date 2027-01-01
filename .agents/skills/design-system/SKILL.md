@@ -652,8 +652,10 @@ on "cancel" must not save first.
   the cursor never resizes the dialog.
 - Putting a question away answers nothing unless the question says so: an
   offer put away is made again the next time, never refused for good. What a
-  project recommends is the exception, and its dialog says so: what is left
-  off is not offered there again, and the Marketplace still marks it.
+  project recommends is the one exception, and its dialog says so: what a
+  confirmed answer leaves off is not offered there again, and the Marketplace
+  still marks it. Cancel, the dismissing key and a click outside confirm
+  nothing, and a step inside a question goes back to the one before.
 
 **Skip choices with one answer:**
 - With one harness, launch it directly.
