@@ -44,7 +44,7 @@ pub const DEFAULT_PLUGIN_IDS: &[&str] = uze_core::manifest::BUNDLED_PLUGINS;
 /// Materializes the entry `name` from the embedded official marketplace
 /// snapshot: extracts the whole snapshot into a fresh scratch directory and
 /// resolves the entry against the snapshot's `marketplace.json` the same
-/// way any marketplace root would. `Err(UnknownPackage)` if the snapshot's
+/// way any marketplace root would. `Err(NotInCatalogue)` if the snapshot's
 /// manifest lists no such entry of that kind.
 pub fn materialize(kind: Kind, name: &str) -> Result<MaterializedPackage> {
     let manifest = embedded_manifest()?;

@@ -141,7 +141,7 @@ impl Project<'_> {
         let missing: Vec<String> = self
             .declared_health(&manifest)
             .into_iter()
-            .filter(|plugin| !plugin.installed)
+            .filter(DeclaredPluginHealth::is_missing)
             .map(|plugin| plugin.plugin)
             .collect();
 
@@ -174,7 +174,8 @@ impl Project<'_> {
         })
     }
 
-    /// Each declared plugin, and whether this machine's Store holds it.
+    /// Each declared plugin, and whether this machine's Store holds it or
+    /// never will, by the catalogues as they were last read.
     pub(super) fn declared_health(
         &self,
         manifest: &manifest::ProjectManifest,
@@ -185,15 +186,38 @@ impl Project<'_> {
             .into_iter()
             .map(|package| package.id.as_str().to_owned())
             .collect();
+        let absent = |plugin: &str, marketplace: &str| {
+            !installed.contains(&format!("{plugin}@{marketplace}"))
+        };
+        let asked: BTreeSet<&str> = manifest
+            .declared_plugins()
+            .filter(|(plugin, marketplace)| absent(plugin, marketplace))
+            .map(|(_, marketplace)| marketplace)
+            .collect();
+        let offered = self
+            .0
+            .marketplace()
+            .offered(|marketplace| asked.contains(marketplace))
+            .unwrap_or_default();
+        let is_an_extension = |plugin: &str, marketplace: &str| {
+            absent(plugin, marketplace)
+                && offered.iter().any(|offered| {
+                    offered.marketplace == marketplace
+                        && offered.manifest.kind_of(plugin) == Some(Kind::Extension)
+                })
+        };
         manifest
             .declared_plugins()
-            .map(|(plugin, marketplace)| {
-                let package = format!("{plugin}@{marketplace}");
-                DeclaredPluginHealth {
-                    plugin: plugin.to_owned(),
-                    installed: installed.contains(&package),
-                    package,
-                }
+            .map(|(plugin, marketplace)| DeclaredPluginHealth {
+                plugin: plugin.to_owned(),
+                package: format!("{plugin}@{marketplace}"),
+                installed: !absent(plugin, marketplace),
+                not_a_plugin: SkippedPlugin::once_carrying_extensions(plugin, marketplace)
+                    .or_else(|| {
+                        is_an_extension(plugin, marketplace)
+                            .then(|| SkippedPlugin::extensions(plugin, marketplace, &[plugin]))
+                    })
+                    .map(|skipped| skipped.reason),
             })
             .collect()
     }
@@ -529,11 +553,12 @@ impl Project<'_> {
         if let Some(dots) = self.0.dots().holding(root)? {
             return self.0.dots().remove_plugin(&dots, plugin);
         }
-        let canonical = project_root::resolve_project_root(root)?.ok_or_else(|| {
-            UzeError::NoProjectEnvironment {
+        let Some(canonical) = project_root::resolve_project_root(root)? else {
+            self.0.marketplace().refuse_an_extension(plugin)?;
+            return Err(UzeError::NoProjectEnvironment {
                 plugin: plugin.to_owned(),
-            }
-        })?;
+            });
+        };
         let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
         let Some(manifest) = manifest::load(&canonical)? else {
             self.0.marketplace().refuse_an_extension(plugin)?;
@@ -690,6 +715,12 @@ impl Project<'_> {
                     outcomes.push(UpdateOutcome::Held {
                         plugin: name,
                         reason: error.to_string(),
+                    });
+                }
+                Err(UzeError::NotInCatalogue { marketplace, .. }) if plugin.is_none() => {
+                    outcomes.push(UpdateOutcome::NotInCatalogue {
+                        plugin: name,
+                        marketplace,
                     });
                 }
                 Err(error) => return Err(error),
@@ -883,6 +914,12 @@ impl Project<'_> {
                         plugin: id,
                     });
                 }
+                Err(UzeError::NotInCatalogue { name, marketplace }) if plugin.is_none() => {
+                    outcomes.push(UpdateOutcome::NotInCatalogue {
+                        plugin: name,
+                        marketplace,
+                    });
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -967,11 +1004,7 @@ impl Project<'_> {
             ) else {
                 continue;
             };
-            let skip = |reason: String| SkippedPlugin {
-                plugin: name.to_owned(),
-                marketplace: marketplace.to_owned(),
-                reason,
-            };
+            let skip = |reason: String| SkippedPlugin::new(name, marketplace, reason);
             match restoration {
                 Ok(PinRestoration::Restored {
                     report: UpdatePluginReport::Updated { deliveries, .. },
@@ -1195,11 +1228,9 @@ impl Project<'_> {
                 ),
                 Err(error) => return Err(error),
             };
-            progress.skipped.push(SkippedPlugin {
-                plugin: plugin.to_owned(),
-                marketplace: marketplace.to_owned(),
-                reason,
-            });
+            progress
+                .skipped
+                .push(SkippedPlugin::new(plugin, marketplace, reason));
         }
         if reachable.is_empty() {
             return Ok(());
@@ -1234,6 +1265,12 @@ impl Project<'_> {
                         &marketplace,
                         &[plugin],
                     ));
+                    continue;
+                }
+                Err(UzeError::NotInCatalogue { .. }) => {
+                    progress
+                        .skipped
+                        .push(SkippedPlugin::not_in_catalogue(plugin, &marketplace));
                     continue;
                 }
                 installed => installed?,
@@ -1445,6 +1482,12 @@ impl Project<'_> {
                     ));
                     continue;
                 }
+                Err(UzeError::NotInCatalogue { .. }) => {
+                    progress
+                        .skipped
+                        .push(SkippedPlugin::not_in_catalogue(plugin, marketplace));
+                    continue;
+                }
                 settled => settled?,
             };
             match settled {
@@ -1457,11 +1500,11 @@ impl Project<'_> {
                     progress.updated.push(plugin.to_owned());
                 }
                 SettledBuiltIn::Unchanged => {}
-                SettledBuiltIn::Held(reason) => progress.skipped.push(SkippedPlugin {
-                    plugin: plugin.to_owned(),
-                    marketplace: marketplace.to_owned(),
-                    reason,
-                }),
+                SettledBuiltIn::Held(reason) => {
+                    progress
+                        .skipped
+                        .push(SkippedPlugin::new(plugin, marketplace, reason))
+                }
             }
         }
         Ok(())
@@ -1561,7 +1604,9 @@ impl DeclaredPlugins {
     /// How many declared plugins this machine lacks.
     pub fn missing(&self) -> usize {
         match self {
-            Self::Present { plugins } => plugins.iter().filter(|plugin| !plugin.installed).count(),
+            Self::Present { plugins } => {
+                plugins.iter().filter(|plugin| plugin.is_missing()).count()
+            }
             Self::Absent | Self::Malformed { .. } => 0,
         }
     }
@@ -1573,6 +1618,17 @@ pub struct DeclaredPluginHealth {
     /// The installed package it answers to, `<plugin>@<marketplace>`.
     pub package: String,
     pub installed: bool,
+    /// What an install says of it instead of installing it, when its
+    /// marketplace has it as an extension.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_a_plugin: Option<String>,
+}
+
+impl DeclaredPluginHealth {
+    /// Whether an install would put it here.
+    pub fn is_missing(&self) -> bool {
+        !self.installed && self.not_a_plugin.is_none()
+    }
 }
 
 /// A declared plugin this machine holds from another source, or keeps at
@@ -1745,6 +1801,9 @@ pub enum UpdateOutcome {
     /// exactly as it was. Unlike `Held`, this fails the command: a script
     /// running `update -m x && …` must not be told the update happened.
     Blocked { plugin: String, reason: String },
+    /// Its marketplace lists it no more, so there is nothing to bring it to;
+    /// what is installed stays. It fails the command once the rest is done.
+    NotInCatalogue { plugin: String, marketplace: String },
 }
 
 /// Which plugins an update considered: the ones a project or a dots declares,
@@ -1805,7 +1864,8 @@ impl UpdateOutcome {
             | Self::AlreadyCurrent { plugin, .. }
             | Self::FollowedLink { plugin, .. }
             | Self::Held { plugin, .. }
-            | Self::Blocked { plugin, .. } => plugin,
+            | Self::Blocked { plugin, .. }
+            | Self::NotInCatalogue { plugin, .. } => plugin,
         }
     }
 }
@@ -1837,6 +1897,21 @@ impl UpdateReport {
                 .iter()
                 .filter(|delivery| delivery.error().is_some())
                 .map(move |delivery| (plugin, delivery))
+        })
+    }
+
+    /// The first plugin its marketplace lists no more, as the refusal one
+    /// asked for by name gets.
+    pub fn not_in_catalogue(&self) -> Option<UzeError> {
+        self.outcomes.iter().find_map(|outcome| match outcome {
+            UpdateOutcome::NotInCatalogue {
+                plugin,
+                marketplace,
+            } => Some(UzeError::NotInCatalogue {
+                name: plugin.clone(),
+                marketplace: marketplace.clone(),
+            }),
+            _ => None,
         })
     }
 
@@ -1915,6 +1990,22 @@ impl InstalledProject {
 }
 
 impl InstallReport {
+    /// The first declared plugin its marketplace lists no more, as the
+    /// refusal one asked for by name gets.
+    pub fn not_in_catalogue(&self) -> Option<UzeError> {
+        let Self::Installed(installed) = self else {
+            return None;
+        };
+        installed
+            .skipped
+            .iter()
+            .find(|skipped| skipped.not_in_catalogue)
+            .map(|skipped| UzeError::NotInCatalogue {
+                name: skipped.plugin.clone(),
+                marketplace: skipped.marketplace.clone(),
+            })
+    }
+
     /// Each harness a plugin this install placed could not reach.
     pub fn undelivered(&self) -> impl Iterator<Item = (&str, &HarnessDeliveryReport)> {
         let entries = match self {
@@ -1933,9 +2024,33 @@ pub struct SkippedPlugin {
     pub plugin: String,
     pub marketplace: String,
     pub reason: String,
+    /// Its marketplace lists no such plugin, which fails the install once
+    /// the rest is here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub not_in_catalogue: bool,
 }
 
 impl SkippedPlugin {
+    pub(super) fn new(plugin: &str, marketplace: &str, reason: String) -> Self {
+        Self {
+            plugin: plugin.to_owned(),
+            marketplace: marketplace.to_owned(),
+            reason,
+            not_in_catalogue: false,
+        }
+    }
+
+    fn not_in_catalogue(plugin: &str, marketplace: &str) -> Self {
+        Self {
+            not_in_catalogue: true,
+            ..Self::new(
+                plugin,
+                marketplace,
+                format!("not in {marketplace}'s catalogue"),
+            )
+        }
+    }
+
     /// `plugin`, when it is an official package that left the catalogue for
     /// the extensions it carried.
     fn once_carrying_extensions(plugin: &str, marketplace: &str) -> Option<Self> {
@@ -1951,14 +2066,14 @@ impl SkippedPlugin {
             .map(|id| format!("{id}@{marketplace}"))
             .collect::<Vec<_>>()
             .join(", ");
-        Self {
-            plugin: plugin.to_owned(),
-            marketplace: marketplace.to_owned(),
-            reason: format!(
+        Self::new(
+            plugin,
+            marketplace,
+            format!(
                 "not a plugin; the workspace installs extensions. Take it from `plugins:` and \
                  list `recommends: [{list}]` under `workspace:` to offer it"
             ),
-        }
+        )
     }
 }
 

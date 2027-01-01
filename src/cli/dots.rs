@@ -698,6 +698,7 @@ billing  /dots/billing
                 plugin: "architecture".to_owned(),
                 package: "architecture@market".to_owned(),
                 installed: false,
+                not_a_plugin: None,
             }],
             ..summary(
                 "acme",

@@ -181,9 +181,11 @@ pub enum UzeError {
     /// an extension.
     #[error(
         "`{name}@{marketplace}` is an extension, not a plugin: it is installed, updated and \
-         removed in the workspace's Marketplace (`uze workspace`)"
+         removed in the workspace's Marketplace"
     )]
     IsAnExtension { name: String, marketplace: String },
+    #[error("`{name}@{marketplace}` is not in its marketplace's catalogue")]
+    NotInCatalogue { name: String, marketplace: String },
     #[error("no task `{0}` is recorded for this repository")]
     UnknownTask(String),
     #[error("cannot resume task: {0}")]
@@ -241,6 +243,12 @@ pub enum UzeError {
         expected: String,
         found: String,
     },
+    #[error(
+        "invalid extension id `{0}`: lowercase words joined by single hyphens, starting with a \
+         letter, {max} characters at most",
+        max = uze_contract::ID_MAX
+    )]
+    InvalidExtensionId(String),
     /// Two entries under one name, in one list or across two: a name is one
     /// thing. `lists` names where, as `plugins[]` is written.
     #[error("marketplace lists `{name}` more than once, in {lists}")]
@@ -278,15 +286,11 @@ pub enum UzeError {
     /// `uze remove` is strictly project-scoped (no fallback to machine-level
     /// removal) — see ADR-019. Distinct from `PluginNotUsedByProject`: this
     /// is "there is no project here to remove anything from."
-    #[error(
-        "no project environment found here; run `uze remove {plugin} -m` to remove it from this machine"
-    )]
+    #[error("no project environment found here to take `{plugin}` from")]
     NoProjectEnvironment { plugin: String },
     /// A project exists (an `agents.yaml` was found) but does not declare
     /// this plugin — distinct from `NoProjectEnvironment`.
-    #[error(
-        "`{plugin}` is not used by this project; run `uze remove {plugin} -m` to remove it from this machine"
-    )]
+    #[error("`{plugin}` is not used by this project")]
     PluginNotUsedByProject { plugin: String },
     /// The directory is no project: no `agents.yaml`, no repository root,
     /// no `AGENTS.md`. A machine that is not inside a project is not

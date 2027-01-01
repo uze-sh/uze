@@ -44,7 +44,13 @@ impl Plugins<'_> {
     /// ledger alone.
     #[tracing::instrument(name = "plugins.inspect_on", skip_all, fields(id = %id), err)]
     pub fn inspect_on(&self, id: &str, harness: Option<&str>) -> Result<PluginInspection> {
-        let package = self.0.package_by_name(id)?;
+        let package = match self.0.package_by_name(id) {
+            Ok(package) => package,
+            Err(error) => {
+                self.0.marketplace().refuse_an_extension(id)?;
+                return Err(error);
+            }
+        };
         let only = harness
             .map(|name| {
                 self.0

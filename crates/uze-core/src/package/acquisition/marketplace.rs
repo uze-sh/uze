@@ -417,15 +417,11 @@ impl MarketplaceManifest {
             .iter()
             .find(|entry| entry.name == name)
             .ok_or_else(|| {
-                let extension =
-                    kind == Kind::Plugin && self.extensions.iter().any(|entry| entry.name == name);
-                if extension {
-                    UzeError::IsAnExtension {
-                        name: name.to_owned(),
-                        marketplace: self.name.clone(),
-                    }
+                let (name, marketplace) = (name.to_owned(), self.name.clone());
+                if kind == Kind::Plugin && self.extensions.iter().any(|entry| entry.name == name) {
+                    UzeError::IsAnExtension { name, marketplace }
                 } else {
-                    UzeError::UnknownPackage(name.to_owned())
+                    UzeError::NotInCatalogue { name, marketplace }
                 }
             })
     }
@@ -522,6 +518,13 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<MarketplaceManifest> {
     // is keyed by this name before anything is recorded.
     if !crate::store::is_valid_package_name(&manifest.name) {
         return Err(UzeError::InvalidMarketplaceName(manifest.name));
+    }
+    if let Some(entry) = manifest
+        .extensions
+        .iter()
+        .find(|entry| !uze_contract::is_valid_id(&entry.name))
+    {
+        return Err(UzeError::InvalidExtensionId(entry.name.clone()));
     }
     let mut seen = std::collections::BTreeMap::new();
     for kind in Kind::ALL {
@@ -733,7 +736,7 @@ mod subdirectory_tests {
     fn an_unknown_plugin_is_not_a_containment_failure() {
         assert!(matches!(
             entry_subdirectory(&manifest("plugins/flow"), Kind::Plugin, "other"),
-            Err(UzeError::UnknownPackage(_))
+            Err(UzeError::NotInCatalogue { .. })
         ));
     }
 }
@@ -920,6 +923,20 @@ mod tests {
     }
 
     #[test]
+    fn an_extension_entry_is_named_by_an_id_an_extension_may_have() {
+        for name in ["Board", "../board", "a--b", "", "2fa"] {
+            let refused = parse_manifest(
+                format!(r#"{{"name":"m","extensions":[{{"name":"{name}","source":"./x"}}]}}"#)
+                    .as_bytes(),
+            );
+            assert!(
+                matches!(&refused, Err(UzeError::InvalidExtensionId(id)) if id == name),
+                "{name}: {refused:?}"
+            );
+        }
+    }
+
+    #[test]
     fn an_unknown_plugin_name_is_rejected() {
         let root = uze_testkit::temp::scratch("unknown");
         fs::create_dir_all(&root).unwrap();
@@ -929,7 +946,7 @@ mod tests {
 
         assert!(matches!(
             resolve_entry_source(&manifest, Kind::Plugin, "does-not-exist", &root),
-            Err(UzeError::UnknownPackage(_))
+            Err(UzeError::NotInCatalogue { .. })
         ));
         fs::remove_dir_all(root).unwrap();
     }

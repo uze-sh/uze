@@ -63,6 +63,18 @@ pub(crate) fn render_update_summary(report: &uze_application::application::Updat
             UpdateOutcome::Held { plugin, reason } => {
                 lines.push_str(&progress::change(Change::Attention, plugin, Some(reason)));
             }
+            UpdateOutcome::NotInCatalogue {
+                plugin,
+                marketplace,
+            } => {
+                lines.push_str(&progress::change(
+                    Change::Failed,
+                    plugin,
+                    Some(&format!(
+                        "not in {marketplace}'s catalogue; this copy stays"
+                    )),
+                ));
+            }
             UpdateOutcome::Blocked { plugin, reason } => {
                 lines.push_str(&progress::change(
                     Change::Failed,
@@ -80,7 +92,11 @@ pub(crate) fn render_update_summary(report: &uze_application::application::Updat
             UpdateScope::Machine => "no plugins installed on this machine".to_owned(),
         }
     } else if moved.is_empty() {
-        let considered = report.outcomes.len();
+        let considered = report
+            .outcomes
+            .iter()
+            .filter(|outcome| !matches!(outcome, UpdateOutcome::NotInCatalogue { .. }))
+            .count();
         format!(
             "{} up to date {}",
             progress::success_icon(),
@@ -142,6 +158,15 @@ pub(crate) fn render_update_report(report: &uze_application::application::Update
             UpdateOutcome::Held { plugin, reason } => {
                 vec![progress::title(plugin), progress::label(reason)]
             }
+            UpdateOutcome::NotInCatalogue {
+                plugin,
+                marketplace,
+            } => vec![
+                progress::title(plugin),
+                progress::warning_text(format!(
+                    "not in {marketplace}'s catalogue — this copy stays"
+                )),
+            ],
             UpdateOutcome::Blocked { plugin, reason } => vec![
                 progress::title(plugin),
                 progress::warning_text(format!("blocked — {reason}")),
@@ -1092,7 +1117,11 @@ pub(crate) fn installed_plugins(done: &uze_application::application::InstalledPr
     }
     for one in skipped {
         lines.push_str(&progress::change(
-            Change::Attention,
+            if one.not_in_catalogue {
+                Change::Failed
+            } else {
+                Change::Attention
+            },
             &one.plugin,
             Some(&one.reason),
         ));

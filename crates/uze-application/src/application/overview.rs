@@ -150,7 +150,7 @@ impl Project<'_> {
                 let declared = plugins.len();
                 let missing: Vec<String> = plugins
                     .into_iter()
-                    .filter(|plugin| !plugin.installed)
+                    .filter(DeclaredPluginHealth::is_missing)
                     .map(|plugin| plugin.plugin)
                     .collect();
                 let environment = if missing.is_empty() {

@@ -712,7 +712,7 @@ fn install_project_environment(
                         .map(|(plugin, delivery)| format!("{plugin} to {}", delivery.display_name))
                         .collect();
                     if missed.is_empty() {
-                        Ok(report)
+                        report.not_in_catalogue().map_or(Ok(report), Err)
                     } else {
                         Err(uze_application::UzeError::DeliveryFailed(format!(
                             "installed, but not delivered: {}",

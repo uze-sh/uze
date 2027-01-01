@@ -237,6 +237,17 @@ impl World {
         world
     }
 
+    /// The marketplace's next commit lists `flow` no more, nor `calm`, which
+    /// it has as an extension now.
+    fn drop_flow_and_make_calm_an_extension(&self) {
+        fs::write(
+            self.market.join("marketplace.json"),
+            r#"{"name": "acme", "plugins": [{"name": "tide", "source": "tide"}], "extensions": [{"name": "calm", "source": "calm"}]}"#,
+        )
+        .unwrap();
+        uze_testkit::git::commit_everything_in(&self.market);
+    }
+
     fn machine(&self, name: &str) -> UzeApplication {
         UzeApplication::new(UzeHome::at(self.base.join(name)), Vec::new())
     }
@@ -849,6 +860,103 @@ fn an_install_that_only_takes_out_an_earlier_region_says_it_reconciled() {
             assert!(reconciled);
         }
         other => panic!("expected Installed, got {other:?}"),
+    }
+}
+
+fn names_flow(error: Option<UzeError>) -> bool {
+    matches!(error, Some(UzeError::NotInCatalogue { name, .. }) if name == PLUGIN)
+}
+
+/// One plugin a marketplace took out of its list is that plugin's problem:
+/// the others are installed, and the command still fails.
+#[test]
+fn an_install_goes_on_past_a_plugin_its_marketplace_no_longer_lists() {
+    let world = World::new("project-install-unlisted");
+    let author = world.registered("author");
+    world.add(&author);
+    world.add_named(&author, SECOND);
+    world.drop_flow_and_make_calm_an_extension();
+
+    let report = world
+        .machine("second")
+        .project()
+        .install(&world.project, &AlwaysTrust)
+        .unwrap();
+
+    assert!(names_flow(report.not_in_catalogue()), "{report:?}");
+    match report {
+        InstallReport::Installed(done) => assert_eq!(done.plugins, [SECOND]),
+        other => panic!("expected Installed, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_update_goes_on_past_a_plugin_its_marketplace_no_longer_lists() {
+    let world = World::new("project-update-unlisted");
+    let app = world.registered("home");
+    world.add(&app);
+    world.add_named(&app, SECOND);
+    world.drop_flow_and_make_calm_an_extension();
+
+    for machine in [false, true] {
+        let report = app
+            .project()
+            .update(&world.project, None, machine, &AlwaysTrust)
+            .unwrap();
+
+        assert!(names_flow(report.not_in_catalogue()), "{report:?}");
+        assert_eq!(report.outcomes.len(), 2, "{report:?}");
+        assert!(app.package_by_name("flow@acme").is_ok(), "its copy stays");
+    }
+    let named = app
+        .project()
+        .update(&world.project, Some(PLUGIN), false, &AlwaysTrust);
+    assert!(names_flow(named.err()));
+}
+
+/// An install never puts one here, so nothing asks for one.
+#[test]
+fn a_declared_extension_is_not_a_missing_plugin() {
+    let world = World::new("project-declared-extension");
+    let author = world.registered("author");
+    world.add_named(&author, RULELESS);
+    world.drop_flow_and_make_calm_an_extension();
+    let app = world.registered("second");
+    app.project().install(&world.project, &AlwaysTrust).unwrap();
+
+    let declared = app.project().declared_plugins(&world.project);
+
+    assert_eq!(declared.missing(), 0, "{declared:?}");
+    let DeclaredPlugins::Present { plugins } = declared else {
+        panic!("{declared:?}")
+    };
+    let said = plugins[0].not_a_plugin.as_deref().unwrap();
+    assert!(said.contains("recommends: [calm@acme]"), "{said}");
+    assert!(
+        app.project()
+            .plan(&world.project)
+            .unwrap()
+            .missing
+            .is_empty()
+    );
+}
+
+#[test]
+fn an_extension_asked_about_as_a_plugin_is_said_to_be_one() {
+    let world = World::new("project-inspect-extension");
+    world.drop_flow_and_make_calm_an_extension();
+    let app = world.registered("home");
+    let outside = world.base.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+
+    for answer in [
+        app.plugins().inspect_on("calm@acme", None).err(),
+        app.project().remove("calm@acme", &outside).err(),
+    ] {
+        assert!(
+            matches!(answer, Some(UzeError::IsAnExtension { .. })),
+            "{answer:?}"
+        );
     }
 }
 

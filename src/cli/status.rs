@@ -1345,6 +1345,7 @@ pub(crate) fn render_declared_plugins(
                 .find(|held| held.plugin == plugin.plugin);
             let state = match held {
                 Some(held) => attention(held.summary()),
+                None if plugin.not_a_plugin.is_some() => attention("not a plugin".to_owned()),
                 None if plugin.installed => format!(
                     "{} {}",
                     progress::success_icon(),
@@ -1356,6 +1357,16 @@ pub(crate) fn render_declared_plugins(
         })
         .collect();
     let mut text = format!("{}\n", progress::aligned_rows_from(rows, label));
+    for plugin in plugins {
+        if let Some(reason) = &plugin.not_a_plugin {
+            text.push_str(&format!(
+                "{} {}: {}\n",
+                progress::label("·"),
+                plugin.plugin,
+                progress::label(reason)
+            ));
+        }
+    }
     for held in held_differently {
         text.push_str(&format!(
             "{} {}: {}\n",

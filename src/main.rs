@@ -198,6 +198,10 @@ fn hint_for(error: &uze_application::UzeError) -> Option<String> {
     use uze_application::UzeError;
     match error {
         UzeError::UnknownMarketplace(_) => Some("uze market list".to_owned()),
+        UzeError::IsAnExtension { .. } => Some("uze workspace".to_owned()),
+        UzeError::NoProjectEnvironment { plugin } | UzeError::PluginNotUsedByProject { plugin } => {
+            Some(format!("uze remove {plugin} -m"))
+        }
         UzeError::UninstallRefused { next, .. } => Some(next.clone()),
         UzeError::Dots { next, .. } => next.clone(),
         UzeError::Upgrade(reason) if reason.starts_with("not upgraded") => {
@@ -577,7 +581,9 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             {
                 follow_up_on_installed(&app, done);
             }
-            if let Some(failure) = undelivered_failure(report.undelivered()) {
+            if let Some(failure) =
+                undelivered_failure(report.undelivered()).or_else(|| report.not_in_catalogue())
+            {
                 return Err(failure);
             }
         }
@@ -615,7 +621,9 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                 );
                 print!("{}", progress::for_terminal(&gaps));
             }
-            if let Some(failure) = undelivered_failure(report.undelivered()) {
+            if let Some(failure) =
+                undelivered_failure(report.undelivered()).or_else(|| report.not_in_catalogue())
+            {
                 return Err(failure);
             }
             let blocked: Vec<&str> = report.blocked().collect();

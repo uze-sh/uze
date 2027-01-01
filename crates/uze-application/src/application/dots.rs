@@ -339,11 +339,11 @@ impl DotsService<'_> {
             );
             match project.install_declared(dots.root(), &alone, trust) {
                 Ok(done) => progress.join(done),
-                Err(error) => progress.skipped.push(SkippedPlugin {
-                    plugin: plugin.to_owned(),
-                    marketplace: marketplace.to_owned(),
-                    reason: error.to_string(),
-                }),
+                Err(error) => progress.skipped.push(SkippedPlugin::new(
+                    plugin,
+                    marketplace,
+                    error.to_string(),
+                )),
             }
         }
         InstalledProject {
