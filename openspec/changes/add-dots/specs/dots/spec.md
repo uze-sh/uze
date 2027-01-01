@@ -74,7 +74,11 @@ refresh SHALL NOT stop the launch.
 
 #### Scenario: A plain pull, then a session
 - **WHEN** `git pull` takes `front` out of `dots.yaml`, and a harness is then started through UZE's launcher in the clone of `front`
-- **THEN** the record no longer has `front`, with no `uze` command run in between
+- **THEN** `front` is no longer a project of `acme`, with no `uze` command run in between
+
+#### Scenario: A project declared again
+- **WHEN** `dots.yaml` is read while it is half-written, without `front`, and then whole
+- **THEN** `front` is a project of `acme` again, in the clone it had, and nothing is asked
 
 #### Scenario: A file that does not read
 - **WHEN** a pull leaves a `dots.yaml` that is refused, and a harness is started in one of its projects

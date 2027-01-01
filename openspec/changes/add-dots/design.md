@@ -83,8 +83,8 @@ clone.
 
 A checkout is a solution's when its repository's main clone is listed there. No
 directory is climbed and no name is compared, so an undeclared repository next to
-a declared one is nobody's. UZE takes a project out of the record when `dots.yaml`
-no longer declares it.
+a declared one is nobody's. A project `dots.yaml` no longer declares is no longer the
+solution's, and where its clone is stays noted apart, for when it is declared again.
 
 ### D4. One clone belongs to one solution
 
@@ -217,8 +217,16 @@ The plan was silent on these. Each can be changed without moving data.
   are none, as for the rules engine and the workspace's checkouts. A worktree named by a person
   is recorded as its clone.
 
-*Cost:* checking out an older commit of the solution that lacks a project takes its clone out of the
-record, as a pull does, and UZE asks where it is when the project returns.
+- **A clone is never forgotten because the file says less.** `dots.yaml` may be read empty, half
+  written or at an older commit. A project it stops declaring moves to `undeclared`, beside
+  `projects` in the solution's entry, and belongs to nothing there: whoever asks where a checkout
+  belongs, the rules engine included, reads `projects` alone. It returns when the project is
+  declared again. Any solution may take the clone meanwhile, which removes it from there.
+- **One directory has one name.** Another name for a recorded solution, by a link or by case, is
+  refused and names the first. When the first no longer leads there, the directory was renamed
+  and the clones follow it.
+- **No clone is recorded inside the directory of the solutions**, whether or not the solution it
+  is in was ever recorded.
 
 ## Open requirements
 

@@ -44,10 +44,21 @@ pub enum DotsError {
         project: Name,
     },
     #[error(
-        "{} is inside the solution `{solution}`, whose projects are cloned outside it",
-        clone.display()
+        "{} is inside {}, which is kept for solutions; clone the project outside it",
+        clone.display(),
+        solutions.display()
     )]
-    CloneInsideSolution { clone: PathBuf, solution: Name },
+    CloneInsideSolution { clone: PathBuf, solutions: PathBuf },
+    #[error(
+        "`{solution}` and `{recorded}` are the same directory, {}; use `{recorded}`, or take that \
+         name away",
+        path.display()
+    )]
+    SameDirectory {
+        solution: Name,
+        recorded: Name,
+        path: PathBuf,
+    },
     #[error("a directory whose path is not UTF-8 text cannot be recorded; rename it")]
     UnrecordablePath,
     /// The record is never set aside to start over: nothing could say again
