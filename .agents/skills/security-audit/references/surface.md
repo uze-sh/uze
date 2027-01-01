@@ -27,13 +27,13 @@ audits proved. Update it at the end of every audit (`SKILL.md`, step 7).
 - **Claims to break:**
   - Git cannot be steered by a repository or by an option-shaped value.
   - Plugin bytes stay contained.
-  - The lock pins bytes.
+  - A `ref:` naming a commit holds the plugin at that commit.
   - Trust is asked before anything executable is installed or changed.
 - **Hypotheses:**
   - Git option and transport injection.
   - The cloned `.git/config` executing during uze's git calls.
   - `marketplace.json` traversal, and symlinks or hard links in the bytes.
-  - Lock and digest TOCTOU.
+  - Digest TOCTOU.
   - Trust bypass through update, non-tty or `agents.yaml`.
 
 ### deliv: delivery into harnesses
@@ -156,8 +156,6 @@ Each `findings.md` lists them in full. The short version:
   removed before ingest.
 - **Package containment:** symlinks, `..`, FIFOs, case collisions and the
   size, entry and depth budgets all hold.
-- **Lock integrity:** the full-tree digest is checked on project
-  installs.
 - **Compiled hook wrappers:** they quote correctly and fail closed.
 - **Names:** agent, skill and package ids are charset-validated.
 - **Terminal output:** the sanitizer strips ESC, CSI, OSC, C1, bidi and

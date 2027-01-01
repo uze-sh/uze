@@ -173,3 +173,18 @@ already covers are ticked.
 - [ ] 7.3 `docs/architecture/`: add the journey runner and its
       relation; `cargo test -p uze-extensions` draws them.
 - [x] 7.4 `openspec validate --all --strict` passes.
+
+## 8. Journeys other changes left open
+
+Each was open in a change archived before `remove-agents-lock`. File numbers are the next free ones in their suite.
+
+- [ ] 8.1 The workspace suite checks that a launch leaves `AGENTS.md` byte-identical, and the packages suite that `uze install` removes the regions an earlier uze wrote (from `keep-agents-md-the-operators`)
+
+From `plugin-freshness-and-linked-marketplaces`:
+
+- [ ] 8.2 `journeys/worlds/`: a verb for "this fixture is a repository with N commits", which three of the journeys below need
+- [ ] 8.3 `02-packages`, the author edits and the harness follows: linking adopts the checkout and UZE runs no Git on it (`git status --porcelain` stays empty), and an edit reaches the harness with `rev-parse HEAD` unchanged
+- [ ] 8.4 `02-packages`, a marketplace this machine cannot reach: the reachable half installs, the unreachable is named, exit 0, and `status` says the project does not fully reproduce
+- [ ] 8.5 `06-recovery`, a reference into a path that moved: one repointed by hand at a path that does not exist is adopted and the install succeeds, and one repointed at content that exists is preserved untouched
+- [ ] 8.6 `01-first-run` (`[tui]`, nightly), what the plugins screen says about age: the gesture proves the route opened, and the claim is the machine status as JSON beside `git rev-list --count`
+- [ ] 8.7 The journeys the command grammar moved (`02-packages/01`, `02`, `03`, `03-context/01`, `06-recovery/01`, `01-first-run/01`) keep their claims through `uze remove <plugin> -m`

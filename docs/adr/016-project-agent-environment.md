@@ -7,6 +7,9 @@ Amended by [ADR-019](019-explicit-project-machine-boundary-in-cli-command-gramma
 narrowly: `uze remove` is now strictly project-scoped, with no fallback to
 global removal. Every other decision here remains in effect, reaffirmed by
 ADR-019.
+Superseded in part by [ADR-063](063-what-a-team-shares-is-a-repository-in-uzes-home.md): a project has no
+`agents.lock`. What is installed is the machine's Store's to answer, and a
+marketplace's `ref:` in `agents.yaml` is the pin.
 
 ## Context
 

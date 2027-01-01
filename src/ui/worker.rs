@@ -115,7 +115,7 @@ pub(crate) enum Intent {
     },
     ContextAnalyze(PathBuf),
     ContextApply(PathBuf),
-    /// Reproduce the detected consumer workspace's `agents.lock` through
+    /// Install what the detected consumer workspace declares, through
     /// the exact same Application use case `uze install` invokes.
     InstallProjectEnvironment(PathBuf),
 }
@@ -671,17 +671,18 @@ fn install_project_environment(
                 .map(|report| match report {
                     InstallReport::NoChanges => "Project environment already up to date".to_owned(),
                     InstallReport::NoProject => "No project here; nothing was declared".to_owned(),
-                    InstallReport::Installed {
-                        plugins,
-                        reconciled,
-                        ..
-                    } => match (plugins.len(), reconciled) {
-                        (0, _) => "Project context reconciled".to_owned(),
-                        (count, _) => format!(
-                            "Installed {count} plugin{}",
-                            if count == 1 { "" } else { "s" }
-                        ),
-                    },
+                    InstallReport::Installed(done) => {
+                        match (done.plugins.len() + done.updated.len(), done.reconciled) {
+                            (0, true) => "Project context reconciled".to_owned(),
+                            (0, false) => {
+                                "Every declared plugin it could install is here".to_owned()
+                            }
+                            (count, _) => format!(
+                                "Installed {count} plugin{}",
+                                if count == 1 { "" } else { "s" }
+                            ),
+                        }
+                    }
                 })
         },
     );

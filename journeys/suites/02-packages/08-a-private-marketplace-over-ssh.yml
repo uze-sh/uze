@@ -174,9 +174,9 @@ scenes:
       - file: "{project}/agents.yaml"
         excludes: "work:"
         about: not the alias, which only this machine knows
-      - file: "{project}/agents.lock"
+      - file: "{project}/agents.yaml"
         contains: "/team/plugins"
-        about: the lock records the same repository
-      - file: "{project}/agents.lock"
+        about: it names the repository
+      - file: "{project}/agents.yaml"
         excludes: "git@"
         about: in its canonical spelling, never the transport that happened to answer

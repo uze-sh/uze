@@ -1310,7 +1310,7 @@ fn a_name_typed_in_another_case_resolves_to_the_one_on_record() {
 }
 
 /// ADR-019's central breaking change: root `uze remove` is strictly
-/// project-scoped. Run with no `agents.lock` anywhere in `home`'s ancestry
+/// project-scoped. Run with no `agents.yaml` anywhere in `home`'s ancestry
 /// (a plain temp dir, not a project), this must now fail loudly — never
 /// silently fall through to removing the machine-installed package, the
 /// pre-ADR-019 behavior `plugin_remove_uses_the_package_centric_application_flow`
@@ -1327,10 +1327,10 @@ fn root_remove_no_longer_falls_back_to_global_removal() {
     assert!(add.status.success());
 
     // `current_dir(&home)` matters here: this repo's own root (the ambient
-    // cwd `cargo test` runs from) has a real `agents.lock` of its own
+    // cwd `cargo test` runs from) has a real `agents.yaml` of its own
     // (UZE dogfoods itself) — running from there would resolve a *real*
-    // project root and hit `NotInLock` instead of the `NoLock` case this
-    // test targets. `home` is a fresh temp dir with no `agents.lock`,
+    // project root and hit `NotDeclared` instead of the case this
+    // test targets. `home` is a fresh temp dir with no `agents.yaml`,
     // `AGENTS.md`, or `.git` anywhere in its ancestry.
     let remove = Command::new(env!("CARGO_BIN_EXE_uze"))
         .env("UZE_HOME", &home)
@@ -1674,8 +1674,7 @@ fn a_machine_update_of_a_linked_edit_says_it_moved_from_the_working_tree() {
     let project_update = in_project(&["update"]);
     assert!(stored_skill().contains("edited again"));
     assert!(
-        project_update.contains("updated from the linked working tree")
-            && project_update.contains("pins nothing"),
+        project_update.contains("updated from the linked working tree"),
         "the project update ingested the edit and must say so: {project_update}"
     );
     let after_project = uze(&["update", "greet", "-m"]);

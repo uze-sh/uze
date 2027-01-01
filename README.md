@@ -71,7 +71,7 @@ agents you start yourself, run agents in the workspace, or both.
 - [x] Harness management · Skills & MCP portability · Project context · Marketplace · TUI
 - [x] Agent & hook portability · Native package delivery
 - [x] Environment maintenance · Terminal workspace with isolated agents
-- [x] Reproducible project environments · Theming · Linux releases · macOS releases · Windows releases
+- [x] Project environments · Theming · Linux releases · macOS releases · Windows releases
 - [x] Spec, Architect, Code & Review extensions · Plugin freshness · Records that survive an upgrade
 - [ ] Requirements & dependencies · Plugin versioning · Security & trust
 - [ ] Signed Windows binaries · Runtime context projection · Migration tooling · Ecosystem expansion

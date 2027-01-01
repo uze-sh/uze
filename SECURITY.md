@@ -61,7 +61,7 @@ particularly welcome:
 
 - a plugin escaping the delivery model — reaching state UZE never handed it,
   or being executed by a harness that was not the delivery target,
-- a receipt or lock file that authorises a destructive mutation it should
+- a receipt that authorises a destructive mutation it should
   have blocked,
 - the runtime PATH shim being made to invoke something other than the
   harness it stands in for,

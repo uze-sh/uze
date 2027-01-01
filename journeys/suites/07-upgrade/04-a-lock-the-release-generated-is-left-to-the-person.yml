@@ -1,0 +1,98 @@
+journey: a lock the previous release generated is named, unread, and left to the person
+tags: [upgrade, cli, packages]
+proves: web/content/docs/reference/project-files.mdx
+unsupported:
+  windows: |
+    No Windows release exists yet to upgrade from: the previous release is
+    built from its tag, and every tag so far predates native Windows.
+about: |
+  The previous release kept an `agents.lock` beside `agents.yaml`, and a
+  team committed it. This build reads nothing of it: what a project declares
+  is `agents.yaml`'s to say, and a marketplace's `ref:` is the pin.
+
+  So the release a user has installed writes the lock here, and the
+  marketplace then moves past the commit the lock names. A machine that no
+  longer has the plugin installs it with this build, and what lands in the
+  Store says which of the two was read.
+
+  What the machine must show: the revision the marketplace is at now, and a
+  file whose bytes are the ones the release wrote.
+
+world:
+  project: demo-app
+  standins: [claude]
+  # The newest tag, which is also the release floor.
+  released: v1.0.0-beta.22
+  files:
+    market/marketplace.json: |
+      {
+        "name": "demo",
+        "plugins": [{ "name": "flow", "source": "plugins/flow" }]
+      }
+    market/plugins/flow/plugin.json: |
+      {
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "flow",
+        "description": "Canonical: one package, no vendor manifests."
+      }
+    market/plugins/flow/skills/commit/SKILL.md: |
+      ---
+      name: commit
+      description: Write a commit message from the staged diff.
+      ---
+
+      The revision the lock names.
+
+scenes:
+  - scene: the released binary adds a plugin, and writes its lock
+    when:
+      - shell: "{released_uze} setup"
+        say: provision every registered harness, as the release does
+      - shell: "{released_uze} market add {world}/market"
+        say: register the staged marketplace
+      - shell: "{released_uze} add flow@demo"
+        in: "{project}"
+        say: add its plugin to the project
+      - shell: "cp {project}/agents.lock {world}/as-released.lock"
+        say: remember the lock's bytes
+    then:
+      - file: "{project}/agents.lock"
+        contains: flow
+        about: the release recorded in the project what it resolved
+
+  - scene: the marketplace moves on, and this build installs what it holds now
+    when:
+      - shell: |
+          set -e
+          cd {world}/market
+          sed -i.before 's/The revision the lock names/The revision the marketplace is at/' plugins/flow/skills/commit/SKILL.md
+          rm plugins/flow/skills/commit/SKILL.md.before
+          git commit -qam 'feat: a later revision'
+        say: the marketplace gains a commit the lock does not name
+      # An install asks nothing new of a marketplace read moments ago, and
+      # here the release read it moments ago.
+      - shell: |
+          {python} -c "
+          import glob, os
+          [read] = glob.glob('{uze_home}/cache/marketplaces/demo/repo/transport.json')
+          os.utime(read, (0, 0))
+          "
+        say: and time passes since the machine last read it
+      - shell: "{uze} remove -m flow"
+        in: "{project}"
+        say: the machine no longer has the plugin
+      - shell: "{uze} install"
+        in: "{project}"
+        say: this build installs what the project declares
+    then:
+      - file: "{uze_home}/sources/plugins/demo/flow/skills/commit/SKILL.md"
+        contains: The revision the marketplace is at
+        about: the declared marketplace was read, and the lock was not
+      - cmd:
+          run: "cmp {project}/agents.lock {world}/as-released.lock"
+          exit: 0
+        about: the file keeps the bytes the release wrote
+      - cmd:
+          run: "cd {project} && {uze} status"
+          stdout_contains: "agents.lock is no longer read"
+        about: and the person is told it is theirs to delete

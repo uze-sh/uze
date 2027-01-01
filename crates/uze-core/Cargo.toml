@@ -25,8 +25,8 @@ thiserror = "2"
 # The operator's `config.toml`: a document model rather than serde, so a
 # write keeps their comments and the sections this build does not know.
 toml_edit = "0.25.13"
-# Authentication, not identification: `integrity` in agents.lock must be
-# infeasible to forge, which rules out this crate's own FNV digest. RustCrypto,
+# Authentication, not identification: the digest an operator's approval names
+# must be infeasible to forge, which rules out this crate's own FNV digest. RustCrypto,
 # MIT OR Apache-2.0, pure Rust — no C in the four-target release matrix.
 sha2 = "0.11"
 # The shell a project's plain setup and gate lines run in, the same on every

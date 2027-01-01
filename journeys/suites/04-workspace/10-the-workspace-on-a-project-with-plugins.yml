@@ -6,7 +6,7 @@ about: |
   on a project that already installed its plugins and chose a policy, it
   writes nothing into the project's AGENTS.md, puts its shims first on PATH
   in its own panes so a harness typed there goes through them, and leaves
-  the package manager's lock exactly as it was.
+  what the project declares exactly as it was.
 
 world:
   project: demo-app
@@ -44,8 +44,8 @@ scenes:
         say: provision every registered harness
       - shell: "{uze} market add {world}/market"
         say: register the staged marketplace
-      - shell: "cd {project} && {uze} flow@demo && {uze} install && cp agents.lock {world}/lock.before"
-        say: add and install the plugin, and remember the lock's bytes
+      - shell: "cd {project} && {uze} flow@demo && {uze} install && cp agents.yaml {world}/declared.before"
+        say: add and install the plugin, and remember the declaration's bytes
     then:
       - file: "{project}/AGENTS.md"
         exists: false
@@ -79,14 +79,14 @@ scenes:
         exists: false
         about: and no shell startup file was written for it
 
-  - scene: and then the package manager's lock is exactly as it was
+  - scene: and then what the project declares is exactly as it was
     when:
       - wait: shell
-        until: cmp -s {project}/agents.lock {world}/lock.before
+        until: cmp -s {project}/agents.yaml {world}/declared.before
         timeout: 5
-        say: compare the lock's bytes with the ones remembered
+        say: compare the declaration's bytes with the ones remembered
     then:
-      - file: "{project}/agents.lock"
+      - file: "{project}/agents.yaml"
         contains: "flow"
         about: the workspace changed nothing the package manager owns
       - file: "{project}/AGENTS.md"

@@ -204,21 +204,6 @@ impl ResolvedSource {
             Self::Embedded { id } => format!("embedded:{id}"),
         }
     }
-
-    /// The value a lock file records to make reproduction possible: an
-    /// immutable commit for Git, a fixed identity marker for the embedded
-    /// snapshot, or nothing for a local path — a directory is mutable, so
-    /// pinning a "revision" for it would claim a reproducibility this
-    /// source can't back (see the `Local` variant's own doc). Shared by
-    /// `project_lock`'s marketplace and plugin lock entries so both use
-    /// the same rule.
-    pub fn lock_revision(&self) -> Option<String> {
-        match self {
-            Self::Local { .. } => None,
-            Self::Git { commit, .. } => Some(commit.clone()),
-            Self::Embedded { .. } => Some("embedded".to_owned()),
-        }
-    }
 }
 
 /// Whether a Git URL is a directory on this machine rather than something
@@ -246,6 +231,42 @@ fn names_a_local_path(url: &str) -> bool {
 pub struct Provenance {
     pub requested: PackageSource,
     pub resolved: ResolvedSource,
+    /// What a project declaring this package's marketplace says it follows,
+    /// which every update of it on this machine obeys. Absent when nothing
+    /// declared it, and then it follows the ref the marketplace is
+    /// registered at.
+    ///
+    /// Additive: apart from `requested`, whose reference an earlier release
+    /// also filled with a commit nobody declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared_ref: Option<DeclaredRef>,
+}
+
+/// What a declared marketplace's plugins follow: its `ref:`, or the
+/// repository's default branch when it gives none. The two are told apart
+/// from nothing having declared it, which is another answer.
+///
+/// Written as the revision Git resolves, so the default branch is `HEAD`.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DeclaredRef(String);
+
+impl DeclaredRef {
+    const DEFAULT_BRANCH: &str = "HEAD";
+
+    pub fn new(reference: Option<&str>) -> Self {
+        Self(reference.unwrap_or(Self::DEFAULT_BRANCH).to_owned())
+    }
+
+    /// The branch, tag or commit named, or `None` for the default branch:
+    /// how a [`PackageSource`] spells it.
+    pub fn named(&self) -> Option<&str> {
+        Some(self.as_str()).filter(|name| *name != Self::DEFAULT_BRANCH)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 impl Provenance {
@@ -258,6 +279,7 @@ impl Provenance {
             resolved: ResolvedSource::Local {
                 path: path.to_path_buf(),
             },
+            declared_ref: None,
         }
     }
 
@@ -303,7 +325,7 @@ impl MaterializedPackage {
     }
 
     /// The digest of the package's bytes, its unmade links counted as the
-    /// links they are: the value a lock pins, on every platform.
+    /// links they are: the same value on every platform.
     pub fn digest(&self) -> Result<String> {
         crate::digest::tree_sha256_with_links(&self.root, &self.links)
             .map_err(UzeError::read(&self.root))
@@ -386,6 +408,7 @@ pub fn acquire(source: &PackageSource) -> Result<MaterializedPackage> {
                 Provenance {
                     requested: source.clone(),
                     resolved: ResolvedSource::Local { path: resolved },
+                    declared_ref: None,
                 },
             ))
         }
@@ -407,6 +430,7 @@ pub fn acquire(source: &PackageSource) -> Result<MaterializedPackage> {
                     resolved: ResolvedSource::Local {
                         path: scratch.clone(),
                     },
+                    declared_ref: None,
                 },
             );
             let checkout = scratch.join("checkout");
@@ -435,6 +459,7 @@ pub fn acquire(source: &PackageSource) -> Result<MaterializedPackage> {
                         commit,
                         subdirectory: subdirectory.clone(),
                     },
+                    declared_ref: None,
                 },
             );
             Ok(materialized)
@@ -662,6 +687,7 @@ mod tests {
             resolved: ResolvedSource::Local {
                 path: PathBuf::from("/x"),
             },
+            declared_ref: None,
         };
         assert!(
             spelled("git@github.com:hiukky/ai.git")
@@ -683,12 +709,14 @@ mod tests {
             resolved: ResolvedSource::Local {
                 path: PathBuf::from("/a"),
             },
+            declared_ref: None,
         };
         let second = Provenance {
             requested,
             resolved: ResolvedSource::Local {
                 path: PathBuf::from("/a/moved"),
             },
+            declared_ref: None,
         };
         assert!(first.same_origin(&second));
 
@@ -697,6 +725,7 @@ mod tests {
             resolved: ResolvedSource::Local {
                 path: PathBuf::from("/b"),
             },
+            declared_ref: None,
         };
         assert!(!first.same_origin(&other));
     }
@@ -708,6 +737,7 @@ mod tests {
             resolved: ResolvedSource::Local {
                 path: PathBuf::from("/resolved"),
             },
+            declared_ref: None,
         };
         let encoded = serde_json::to_string(&provenance).unwrap();
         assert_eq!(
@@ -747,33 +777,6 @@ mod tests {
             }
             .display(),
             "embedded:uze"
-        );
-    }
-
-    /// A lock pins what makes reproduction possible, and a directory has
-    /// nothing that can.
-    #[test]
-    fn a_lock_pins_a_commit_an_embedded_marker_and_nothing_for_a_directory() {
-        let git = ResolvedSource::Git {
-            url: "https://github.com/hiukky/ai".to_owned(),
-            commit: "0123abc".to_owned(),
-            subdirectory: None,
-        };
-        assert_eq!(git.lock_revision().as_deref(), Some("0123abc"));
-        assert_eq!(
-            ResolvedSource::Embedded {
-                id: "uze".to_owned()
-            }
-            .lock_revision()
-            .as_deref(),
-            Some("embedded")
-        );
-        assert_eq!(
-            ResolvedSource::Local {
-                path: PathBuf::from("/srv/ai")
-            }
-            .lock_revision(),
-            None
         );
     }
 

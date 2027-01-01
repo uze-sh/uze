@@ -1,9 +1,10 @@
 //! What the project concern does only because an earlier release left it
 //! (the `earlier-releases` rule): the move that gathered a project's
 //! records into one directory, declared as `scattered_project_records` in
-//! the owned map; and the regions earlier releases wrote into a project's
+//! the owned map; the regions earlier releases wrote into a project's
 //! `AGENTS.md`, named so what they left behind can be recognised and taken
-//! back out.
+//! back out; and the lock they generated beside `agents.yaml`, recognised so
+//! a person can be told nothing reads it.
 //!
 //! Nothing is written under those regions any more. The workspace's
 //! instructions reach an agent through its launch context, the plugin
@@ -11,22 +12,31 @@
 //! every agent of a declaring project through an `always_on` rule: UZE
 //! writes nothing into a file the operator authors.
 
-use std::fs;
+use std::{fs, path::Path};
 
 use uze_document::earlier::{Earlier, Lasts};
 
 use crate::home::UzeHome;
 
-/// This concern's entries: the regions earlier releases wrote into a
-/// project's files. Each is taken out by the next install of that project
-/// (`regions::remove`), only as often as that runs: unbounded.
+/// This concern's entries: what earlier releases left in a project's own
+/// files. The regions are taken out by the next install of that project
+/// (`regions::remove`), only as often as that runs, and the lock is in the
+/// project's Git for a person to remove: both unbounded.
 pub(crate) fn earlier() -> Vec<Earlier> {
-    vec![Earlier {
-        name: "regions earlier releases wrote into AGENTS.md and a harness's instructions file",
-        lasts: Lasts::Unbounded,
-        spelled: &[WORKTREE_POLICY, PLUGIN_AUTHORING, INSTRUCTION_BRIDGE],
-        site: file!(),
-    }]
+    vec![
+        Earlier {
+            name: "regions earlier releases wrote into AGENTS.md and a harness's instructions file",
+            lasts: Lasts::Unbounded,
+            spelled: &[WORKTREE_POLICY, PLUGIN_AUTHORING, INSTRUCTION_BRIDGE],
+            site: file!(),
+        },
+        Earlier {
+            name: "the lock earlier releases generated beside agents.yaml",
+            lasts: Lasts::Unbounded,
+            spelled: &[LEFTOVER_LOCK],
+            site: file!(),
+        },
+    ]
 }
 
 /// The rung for the release that gathered a project's records into one
@@ -77,6 +87,43 @@ pub fn holds_records_before_the_move(home: &UzeHome) -> bool {
         .directories
         .iter()
         .any(|directory| directory.exists())
+}
+
+/// The file earlier releases recorded in what `agents.yaml` resolved to. No
+/// release reads it any more: what is installed is the Store's to answer.
+pub const LEFTOVER_LOCK: &str = "agents.lock";
+
+/// Whether `text` is a lock an earlier release generated, of any version:
+/// the name alone could be another tool's file.
+pub fn is_a_generated_lock(text: &str) -> bool {
+    use noyalib::compat::serde_yaml::{self, Value};
+
+    let Ok(document) = serde_yaml::from_str::<Value>(text) else {
+        return false;
+    };
+    document.as_mapping().is_some_and(|entries| {
+        entries.iter().all(|(key, value)| match key.as_str() {
+            "version" => value.as_u64().is_some(),
+            "uze" => value.as_str().is_some(),
+            "marketplaces" | "plugins" => value.as_mapping().is_some(),
+            _ => false,
+        }) && entries.contains_key("version")
+    })
+}
+
+/// The files earlier releases generated in the project at `root` that no
+/// release reads any more: theirs to name, and the person's to delete.
+pub fn unread_files(root: &Path) -> Vec<String> {
+    holds_a_leftover_lock(root)
+        .then(|| LEFTOVER_LOCK.to_owned())
+        .into_iter()
+        .collect()
+}
+
+/// Whether the project at `root` still holds a lock an earlier release
+/// generated.
+pub fn holds_a_leftover_lock(root: &Path) -> bool {
+    fs::read_to_string(root.join(LEFTOVER_LOCK)).is_ok_and(|text| is_a_generated_lock(&text))
 }
 
 /// The workspace's isolation policy, projected until the launch carried it.
@@ -144,6 +191,30 @@ mod tests {
         assert!(!is_retired_package("package:greet:tools:rules"));
         assert!(!is_retired_package("project:worktree-policy/0123abcd"));
         assert!(!is_retired_package(INSTRUCTION_BRIDGE));
+    }
+
+    #[test]
+    fn a_generated_lock_is_told_from_another_tools_file() {
+        let generated = [
+            "version: 1\n",
+            "version: 1\nuze: 1.0.0-beta.3\nplugins:\n  review:\n    marketplace: uze\n",
+            "version: 2\nmarketplaces:\n  ai:\n    git: https://a.invalid\n    revision: 0123\n",
+        ];
+        for text in generated {
+            assert!(is_a_generated_lock(text), "{text}");
+        }
+        let foreign = [
+            "",
+            "plugins: {}\n",
+            "version: one\n",
+            "version: 1\nagents:\n  reviewer: {}\n",
+            "version: 1\nplugins: [review]\n",
+            "{\"lockfileVersion\": 3}",
+            "version: 1\nplugins: [broken",
+        ];
+        for text in foreign {
+            assert!(!is_a_generated_lock(text), "{text}");
+        }
     }
 
     /// The architecture suite holds every entry to the release floor, so a

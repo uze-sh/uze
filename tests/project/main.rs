@@ -1,5 +1,5 @@
-//! Workspace tests: the project↔machine boundary — `agents.lock` consumer
-//! semantics, marketplace resolution (incl. malformed inputs) and
+//! Workspace tests: the project↔machine boundary — what a project
+//! declares and what installing it brings, marketplace resolution (incl. malformed inputs) and
 //! project-root resolution.
 
 pub(crate) mod consumer;

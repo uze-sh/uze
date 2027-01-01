@@ -23,9 +23,14 @@ use super::*;
 /// A marketplace resolved far enough to read from: the repository behind
 /// it, the directory of it the catalogue sits in, and the ref the
 /// declaration asked for.
+#[derive(Clone)]
 pub(crate) struct MarketplaceRequest {
     pub(crate) repository: marketplace::MarketplaceRepository,
     pub(crate) reference: Option<String>,
+    /// [`Self::reference`] when a project declared it, which the package
+    /// then carries as the ref this machine keeps it at. One the machine
+    /// registered is not carried: registering another moves the package.
+    pub(crate) declared_ref: Option<DeclaredRef>,
 }
 
 /// Names the marketplace and the URL on an access refusal.
@@ -173,7 +178,54 @@ impl MarketplaceRequest {
         Ok(Self {
             repository,
             reference,
+            declared_ref: None,
         })
+    }
+
+    /// [`Self::of`] a source a project declares, whose `ref:`, or the lack
+    /// of one, is what its plugins follow.
+    pub(crate) fn declared(source: &PackageSource) -> Result<Self> {
+        let request = Self::of(source)?;
+        let declared_ref = DeclaredRef::new(request.reference.as_deref());
+        Ok(request.at(declared_ref))
+    }
+
+    /// This request at what a project declares instead.
+    pub(crate) fn at(self, declared_ref: DeclaredRef) -> Self {
+        Self {
+            reference: declared_ref.named().map(str::to_owned),
+            declared_ref: Some(declared_ref),
+            ..self
+        }
+    }
+
+    /// What updates `installed`: its marketplace as this machine registered
+    /// it, at what the package was declared to follow when something
+    /// declared it.
+    pub(crate) fn following(
+        record: &uze_core::state::MarketplaceRecord,
+        installed: &StoredPackage,
+    ) -> Result<Self> {
+        let request = Self::of(&record.source)?;
+        Ok(match installed.provenance.declared_ref.clone() {
+            Some(declared_ref) => request.at(declared_ref),
+            None => request,
+        })
+    }
+
+    /// What `installed` holds already, when it came from this request's
+    /// repository: adding a plugin again never moves it, whatever ref is
+    /// asked for now.
+    pub(crate) fn already_held(
+        &self,
+        installed: Option<StoredPackage>,
+    ) -> Option<MaterializedPackage> {
+        let installed = installed?;
+        let ResolvedSource::Git { url, .. } = &installed.provenance.resolved else {
+            return None;
+        };
+        acquisition::forge::same_repository(url, &self.repository.identity)
+            .then(|| MaterializedPackage::borrowed(installed.root, installed.provenance))
     }
 
     /// One plugin's bytes, taken from a *clone* of the marketplace at a
@@ -202,9 +254,7 @@ impl MarketplaceRequest {
     ///
     /// Its provenance resolves to a *path*, not a commit — because that is
     /// what it is. Nothing downstream can then mistake it for something
-    /// reproducible: `agents.lock` refuses to pin it, which is the whole
-    /// point, since a pin taken from unpublished work is one a
-    /// collaborator cannot reach.
+    /// reproducible.
     pub(crate) fn materialize_from_link(
         &self,
         plugin: &str,
@@ -224,6 +274,7 @@ impl MarketplaceRequest {
             resolved: ResolvedSource::Local {
                 path: checkout.to_path_buf(),
             },
+            declared_ref: self.declared_ref.clone(),
         };
         let mut package = MaterializedPackage::owned(scratch.clone(), provenance.clone());
         acquisition::mirror::materialize_linked(checkout, Some(&within), &scratch)?;
@@ -280,6 +331,10 @@ impl MarketplaceRequest {
             fetched.push(repository.clone());
         }
         let commit = acquisition::mirror::resolve(&repository, self.reference.as_deref())?;
+        if let Some(reference) = &self.declared_ref {
+            at.catalogues
+                .follow(at.marketplace, reference, &commit, &held);
+        }
         self.materialize_at(plugin, &repository, &commit)
     }
 
@@ -353,6 +408,7 @@ impl MarketplaceRequest {
                 commit: commit.clone(),
                 subdirectory: within_marketplace.clone(),
             },
+            declared_ref: self.declared_ref.clone(),
         };
         // Owned before anything is written into it, so a failure below
         // still takes the directory with it.
@@ -759,16 +815,26 @@ impl Marketplace<'_> {
         let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
         let materialized = match source {
             None => bootstrap::materialize(&plugin_name)?,
-            Some(source) => MarketplaceRequest::of(&source)?.materialize_plugin(
-                &plugin_name,
-                MirrorAt {
-                    home: &self.0.home,
-                    marketplace: &marketplace_name,
-                    recent: Some(RECENT),
-                    fetched: &self.0.mirrors_fetched,
-                    catalogues: &self.0.marketplace_catalogues,
-                },
-            )?,
+            Some(source) => {
+                let request = MarketplaceRequest::of(&source)?;
+                let installed = self
+                    .0
+                    .package_by_name(&format!("{plugin_name}@{marketplace_name}"))
+                    .ok();
+                match request.already_held(installed) {
+                    Some(held) => held,
+                    None => request.materialize_plugin(
+                        &plugin_name,
+                        MirrorAt {
+                            home: &self.0.home,
+                            marketplace: &marketplace_name,
+                            recent: Some(RECENT),
+                            fetched: &self.0.mirrors_fetched,
+                            catalogues: &self.0.marketplace_catalogues,
+                        },
+                    )?,
+                }
+            }
         };
         self.0.plugins().install_materialized(
             materialized,
@@ -895,6 +961,7 @@ impl Marketplace<'_> {
                 uze_core::Provenance {
                     requested: record.source,
                     resolved: uze_core::ResolvedSource::Local { path: plugin_root },
+                    declared_ref: None,
                 },
             )
         };

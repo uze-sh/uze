@@ -85,7 +85,6 @@ sandbox:
     - '{home}/.config/opencode'
     - '{home}/.gemini'
     - '{fixtures}/my-app/agents.yaml'
-    - '{fixtures}/my-app/agents.lock'
   write:
     - path: '{home}/demoshell'
       executable: true

@@ -11,7 +11,7 @@ about: |
 
   The person chose to clone the project, not what it runs. This journey
   installs from such a clone with nobody to answer and reads the machine:
-  the Store, the lock and the harness are untouched. Then the person
+  the Store and the harness are untouched. Then the person
   consents with `--trust`, and the same declaration lands.
 
 world:
@@ -64,9 +64,6 @@ scenes:
       - dir: "{uze_home}/sources/plugins/clone/guard"
         exists: false
         about: nothing of the package reached UZE's sources
-      - file: "{project}/agents.lock"
-        exists: false
-        about: and the lock records nothing that was not installed
 
   - scene: the person consents, and the same declaration lands
     when:
@@ -76,6 +73,3 @@ scenes:
       - dir: "{uze_home}/sources/plugins/clone/guard"
         exists: true
         about: consent given, the package is installed
-      - file: "{project}/agents.lock"
-        contains: guard
-        about: and the lock records what resolving the declaration produced

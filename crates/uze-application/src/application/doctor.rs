@@ -450,10 +450,10 @@ impl Health<'_> {
                     exists: source.exists,
                 },
             );
-        let project_lock = self.0.project().lock_status(project_root);
-        // The plan is where the whole chain is compared; status shows what
-        // it found rather than asking the same questions a second way. A
-        // project with no manifest and no lock answers `clear`.
+        let declared_plugins = self.0.project().declared_plugins(project_root);
+        // The plan is where the declaration is compared with the machine;
+        // status shows what it found rather than asking the same questions a
+        // second way. A project with no manifest answers `clear`.
         let drift = self
             .0
             .project()
@@ -476,7 +476,7 @@ impl Health<'_> {
             portability: context.portability,
             harnesses,
             packages_installed: installed,
-            project_lock,
+            declared_plugins,
             issues,
             held_back: held_back_notes(self.0, None),
             memory: self.0.memory().report_at(&context.canonical),

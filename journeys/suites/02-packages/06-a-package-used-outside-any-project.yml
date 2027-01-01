@@ -58,8 +58,6 @@ scenes:
       - file: "{home}/agents.yaml"
         exists: false
         about: no project file anywhere — there was no project to declare it in
-      - file: "{home}/agents.lock"
-        exists: false
       - file: "{home}/AGENTS.md"
         exists: false
         about: not even the context file was begun
