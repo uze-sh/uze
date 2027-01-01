@@ -48,7 +48,7 @@ pub struct ThemeFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub syntax: Option<SyntaxSection>,
     /// The glyph set this file draws its symbols from, when it is one:
-    /// `nerd` or `ascii`. What an icon a plugin declares in every set is
+    /// `nerd` or `ascii`. What an icon an extension declares in every set is
     /// drawn from; a stack none of whose layers says is `unicode`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glyphs: Option<GlyphSet>,

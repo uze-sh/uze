@@ -7,22 +7,19 @@ An extension is something the workspace shows beside your agents: a line in
 the bar under the agent area, a drawer beside the agent, a block of the
 sidebar, a band over its pane, a full-frame view. Harnesses never see one.
 Four are built in ([Spec](/docs/workspace/spec), [Architect](/docs/workspace/architect),
-[Code](/docs/workspace/code) and [Review](/docs/workspace/review)), and a plugin can bring more.
+[Code](/docs/workspace/code) and [Review](/docs/workspace/review)), and a marketplace can offer more.
 
 ## Official extensions
 
-The official marketplace carries three, in one plugin, `workspace`. One
-install brings all three, and each stays off until you allow what it may
-reach and enable it:
+The official marketplace offers three. Press `Ctrl+O` in the workspace, open
+**Marketplace**, choose `extensions` in its menu, and press `Enter` on the one
+you want. Installing it runs nothing: it stays off until you allow what it may
+reach and enable it.
 
-```bash
-uze add workspace@uze
-```
-
-This declares the plugin in the project's `agents.yaml`, so anyone who runs
-`uze install` there gets it too; `uze add -m workspace@uze` keeps it on
-this machine only, and `uze remove workspace` takes it out. To try them
-without a project of your own, ask any agent for `/uze:try`.
+They are installed for this machine, from the workspace and nowhere else:
+`uze add` refuses an extension. To offer them to everyone who works on a
+project, [recommend them](#recommend-them-to-a-project). To try them without a
+project of your own, ask any agent for `/uze:try`.
 
 <ExtensionCatalog
   items={[
@@ -32,7 +29,7 @@ without a project of your own, ask any agent for `/uze:try`.
       gif: '/examples/gsd.gif',
       slots: ['bar', 'drawer', 'band'],
       may: 'Read the checkout, type into an agent once you confirm, and notify you. Enabled one project at a time.',
-      href: 'https://github.com/uze-sh/uze/blob/main/plugins/workspace/README.md#gsd',
+      href: 'https://github.com/uze-sh/uze/blob/main/extensions/gsd/README.md',
     },
     {
       id: 'focus',
@@ -40,7 +37,7 @@ without a project of your own, ask any agent for `/uze:try`.
       gif: '/examples/focus.gif',
       slots: ['bar', 'drawer'],
       may: 'Keep its sessions on this machine and notify you.',
-      href: 'https://github.com/uze-sh/uze/blob/main/plugins/workspace/README.md#focus',
+      href: 'https://github.com/uze-sh/uze/blob/main/extensions/focus/README.md',
     },
     {
       id: 'contributions',
@@ -48,20 +45,26 @@ without a project of your own, ask any agent for `/uze:try`.
       gif: '/examples/contributions.gif',
       slots: ['bar', 'drawer'],
       may: 'Run git, confined where the machine confines programs, and remember the day you chose.',
-      href: 'https://github.com/uze-sh/uze/blob/main/plugins/workspace/README.md#contributions',
+      href: 'https://github.com/uze-sh/uze/blob/main/extensions/contributions/README.md',
     },
   ]}
 />
 
-## The Extensions screen
+## In the Marketplace
 
-Under management (`Ctrl+O`), **Extensions** lists every extension on this
-machine. The built-in ones wear **Bundled**, and those from uze's own
-marketplace wear **Official**. Select one to open its drawer: the plugin it
-comes from, whether it runs here, what it may reach, and its preferences,
-which you set right there.
+Under management (`Ctrl+O`), **Marketplace** lists plugins and extensions side
+by side. Its menu narrows the cards to what is installed, to one kind, or to
+one marketplace; on a narrow terminal the same choices are tabs above the
+cards. The built-in extensions wear **Bundled**, and those from uze's own
+marketplace wear **Official**.
 
-An extension a plugin brings runs nothing until you allow it. Press `Enter`
+Select an extension to open its drawer: the marketplace it comes from, whether
+it runs here, what it may reach, and its preferences, which you set right
+there. The drawer also installs, updates and removes it. One that needs a
+plugin this machine lacks says which, and typing the `uze add` for it is one
+click.
+
+An installed extension runs nothing until you allow it. Press `Enter`
 on it to enable it: a dialog names it and lists what it may reach, such as
 reading the checkout, running `git` or typing into an agent, and **Allow and
 enable** turns it on. Until then, where it would show, it says it needs
@@ -69,6 +72,8 @@ consent.
 
 - Enabling one here turns it on in every project. One that reaches your
   agents is the exception: it is enabled one project at a time.
+- An update is never applied by itself. The drawer offers it once its
+  marketplace has one.
 - An update that wants more than you allowed is **held** and runs nothing
   until you allow it again. One that wants the same or less is applied as it
   comes.
@@ -76,14 +81,25 @@ consent.
   own, which says where it was found and whether it runs confined.
 - Only you can allow one. An agent cannot answer for you from its pane.
 
-When you open a project whose plugins bring an extension that is not enabled
-there, the workspace offers it in one dialog, for that project or for every
-project. Putting the dialog away answers nothing: it is offered again the
-next time the project opens.
+## Recommend them to a project
+
+A project names the extensions it works best with in its `agents.yaml`:
+
+```yaml
+workspace:
+  recommends: [gsd@uze, contributions@uze]
+```
+
+When an agent opens in that project, the workspace offers the ones you do not
+have, in one dialog, then offers to enable those that are off, there or in
+every project. Nothing is installed or enabled until you answer, and what you
+leave off is not offered in that project again: it stays in the Marketplace. A name
+from a marketplace the file does not declare, other than `uze`, is left out,
+and the workspace says so.
 
 ## Turning one off
 
-Under management (`Ctrl+O`), on **Extensions**, select one and press `Enter`
+Under management (`Ctrl+O`), on **Marketplace**, select one and press `Enter`
 to switch it off or back on. The built-in ones start on. Turning one off
 takes everything it adds with it at once: its button, its keys (they go back
 to the program in the pane), its entry in the action index (`F1`) and its
@@ -99,7 +115,7 @@ architect = false
 ```
 
 An extension's own preferences are edited in the same place and kept beside
-that choice, under its id. They stay there when its plugin is removed, and a
+that choice, under its id, `<id>@<marketplace>` for one you installed. They stay there when it is removed, and a
 value the extension does not admit reads as its default.
 
 ```toml
@@ -117,7 +133,7 @@ script engine that reaches only what the operator allowed.
 The `uze:author` skill writes extensions too:
 
 ```text
-/uze:author add an extension to my plugin that lists the open items of TODO.md
+/uze:author add an extension to my marketplace that lists the open items of TODO.md
 ```
 
 It cannot allow the extension for you: it tells you what the extension asks
@@ -126,7 +142,7 @@ for and where to allow it.
 ### Its files
 
 <Files>
-  <Folder name="my-plugin" defaultOpen>
+  <Folder name="my-market" defaultOpen>
     <Folder name="extensions" defaultOpen>
       <Folder name="todo" defaultOpen>
         <Folder name="fixtures">
@@ -144,12 +160,13 @@ for and where to allow it.
         <File name="list.uze" />
       </Folder>
     </Folder>
-    <File name="plugin.json" />
+    <File name="marketplace.json" />
   </Folder>
 </Files>
 
-Each extension is a directory under `extensions/`, named by its id, and a
-plugin may carry several.
+Each extension is a directory of a marketplace, listed under `extensions` in
+its [`marketplace.json`](/docs/reference/plugin-format#marketplacejson) by the
+same name as its `id`.
 
 | File | What it holds |
 | --- | --- |
@@ -158,14 +175,15 @@ plugin may carry several.
 | `fixtures/*.json` | A sample of what a source answers, for tests and for a view with no script |
 | `tests/*.test.kdl` | Tests the check runs, and their snapshots |
 
-To scaffold one into a plugin you are writing:
+To scaffold one into a [marketplace of yours](/docs/plugins/marketplaces#create-your-own):
 
 ```bash
-uze agent plugin create my-plugin --market my-market --extension todo
+uze agent extension create todo --market my-market
 ```
 
 It writes a manifest with a full-frame view and a sidebar section, the
-component they draw, a fixture, and tests that pass. The first time it writes
+component they draw, a fixture, and tests that pass, and adds the entry to the
+marketplace's list. The first time it writes
 an extension into a marketplace, it also adds this line to the marketplace's
 `.gitattributes`, creating the file if there is none, so forges highlight
 components as KDL:
@@ -281,7 +299,7 @@ as the operator would:
   "count": 2,
   "items": [
     { "text": "Write the view" },
-    { "text": "Check the plugin" }
+    { "text": "Check the colours" }
   ]
 }
 ```
@@ -296,8 +314,8 @@ test "the bar counts the open items" {
 test "the drawer lists them, and ctrl+y copies the one chosen" {
     surface "list"
     given "items" fixture="fixtures/items.json"
-    expect-text "Check the plugin"
-    click "Check the plugin"
+    expect-text "Check the colours"
+    click "Check the colours"
     press "ctrl+y"
     expect-action "copy"
     snapshot "list"
@@ -405,12 +423,12 @@ finishes a turn or a tool. An action is what a person can do on a surface: call 
 function, ask a source again, copy, open a file of the checkout, open another
 surface, or type a prompt into an agent, which the workspace shows first and
 sends only to an agent that is ready. Inputs (`Field`, `Select`, `Form`) and
-preferences the operator sets on the Extensions screen feed both.
+preferences the operator sets in the Marketplace feed both.
 
 ### Grants and consent
 
-Installing a plugin does not let its extensions run: the operator allows
-each one, grant by grant, on the [Extensions screen](#the-extensions-screen).
+Installing an extension does not let it run: the operator allows it, grant by
+grant, [in the Marketplace](#in-the-marketplace).
 Each grant in `wants` is one line of that question:
 
 | Grant | Lets the extension |
@@ -428,6 +446,16 @@ Each grant in `wants` is one line of that question:
 
 No grant writes the checkout. Ask for the fewest that do the job.
 
+An `mcp:` grant calls a server a plugin delivers, so an `mcp` node names that
+plugin. An extension that relies on a plugin in any other way says so with
+`needs`, and its drawer shows what is missing. Nothing is installed for it.
+
+```kdl
+wants "mcp:tracker/open_items"
+mcp "tracker" plugin="tracker@my-market"
+needs "review@my-market"
+```
+
 - A view fed only by fixtures needs no consent. Anything that runs waits
   until the operator allows it, and the surface says so meanwhile.
 - An update that asks for a new grant is held until it is allowed again.
@@ -440,18 +468,20 @@ No grant writes the checkout. Ask for the fewest that do the job.
 ### Check, test and iterate
 
 ```bash
-uze agent plugin check my-plugin                     # compile, bind and test every extension
-uze agent plugin check my-plugin --update-snapshots  # write the snapshots a change you meant moved
-uze agent plugin check my-plugin --run               # run the scripts against this checkout too
-uze update my-plugin -m                              # deliver the change to the workspace
+uze agent extension check extensions/todo                     # compile, bind and test it
+uze agent extension check extensions/todo --update-snapshots  # write the snapshots a change you meant moved
+uze agent extension check extensions/todo --run               # run its scripts against this checkout too
 ```
 
-The check compiles every extension with the rules the workspace hosts it
+While its marketplace is linked, an installed extension is read from your files,
+so what you save is what the workspace draws.
+
+The check compiles the extension with the rules the workspace hosts it
 with, refuses a script that calls a host function its grants do not give it,
 binds each view to its fixture, and runs every `tests/*.test.kdl`. Each
 finding names its file, line and column, and how to fix it.
 
-A test runs nothing the plugin ships, so it passes the same on any machine.
+A test runs nothing the extension ships, so it passes the same on any machine.
 It opens a surface, feeds it a fixture, then clicks, presses keys and expects
 text or an action. `snapshot` keeps the cells it drew, as text and colour
 roles rather than colours, so a theme change never breaks it. A snapshot
@@ -460,7 +490,7 @@ the diff is yours to review.
 
 ### Editor support
 
-`uze agent plugin lsp` is a language server for `extension.kdl`, components
+`uze agent extension lsp` is a language server for `extension.kdl`, components
 and tests: completion and hover from the catalog, and the check's own
 diagnostics as you type. Inside a `<script>` block it answers nothing yet.
 Editors know no `.uze` language, so name one and point it at the server:
@@ -471,7 +501,7 @@ Editors know no `.uze` language, so name one and point it at the server:
 ```toml title="languages.toml"
 [language-server.uze]
 command = "uze"
-args = ["agent", "plugin", "lsp"]
+args = ["agent", "extension", "lsp"]
 
 [[language]]
 name = "uze"
@@ -494,7 +524,7 @@ vim.api.nvim_create_autocmd("FileType", {
   callback = function()
     vim.lsp.start({
       name = "uze",
-      cmd = { "uze", "agent", "plugin", "lsp" },
+      cmd = { "uze", "agent", "extension", "lsp" },
       root_dir = vim.fs.root(0, "extension.kdl"),
     })
   end,
@@ -505,7 +535,7 @@ vim.api.nvim_create_autocmd("FileType", {
   <Tab value="VS Code">
 
 Map `*.uze` to a language in your settings, then point any generic LSP client
-extension at `uze agent plugin lsp` for the `kdl` and `uze` languages:
+extension at `uze agent extension lsp` for the `kdl` and `uze` languages:
 
 ```json title="settings.json"
 { "files.associations": { "*.uze": "uze" } }
@@ -525,11 +555,11 @@ machine-readable form is
 The `uze:author` skill's
 [extension guide](https://github.com/uze-sh/uze/blob/main/plugins/uze/skills/author/references/extension.md)
 covers programs, resident scripts, the agents and the store in depth, and
-[`plugins/workspace`](https://github.com/uze-sh/uze/tree/main/plugins/workspace)
+[`extensions/`](https://github.com/uze-sh/uze/tree/main/extensions)
 holds the official extensions, with their tests, to read as examples.
 
 <Cards>
   <Card title="Plugin format" href="/docs/reference/plugin-format" description="Every file and field, in full" />
-  <Card title="Authoring" href="/docs/plugins/creating" description="The rest of a plugin: skills, rules, hooks, MCP" />
+  <Card title="Authoring" href="/docs/plugins/creating" description="Plugins: skills, rules, hooks, MCP" />
   <Card title="Workspace" href="/docs/workspace" />
 </Cards>

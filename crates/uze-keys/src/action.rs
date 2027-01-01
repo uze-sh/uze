@@ -36,10 +36,10 @@ macro_rules! actions {
             /// [`Action::SelectTab`], whose chords stay live over the
             /// overview and choose a tab of the strip behind it.
             SelectSection(u8),
-            /// An action a plugin's extension declares, named
+            /// An action an installed extension declares, named
             /// `ext.<id>@<marketplace>.<action>` and live only
             /// while that extension's surface is in front. Never in
-            /// [`ALL_ACTIONS`]: what plugins declare is not this build's
+            /// [`ALL_ACTIONS`]: what extensions declare is not this build's
             /// vocabulary. See [`crate::extension`].
             Extension(ExtensionActionId),
         }

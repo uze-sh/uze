@@ -1,6 +1,6 @@
 """Makes a project to try the uze marketplace's example plugins in.
 
-    python3 demo.py <directory>
+    python3 demo.py <directory> [<extension>@<marketplace>...]
 
 The directory must not exist yet, or be empty. It becomes a small Git
 repository, a tasks CLI, holding what each example reads:
@@ -10,8 +10,8 @@ repository, a tasks CLI, holding what each example reads:
   done and the third executing, stopped at a checkpoint, for `gsd`, whose
   band then asks the person to try it and answer;
 - an `AGENTS.md`, so any harness opened there has something to read;
-- an empty `agents.yaml`, so the plugins installed there are declared by
-  the project, and the workspace offers their extensions where it opens.
+- an `agents.yaml` that recommends those extensions, and any more named, so
+  the workspace offers to install and enable them where it opens.
 
 Nothing outside the directory is touched. Git is the only program it runs.
 """
@@ -38,15 +38,16 @@ SUBJECTS = [
     "perf(store): read the file once per command",
 ]
 
+RECOMMENDED = ["gsd@uze", "focus@uze", "contributions@uze"]
+
 FILES = {
-    "agents.yaml": "",
     "AGENTS.md": """# Tasks
 
-A small command-line task list, kept to try uze's example plugins.
+A small command-line task list, kept to try uze's extensions.
 
 - `tasks.py` is the CLI: `python3 tasks.py add <text>`, `python3 tasks.py list`.
 - `.planning/` holds a GSD (Get Shit Done) milestone, which the `gsd`
-  plugin shows. Its steps are GSD's: install GSD to run them.
+  extension shows. Its steps are GSD's: install GSD to run them.
 """,
     "tasks.py": '''"""A small task list: add a task, list them."""
 
@@ -347,8 +348,8 @@ def history(directory):
 
 
 def main(argv):
-    if len(argv) != 1:
-        sys.exit("usage: demo.py <directory>")
+    if not argv:
+        sys.exit("usage: demo.py <directory> [<extension>@<marketplace>...]")
     directory = os.path.abspath(os.path.expanduser(argv[0]))
     if os.path.exists(directory) and os.listdir(directory):
         sys.exit(f"{directory} is not empty: give a new directory")
@@ -358,6 +359,8 @@ def main(argv):
                                       datetime.time(9))
     for path, text in FILES.items():
         write(directory, path, text)
+    recommended = ", ".join(RECOMMENDED + argv[1:])
+    write(directory, "agents.yaml", f"workspace:\n  recommends: [{recommended}]\n")
     git(directory, "add", "-A")
     git(directory, "commit", "-q", "-m", "chore: start the tasks CLI", when=start, author=AUTHORS[0])
     history(directory)

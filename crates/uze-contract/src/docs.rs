@@ -593,8 +593,8 @@ fn grant_doc(grant: &Grant) -> &'static str {
             "`fetch` to that one host, over HTTPS, and `secret` preferences sent to it."
         }
         Grant::Mcp { .. } => {
-            "`mcp(server, tool, args)` for that one tool of the MCP server the plugin delivers, \
-             or the one an `mcp` node names; the server runs as a harness runs it."
+            "`mcp(server, tool, args)` for that one tool of the MCP server an `mcp` node \
+             names the plugin of; the server runs as a harness runs it."
         }
     }
 }
@@ -746,6 +746,11 @@ pub fn reference() -> String {
         crate::ID_MAX,
         code_list(RESERVED_IDS.iter().copied())
     ));
+    line(
+        "- `needs \"<plugin>@<marketplace>\"`, once per plugin: one the extension relies on. \
+         The Marketplace says which is missing and never installs it. An `mcp` node's \
+         `plugin` is needed without a line of its own.",
+    );
     line("");
     table(
         &mut line,

@@ -1,4 +1,4 @@
-//! The surfaces plugins declare, hosted: opening and closing a view, a
+//! The surfaces extensions declare, hosted: opening and closing a view, a
 //! gesture that runs nothing, answers that arrive too late, a reload that
 //! keeps the viewer's place, and an error that keeps the last draw.
 
@@ -825,7 +825,7 @@ fn the_real_gsd_band_opens_switches_its_tab_and_redraws_a_save() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// A second plugin's extension, installed while the workspace is open.
+/// A second extension, installed while the workspace is open.
 fn notes() -> InstalledExtension {
     InstalledExtension {
         identity: ExtensionIdentity {

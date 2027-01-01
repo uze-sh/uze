@@ -10,6 +10,7 @@ Owner: `crates/uze-contract` (`src/docs.rs`). A change to the contract changes t
 
 - `protocol 1`: a manifest declaring another is refused with both numbers.
 - An id is lowercase letters, digits and single hyphens, starting with a letter, at most 32 long. Reserved: `code`, `architect`, `spec`, `timeline`, `uze`.
+- `needs "<plugin>@<marketplace>"`, once per plugin: one the extension relies on. The Marketplace says which is missing and never installs it. An `mcp` node's `plugin` is needed without a line of its own.
 
 ## Slots
 
@@ -79,7 +80,7 @@ An extension runs wherever an agent stands, a checkout or not. A script's `conte
 | `resident` | A `resident` source: its script kept running while shown, `timer`, and raw keys and pointer while focused. |
 | `exec:<program>` | Running that program, resolved once on the search path, pinned and confined; needs a checkout. |
 | `net:<host>` | `fetch` to that one host, over HTTPS, and `secret` preferences sent to it. |
-| `mcp:<server>/<tool>` | `mcp(server, tool, args)` for that one tool of the MCP server the plugin delivers, or the one an `mcp` node names; the server runs as a harness runs it. |
+| `mcp:<server>/<tool>` | `mcp(server, tool, args)` for that one tool of the MCP server an `mcp` node names the plugin of; the server runs as a harness runs it. |
 
 An MCP server an extension calls is started on its first call, unconfined, with the environment the workspace was opened with, whole, and no terminal to ask on. That environment is fixed when the workspace opens. Each project, and each checkout of it, has a server of its own, kept between calls and ended after five idle minutes, when a call times out, when the plugin it comes from changes or is removed, when the extension is disabled or loses the grant, and when the workspace closes. The next allowed call starts another, which reads its files anew and sees the same environment: a variable changed since reaches it once the workspace is closed and opened from a shell that has it.
 

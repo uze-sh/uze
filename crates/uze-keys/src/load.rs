@@ -450,7 +450,7 @@ fn default_bindings() -> Vec<Binding> {
         bind(Scope::Spec, "pageup", Action::ScrollPageUp),
         bind(Scope::Spec, "p", Action::TogglePreview),
         // A plugin's surface: the moves every list and row of tabs shares,
-        // so nothing a plugin declares needs keys of its own.
+        // so nothing an extension declares needs keys of its own.
         bind(Scope::Declared, "esc", Action::Dismiss),
         bind(Scope::Declared, "down", Action::SelectNext),
         bind(Scope::Declared, "up", Action::SelectPrevious),

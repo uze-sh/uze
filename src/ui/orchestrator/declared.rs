@@ -1218,7 +1218,7 @@ impl WorkspaceModel {
             == Some(slot)
     }
 
-    /// The views plugins declare that the tab strip offers, in slot order:
+    /// The views extensions declare that the tab strip offers, in slot order:
     /// a built-in's has a door of its own.
     pub(super) fn declared_views(&self) -> impl Iterator<Item = &HostedSlot> {
         self.remembered.declared.slots.iter().filter(|slot| {

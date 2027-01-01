@@ -16,7 +16,7 @@
 //! rows are drawn without it. Another is a module with its own `CATALOG` entry, one
 //! registration in `ExtensionRegistry::builtin`, and its surfaces tagged
 //! with the slot the host stands them in ([`ExtensionHit`]), not a new
-//! crate. An extension a plugin declares is none of these: [`declared`]
+//! crate. An extension a marketplace offers is none of these: [`declared`]
 //! compiles its manifest into the same contract, and its logic answers
 //! through [`Host::answer`].
 //!

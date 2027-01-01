@@ -1810,7 +1810,7 @@
         "server",
         "plugin"
       ],
-      "description": "`mcp \"<server>\" plugin=\"<plugin>@<marketplace>\" timeout=\"5m\"`: whose\nserver an `mcp:` grant calls, when not the extension's own plugin's,\nand how long one call may take (`extension-mcp` D2, D7)."
+      "description": "`mcp \"<server>\" plugin=\"<plugin>@<marketplace>\" timeout=\"5m\"`: whose\nserver an `mcp:` grant calls, and how long one call may take (`extension-mcp` D2, D7)."
     },
     "Envelope": {
       "type": "object",

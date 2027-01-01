@@ -999,7 +999,7 @@ list of commits.
 
 ### Every extension is hosted through the one contract
 
-The built-ins and the extensions a plugin declares stand in the same slot
+The built-ins and the extensions installed stand in the same slot
 map and are spoken to through the same `contract::Extension`: the host
 opens, closes, scrolls and hands gestures to a slot, never to a type it
 knows by name. What an extension needs read is a `Job` it hands over, run

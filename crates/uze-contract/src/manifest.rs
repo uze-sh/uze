@@ -212,8 +212,7 @@ pub struct ExecDecl {
 }
 
 /// `mcp "<server>" plugin="<plugin>@<marketplace>" timeout="5m"`: whose
-/// server an `mcp:` grant calls, when not the extension's own plugin's,
-/// and how long one call may take (`extension-mcp` D2, D7).
+/// server an `mcp:` grant calls, and how long one call may take (`extension-mcp` D2, D7).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct McpDecl {

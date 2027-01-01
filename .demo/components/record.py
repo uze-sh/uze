@@ -5,7 +5,7 @@
     python3 .demo/components/record.py button form  only these
 
 Writes `docs/extensions/components/media/<scene>.gif`, one per scene of
-`TAKES`. Run it again after a change to `plugins/showcase` or to how the
+`TAKES`. Run it again after a change to `extensions/` or to how the
 workspace draws: a GIF is never edited by hand.
 
 The other demos are one `tui-record` spec to one video. Here some forty short
@@ -403,7 +403,7 @@ class Take:
     columns: int
     rows: int
     focused: bool  # the layout without the sidebar
-    # The one of the plugin's extensions installed: with both, the bar has
+    # The one of the two extensions installed: with both, the bar has
     # no room for every door's name at the width a GIF is read at.
     extension: str
     scenes: list[Scene]
@@ -418,7 +418,7 @@ TAKES = [
 
 class World:
     """A machine of the recording's own: HOME, UZE_HOME and PATH, and the
-    checkout's `plugins/showcase` installed in it from a marketplace staged
+    checkout's extension recommended by its project, from a marketplace staged
     there, so what is filmed is the source as it stands."""
 
     def __init__(self) -> None:
@@ -454,10 +454,7 @@ class World:
         for command in ("init -q", "add README.md", "commit -qm 'docs: begin'"):
             self.run(["git", *shlex.split(command)])
         market = self.root / "market"
-        for part in ("plugin.json", f"extensions/{take.extension}"):
-            source, target = REPO / "plugins/showcase" / part, market / "showcase" / part
-            target.parent.mkdir(parents=True, exist_ok=True)
-            (shutil.copytree if source.is_dir() else shutil.copy)(source, target)
+        shutil.copytree(REPO / "extensions" / take.extension, market / take.extension)
         # A countdown to the committed date reads in years.
         for sample in market.rglob("fixtures/sample.json"):
             data = json.loads(sample.read_text(encoding="utf-8"))
@@ -468,7 +465,9 @@ class World:
                 {
                     "name": "demo",
                     "description": "The showcase, from the checkout.",
-                    "plugins": [{"name": "showcase", "source": "./showcase"}],
+                    "extensions": [
+                        {"name": take.extension, "source": f"./{take.extension}"}
+                    ],
                 }
             )
         )
@@ -493,7 +492,10 @@ class World:
         )
         claude.chmod(0o755)
         self.run([str(UZE), "market", "add", str(market)])
-        self.run([str(UZE), "add", "-m", "showcase@demo"])
+        (self.project / "agents.yaml").write_text(
+            f"workspace:\n  recommends: [{take.extension}@demo]\n"
+            f"marketplaces:\n  demo:\n    path: {market}\n"
+        )
         self.run([str(UZE), "config", "theme", "set", "dark"])
         self.run([str(UZE), "config", "icons", "nerd"])
         self.settle_layout(take)
@@ -646,6 +648,12 @@ def start_agent(screen: Screen, world: World) -> None:
     # A press on the pane puts the menu away.
     screen.mouse(12, 80)
     screen.expect("The agent in front works here")
+    # Only the workspace installs an extension, and the project's offer is
+    # the shortest way to it.
+    screen.click("Review")
+    screen.expect("Install 1")
+    screen.click("Install 1")
+    screen.expect("extension installed")
 
 
 def main() -> None:

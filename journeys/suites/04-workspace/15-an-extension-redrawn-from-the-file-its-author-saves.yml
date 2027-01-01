@@ -1,7 +1,7 @@
 journey: a plugin's declared extension opens in the workspace and is redrawn from the file its author saves
 tags: [gate, tui, workspace]
 about: |
-  The author's loop for an extension a plugin declares in KDL: the plugin
+  The author's loop for an extension declared in KDL: the plugin
   comes from a marketplace linked to the author's working tree, its board
   opens from the tab strip drawn from its fixture, a tab is switched
   without anything being read or written, and a save to the view in the

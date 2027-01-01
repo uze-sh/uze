@@ -20,12 +20,12 @@ It ships six Skills:
   surface lists it, and `uze agent artifacts check` as the proof it draws.
 - `skills/author/SKILL.md`: creating a plugin end to end, from choosing or
   creating its marketplace to checking, installing and iterating on it;
-  `references/extension.md` beside it covers writing a declared extension
-  the plugin carries: its manifest, a script or a program, its grants, its
+  `references/extension.md` beside it covers writing an extension of the
+  workspace: its manifest, a script or a program, its grants, its
   tests, and the consent and enabling it needs before it runs.
-- `skills/try/SKILL.md`: making a project to try the marketplace's example
-  plugins in, with `demo.py` beside it writing the project (a Git history
-  and a GSD milestone in `.planning/`), and installing the examples there.
+- `skills/try/SKILL.md`: making a project to try uze's extensions in, with
+  `demo.py` beside it writing the project (a Git history and a GSD milestone
+  in `.planning/`) and the recommendation the workspace offers them by.
 
 The plugin format (skills, agents, MCP servers, hooks, and the
 `${PLUGIN_ROOT}` placeholder) and what each harness receives are documented

@@ -62,7 +62,7 @@ pub(super) enum Front {
     CommitDetail,
     ActionIndex,
     ReleaseNotes,
-    /// A plugin's extension offered, several to choose from.
+    /// The extensions a project recommends, several to choose from.
     OfferChoice,
     /// Something asked of the person, which only its own keys answer.
     Question(Asked),

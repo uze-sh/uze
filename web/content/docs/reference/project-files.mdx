@@ -137,9 +137,10 @@ reports it.
 | `slots` | peak concurrency | The most worktrees that may exist at once |
 | `idle_days` | `3` | Days a free worktree may sit unused, since an agent last left it, before it is removed, its branch kept. Until then it is reused, so a project keeps as many worktrees as it had agents at once |
 | `actions` | none | What the agent is asked at each state its work reaches; see [below](#actions) |
+| `recommends` | none | The [extensions](/docs/workspace/extensions#recommend-them-to-a-project) this project works best with, as `<id>@<marketplace>`. The workspace offers them; nothing installs one by itself |
 | `artifacts` | none | Where the project keeps what describes it; see [below](#artifacts) |
 
-Every key but `branch`, `actions` and `artifacts` is about a worktree, so none of them does
+Every key but `branch`, `actions`, `recommends` and `artifacts` is about a worktree, so none of them does
 anything for an agent working in the primary checkout until it is moved into one. `branch`
 still judges such an agent's name, which sets its label and never your branch.
 

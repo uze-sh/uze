@@ -1,7 +1,6 @@
 //! The `showcase` and `surfaces` extensions, the page that catalogs them and the extension contract
 //! say the same thing: a component that joins the contract is shown and
-//! documented in the same change, and the page's snippets are their
-//! source.
+//! documented in the same change, and the page's snippets are their source.
 
 use std::collections::BTreeSet;
 use std::path::Path;

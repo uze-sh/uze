@@ -1771,7 +1771,7 @@ struct Remembered {
     agent_overrides_pending: Option<OverridesOf>,
     /// Per-pane reconstruction of the line being typed, flushed on Enter.
     prompt_buffers: BTreeMap<PaneId, PromptBuffer>,
-    /// The surfaces plugins declare, each with the engine that answers for
+    /// The surfaces extensions declare, each with the engine that answers for
     /// it, and where the viewer was on each per checkout.
     declared: HostedExtensions,
     /// Preserved work across the machine, as last swept. The last good

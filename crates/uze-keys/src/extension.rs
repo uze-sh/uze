@@ -1,7 +1,7 @@
-//! The actions a plugin's extension adds to the keyboard.
+//! The actions an installed extension adds to the keyboard.
 //!
 //! [`Action`](crate::Action) stays closed, `Copy` and listed once in
-//! [`ALL_ACTIONS`](crate::ALL_ACTIONS): what a plugin declares is not known
+//! [`ALL_ACTIONS`](crate::ALL_ACTIONS): what an extension declares is not known
 //! when this crate is built. Each declared action is one interned number,
 //! [`ExtensionActionId`], carried by the one variant
 //! `Action::Extension`; the table here maps it to its keymap name,
