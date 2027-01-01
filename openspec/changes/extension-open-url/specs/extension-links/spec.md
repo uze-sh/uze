@@ -185,11 +185,11 @@ half a second, SHALL open nothing, and a toast SHALL say so.
 
 #### Scenario: Consent withdrawn while a link is on screen
 - **WHEN** the operator withdraws consent in another window and presses a link still drawn
-- **THEN** nothing opens, and a toast says the extension is not allowed
+- **THEN** nothing opens, and a toast says the extension waits for a review
 
 #### Scenario: Consent withdrawn while a question stands
 - **WHEN** consent is withdrawn while an action's `confirm` is on screen, and the person accepts it
-- **THEN** nothing opens, and a toast says the extension is not allowed
+- **THEN** nothing opens, and a toast says the extension waits for a review
 
 #### Scenario: A record that cannot be read
 - **WHEN** the record is unreadable or held by another process when a link is pressed
