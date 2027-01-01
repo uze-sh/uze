@@ -326,14 +326,14 @@ fn a_branch_pushed_unsigned_is_signed_on_the_remote() {
 }
 
 /// The remote still holds what the agent pushed, and the signed commits do
-/// not descend from it: left on the branch, no later delivery would land.
+/// not descend from it.
 #[test]
-fn a_push_that_fails_after_signing_leaves_the_branch_as_it_was() {
+fn a_push_that_fails_after_signing_is_followed_by_one_that_lands() {
     let signing = Signing::by_the_person("signing-push-fails");
     let primary = signing.primary();
     let origin = signing.repository.with_origin(TARGET);
     let mut agent = signing.agent();
-    let made = signing.commits_unsigned(&agent, "a.rs");
+    signing.commits_unsigned(&agent, "a.rs");
     let branch = work(&agent).branch.clone();
     signing
         .repository
@@ -346,10 +346,6 @@ fn a_push_that_fails_after_signing_leaves_the_branch_as_it_was() {
     let failure = deliver(primary, &mut agent, &push()).unwrap_err();
 
     assert!(matches!(failure, DeliveryFailure::Git(_)), "{failure:?}");
-    assert_eq!(signing.asked(), 1);
-    assert_eq!(signing.tip(&agent), made);
-    assert!(!is_dirty(&signing.slot(&agent)));
-
     signing
         .repository
         .git_in(&origin, &[&refuses[..], &["false"]].concat());
@@ -358,6 +354,7 @@ fn a_push_that_fails_after_signing_leaves_the_branch_as_it_was() {
         signing.repository.git_in(&origin, &["rev-parse", &branch]),
         signing.tip(&agent)
     );
+    assert_eq!(signing.asked(), 1, "what was signed is not signed again");
 }
 
 /// Following runs whenever a pane goes quiet, and joining inside an agent's

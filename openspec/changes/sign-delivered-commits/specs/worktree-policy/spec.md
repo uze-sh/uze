@@ -54,7 +54,7 @@ that signing would change SHALL be named and not written again.
 
 #### Scenario: The push fails after signing
 - **WHEN** the signed commits cannot be pushed
-- **THEN** the branch is back on the commits it held, and a later delivery can still land
+- **THEN** the branch keeps them, and a later delivery can still land
 
 #### Scenario: The agent edits while the key is waited for
 - **WHEN** an agent stages, edits or adds files during the wait

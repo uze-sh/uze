@@ -73,9 +73,10 @@ person.
   holds with signing off too. An agent's own commit that meets the move is refused by Git in the same
   way, and is made by running it again.
 
-- **A push that fails moves the branch back.** The remote can hold the unsigned commits the agent
-  pushed, which the signed ones do not descend from. Left signed, the branch would be refused there
-  from then on.
+- **A push that fails keeps the signed commits.** The remote can hold the unsigned ones the agent
+  pushed, which the signed ones do not descend from. Its tip is recorded before the branch is
+  rewritten, as one a later delivery may replace. Moving the branch back was rejected: a push can be
+  reported as failed after the remote took it.
 
 - **The commit delivered is the signed one, by its id.** The push, the fast-forward, the tip recorded
   as published and the one a request is looked up by use it, and not the branch's name, which an

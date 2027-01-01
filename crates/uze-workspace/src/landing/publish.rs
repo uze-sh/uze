@@ -6,7 +6,9 @@ use super::*;
 /// carries it: whoever pushed it — the agent adding to its own request,
 /// usually — every commit there is one the branch still holds once it is
 /// rebased. Asked before the rebase, which ends that, and kept on the record,
-/// since this delivery may stop before it pushes.
+/// since this delivery may stop before it pushes. From then on it may be
+/// replaced by a branch that has since dropped its commits, as a tip UZE
+/// pushed itself may.
 pub(super) fn record_carried(primary: &Path, isolation: &mut Isolation) {
     if let Some(published) = publication(primary, isolation)
         && is_ancestor(primary, &published.tip, &isolation.branch)

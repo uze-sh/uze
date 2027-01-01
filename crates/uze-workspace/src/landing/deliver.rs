@@ -111,14 +111,7 @@ pub(super) fn deliver_locked(
         CompletionBehavior::Push => {
             let landing = signed(&slot, &isolation.branch, &checked, &tip, SIGNATURE_WAIT)
                 .inspect_err(|_| *state = WorkState::Ready)?;
-            let branch = isolation.branch.clone();
-            let published = publish(primary, isolation, policy.vocabulary, landing.clone())
-                .inspect_err(|_| {
-                    // The remote still holds what the branch held, and the
-                    // signed commits do not descend from it. An agent that
-                    // moved the branch since keeps it where it is.
-                    let _ = move_branch(&slot, &branch, &landing, &checked);
-                })?;
+            let published = publish(primary, isolation, policy.vocabulary, landing)?;
             *state = WorkState::Ready;
             Ok(published)
         }

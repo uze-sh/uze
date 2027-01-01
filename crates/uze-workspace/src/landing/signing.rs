@@ -72,12 +72,7 @@ pub(super) fn signed(
 /// it is still there. A rebase the agent began meanwhile ends by moving the
 /// branch from the commit it started at, and would fail on one moved under
 /// it.
-pub(super) fn move_branch(
-    slot: &Path,
-    branch: &str,
-    from: &str,
-    to: &str,
-) -> Result<(), DeliveryFailure> {
+fn move_branch(slot: &Path, branch: &str, from: &str, to: &str) -> Result<(), DeliveryFailure> {
     if paused_rebase(slot).is_some() {
         return Err(DeliveryFailure::Moved);
     }
