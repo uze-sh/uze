@@ -1056,6 +1056,22 @@ fn a_form_that_sends_to_another_action_ends_the_typing_in_it() {
     assert!(!engine.typing(VIEW));
 }
 
+/// A press on what shows of a field cut at an edge opens it where its caret
+/// is seen.
+#[test]
+fn a_press_on_a_field_asks_for_it_in_sight() {
+    let mut engine = inputs(Vec::new());
+    let brings = |engine: &DeclaredExtension| match engine.view(VIEW, SPACE).unwrap().content {
+        view::Content::Tree { sight, .. } => sight.is_some_and(|sight| sight.bring),
+        _ => false,
+    };
+    let comment = node_of(&engine, is_field, 1);
+    frame(&engine, |_| Some(true));
+    assert!(!brings(&engine));
+    engine.hit(VIEW, act(comment.id, NodeAct::Edit), SPACE);
+    assert!(brings(&engine));
+}
+
 /// Enter in a field sends the form the person sees: one out of sight, or not
 /// drawn yet, is not it.
 #[test]

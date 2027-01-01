@@ -1525,6 +1525,11 @@ impl Extension for DeclaredExtension {
                 if !matches!(meaning, Act::Button { .. } | Act::Form { .. }) {
                     self.focus_on(surface, node, space);
                 }
+                // One cut at an edge answers a press on what shows of it,
+                // and is typed into where its caret shows.
+                if matches!(meaning, Act::Field { .. }) {
+                    self.bring_into_sight(surface);
+                }
                 self.perform(surface, meaning, act)
             }
             _ => Outcome::Stay,
