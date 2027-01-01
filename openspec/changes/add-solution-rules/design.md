@@ -188,6 +188,11 @@ a solution of one project. It asks for a shared repository to hold one person's 
   where they were.
 - **`jq` 1.6 is the floor,** for the option that hands it the record. `doctor` asks the version,
   since an older one makes the engine say nothing.
+- **Where a plugin's rules apply is one fact of the plugin,** said on a line of its own. They
+  were listed among what each harness does not receive, which told a person once per harness
+  to run the command they had run.
+- **A path the engine refuses is never recorded.** One with a control character would make
+  the whole record say nothing, so the record refuses it when it is written and when it is read.
 - **The engine starts no process it did not before.** `jq` reads the record in the call
   that reads the payload, and Git is asked for the clone in the call that finds the checkout.
   A launch asks Git only on a machine that has a solution.

@@ -79,7 +79,6 @@ pub(super) fn withheld_paths(package: &StoredPackage) -> Vec<WithheldPath> {
             path: (*path).to_owned(),
             reason: "no portable equivalent".to_owned(),
         })
-        .chain(crate::rules::withheld(package))
         .collect()
 }
 
@@ -1131,18 +1130,6 @@ mod generated_native_tests {
         assert!(
             !dir.join("rules").exists() && !dir.join(".uze-carried/rules").exists(),
             "a package's rules never ride a plugin installed for every project"
-        );
-        let withheld = super::withheld_paths(&pkg);
-        let rules = withheld
-            .iter()
-            .find(|withheld| withheld.path == "rules")
-            .unwrap();
-        assert!(
-            rules
-                .reason
-                .contains(&format!("`uze add {}`", pkg.id.as_str())),
-            "the report names the command that brings the rules: {}",
-            rules.reason
         );
         let _ = fs::remove_dir_all(_root);
     }

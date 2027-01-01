@@ -25,6 +25,7 @@ pub(super) fn plugin(id: &str) -> PluginSummary {
         installed_at_unix: None,
         undelivered: Vec::new(),
         requirement_gaps: Vec::new(),
+        rules_apply: None,
     }
 }
 

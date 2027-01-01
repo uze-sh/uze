@@ -149,13 +149,11 @@ The system SHALL NOT deliver a package's `rules/` directory, or any rule it
 contains, to a location a harness reads for every project, such as a plugin
 installed for the whole machine or a global rules directory. A package that contains `rules/` SHALL be delivered to
 such a harness without it, in a plugin UZE generates rather than the package
-tree unchanged. Until project delivery of package rules exists, the package's
-rules SHALL be reported as not delivered, with the reason.
+tree unchanged.
 
 #### Scenario: Antigravity does not receive a package's rules machine-wide
 - **WHEN** a package containing `rules/ui.md` is installed for Antigravity
 - **THEN** the plugin `agy` stages under its global plugin directory contains no `rules/`
-- **AND** the package's rules are reported as not delivered, because rules are delivered per project
 
 ### Requirement: The rules engine is installed once per machine and activated by the checkout
 The system SHALL install the rules engine as part of machine setup for each

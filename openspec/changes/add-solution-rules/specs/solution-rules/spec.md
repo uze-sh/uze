@@ -56,6 +56,21 @@ SHALL NOT reach it, and `uze status` there SHALL name that plugin and `uze add`.
 - **WHEN** `web` was installed because `acme` declares it, and nobody ran `uze add` for it
 - **THEN** an agent in a repository of no solution is not handed its rules, and `uze status` there says so
 
+### Requirement: Where a plugin's rules apply is said to the person
+Adding a plugin that ships rules, and inspecting one, SHALL say in one line where its rules apply, once and not for each harness. It SHALL name the command that brings them to every project only for a plugin nobody added. Removing a plugin from a project while its rules go on applying there, because the person added it, SHALL say so and name the command that takes them away.
+
+#### Scenario: A plugin the person added
+- **WHEN** the person adds a plugin that ships rules, or inspects it later
+- **THEN** one line says its rules apply in every project outside a dots, and names no command
+
+#### Scenario: A plugin only a project declared
+- **WHEN** the person inspects a plugin that came with a project's declaration
+- **THEN** the line says its rules apply only where it is declared, and names `uze add`
+
+#### Scenario: Removed from a project and kept on the machine
+- **WHEN** the person removes from a project a plugin they added
+- **THEN** the report says its rules still apply there, and names `uze remove <plugin> -m`
+
 ### Requirement: The person's own rules stop at a solution
 In a solution's directory and projects, no agent SHALL be handed the rules of a plugin
 the person installed and the solution does not declare, and `uze status` there SHALL

@@ -396,10 +396,6 @@ impl IntegrationPort for AntigravityIntegration {
         ProjectResourceRoute::Native
     }
 
-    fn withheld_paths(&self, package: &StoredPackage) -> Vec<uze_core::integration::WithheldPath> {
-        crate::rules::withheld(package).into_iter().collect()
-    }
-
     fn package_executions(
         &self,
         package_root: &Path,

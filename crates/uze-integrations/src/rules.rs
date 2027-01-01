@@ -53,29 +53,6 @@ pub(crate) const ENGINE_TIMEOUT_SECONDS: u16 = 10;
 /// (`plugin-rules`).
 pub(crate) const PACKAGE_RULES_DIR: &str = uze_core::rules::plugin::PACKAGE_RULES_DIR;
 
-/// Why a package's `rules/` is not in what a harness is given of it, said
-/// wherever it is withheld, naming the command that brings the rules.
-pub(crate) fn package_rules_withheld(package: &str) -> String {
-    format!(
-        "rules are read where the plugin is installed, not delivered with it: `uze add {package}` \
-         brings them to your projects, and one that declares the plugin keeps copies in its \
-         `.agents/rules/`"
-    )
-}
-
-/// The package's `rules/`, when it has one, as every harness reports it: not
-/// delivered on this scope, and why.
-pub(crate) fn withheld(
-    package: &uze_core::store::StoredPackage,
-) -> Option<uze_core::integration::WithheldPath> {
-    fs::symlink_metadata(package.root.join(PACKAGE_RULES_DIR))
-        .is_ok()
-        .then(|| uze_core::integration::WithheldPath {
-            path: PACKAGE_RULES_DIR.to_owned(),
-            reason: package_rules_withheld(package.id.as_str()),
-        })
-}
-
 /// Why the engine reaches no harness on a platform whose shell it was not
 /// written for: there is one implementation, and it is `sh`.
 pub(crate) const NO_ENGINE_TEMPLATE: &str = "the rules engine is a POSIX `sh` script and there is no PowerShell template yet, so rules are not delivered on this platform";

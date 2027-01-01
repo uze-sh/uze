@@ -120,15 +120,18 @@ project that receives the rule.
 ### Installing it for yourself
 
 `uze add acme-conventions@acme` installs the plugin on your machine, and from
-then on its rules apply in every project you open, wherever you ran the
-command. They are read from the installed plugin, so nothing is added to those
+then on its rules apply in every project you open outside a dots, wherever you
+ran the command. A dots is a setup a team shares, and its projects get the
+team's rules instead of yours.
+
+These rules are read from the installed plugin, so nothing is added to your
 projects, and updating the plugin updates its rules everywhere. Your project's
 own rules always come first.
 
 A plugin that only a project's `agents.yaml` declared, and that you never added
 yourself, brings its rules to that project and no other. Run `uze add` with its
-name to have them everywhere. Antigravity gets an installed plugin's rules only
-with an agent the workspace launches while you are signed in.
+name to have them in all the others too. Antigravity gets an installed plugin's
+rules only with an agent the workspace launches while you are signed in.
 
 ### Declaring the plugin
 

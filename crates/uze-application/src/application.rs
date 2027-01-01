@@ -267,6 +267,7 @@ impl UzeApplication {
             capability_count: resources.len(),
             freshness: self.freshness_of(package),
             installed_at_unix: package.written_at_unix(),
+            rules_apply: RulesApply::of(package),
             requirement_gaps: self
                 .requirement_check()
                 .of(package)?

@@ -459,7 +459,6 @@ mod generated_native_tests {
     /// package's own rules would fire one project's rule in all of them.
     #[test]
     fn the_staged_plugin_never_carries_the_packages_rules() {
-        use uze_core::integration::IntegrationPort;
         let (root, pkg) = make_package_with_mcp("agy-plugin-rules");
         fs::create_dir_all(pkg.root.join("rules")).unwrap();
         fs::write(
@@ -474,15 +473,6 @@ mod generated_native_tests {
         assert!(
             !dir.join("rules").exists(),
             "the staged plugin has no rules/"
-        );
-        let withheld =
-            AntigravityIntegration::new(root.join("agents"), uze_home).withheld_paths(&pkg);
-        assert_eq!(withheld.len(), 1);
-        assert_eq!(withheld[0].path, "rules");
-        assert!(
-            withheld[0].reason.contains("where the plugin is installed"),
-            "{}",
-            withheld[0].reason
         );
         let _ = fs::remove_dir_all(root);
     }

@@ -348,6 +348,10 @@ impl StoredPackage {
     pub fn written_at_unix(&self) -> Option<u64> {
         modified_unix(&self.root)
     }
+
+    pub fn ships_rules(&self) -> bool {
+        crate::rules::plugin::rules_folder(&self.root).is_some()
+    }
 }
 
 fn modified_unix(path: &Path) -> Option<u64> {

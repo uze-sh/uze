@@ -611,6 +611,8 @@ impl Project<'_> {
         Ok(RemoveProjectPluginReport::Removed {
             plugin: plugin.to_owned(),
             rules,
+            still_applies: Some(format!("{name}@{marketplace}"))
+                .filter(|id| self.is_the_persons_here(id, &checkout)),
         })
     }
 
@@ -1766,6 +1768,10 @@ pub enum RemoveProjectPluginReport {
         /// What happened to the plugin's copies in the checkout.
         #[serde(skip_serializing_if = "Option::is_none")]
         rules: Option<RuleCopies>,
+        /// The plugin's `<plugin>@<marketplace>`, when its rules go on
+        /// applying here because a person added it to this machine.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        still_applies: Option<String>,
     },
 }
 

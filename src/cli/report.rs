@@ -346,6 +346,9 @@ pub(crate) fn render_inspection(report: &PluginInspection, verbose: bool) -> Str
         }
     }
     text.push_str(&notes);
+    if let Some(apply) = report.plugin.rules_apply {
+        text.push_str(&render_where_rules_apply(&report.plugin.id, apply));
+    }
     if !report.plugin.undelivered.is_empty() {
         text.push_str(&render_undelivered(std::slice::from_ref(&report.plugin)));
     }
@@ -661,6 +664,7 @@ pub(crate) fn render_add_summary(report: &AddPluginReport) -> String {
     use progress::Change;
     let commit = report.plugin.commit.as_deref().map(short_commit);
     let mut lines = progress::change(Change::Added, &report.plugin.id, commit);
+    lines.push_str(&render_rules_apply(report));
     lines.push_str(&render_rule_copies(
         report.rules.as_slice(),
         Declaration::Kept,
@@ -691,6 +695,49 @@ pub(crate) enum Declaration {
 /// What puts a copy that differs back to what the plugin ships, when that is
 /// what the person wants: nothing overwrites one.
 pub(crate) const COPY_RESTORED: &str = "delete it and `uze install` writes it again";
+
+/// Where the rules of a plugin just added apply, under the line that names
+/// it, or nothing when it ships none.
+fn render_rules_apply(added: &AddPluginReport) -> String {
+    match (&added.dots, added.plugin.rules_apply) {
+        (Some(_), Some(_)) => indented("its rules apply in this dots and its projects"),
+        (None, Some(apply)) => render_where_rules_apply(&added.plugin.id, apply),
+        (_, None) => String::new(),
+    }
+}
+
+fn render_where_rules_apply(id: &str, apply: uze_application::application::RulesApply) -> String {
+    use uze_application::application::RulesApply;
+    match apply {
+        RulesApply::EveryProject => indented("its rules apply in every project outside a dots"),
+        RulesApply::WhereDeclared => indented(&format!(
+            "its rules apply only where it is declared; `uze add {id} -m` brings them to every \
+             project outside a dots"
+        )),
+    }
+}
+
+/// A line of detail under the one that names a package.
+fn indented(said: &str) -> String {
+    format!("  {}\n", progress::label(uze_application::inert_line(said)))
+}
+
+/// What taking a plugin out of a project did there, and what it did not.
+pub(crate) fn render_project_remove(
+    plugin: &str,
+    place: &str,
+    rules: &Option<uze_application::application::RuleCopies>,
+    still_applies: Option<&str>,
+) -> String {
+    let mut lines = progress::change(progress::Change::Removed, plugin, None);
+    lines.push_str(&render_rule_copies(rules.as_slice(), Declaration::Removed));
+    if let Some(id) = still_applies {
+        lines.push_str(&indented(&format!(
+            "its rules still apply here; `uze remove {id} -m` takes them away"
+        )));
+    }
+    progress::change_report("remove", &lines, &format!("1 plugin removed from {place}"))
+}
 
 /// What a lifecycle operation did to each plugin's rules in the checkout:
 /// a line per copy written or removed, and one per copy it refused to touch
@@ -857,7 +904,8 @@ pub(crate) fn delivery_issues(
 }
 
 pub(crate) fn render_add_report(report: &AddPluginReport, verbose: bool) -> String {
-    let mut out = format!("\n{}", progress::report_section("Delivery"));
+    let mut out = render_rules_apply(report);
+    out.push_str(&format!("\n{}", progress::report_section("Delivery")));
     if report.deliveries.is_empty() {
         out.push_str(&format!(
             "  {}\n",

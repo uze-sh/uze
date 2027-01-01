@@ -78,7 +78,7 @@ pub fn shipped_rules(package_root: &Path) -> Result<Vec<ShippedRule>> {
 
 /// The directory of the package rooted at `package_root` that its rules are
 /// in, when it ships any.
-pub fn rules_folder(package_root: &Path) -> Option<PathBuf> {
+pub(crate) fn rules_folder(package_root: &Path) -> Option<PathBuf> {
     let directory = package_root.join(PACKAGE_RULES_DIR);
     std::fs::read_dir(&directory)
         .ok()?

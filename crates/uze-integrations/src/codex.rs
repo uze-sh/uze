@@ -256,10 +256,6 @@ impl IntegrationPort for CodexIntegration {
         }
     }
 
-    fn withheld_paths(&self, package: &StoredPackage) -> Vec<uze_core::integration::WithheldPath> {
-        crate::rules::withheld(package).into_iter().collect()
-    }
-
     fn package_executions(
         &self,
         package_root: &Path,
@@ -1595,24 +1591,6 @@ mod port_tests {
     #[test]
     fn a_skill_is_invoked_with_a_dollar_sign() {
         assert_eq!(codex_at(Path::new("/home/me")).invocation_prefix(), "$");
-    }
-
-    #[test]
-    fn a_packages_rules_are_withheld_naming_where_they_are_read() {
-        let root = uze_testkit::temp::scratch("codex-port-withheld");
-        let package_root = root.join("pkg");
-        fs::create_dir_all(package_root.join("rules")).unwrap();
-        write(&package_root.join("plugin.json"), r#"{"name":"flow"}"#);
-        let package = crate::shared::test_support::stored_at(&package_root, "flow");
-        let withheld = codex_at(&root).withheld_paths(&package);
-        assert_eq!(withheld.len(), 1, "{withheld:?}");
-        assert_eq!(withheld[0].path, "rules");
-        assert!(
-            withheld[0].reason.contains("where the plugin is installed"),
-            "{}",
-            withheld[0].reason
-        );
-        let _ = fs::remove_dir_all(root);
     }
 
     /// Whether a launch would hand a project's agents over is read from the

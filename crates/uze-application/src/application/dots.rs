@@ -458,6 +458,8 @@ impl DotsService<'_> {
         Ok(RemoveProjectPluginReport::Removed {
             plugin: plugin.to_owned(),
             rules: None,
+            // The person's own plugins bring no rules into a dots.
+            still_applies: None,
         })
     }
 }

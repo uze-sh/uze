@@ -234,6 +234,17 @@ impl Project<'_> {
         };
         Ok(report)
     }
+
+    /// Whether the rules of the plugin `id` reach the checkout at `root`
+    /// because a person added it to this machine.
+    pub(super) fn is_the_persons_here(&self, id: &str, root: &Path) -> bool {
+        let store = &self.0.store;
+        store.packages().is_ok_and(|held| {
+            held.iter()
+                .any(|one| one.id.as_str() == id && one.asked_by_person)
+        }) && read_at(&self.0.home, root)
+            .is_ok_and(|(_, handed)| handed.from.iter().any(|(from, _)| from == id))
+    }
 }
 
 /// The rules a launch carries to a harness that asks the rules engine for

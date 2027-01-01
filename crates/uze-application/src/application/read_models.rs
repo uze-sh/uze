@@ -136,6 +136,29 @@ pub struct PluginSummary {
     /// What the package needs from the machine and the machine lacks, each
     /// with the command that installs it. Empty when nothing is missing.
     pub requirement_gaps: Vec<super::RequirementLine>,
+    /// Where the rules it ships apply; absent when it ships none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules_apply: Option<RulesApply>,
+}
+
+/// Where an installed plugin's rules apply.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RulesApply {
+    /// A person added it: in every checkout of no dots.
+    EveryProject,
+    /// Only in what declares it.
+    WhereDeclared,
+}
+
+impl RulesApply {
+    pub(crate) fn of(package: &StoredPackage) -> Option<Self> {
+        package.ships_rules().then_some(if package.asked_by_person {
+            Self::EveryProject
+        } else {
+            Self::WhereDeclared
+        })
+    }
 }
 
 /// One harness a package stayed installed without reaching, and the error

@@ -620,22 +620,13 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                 app.project().remove(&plugin, &current_dir)
             })?;
             match report {
-                RemoveProjectPluginReport::Removed { rules, .. } => {
-                    let message = progress::change_report(
-                        "remove",
-                        &format!(
-                            "{}{}",
-                            progress::change(progress::Change::Removed, &plugin, None),
-                            render_rule_copies(rules.as_slice(), Declaration::Removed)
-                        ),
-                        &format!("1 plugin removed from {place}"),
-                    );
-                    emit(
-                        format,
-                        &RemoveProjectPluginReport::Removed { plugin, rules },
-                        |_| message,
-                    );
-                }
+                RemoveProjectPluginReport::Removed {
+                    ref rules,
+                    ref still_applies,
+                    ..
+                } => emit(format, &report, |_| {
+                    render_project_remove(&plugin, &place, rules, still_applies.as_deref())
+                }),
                 // Strictly project-scoped without `-m`, by design (ADR-019):
                 // neither of these falls through to machine-level removal.
                 // `?` below surfaces `uze_application::UzeError::
