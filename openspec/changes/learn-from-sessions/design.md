@@ -97,9 +97,17 @@ state: open, fixed, discarded.
 
 1. **Does an index line hold in every session?** A preference has to apply
    without being asked for. Memory gives each agent the description of each
-   `feedback` fact, not its body. To prove on all four harnesses: is the
-   description followed unprompted, or does memory need an always-given
-   core? The answer decides whether `agent-memory` gets a delta.
+   `feedback` fact, not its body, cut at 160 bytes, under a sentence saying
+   facts are notes, not instructions. A first run by hand, the context
+   handed as a project instruction file rather than through uze's own
+   channel, with a control without the fact: Codex, OpenCode and
+   Antigravity each followed a one-line answer-shape rule unprompted
+   (answers a quarter to a sixth of the control's length, ending on the
+   question the rule asks for). Claude was not measured: the document
+   could not be made to reach it headless. Still to prove in the Lab:
+   the same through each real channel, and Claude. If it holds, a
+   preference is one line of at most 160 bytes and `agent-memory` does
+   not change; if not, memory needs an always-given core.
 2. **When does learning run?** Only when the operator asks; or offered by
    the workspace when enough new sessions exist. It is never a background
    model call, since uze makes none.
