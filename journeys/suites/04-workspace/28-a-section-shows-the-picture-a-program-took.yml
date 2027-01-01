@@ -7,13 +7,13 @@ unsupported:
     rightly says `sh` is not found, so nothing this journey asserts can run.
 about: |
   The operator's side of `screen`, from the media gallery: a packaged
-  `sh` script stands in for a device's screenshot, writes a small PNG into
-  the scratch folder UZE gives each run, and answers which device it was;
-  a section in the sidebar draws that picture, and "Full size" opens it in
-  a card over the frame. Installed without a terminal it is disabled; the
-  workspace offers it, and the operator allows it and then, on a second
-  question of their own, its program, named with the path it was found
-  at.
+  `sh` script stands in for a device's screenshot, writes a small PNG
+  into the scratch folder UZE gives each run, and answers which device
+  it was; a section in the sidebar draws that picture, and "Full size"
+  opens it in a card over the frame. The project recommends it: the
+  workspace installs it disabled, and the operator allows it and then,
+  on a second question of their own, its program, named with the path it
+  was found at.
 
   A picture is drawn in half blocks first, and in pixels over them where
   the terminal speaks Sixel, as the container's tmux does: the half
@@ -30,26 +30,25 @@ world:
     - message: "chore: initial commit"
       files:
         README.md: "# demo-app\n"
+  manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
+    workspace:
+      recommends: [screen@studio]
   # `tests/_fixtures/canonical/media`'s `screen`, staged as a
-  # marketplace's plugin: a container mounts only `journeys/`. A packaged
+  # marketplace's extension: a container mounts only `journeys/`. A packaged
   # script runs as its `#!` interpreter, so it needs no executable bit.
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "media", "source": "./plugins/media", "description": "The media gallery's screen." }
+        "extensions": [
+          { "name": "screen", "source": "./extensions/screen" }
         ]
       }
-    market/plugins/media/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "media",
-        "version": "1.0.0",
-        "description": "The media gallery's reference extension: a device's screen a program takes."
-      }
-    market/plugins/media/extensions/screen/extension.kdl: |
+    market/extensions/screen/extension.kdl: |
       protocol 1
       id "screen"
       name "Screen"
@@ -68,14 +67,14 @@ world:
       action "enlarge" label="Full size" on="shot" {
           open "full"
       }
-    market/plugins/media/extensions/screen/full.uze: |
+    market/extensions/screen/full.uze: |
       <view>
       Stack {
           Text "{device} · {screen}" role="muted"
           Image "scratch:shot.png" alt="The device's screen" height=24
       }
       </view>
-    market/plugins/media/extensions/screen/shot.uze: |
+    market/extensions/screen/shot.uze: |
       <view>
       Stack {
           Image "scratch:shot.png" alt="The device's screen" height=8
@@ -85,7 +84,7 @@ world:
           }
       }
       </view>
-    market/plugins/media/extensions/screen/bin/shot: |
+    market/extensions/screen/bin/shot: |
       #!/bin/sh
       # Stands in for a device's screenshot: writes a small PNG of a home
       # screen into its scratch and says which device it was.
@@ -103,21 +102,7 @@ world:
       printf '{"data":{"device":"emulator-5554","screen":"home"}}\n'
 
 scenes:
-  - scene: a plugin installed from a marketplace's clone leaves its program extension disabled
-    when:
-      - shell: "{uze} market add {world}/market"
-        say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add media@studio > {world}/install.log 2>&1"
-        say: add the plugin to the project, with nobody at a terminal to answer
-    then:
-      - file: "{uze_home}/sources/plugins/studio/media/extensions/screen/bin/shot"
-        contains: "TMPDIR/shot.png"
-        about: the extension's program was installed from the clone, into UZE's sources
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-
-  - scene: and then the operator allows its program on a step of its own and enables it, and its section draws the picture the program took
+  - scene: the workspace offers the extension the project recommends, and installing it leaves it disabled
     when:
       # Tall enough that the sidebar gives the section the eight rows its
       # picture asks for.
@@ -132,10 +117,28 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place an agent on the project
-        expect: "Screen runs nothing there yet"
+        expect: "recommended extension"
         expect_timeout: 90
       - click: "Review"
-        say: review the extension the project offers
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it, which runs nothing
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - file: "{uze_home}/sources/extensions/studio/screen/bin/shot"
+        contains: "TMPDIR/shot.png"
+        about: the extension's program was installed from the clone, into UZE's sources
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: nobody consented to anything, and nothing was enabled
+
+  - scene: and then the operator allows its program on a step of its own and enables it, and its section draws the picture the program took
+    when:
+      - click: "Review"
+        say: review what installing it offers, which is enabling it
         expect: "Enable Screen in demo-app"
         expect_timeout: 10
       - click: "Enable 1"
@@ -162,7 +165,7 @@ scenes:
         say: and draws the picture it wrote, in half blocks
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.media@studio/screen.accepted_grants.*
+        at: extensions.screen@studio.accepted_grants.*
         count: 1
         includes: ["exec:sh"]
         about: the consent holds the one grant it wants, its program
@@ -171,17 +174,17 @@ scenes:
             {python} -I -c "
             import json, os, sys
             record = json.load(open('{uze_home}/state/extensions/consent.json'))
-            pinned = record['extensions']['media@studio/screen']['exec_paths']['sh']
+            pinned = record['extensions']['screen@studio']['exec_paths']['sh']
             print(pinned)
             sys.exit(0 if os.path.isabs(pinned) and os.access(pinned, os.X_OK) else 1)
             "
         about: sh is pinned to an absolute path of a program that is there
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.media@studio/screen.enabled_in.*
+        at: extensions.screen@studio.enabled_in.*
         equals: "{project}"
         count: 1
         about: and it is enabled in this project
-      - file: "{uze_home}/runtime/extensions/pictures/media@studio/screen/shot.png"
+      - file: "{uze_home}/runtime/extensions/pictures/screen@studio/shot.png"
         contains: "PNG"
         about: the picture the program left in its scratch is kept where the views read it
       - dir: "{uze_home}/runtime/extensions/scratch/*"
@@ -208,7 +211,7 @@ scenes:
         expect_timeout: 10
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.media@studio/screen.enabled_in.*
+        at: extensions.screen@studio.enabled_in.*
         equals: "{project}"
         count: 1
         about: opening and closing the card changes nothing the operator answered

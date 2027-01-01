@@ -1,18 +1,18 @@
 journey: an extension's band over the agent and its row in the sidebar appear once the operator enables it, and a preference they change redraws both
 tags: [gate, tui, workspace]
 about: |
-  The operator's side of an extension that draws in the workspace's chrome
-  rather than in a view of its own: `deck`, the slots' reference plugin,
+  The operator's side of an extension that draws in the workspace's
+  chrome rather than in a view of its own: `deck`, the slots' reference,
   composes a two-row band over each agent's pane and a row in the
-  sidebar's header from the checkout's `.planning/phases`, and declares a
-  toggle preference that says whether the band names each phase. Installed
-  without a terminal it is disabled; the workspace offers it, the operator
-  enables it, both appear, and turning the preference off in the
-  Marketplace redraws them without the names.
+  sidebar's header from the checkout's `.planning/phases`, and declares
+  a toggle preference that says whether the band names each phase. The
+  project recommends it: the workspace installs it disabled, then asks,
+  and the operator enables it, both appear, and turning the preference
+  off in the Marketplace redraws them without the names.
 
   The machine is what each scene checks: the consent record in
   `state/extensions/consent.json`, the preference in the operator's
-  `config.toml` under `[preferences."deck@studio/deck"]`, and the
+  `config.toml` under `[preferences."deck@studio"]`, and the
   checkout the script read and never wrote. The screen only gates each gesture.
 
 world:
@@ -28,25 +28,24 @@ world:
         .planning/phases/10-beta/01-PLAN.md: "# Plan\n"
         .planning/phases/10-beta/02-PLAN.md: "# Plan\n"
         NOTES.md: "- [ ] Ship the band\n"
-  # `tests/_fixtures/canonical/deck`, staged as a marketplace's plugin: a
+  manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
+    workspace:
+      recommends: [deck@studio]
+  # `tests/_fixtures/canonical/deck`, staged as a marketplace's extension: a
   # container mounts only `journeys/`, so the fixture is carried here.
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "deck", "source": "./plugins/deck", "description": "The slots' reference extension." }
+        "extensions": [
+          { "name": "deck", "source": "./extensions/deck" }
         ]
       }
-    market/plugins/deck/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "deck",
-        "version": "1.0.0",
-        "description": "The deck reference extension: a composed band over each agent's pane, a status row, an overlay picker, an events log and a notification."
-      }
-    market/plugins/deck/extensions/deck/extension.kdl: |
+    market/extensions/deck/extension.kdl: |
       protocol 1
       id "deck"
       name "Deck"
@@ -88,15 +87,15 @@ world:
       action "done" label="Say done" on="log" {
           call "done"
       }
-    market/plugins/deck/extensions/deck/waiting.uze: |
+    market/extensions/deck/waiting.uze: |
       <view>
       Text "Reading the phases…" role="faint"
       </view>
-    market/plugins/deck/extensions/deck/count.uze: |
+    market/extensions/deck/count.uze: |
       <view>
       Text "Phases" role="faint"
       </view>
-    market/plugins/deck/extensions/deck/log.uze: |
+    market/extensions/deck/log.uze: |
       <view>
       Stack gap=1 {
           Row gap=2 {
@@ -120,7 +119,7 @@ world:
           }
       }
       </script>
-    market/plugins/deck/extensions/deck/picker.uze: |
+    market/extensions/deck/picker.uze: |
       <view>
       List each="items" {
           Row gap=2 {
@@ -129,7 +128,7 @@ world:
           }
       }
       </view>
-    market/plugins/deck/extensions/deck/notes.uze: |
+    market/extensions/deck/notes.uze: |
       <script>
       fn answer(input, context) {
           let open = [];
@@ -141,7 +140,7 @@ world:
           #{ data: #{ items: open } }
       }
       </script>
-    market/plugins/deck/extensions/deck/phases.uze: |
+    market/extensions/deck/phases.uze: |
       <script>
       // A row of the milestone's phases, each a segment weighted by its
       // plans and filled by how many are summarized; named when the
@@ -183,24 +182,7 @@ world:
       </script>
 
 scenes:
-  - scene: a plugin installed from a marketplace's clone leaves its band and row disabled
-    when:
-      - shell: "{uze} market add {world}/market"
-        say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add deck@studio > {world}/install.log 2>&1"
-        say: add the plugin to the project, with nobody at a terminal to answer
-    then:
-      - file: "{uze_home}/sources/plugins/studio/deck/extensions/deck/phases.uze"
-        contains: "input.preferences.detail"
-        about: the extension's script was installed from the clone, into UZE's sources
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-      - cmd:
-          run: "! grep -qs '^\\[preferences\\.' {uze_home}/config.toml"
-        about: and nobody set a preference
-
-  - scene: and then the workspace offers it, and once enabled its band stands over the agent and its row in the sidebar, both naming the phases
+  - scene: the workspace offers the extension the project recommends, and installing it leaves it disabled
     when:
       - open: ["{uze}", "workspace"]
         expect: demo-app
@@ -212,10 +194,31 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place an agent on the project
-        expect: "Deck runs nothing there yet"
+        expect: "recommended extension"
         expect_timeout: 90
       - click: "Review"
-        say: review the extension the project offers
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it, which runs nothing
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - file: "{uze_home}/sources/extensions/studio/deck/phases.uze"
+        contains: "input.preferences.detail"
+        about: the extension's script was installed from the clone, into UZE's sources
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: nobody consented to anything, and nothing was enabled
+      - cmd:
+          run: "! grep -qs '^\\[preferences\\.' {uze_home}/config.toml"
+        about: and nobody set a preference
+
+  - scene: and then the workspace offers it, and once enabled its band stands over the agent and its row in the sidebar, both naming the phases
+    when:
+      - click: "Review"
+        say: review what installing it offers, which is enabling it
         expect: "Enable Deck in demo-app"
         expect_timeout: 10
       - click: "Enable 1"
@@ -234,12 +237,12 @@ scenes:
         say: and the row in the sidebar's header draws the same answer
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.deck@studio/deck.accepted_grants.*
+        at: extensions.deck@studio.accepted_grants.*
         count: 3
         includes: ["read:checkout", "clipboard", "notify"]
         about: the consent holds exactly the grants it wants
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.deck@studio/deck.enabled_in.*
+        at: extensions.deck@studio.enabled_in.*
         equals: "{project}"
         count: 1
         about: and it is enabled in this project, and in no other
@@ -259,14 +262,20 @@ scenes:
         expect: Marketplace
         expect_timeout: 20
         pause: 1.0
-      - click: "Extensions"
-        say: open its Marketplace from its tab, the first match from the top
-        expect: "from plugins"
+      - click: "Marketplace"
+        say: open the Marketplace from its tab, the first match from the top
+        expect: "filter plugins"
         expect_timeout: 20
         pause: 1.0
-      # The card's own line: the tab strip's `Deck` chip sits above it,
-      # outside the modal.
-      - click: "deck@studio"
+      - click: "extensions"
+        say: choose the extensions in its menu
+        expect: "filter extensions"
+        expect_timeout: 10
+      - click: "studio"
+        say: and the marketplace, which leaves its extension alone
+        expect: '1, [01] installed'
+        expect_timeout: 10
+      - click: "Deck"
         say: choose the extension, which its drawer then describes
         expect: "grants"
         expect_timeout: 10
@@ -303,7 +312,7 @@ scenes:
         say: and so is the row in the sidebar's header
     then:
       - file: "{uze_home}/config.toml"
-        contains: "[preferences.\"deck@studio/deck\"]\ndetail = false"
+        contains: "[preferences.\"deck@studio\"]\ndetail = false"
         about: the operator's answer is in their config, for this extension only
       - tree: ["{project}"]
         except: ["demo-app/.git/*", "demo-app/.worktrees/*/.git"]

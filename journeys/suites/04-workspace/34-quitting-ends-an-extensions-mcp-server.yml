@@ -6,7 +6,7 @@ unsupported:
     search path (Git for Windows adds only `Git\cmd`): the server never
     starts, so nothing this journey asserts can run.
 about: |
-  An extension calls a tool of its plugin's MCP server, and the tool does
+  An extension calls a tool of a plugin's MCP server, and the tool does
   not answer. The operator quits the workspace in the middle of the call,
   and the server is gone with it. The server never reads its input again
   once it was called, so a workspace that only let go of it would leave it
@@ -20,7 +20,10 @@ world:
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
         "plugins": [
-          { "name": "desk", "source": "./plugins/desk", "description": "Tickets, from a server that keeps you waiting." }
+          { "name": "desk", "source": "./plugins/desk" }
+        ],
+        "extensions": [
+          { "name": "tickets", "source": "./extensions/tickets" }
         ]
       }
     market/plugins/desk/plugin.json: |
@@ -39,22 +42,22 @@ world:
           *'"tools/call"'*) touch "$HOME/desk-asked"; while :; do sleep 1; done ;;
         esac
       done
-    market/plugins/desk/extensions/desk/extension.kdl: |
+    market/extensions/tickets/extension.kdl: |
       protocol 1
-      id "desk"
-      name "Desk"
+      id "tickets"
+      name "Tickets"
       description "Tickets, from a server that keeps you waiting"
 
       wants "mcp:desk/tickets"
 
-      mcp "desk" timeout="5m"
+      mcp "desk" plugin="desk@studio" timeout="5m"
 
       surface "tickets" slot="bar" view="tickets.uze" source="tickets"
 
       source "tickets" {
           script "tickets.uze"
       }
-    market/plugins/desk/extensions/desk/tickets.uze: |
+    market/extensions/tickets/tickets.uze: |
       <view>
       Text "tickets {count}"
       </view>
@@ -91,15 +94,27 @@ scenes:
         expect: Marketplace
         expect_timeout: 20
         pause: 1.0
-      - click: "Extensions"
-        say: open its Marketplace from its tab, the first match from the top
-        expect: "from plugins"
+      - click: "Marketplace"
+        say: open the Marketplace from its tab, the first match from the top
+        expect: "filter plugins"
         expect_timeout: 20
         pause: 1.0
-      - click: "desk@studio"
-        say: choose the extension
-        expect: "enable"
+      - click: "extensions"
+        say: choose the extensions in its menu
+        expect: "filter extensions"
         expect_timeout: 10
+      - click: "studio"
+        say: and the marketplace, which leaves its extension alone
+        expect: '1, [01] installed'
+        expect_timeout: 10
+      - click: "Tickets"
+        say: choose the extension
+        expect: "Installing it runs nothing"
+        expect_timeout: 10
+      - key: "Enter"
+        say: install it
+        expect: "nothing of it runs"
+        expect_timeout: 30
       - key: "Enter"
         say: enable it
         expect: "Allow and enable"

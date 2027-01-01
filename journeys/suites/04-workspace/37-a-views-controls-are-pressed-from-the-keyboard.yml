@@ -19,18 +19,11 @@ world:
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "services", "source": "./plugins/services", "description": "The services of a project." }
+        "extensions": [
+          { "name": "services", "source": "./extensions/services" }
         ]
       }
-    market/plugins/services/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "services",
-        "version": "1.0.0",
-        "description": "The services of a project."
-      }
-    market/plugins/services/extensions/services/extension.kdl: |
+    market/extensions/services/extension.kdl: |
       protocol 1
       id "services"
       name "Services"
@@ -55,19 +48,19 @@ world:
       action "retire" label="Retire" on="beside" confirm="Retire {name}?" {
           call "retire" in="list.uze"
       }
-    market/plugins/services/extensions/services/count.uze: |
+    market/extensions/services/count.uze: |
       <view>
       Text "services {count}"
       </view>
-    market/plugins/services/extensions/services/near.uze: |
+    market/extensions/services/near.uze: |
       <view>
       Text "retiring"
       </view>
-    market/plugins/services/extensions/services/beside.uze: |
+    market/extensions/services/beside.uze: |
       <view>
       List each="services" action="retire" { Text "old {name}"; }
       </view>
-    market/plugins/services/extensions/services/list.uze: |
+    market/extensions/services/list.uze: |
       <view>
       Stack gap=1 {
           Toggle "Dry run" id="dry"
@@ -109,8 +102,6 @@ scenes:
     when:
       - shell: "{uze} market add {world}/market"
         say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add services@studio > {world}/install.log 2>&1"
-        say: add the plugin, with nobody at a terminal to answer
       - open: ["{uze}", "workspace"]
         expect: demo-app
         expect_timeout: 20
@@ -130,15 +121,27 @@ scenes:
         expect: Marketplace
         expect_timeout: 20
         pause: 1.0
-      - click: "Extensions"
-        say: open its Extensions screen from its tab
-        expect: "from plugins"
+      - click: "Marketplace"
+        say: open the Marketplace from its tab, the first match from the top
+        expect: "filter plugins"
         expect_timeout: 20
         pause: 1.0
-      - click: "services@studio"
-        say: choose the extension
-        expect: "enable"
+      - click: "extensions"
+        say: choose the extensions in its menu
+        expect: "filter extensions"
         expect_timeout: 10
+      - click: "studio"
+        say: and the marketplace, which leaves its extension alone
+        expect: '1, [01] installed'
+        expect_timeout: 10
+      - click: "Services"
+        say: choose the extension
+        expect: "Installing it runs nothing"
+        expect_timeout: 10
+      - key: "Enter"
+        say: install it
+        expect: "nothing of it runs"
+        expect_timeout: 30
       - key: "Enter"
         say: enable it
         expect: "Runs a script everywhere"
@@ -163,11 +166,11 @@ scenes:
         expect_timeout: 10
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.services@studio/services.enabled_everywhere
+        at: extensions.services@studio.enabled_everywhere
         equals: "true"
         count: 1
         about: the extension is enabled
-      - file: "{uze_home}/state/extensions/store/services@studio/services/*.json"
+      - file: "{uze_home}/state/extensions/services@studio/store/*.json"
         exists: false
         about: and opening its view ran nothing
 
@@ -182,11 +185,11 @@ scenes:
         expect: 'deployed billing'
         expect_timeout: 10
       - wait: shell
-        until: "grep -qs 'deployed billing' {uze_home}/state/extensions/store/services@studio/services/*.json"
+        until: "grep -qs 'deployed billing' {uze_home}/state/extensions/services@studio/store/*.json"
         timeout: 10
         say: what was deployed is recorded
     then:
-      - json: "{uze_home}/state/extensions/store/services@studio/services/*.json"
+      - json: "{uze_home}/state/extensions/services@studio/store/*.json"
         at: store.log
         equals: '["deployed billing, dry false"]'
         count: 1
@@ -203,11 +206,11 @@ scenes:
         expect: 'deployed search'
         expect_timeout: 10
       - wait: shell
-        until: "grep -qs 'deployed search' {uze_home}/state/extensions/store/services@studio/services/*.json"
+        until: "grep -qs 'deployed search' {uze_home}/state/extensions/services@studio/store/*.json"
         timeout: 10
         say: what was deployed is recorded
     then:
-      - json: "{uze_home}/state/extensions/store/services@studio/services/*.json"
+      - json: "{uze_home}/state/extensions/services@studio/store/*.json"
         at: store.log
         equals: '["deployed billing, dry false", "deployed search, dry true"]'
         count: 1
@@ -229,11 +232,11 @@ scenes:
         expect: 'retired auth'
         expect_timeout: 10
       - wait: shell
-        until: "grep -qs 'retired auth' {uze_home}/state/extensions/store/services@studio/services/*.json"
+        until: "grep -qs 'retired auth' {uze_home}/state/extensions/services@studio/store/*.json"
         timeout: 10
         say: what was retired is recorded
     then:
-      - json: "{uze_home}/state/extensions/store/services@studio/services/*.json"
+      - json: "{uze_home}/state/extensions/services@studio/store/*.json"
         at: store.log
         equals: '["deployed billing, dry false", "deployed search, dry true", "retired auth"]'
         count: 1
