@@ -92,7 +92,14 @@ pub(crate) fn fill_under(spans: &mut Vec<Span<'_>>, width: u16, state: RowState)
     let Some(ground) = state.ground() else {
         return;
     };
-    let bg = theme::color(ground);
+    pad_under(spans, width, theme::color(ground));
+}
+
+/// [`pad_to`], for a row whose spans may carry a ground of their own: a
+/// control's box, or a creature whose eye cells paint the body as their
+/// background. Those keep it; only the spans that name none take `bg`.
+/// Imposed over them, the row's ground erases the body behind the eyes.
+pub(crate) fn pad_under(spans: &mut Vec<Span<'_>>, width: u16, bg: Color) {
     for span in spans.iter_mut().filter(|span| span.style.bg.is_none()) {
         span.style = span.style.bg(bg);
     }

@@ -5,7 +5,8 @@
 //! switches, the workspace under it obeys, and neither owns the other's
 //! model. The workspace compares its own copy against this one every
 //! frame, so an extension switched off in the modal is gone — its keys,
-//! its buttons, its sidebar section — by the time the modal closes.
+//! its buttons, its sidebar section, the creatures beside the agents — by
+//! the time the modal closes.
 //!
 //! The plugin set is told the same way: every install, update or removal
 //! the modal lands moves [`plugins_revision`], and the workspace looks
@@ -103,14 +104,25 @@ pub(crate) fn outcome(name: &str, enabled: bool) -> String {
 mod tests {
     use super::*;
 
+    /// The built-ins that open no surface: they change how the host draws
+    /// what it already draws, so switching one off takes that drawing away
+    /// rather than an action. The bits are the creatures in the agent
+    /// rows.
+    const PRESENTATIONS: &[&str] = &[uze_extensions::bits::CATALOG.id];
+
+    /// Switching any built-in off takes something away: the action that
+    /// opens its surface, or, for a presentation, the drawing itself
+    /// (the sidebar's own tests say the creatures go).
     #[test]
-    fn every_extension_owns_an_action_that_opens_it() {
+    fn every_extension_owns_an_action_that_opens_it_or_is_a_presentation() {
         for extension in uze_extensions::registry::ExtensionRegistry::builtin().all() {
+            let opened = uze_keys::ALL_ACTIONS
+                .iter()
+                .any(|action| owner(*action) == Some(extension.id));
+            let presentation = PRESENTATIONS.contains(&extension.id);
             assert!(
-                uze_keys::ALL_ACTIONS
-                    .iter()
-                    .any(|action| owner(*action) == Some(extension.id)),
-                "nothing opens `{}`, so switching it off would take nothing away",
+                opened != presentation,
+                "`{}` must either own the action that opens it or be a presentation",
                 extension.id
             );
         }

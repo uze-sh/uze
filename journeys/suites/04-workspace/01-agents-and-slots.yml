@@ -203,10 +203,11 @@ scenes:
         # An item is a row of its own: the space's rail, the corner that
         # opens, carries or closes the isolated group — absent for a group
         # of one, which stands with no trunk at all — then the agent's
-        # status mark and its name. Anchored to the row's start, so the
-        # tab strip's `✦ agent 1` and the first-steps `New agent` are not
-        # items.
-        expect: '(?m)(^[▏ ][┌├└]?\S agent \d[\s\S]*?){3}'
+        # status mark, its creature (five columns of block or braille
+        # glyphs, while the `bits` extension is on) and its name. Anchored
+        # to the row's start, so the tab strip's `✦ agent 1` and the
+        # first-steps `New agent` are not items.
+        expect: '(?m)(^[▏ ][┌├└]?\S (?:[▀-▟⠀-⣿ ]{5} )?agent \d[\s\S]*?){3}'
         expect_timeout: 90
         pause: 2.0
     then:
