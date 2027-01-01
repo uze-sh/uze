@@ -35,6 +35,10 @@ what an extension says is stripped of every escape sequence, as it should be.
   shown, to copy.
 - As a last, separate step that may land later: the way to open a page on
   Windows and WSL is chosen by measuring which brings the browser to the front.
+- **BREAKING** for a manifest that spells one: `net:<host>` takes a name that is
+  a number in every label only as an IPv4 address of four decimal parts. Another
+  spelling of the same address (`net:127.1`) is refused by the check, so the
+  word a person allows is the host that is reached. Every other host stands.
 - `plugin check` and the editor refuse an `open-url` or an `href` with no
   grant for it, and one whose written host is not granted.
 - The showcase gains an extension with both, and the component catalog a
@@ -58,6 +62,7 @@ the body of a view, a drawer or an overlay (a header's is a known follow-up).
 
 - `extension-views`: "Nothing an extension supplies reaches the terminal
   unsanitized" now also says who writes a hyperlink sequence and out of what.
+- `extension-scripts`: how a `net:` grant spells a host that is an address.
 
 ## Impact
 
