@@ -740,7 +740,7 @@ pub(crate) fn attach_workspace(
             Some(_) => Duration::ZERO,
             None => POLL,
         };
-        let taken = attach.take_burst(&mut burst, &viewport, || {
+        let taken = attach.take_burst(&mut burst, &viewport, Instant::now, || {
             if !event::poll(std::mem::take(&mut timeout)).map_err(io_error)? {
                 return Ok(None);
             }
@@ -818,12 +818,13 @@ fn burst_admits(handled: usize, event: &Event, dirty: bool, moved: bool) -> Admi
 }
 
 impl Attach<'_> {
-    /// Handles what `read` has waiting, until nothing is or a frame has to
-    /// be drawn first.
+    /// Handles what `read` has waiting, each at the time `clock` says, until
+    /// nothing is or a frame has to be drawn first.
     fn take_burst(
         &mut self,
         burst: &mut Burst,
         viewport: &Viewport,
+        clock: impl Fn() -> Instant,
         mut read: impl FnMut() -> Result<Option<Event>>,
     ) -> Result<Flow> {
         while burst.handled < EVENTS_PER_FRAME {
@@ -841,7 +842,7 @@ impl Attach<'_> {
                 break;
             }
             burst.handled += 1;
-            if let Flow::Exit(exit) = self.handle(event, viewport) {
+            if let Flow::Exit(exit) = self.handle(event, viewport, clock()) {
                 return Ok(Flow::Exit(exit));
             }
             if admitted == Admit::HandleAndDraw {

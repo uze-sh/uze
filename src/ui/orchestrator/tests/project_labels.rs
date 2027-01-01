@@ -168,6 +168,20 @@ fn a_double_click_on_the_name_still_renames_the_agent() {
 }
 
 #[test]
+fn two_clicks_a_window_apart_rename_nothing() {
+    let (home, model, tab, _) = agent_in_a_project("labels-slow-clicks");
+    let mut driven = driven(model, &home);
+    driven.frame();
+    let project = project_on_row(&driven, tab);
+
+    driven.press(project.x, project.y);
+    driven.now += DOUBLE_CLICK_WINDOW;
+    driven.press(project.x, project.y);
+
+    assert!(driven.attach.model.renaming.is_none());
+}
+
+#[test]
 fn a_right_click_on_the_project_opens_the_agents_menu() {
     let (home, model, tab, _) = agent_in_a_project("labels-right-click");
     let mut driven = driven(model, &home);
