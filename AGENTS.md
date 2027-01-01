@@ -22,9 +22,11 @@ This repository is itself the official uze marketplace: `marketplace.json` +
 `plugins/**` at the root, with `plugins/uze` (the `uze:init`, `uze:rules`,
 `uze:worktree`, `uze:architect`, `uze:author` and `uze:try` Skills) as the
 one official plugin, and beside it `workspace` (the `gsd`, `focus` and
-`contributions` extensions in one package) and the `pingpong` example
-(category `example`), each
-checked by `every_plugin_of_the_repositorys_marketplace_checks_clean`.
+`contributions` extensions in one package) and two examples (category
+`example`): `pingpong`, one of every capability, and `showcase`, one of
+every component an extension can draw, recorded in
+`docs/extensions/components/`. Each is checked by
+`every_plugin_of_the_repositorys_marketplace_checks_clean`.
 
 ## Commands
 

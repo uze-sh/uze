@@ -16,6 +16,11 @@
       "category": "example"
     },
     {
+      "name": "showcase",
+      "source": "./plugins/showcase",
+      "category": "example"
+    },
+    {
       "name": "workspace",
       "source": "./plugins/workspace",
       "category": "productivity"
