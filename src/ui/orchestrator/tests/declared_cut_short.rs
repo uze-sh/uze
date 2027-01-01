@@ -293,7 +293,12 @@ fn typing_the_person_ended_holds_nothing_back() {
 fn a_gesture_that_leaves_the_field_typed_into_ends_nothing() {
     type Gesture = fn(&mut Desk<'_>);
     let gestures: [(&str, Gesture); 4] = [
-        ("a chord", |desk| desk.key("ctrl+y")),
+        ("a chord", |desk| {
+            let mut chord = uze_keys::Chord::parse("y").unwrap();
+            chord.mods.ctrl = true;
+            desk.driven.press_key(key_event(chord));
+            desk.driven.frame();
+        }),
         ("a function key", |desk| desk.key("f9")),
         ("a shifted one", |desk| desk.key("shift+f9")),
         ("a message put away", |desk| {
