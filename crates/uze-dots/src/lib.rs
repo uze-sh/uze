@@ -20,7 +20,9 @@
 
 #![forbid(unsafe_code)]
 
+mod clones;
 mod declaration;
+pub mod earlier;
 mod error;
 mod name;
 mod operation;
@@ -28,12 +30,13 @@ mod placed;
 mod remote;
 mod solution;
 
+pub use clones::{Belonging, Clones, ClonesRecord, MainClone};
 pub use declaration::Declaration;
 pub use error::{DotsError, Result};
 pub use name::Name;
 pub use operation::Operation;
 pub use remote::Remote;
-pub use solution::{Snapshot, Solution};
+pub use solution::Solution;
 
 /// Text from a file somebody else wrote, as a message may repeat it: on one
 /// line, inert, and short.

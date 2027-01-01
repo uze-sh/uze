@@ -126,7 +126,7 @@ impl Operation<'_> {
             line: None,
             reason,
         };
-        let mut wanted = self.solution.snapshot_of(&text)?.declaration;
+        let mut wanted = self.solution.declared_in(&text)?;
         // The editor says "agents.yaml" of any file it cannot edit.
         let unedited = |error| match error {
             DotsError::Core(UzeError::MalformedManifest { reason, .. }) => refused(reason),
@@ -138,13 +138,16 @@ impl Operation<'_> {
         if document.source() == text {
             return Ok(false);
         }
-        let written = Declaration::parse(document.source(), &path).map_err(|error| {
-            let why = match error {
-                DotsError::Malformed { reason, .. } => reason,
-                other => other.to_string(),
-            };
-            refused(format!("nothing was written, because {why}"))
-        })?;
+        let written = self
+            .solution
+            .declared_in(document.source())
+            .map_err(|error| {
+                let why = match error {
+                    DotsError::Malformed { reason, .. } => reason,
+                    other => other.to_string(),
+                };
+                refused(format!("nothing was written, because {why}"))
+            })?;
         if written != wanted {
             return Err(refused(
                 "nothing was written, because UZE cannot edit it as it is laid out; make this \
@@ -302,7 +305,7 @@ projects:
         let operation = world.begin();
         operation.undeclare_plugin("acme", "openspec").unwrap();
         operation.undeclare_plugin("acme", "web").unwrap();
-        let acme = &world.solution.read().unwrap().declaration.marketplaces["acme"];
+        let acme = &world.solution.read().unwrap().marketplaces["acme"];
         assert_eq!(acme, &from_git("https://git.example.com/team/market"));
         assert!(world.text().contains("# pinned until #431"));
         assert!(operation.declare_plugin("acme", acme, "web").unwrap());
@@ -324,7 +327,7 @@ projects:
             .unwrap();
         assert_eq!(world.text().matches("projects:").count(), 1);
         lines_added(text, &world.text());
-        let read = world.solution.read().unwrap().declaration;
+        let read = world.solution.read().unwrap();
         assert_eq!(read.projects.len(), 1);
         assert_eq!(read.marketplaces["acme"].plugins, ["flow"]);
 

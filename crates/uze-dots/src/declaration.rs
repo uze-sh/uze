@@ -32,7 +32,7 @@ pub struct Declaration {
 
 impl Declaration {
     /// `path` is named in a refusal, and not read.
-    pub fn parse(text: &str, path: &Path) -> Result<Self> {
+    pub(crate) fn parse(text: &str, path: &Path) -> Result<Self> {
         let root = placed::read(text, path)?;
         Reader { text, path }.declaration(&root)
     }

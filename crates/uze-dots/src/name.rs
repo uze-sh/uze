@@ -2,13 +2,16 @@
 
 use std::{fmt, str::FromStr};
 
+use serde::{Deserialize, Serialize};
+
 use crate::{DotsError, shown};
 
 const MAX_LENGTH: usize = 100;
 
 /// A name that is one directory on every platform: it comes from a file
 /// somebody else may have written, and a directory is made from it.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(try_from = "String")]
 pub struct Name(String);
 
 impl Name {
@@ -50,6 +53,14 @@ impl FromStr for Name {
             return refused("Windows keeps it for a device");
         }
         Ok(Self(value.to_owned()))
+    }
+}
+
+impl TryFrom<String> for Name {
+    type Error = DotsError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 

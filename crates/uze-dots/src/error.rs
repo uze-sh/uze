@@ -31,6 +31,32 @@ pub enum DotsError {
          `git` of that one"
     )]
     ProjectDeclared { project: Name, remote: String },
+    #[error("`{solution}` declares no project `{project}`")]
+    NotDeclared { solution: Name, project: Name },
+    #[error(
+        "{} is already `{project}` of `{solution}`, and a clone is one project of one solution; \
+         clone the repository again for this one",
+        clone.display()
+    )]
+    CloneHeld {
+        clone: PathBuf,
+        solution: Name,
+        project: Name,
+    },
+    #[error(
+        "{} is inside the solution `{solution}`, whose projects are cloned outside it",
+        clone.display()
+    )]
+    CloneInsideSolution { clone: PathBuf, solution: Name },
+    #[error("a directory whose path is not UTF-8 text cannot be recorded; rename it")]
+    UnrecordablePath,
+    /// The record is never set aside to start over: nothing could say again
+    /// what was in it.
+    #[error(
+        "{reason}. Nothing else knows where your projects are cloned, so it was left as it is: \
+         mend it, or move it away and say again where each clone is"
+    )]
+    UnreadableRecord { reason: String },
     #[error(transparent)]
     Core(#[from] UzeError),
 }

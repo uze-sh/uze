@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use uze_core::{UzeError, digest, persistence::contained_destination};
+use uze_core::{UzeError, persistence::contained_destination};
 
 use crate::{Declaration, DotsError, Name, Result};
 
@@ -21,13 +21,6 @@ pub struct Solution {
     root: PathBuf,
 }
 
-/// `dots.yaml` as it was when it was read, with the digest of those bytes.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Snapshot {
-    pub declaration: Declaration,
-    pub(crate) digest: String,
-}
-
 impl Solution {
     /// The solution `name` among those in `dots`, the directory `UzeHome`
     /// keeps them in. Nothing is read or made.
@@ -36,6 +29,11 @@ impl Solution {
             root: dots.join(name.as_str()),
             name,
         }
+    }
+
+    /// One whose directory is already known.
+    pub(crate) fn at(name: Name, root: PathBuf) -> Self {
+        Self { name, root }
     }
 
     pub fn name(&self) -> &Name {
@@ -50,15 +48,13 @@ impl Solution {
         self.root.join(FILE_NAME)
     }
 
-    pub fn read(&self) -> Result<Snapshot> {
-        self.snapshot_of(&self.text()?)
+    /// What its `dots.yaml` declares now.
+    pub fn read(&self) -> Result<Declaration> {
+        self.declared_in(&self.text()?)
     }
 
-    pub(crate) fn snapshot_of(&self, text: &str) -> Result<Snapshot> {
-        Ok(Snapshot {
-            declaration: Declaration::parse(text, &self.file())?,
-            digest: digest_of(text),
-        })
+    pub(crate) fn declared_in(&self, text: &str) -> Result<Declaration> {
+        Declaration::parse(text, &self.file())
     }
 
     /// The file's text. It arrived with a repository, so a link out of it, a
@@ -103,10 +99,6 @@ impl Solution {
     }
 }
 
-pub(crate) fn digest_of(text: &str) -> String {
-    digest::sha256(text.as_bytes())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,12 +120,7 @@ mod tests {
         )
         .unwrap();
         let read = solution.read().unwrap();
-        assert!(
-            read.declaration
-                .projects
-                .contains_key(&"back".parse().unwrap())
-        );
-        assert!(read.digest.starts_with("sha256:"));
+        assert!(read.projects.contains_key(&"back".parse().unwrap()));
     }
 
     #[test]
