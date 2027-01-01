@@ -88,7 +88,6 @@ pub(super) enum Act {
     /// Sending records `action` with `item` and the values of `fields`,
     /// by each field's id and the key its value is held under.
     Form {
-        key: String,
         action: String,
         item: Value,
         fields: Vec<(String, String)>,
@@ -115,19 +114,21 @@ impl Act {
             | Self::Field { .. } => false,
         }
     }
-
-    /// The key focus names this input by, when it is one focus stops at.
-    pub(super) fn input_key(&self) -> Option<&str> {
-        match self {
-            Self::Select { key, .. } | Self::Field { key, .. } | Self::Form { key, .. } => {
-                Some(key)
-            }
-            _ => None,
-        }
-    }
 }
 
-/// The UI keys the engine keeps for itself: which input has focus, and
+/// A node focus stops at: a `Button`, a `Toggle`, a `Select`, a `Field`
+/// or the button of a `Form`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct Control {
+    pub node: usize,
+    /// What focus remembers it by: the key its state is kept under, and,
+    /// from the second the same place in the view draws, which one it is.
+    /// The buttons of a list's rows share a place, and a row is remembered
+    /// by its index too.
+    pub name: String,
+}
+
+/// The UI keys the engine keeps for itself: which control has focus, and
 /// which field is being typed into. A `#` is no field name, so no view can
 /// read either back as `ui.`.
 pub(super) const FOCUS: &str = "#focus";
@@ -144,6 +145,9 @@ pub(super) struct Built {
     /// The actions its view has a node for, drawn or not.
     pub named_actions: BTreeSet<String>,
     pub regions: BTreeMap<Region, Vec<TraceNode>>,
+    /// Where focus stops, in the order drawn; none in a slot the keys are
+    /// never in.
+    pub controls: Vec<Control>,
     pub items: Vec<TraceNode>,
     pub templates: BTreeMap<String, Vec<TraceNode>>,
     pub folded: bool,
@@ -173,6 +177,31 @@ impl Built {
             .map(|(node, act, _)| (node, act))
     }
 
+    /// How many controls are drawn ahead of row `row` of the list `list`.
+    pub fn controls_ahead(&self, list: usize, row: usize) -> usize {
+        fn reached(
+            built: &Built,
+            node: &view::Node,
+            row: (usize, usize),
+            ahead: &mut usize,
+        ) -> bool {
+            for (index, child) in node.children.iter().enumerate() {
+                if (node.id, index) == row || reached(built, child, row, ahead) {
+                    return true;
+                }
+            }
+            // After its children, where a form draws its button; no other
+            // control has any.
+            *ahead += usize::from(built.controls.iter().any(|control| control.node == node.id));
+            false
+        }
+        let mut ahead = 0;
+        match reached(self, &self.root, (list, row), &mut ahead) {
+            true => ahead,
+            false => 0,
+        }
+    }
+
     /// A tree that is only something the engine has to say, such as why
     /// there is no data. Headed by the surface's own title, whatever the
     /// view says: what is said needs its subject.
@@ -194,6 +223,7 @@ impl Built {
             acts: BTreeMap::new(),
             named_actions: BTreeSet::new(),
             regions: TraceNode::regions(view),
+            controls: Vec::new(),
             items: TraceNode::skeleton(&view.items),
             templates: skeletons(view),
             folded: false,
@@ -347,6 +377,8 @@ impl<'a> Builder<'a> {
             folded: false,
             spent: false,
             acts: BTreeMap::new(),
+            controls: Vec::new(),
+            drawn_at: BTreeMap::new(),
             region: None,
             cursor: Vec::new(),
             depth: 0,
@@ -366,6 +398,7 @@ impl<'a> Builder<'a> {
             header,
             root,
             acts: self.acts,
+            controls: self.controls,
             named_actions: self
                 .view
                 .named_actions()
@@ -435,6 +468,9 @@ struct Builder<'a> {
     acts: BTreeMap<usize, Act>,
     /// The region being built, `None` in the body.
     region: Option<Region>,
+    controls: Vec<Control>,
+    /// How many controls each key names so far.
+    drawn_at: BTreeMap<String, usize>,
     /// Where in the compiled view the walk is, as child indexes: the key a
     /// `Tabs`, `Toggle` or `List` without an `id` keeps its state under.
     cursor: Vec<usize>,
@@ -640,7 +676,7 @@ impl<'a> Builder<'a> {
     }
 
     /// Whether the slot the view is drawn in scrolls, so a head has
-    /// something to stay over.
+    /// something to stay over: the same slots the keys may be in.
     fn scrolls(&self) -> bool {
         ["view", "drawer", "overlay"]
             .iter()
@@ -653,9 +689,22 @@ impl<'a> Builder<'a> {
         self.env.ui.get(id).map(String::as_str)
     }
 
-    /// Whether the input kept under `key` has focus.
-    fn focused(&self, key: &str) -> bool {
-        self.env.ui.get(FOCUS).is_some_and(|focus| focus == key)
+    /// Notes node `id`, its state kept under `key`, as the next control
+    /// focus stops at, and answers whether it has focus. One in a header is
+    /// none: its button always has a key of its own and its tabs have Tab.
+    fn control(&mut self, id: usize, key: &str) -> bool {
+        if !self.scrolls() || self.region.is_some() {
+            return false;
+        }
+        let before = self.drawn_at.entry(key.to_owned()).or_default();
+        let name = match *before {
+            0 => key.to_owned(),
+            nth => format!("{key}#{nth}"),
+        };
+        *before += 1;
+        let focused = self.env.ui.get(FOCUS) == Some(&name);
+        self.controls.push(Control { node: id, name });
+        focused
     }
 
     /// Notes an input with an `id` as a field of the innermost form being
@@ -1053,10 +1102,12 @@ fn leaf<'a>(
                 Some(held) => held == "true",
                 None => builder.flag_prop(node, scopes, "on"),
             };
+            let focused = builder.control(id, &key);
             builder.acts.insert(id, Act::Toggle { key, on });
             NodeKind::Toggle {
                 label: control_label(builder.label(node, scopes)),
                 on,
+                focused,
             }
         }
         NodeName::Button => {
@@ -1065,6 +1116,8 @@ fn leaf<'a>(
                 .prop(node, scopes, "item")
                 .map(Cow::into_owned)
                 .unwrap_or(Value::Null);
+            let key = builder.key(node);
+            let focused = builder.control(id, &key);
             let act = match builder.region {
                 Some(_) => Act::OnChosen { action },
                 None => Act::Button { action, item },
@@ -1073,6 +1126,7 @@ fn leaf<'a>(
             NodeKind::Button {
                 label: control_label(builder.label(node, scopes)),
                 primary: builder.flag_prop(node, scopes, "primary"),
+                focused,
             }
         }
         NodeName::Activity => NodeKind::Activity {
@@ -1596,7 +1650,7 @@ fn select<'a>(
         .iter()
         .position(|(_, value)| Some(value) == held)
         .unwrap_or(0);
-    let focused = builder.focused(&key);
+    let focused = builder.control(id, &key);
     builder.in_form(node, &key);
     let (options, values): (Vec<String>, Vec<String>) = declared.into_iter().unzip();
     builder.acts.insert(
@@ -1640,7 +1694,7 @@ fn field<'a>(
 ) -> NodeKind {
     let key = builder.key(node);
     let value = builder.env.ui.get(&key).cloned().unwrap_or_default();
-    let focused = builder.focused(&key);
+    let focused = builder.control(id, &key);
     let editing = builder.env.ui.get(EDITING) == Some(&key);
     let form = builder.in_form(node, &key);
     builder.acts.insert(id, Act::Field { key, form });
@@ -1674,7 +1728,7 @@ fn form<'a>(
     fields: Vec<(String, String)>,
 ) -> NodeKind {
     let key = builder.key(node);
-    let focused = builder.focused(&key);
+    let focused = builder.control(id, &key);
     let item = builder
         .prop(node, scopes, "item")
         .map(Cow::into_owned)
@@ -1682,7 +1736,6 @@ fn form<'a>(
     builder.acts.insert(
         id,
         Act::Form {
-            key,
             action: literal(node, "action").unwrap_or_default(),
             item,
             fields,

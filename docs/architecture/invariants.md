@@ -3703,6 +3703,19 @@ pressed by habit on the wrong question.
 > `src/ui/orchestrator/tests/tasks.rs::discarding_a_preserved_task_is_asked_for_rather_than_done_on_the_keystroke`
 > `src/ui/orchestrator/tests/recent.rs::a_question_opens_on_its_way_out_and_the_arrow_reaches_going_ahead`
 
+### A control of an extension's view answers the keyboard
+
+Every `Button`, `Toggle`, `Select`, `Field` and `Form` of a declared view or
+overlay is reached with the arrows, both ways and in the order drawn, and
+enter or space does what a click does, once it is in sight. A drawer does
+the same with the keys it already holds and takes none more, and a slot the
+keys are never in draws no focus.
+
+> `crates/uze-extensions/src/declared/input_tests.rs::focus_moves_through_the_controls_in_the_order_drawn_and_back`
+> `crates/uze-extensions/src/declared/input_tests.rs::nothing_in_a_section_takes_focus`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_views_controls_are_walked_and_pressed_from_the_keyboard`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_controls_take_no_key_that_types_in_the_pane`
+
 ### A move with no key is still reachable from the keyboard
 
 One chord per meaning keeps the keymap short, so the rarer moves hold

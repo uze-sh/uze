@@ -6,7 +6,9 @@ use serde_json::{Value, json};
 use uze_contract::{ActionDecl, Does, NodeName, Program, PromptText, Then};
 
 use super::source_tests::{Answering, answered, checkout};
-use super::tests::{SPACE, VIEW, act, compiled_view, extension, first, n, nodes, texts, tree};
+use super::tests::{
+    SECTION, SPACE, VIEW, act, compiled_view, extension, first, n, nodes, texts, tree,
+};
 use super::*;
 use crate::contract::{AgentAsk, AgentRequest};
 use crate::view::{self, NodeKind};
@@ -195,30 +197,224 @@ fn a_select_option_is_chosen_outright() {
     assert_eq!(engine.ui(VIEW).unwrap()["sort"], "old");
 }
 
+/// What the control with focus says on it; `None` with focus on none.
+fn focused(engine: &DeclaredExtension) -> Option<String> {
+    let root = tree(engine);
+    let said: Vec<String> = nodes(&root)
+        .into_iter()
+        .filter_map(|node| match &node.kind {
+            NodeKind::Button { label, focused, .. }
+            | NodeKind::Toggle { label, focused, .. }
+            | NodeKind::Select { label, focused, .. }
+            | NodeKind::Field { label, focused, .. }
+            | NodeKind::Form {
+                submit: label,
+                focused,
+            } => focused.then(|| label.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(said.len() <= 1, "one control at most has focus: {said:?}");
+    said.into_iter().next()
+}
+
+/// Where focus stands after each of `commands`.
+fn walked(engine: &mut DeclaredExtension, commands: &[Command]) -> Vec<String> {
+    commands
+        .iter()
+        .map(|command| {
+            engine.command(VIEW, *command, SPACE);
+            focused(engine).unwrap_or_default()
+        })
+        .collect()
+}
+
+/// A form's button is drawn under its fields, and is reached after them.
 #[test]
-fn focus_moves_through_the_inputs_in_the_order_drawn() {
+fn focus_moves_through_the_controls_in_the_order_drawn_and_back() {
     let mut engine = inputs(Vec::new());
-    let focused = |engine: &DeclaredExtension| {
-        nodes(&tree(engine))
-            .into_iter()
-            .position(|node| {
-                matches!(
-                    node.kind,
-                    NodeKind::Select { focused: true, .. }
-                        | NodeKind::Field { focused: true, .. }
-                        | NodeKind::Form { focused: true, .. }
-                )
-            })
-            .map(|at| nodes(&tree(engine))[at].kind.clone())
-    };
     assert_eq!(focused(&engine), None);
-    engine.command(VIEW, Command::FocusNext, SPACE);
-    assert!(matches!(focused(&engine), Some(NodeKind::Select { label, .. }) if label == "Sort"));
-    engine.command(VIEW, Command::FocusNext, SPACE);
-    assert!(matches!(focused(&engine), Some(NodeKind::Field { label, .. }) if label == "Filter"));
+    assert_eq!(
+        walked(&mut engine, &[Command::FocusNext; 6]),
+        ["Sort", "Filter", "Comment", "", "comment", "Sort"],
+        "the form's unlabelled select fourth, then around to the first"
+    );
+    assert_eq!(
+        walked(&mut engine, &[Command::FocusPrevious; 5]),
+        ["comment", "", "Comment", "Filter", "Sort"]
+    );
     // Enter on a field takes it to type into.
-    engine.command(VIEW, Command::Activate, SPACE);
+    walked(&mut engine, &[Command::FocusNext, Command::Activate]);
     assert!(engine.typing(VIEW));
+
+    let mut engine = inputs(Vec::new());
+    assert_eq!(
+        walked(&mut engine, &[Command::FocusPrevious]),
+        ["comment"],
+        "going back with nothing focused starts at the last"
+    );
+}
+
+/// A toggle, then a row of buttons for each of two services, in a list, on
+/// a view of `tabs`.
+fn controls(tabs: bool) -> DeclaredExtension {
+    let button = |label: &str, action: &str| {
+        n(NodeName::Button)
+            .arg(label)
+            .literal("action", json!(action))
+            .prop("item", "{.}")
+    };
+    let mut items = vec![
+        n(NodeName::Toggle)
+            .arg("Regions")
+            .literal("id", json!("regions"))
+            .item(),
+        n(NodeName::List)
+            .each("rows")
+            .child(
+                n(NodeName::Row)
+                    .child(button("Logs of {name}", "logs"))
+                    .child(button("Deploy {name}", "deploy")),
+            )
+            .item(),
+    ];
+    if tabs {
+        items.push(
+            n(NodeName::Tabs)
+                .literal("id", json!("shown"))
+                .child(n(NodeName::Tab).arg("One"))
+                .child(n(NodeName::Tab).arg("Two"))
+                .item(),
+        );
+    }
+    let mut engine = only(items);
+    engine.set_data(
+        super::tests::SOURCE,
+        Ok(json!({ "rows": [{ "name": "auth" }, { "name": "billing" }] })),
+    );
+    engine
+}
+
+fn pressed(engine: &DeclaredExtension) -> Vec<(String, Value)> {
+    engine
+        .recorded()
+        .iter()
+        .map(|recorded| (recorded.action.clone(), recorded.item["name"].clone()))
+        .collect()
+}
+
+#[test]
+fn enter_on_a_focused_toggle_or_button_does_what_a_click_on_it_does() {
+    let mut engine = controls(false);
+    walked(&mut engine, &[Command::FocusNext, Command::Activate]);
+    assert_eq!(engine.ui(VIEW).unwrap()["regions"], "true");
+    engine.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(engine.ui(VIEW).unwrap()["regions"], "false");
+
+    // The buttons of a list's rows are one each, though the view writes
+    // them once.
+    assert_eq!(
+        walked(&mut engine, &[Command::FocusNext; 4]),
+        [
+            "logs of auth",
+            "deploy auth",
+            "logs of billing",
+            "deploy billing"
+        ]
+    );
+    engine.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(pressed(&engine), [("deploy".into(), json!("billing"))]);
+}
+
+/// The arrows choose a row and focus goes on from it: a long list's buttons
+/// are a row away, not a walk over every row before.
+#[test]
+fn focus_starts_at_the_row_chosen_last() {
+    let mut engine = controls(false);
+    let rows = [Command::SelectNext, Command::SelectNext];
+    assert_eq!(walked(&mut engine, &rows), ["", ""]);
+    assert_eq!(
+        walked(&mut engine, &[Command::FocusNext]),
+        ["logs of billing"]
+    );
+    engine.command(VIEW, Command::SelectNext, SPACE);
+    assert_eq!(focused(&engine), None, "a row takes the keys back");
+    assert_eq!(
+        walked(&mut engine, &[Command::FocusPrevious]),
+        ["deploy auth"]
+    );
+}
+
+/// Tab is the tabs' where a view has them, and moves focus where it has none.
+#[test]
+fn tab_moves_focus_only_where_there_are_no_tabs() {
+    let keys = [Command::NextView, Command::NextView, Command::PreviousView];
+    assert_eq!(
+        walked(&mut controls(false), &keys),
+        ["regions", "logs of auth", "regions"]
+    );
+    let mut tabbed = controls(true);
+    assert_eq!(walked(&mut tabbed, &keys[..1]), [""]);
+    assert_eq!(tabbed.ui(VIEW).unwrap()["shown"], "Two");
+}
+
+/// A click leaves the keys on a toggle, as on every input; never on a
+/// button, which Enter typed for the agent would otherwise run again.
+#[test]
+fn a_click_focuses_a_toggle_and_never_a_button() {
+    let mut engine = controls(false);
+    let toggle = node_of(&engine, |kind| matches!(kind, NodeKind::Toggle { .. }), 0);
+    engine.hit(VIEW, act(toggle.id, NodeAct::Toggle), SPACE);
+    assert_eq!(focused(&engine).as_deref(), Some("regions"));
+
+    let mut engine = controls(false);
+    let button = node_of(&engine, |kind| matches!(kind, NodeKind::Button { .. }), 1);
+    engine.hit(VIEW, act(button.id, NodeAct::Press), SPACE);
+    assert_eq!(focused(&engine), None);
+    engine.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(pressed(&engine).len(), 1, "the click alone");
+}
+
+/// The keys are never in a section, so nothing in it is drawn as if they
+/// were.
+#[test]
+fn nothing_in_a_section_takes_focus() {
+    let mut engine = controls(false);
+    let toggle = |engine: &DeclaredExtension| {
+        let root = engine.section(SECTION, false).unwrap().tree.unwrap();
+        first(&root, |kind| matches!(kind, NodeKind::Toggle { .. }))
+    };
+    let id = toggle(&engine).id;
+    engine.hit(SECTION, act(id, NodeAct::Toggle), SPACE);
+    assert!(matches!(
+        toggle(&engine).kind,
+        NodeKind::Toggle {
+            on: true,
+            focused: false,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn the_footer_names_the_keys_of_the_controls_while_they_answer() {
+    let footer = |engine: &DeclaredExtension| engine.view(VIEW, SPACE).unwrap().footer;
+    let over = [
+        Command::Close,
+        Command::FocusPrevious,
+        Command::FocusNext,
+        Command::Activate,
+    ];
+    let mut engine = inputs(Vec::new());
+    assert_eq!(footer(&engine), over[..3]);
+    engine.command(VIEW, Command::FocusPrevious, SPACE);
+    assert_eq!(footer(&engine), over, "something to press");
+    let field = node_of(&engine, is_field, 0);
+    engine.hit(VIEW, act(field.id, NodeAct::Edit), SPACE);
+    assert_eq!(footer(&engine), over[..1], "the arrows are the field's");
+
+    let plain = only(vec![n(NodeName::Text).arg("no control").item()]);
+    assert_eq!(footer(&plain), over[..1]);
 }
 
 #[test]
@@ -453,7 +649,7 @@ fn a_select_stepped_back_from_its_first_choice_lands_on_its_last() {
 }
 
 #[test]
-fn tab_while_typing_types_into_the_next_field() {
+fn tab_while_typing_types_into_the_next_field_and_back() {
     let field = |id: &str| n(NodeName::Field).arg(id).literal("id", json!(id)).item();
     let mut engine = only(vec![field("first"), field("second")]);
     let first = node_of(&engine, is_field, 0);
@@ -463,14 +659,18 @@ fn tab_while_typing_types_into_the_next_field() {
     type_text(&mut engine, "x");
     assert_eq!(engine.ui(VIEW).unwrap().get("first"), None);
     assert_eq!(engine.ui(VIEW).unwrap()["second"], "x");
+
+    engine.command(VIEW, Command::FocusPrevious, SPACE);
+    assert!(engine.typing(VIEW), "and back, still typing");
+    type_text(&mut engine, "y");
+    assert_eq!(engine.ui(VIEW).unwrap()["first"], "y");
+    assert_eq!(engine.ui(VIEW).unwrap()["second"], "x");
 }
 
 #[test]
 fn enter_on_a_focused_form_sends_it() {
     let mut engine = inputs(vec![script("comment", &["form.*"])]);
-    for _ in 0..3 {
-        engine.command(VIEW, Command::FocusNext, SPACE);
-    }
+    engine.command(VIEW, Command::FocusPrevious, SPACE);
     assert!(matches!(
         node_of(&engine, is_form, 0).kind,
         NodeKind::Form { focused: true, .. }

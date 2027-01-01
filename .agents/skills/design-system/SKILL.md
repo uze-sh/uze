@@ -52,6 +52,13 @@ on "cancel" must not save first.
 - A key is never written loose in a body as text with no target: it stands
   in the surface's own hint bar or footer, where it is one.
 - A `run` (↑↓, 1–9) is read, never clicked.
+- What a click can press in a view, the keyboard reaches: ←→ move over the
+  controls in the order drawn, both ways, and enter or space does what the
+  click does. The focused one is drawn in place, with no cell moved: a
+  button filled with the accent, as a question's focused answer is, a
+  toggle bright on `SurfaceSelected`. The hint bar names those keys only
+  while they answer. A surface beside a live pane takes none of the
+  agent's keys for it (`drawer_answers`): Tab and enter are what it has.
 - A dialog's bottom border is a hint bar too: its keys answer a click as
   its buttons do.
 - Prove a new hint bar with a click == key test. See

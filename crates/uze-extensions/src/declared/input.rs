@@ -1,6 +1,7 @@
-//! What a view takes from the operator beside a press: a `Select` stepped
-//! through its choices, a `Field` typed into, and a `Form` sending its
-//! fields to an action (D24).
+//! What a view takes from the operator beside a press: focus moved over its
+//! controls and the one it is on pressed, a `Select` stepped through its
+//! choices, a `Field` typed into, and a `Form` sending its fields to an
+//! action (D24).
 //!
 //! Every value is the host's, kept with the view's other UI state under
 //! the input's key, so `show`, a list's `filter` and an action's `with`
@@ -20,42 +21,45 @@ use crate::view::{Command, NodeAct, Role, Size, Span};
 pub const FIELD_MAX: usize = 1_024;
 
 impl DeclaredExtension {
-    /// The inputs focus stops at, in the order drawn.
-    fn inputs(&self, surface: &str, space: Size) -> Vec<Act> {
+    /// The control focus is on, by node id, with what a gesture on it means.
+    pub(super) fn focused(&self, surface: &str, space: Size) -> Option<(usize, Act)> {
+        let name = self.ui.get(surface)?.get(FOCUS)?;
         self.with_built(surface, space, |built| {
-            built
-                .acts
-                .values()
-                .filter(|act| act.input_key().is_some())
-                .cloned()
-                .collect()
+            let control = built.controls.iter().find(|held| held.name == *name)?;
+            Some((control.node, built.acts.get(&control.node)?.clone()))
         })
-        .unwrap_or_default()
+        .flatten()
     }
 
     /// The field being typed into on `surface`, when one is.
     pub(super) fn editing(&self, surface: &str, space: Size) -> Option<Act> {
         let key = self.ui.get(surface)?.get(EDITING)?;
-        self.inputs(surface, space)
-            .into_iter()
-            .find(|act| matches!(act, Act::Field { key: field, .. } if field == key))
+        self.with_built(surface, space, |built| {
+            built
+                .acts
+                .values()
+                .find(|act| matches!(act, Act::Field { key: field, .. } if field == key))
+                .cloned()
+        })
+        .flatten()
     }
 
-    fn focused(&self, surface: &str, space: Size) -> Option<Act> {
-        let key = self.ui.get(surface)?.get(FOCUS)?;
-        self.inputs(surface, space)
-            .into_iter()
-            .find(|act| act.input_key() == Some(key.as_str()))
+    /// Focus on node `node`, when focus stops there.
+    pub(super) fn focus_on(&mut self, surface: &str, node: usize, space: Size) {
+        let name = self
+            .with_built(surface, space, |built| {
+                let control = built.controls.iter().find(|held| held.node == node)?;
+                Some(control.name.clone())
+            })
+            .flatten();
+        if let Some(name) = name {
+            self.set_ui(surface, FOCUS.to_owned(), name);
+        }
     }
 
-    fn focus(&mut self, surface: &str, key: &str) {
-        self.set_ui(surface, FOCUS.to_owned(), key.to_owned());
-    }
-
-    /// Takes the field kept under `key` to type into, focused.
-    fn edit(&mut self, surface: &str, key: &str) {
-        self.focus(surface, key);
-        self.set_ui(surface, EDITING.to_owned(), key.to_owned());
+    /// Takes the field kept under `key` to type into.
+    fn edit(&mut self, surface: &str, key: String) {
+        self.set_ui(surface, EDITING.to_owned(), key);
     }
 
     pub(super) fn stop_editing(&mut self, surface: &str) {
@@ -64,69 +68,102 @@ impl DeclaredExtension {
         }
     }
 
-    /// Focus on no input.
-    pub(super) fn leave_inputs(&mut self, surface: &str) {
+    /// Focus on no control.
+    pub(super) fn leave_controls(&mut self, surface: &str) {
         if let Some(ui) = self.ui.get_mut(surface) {
             ui.remove(FOCUS);
         }
     }
 
-    /// Focus on the next input after the focused one, around to the first;
-    /// a field reached while typing is typed into in turn.
-    pub(super) fn focus_next(&mut self, surface: &str, space: Size) {
-        let inputs = self.inputs(surface, space);
-        if inputs.is_empty() {
+    /// Focus on the control after the focused one, or before it, around at
+    /// either end, and brought into sight. With none focused it starts at
+    /// the chosen row of the list the keys act on, so a row's own buttons
+    /// are the next ones, or at the view's first control (its last, going
+    /// back). A field reached while typing is typed into in turn.
+    pub(super) fn step_focus(&mut self, surface: &str, space: Size, forward: bool) {
+        let focused = self.focused(surface, space).map(|(node, _)| node);
+        let last = self.last_list(surface).cloned();
+        let next = self
+            .with_built(surface, space, |built| {
+                let count = built.controls.len();
+                let at = built
+                    .controls
+                    .iter()
+                    .position(|control| Some(control.node) == focused);
+                let (before, after) = match at {
+                    Some(at) => (at, at + 1),
+                    None => {
+                        let ahead = match built.list_of_the_keys(last.as_ref()) {
+                            Some((
+                                list,
+                                Act::Rows {
+                                    selected: Some(row),
+                                    ..
+                                },
+                            )) => built.controls_ahead(list, *row),
+                            _ => 0,
+                        };
+                        (ahead, ahead)
+                    }
+                };
+                let next = match forward {
+                    _ if count == 0 => return None,
+                    true => after % count,
+                    false => (before + count - 1) % count,
+                };
+                let node = built.controls[next].node;
+                Some((node, built.acts.get(&node)?.clone()))
+            })
+            .flatten();
+        let Some((node, act)) = next else {
             return;
-        }
-        let at = self
-            .focused(surface, space)
-            .and_then(|focused| inputs.iter().position(|act| *act == focused));
-        let next = &inputs[at.map_or(0, |at| (at + 1) % inputs.len())];
-        let key = next.input_key().unwrap_or_default().to_owned();
+        };
         let typing = self.editing(surface, space).is_some();
-        self.focus(surface, &key);
-        match next {
-            Act::Field { .. } if typing => self.edit(surface, &key),
+        self.focus_on(surface, node, space);
+        match act {
+            Act::Field { key, .. } if typing => self.edit(surface, key),
             _ => self.stop_editing(surface),
         }
+        // What the last frame hid is what had the keys before this.
+        self.forget_hidden(surface);
+        self.bring_into_sight(surface);
     }
 
-    /// Enter on the focused input: a select steps on, a field is typed
-    /// into, a form is sent. With no input focused, Enter on the row chosen
-    /// in the list the keys act on is a press on it, once it is in sight.
+    /// Enter on the focused control does what a click on it does: a button
+    /// is pressed, a toggle flipped, a select steps on, a field is typed
+    /// into, a form is sent. With none focused, Enter on the row chosen in
+    /// the list the keys act on is a press on it. Either acts only once it
+    /// is in sight.
     pub(super) fn activate(&mut self, surface: &str, space: Size) -> Outcome {
-        match self.focused(surface, space) {
-            Some(act @ Act::Select { .. }) => {
-                self.step(surface, act, true);
-                Outcome::Stay
+        let focused = self.focused(surface, space);
+        let (act, gesture) = match focused {
+            Some((_, act)) => {
+                let gesture = match act {
+                    Act::Toggle { .. } => NodeAct::Toggle,
+                    Act::Select { .. } => NodeAct::Step { forward: true },
+                    Act::Field { .. } => NodeAct::Edit,
+                    _ => NodeAct::Press,
+                };
+                (act, gesture)
             }
-            Some(Act::Field { key, .. }) => {
-                self.edit(surface, &key);
-                Outcome::Stay
-            }
-            Some(act @ Act::Form { .. }) => self.submit(surface, act),
-            _ => self.press_selected_row(surface, space),
-        }
-    }
-
-    fn press_selected_row(&mut self, surface: &str, space: Size) -> Outcome {
-        let Some(
-            list @ Act::Rows {
-                selected: Some(row),
-                ..
+            None => match self.list_of_the_keys(surface, space) {
+                Some(
+                    list @ Act::Rows {
+                        selected: Some(row),
+                        ..
+                    },
+                ) => (list, NodeAct::Row(row)),
+                _ => return Outcome::Stay,
             },
-        ) = self.list_of_the_keys(surface, space)
-        else {
-            return Outcome::Stay;
         };
         if self.just_laid_out(surface) {
             return Outcome::Stay;
         }
         if self.rows_drawn(surface).chosen_hidden {
-            self.bring_chosen_into_sight(surface);
+            self.bring_into_sight(surface);
             return Outcome::Stay;
         }
-        self.perform(surface, list, NodeAct::Row(row))
+        self.perform(surface, act, gesture)
     }
 
     /// A select's next choice, or its previous, around at either end.
@@ -146,7 +183,6 @@ impl DeclaredExtension {
             true => (chosen + 1) % values.len(),
             false => (chosen + values.len() - 1) % values.len(),
         };
-        self.focus(surface, &key);
         self.set_ui(surface, key, values[next].clone());
     }
 
@@ -159,20 +195,19 @@ impl DeclaredExtension {
         let Some(value) = values.get(index) else {
             return;
         };
-        self.focus(surface, &key);
         self.set_ui(surface, key, value.clone());
     }
 
-    /// A press on a field: focus, and typing into it.
+    /// A press on a field: it is typed into.
     pub(super) fn press_field(&mut self, surface: &str, field: Act) {
         if let Act::Field { key, .. } = field {
-            self.edit(surface, &key);
+            self.edit(surface, key);
         }
     }
 
     /// A command while a field is typed into: text goes into it, Enter
     /// sends its form (or stops typing outside one), Esc stops typing, and
-    /// Tab moves to the next input. `None` when no field is typed into.
+    /// Tab moves to the next control, shift+Tab to the one before. `None` when no field is typed into.
     pub(super) fn command_while_editing(
         &mut self,
         surface: &str,
@@ -195,11 +230,11 @@ impl DeclaredExtension {
             }
             Command::Newline | Command::Activate => {
                 self.stop_editing(surface);
-                let sent = form.and_then(|form| {
-                    self.with_built(surface, space, |built| built.acts.get(&form).cloned())
-                        .flatten()
-                });
-                match sent {
+                let Some(node) = form else {
+                    return Some(Outcome::Stay);
+                };
+                self.focus_on(surface, node, space);
+                match self.act(surface, space, node) {
                     Some(form) => self.submit(surface, form),
                     None => Outcome::Stay,
                 }
@@ -209,7 +244,11 @@ impl DeclaredExtension {
                 Outcome::Stay
             }
             Command::Indent | Command::FocusNext => {
-                self.focus_next(surface, space);
+                self.step_focus(surface, space, true);
+                Outcome::Stay
+            }
+            Command::FocusPrevious => {
+                self.step_focus(surface, space, false);
                 Outcome::Stay
             }
             _ => Outcome::Stay,
@@ -246,7 +285,6 @@ impl DeclaredExtension {
     /// action reading none of them is refused, saying how to read them.
     pub(super) fn submit(&mut self, surface: &str, form: Act) -> Outcome {
         let Act::Form {
-            key,
             action,
             item,
             fields,
@@ -254,7 +292,6 @@ impl DeclaredExtension {
         else {
             return Outcome::Stay;
         };
-        self.focus(surface, &key);
         let Some(declared) = self.compiled.manifest.action(&action).cloned() else {
             return self.act_on(surface, &action, item);
         };

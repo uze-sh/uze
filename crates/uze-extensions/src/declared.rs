@@ -65,7 +65,7 @@ use crate::contract::{
 };
 use crate::view::{
     Command, Content, ContentRows, Layout, NodeAct, Role, ScrollDirection, ScrollTarget, Section,
-    Sight, Size, Span, View, ViewHit,
+    Sight, Size, Sought, Span, View, ViewHit,
 };
 use action::{ActionAnswer, Pending, Queued};
 pub use action::{COPY_UNASKED_MAX, RECORDED_MAX};
@@ -1250,8 +1250,9 @@ impl DeclaredExtension {
         }
     }
 
-    /// The next (or previous) tab of the surface's first `Tabs`.
-    fn cycle_tab(&mut self, surface: &str, space: Size, forward: bool) {
+    /// The next (or previous) tab of the surface's first `Tabs`, or, where
+    /// it draws none, the next (or previous) control.
+    fn step_tab(&mut self, surface: &str, space: Size, forward: bool) {
         let first = self.first_act(surface, space, |act| matches!(act, Act::Tabs { .. }));
         let Some(Act::Tabs {
             key,
@@ -1259,6 +1260,7 @@ impl DeclaredExtension {
             active,
         }) = first
         else {
+            self.step_focus(surface, space, forward);
             return;
         };
         if values.is_empty() {
@@ -1292,11 +1294,19 @@ impl DeclaredExtension {
             (Some(row), false) => row.saturating_sub(1),
         };
         self.choose_row(surface, key, row);
-        self.bring_chosen_into_sight(surface);
+        self.bring_into_sight(surface);
     }
 
-    fn bring_chosen_into_sight(&mut self, surface: &str) {
+    /// Has the next frame show what the keys act on.
+    fn bring_into_sight(&mut self, surface: &str) {
         self.seeking.get_mut().insert(surface.to_owned());
+    }
+
+    /// Whatever the last frame hid is no longer what the keys act on.
+    fn forget_hidden(&mut self, surface: &str) {
+        if let Some(drawn) = self.rows.get_mut().get_mut(surface) {
+            drawn.chosen_hidden = false;
+        }
     }
 
     fn last_list(&self, surface: &str) -> Option<&String> {
@@ -1313,15 +1323,37 @@ impl DeclaredExtension {
     }
 
     fn sight(&self, surface: &str, built: &Built) -> Option<Sight> {
-        let (list, _) = built.list_of_the_keys(self.last_list(surface))?;
+        let focused = self.ui.get(surface).and_then(|ui| ui.get(bind::FOCUS));
+        let control = built
+            .controls
+            .iter()
+            .find(|control| Some(&control.name) == focused);
+        let of = match control {
+            Some(control) => Sought::Control(control.node),
+            None => Sought::ChosenRow(built.list_of_the_keys(self.last_list(surface))?.0),
+        };
         Some(Sight {
-            list,
+            of,
             bring: self.seeking.borrow().contains(surface),
         })
     }
 
+    /// What its keys do: over its controls, and on the one with focus.
+    /// None of them moves focus while a field takes what is typed.
+    fn footer(&self, surface: &str, space: Size) -> Vec<Command> {
+        let mut footer = vec![Command::Close];
+        let controls = self.with_built(surface, space, |built| built.controls.len());
+        if controls.unwrap_or(0) > 0 && self.editing(surface, space).is_none() {
+            footer.extend([Command::FocusPrevious, Command::FocusNext]);
+            if self.focused(surface, space).is_some() {
+                footer.push(Command::Activate);
+            }
+        }
+        footer
+    }
+
     /// Selects `row` of the list keeping its selection under `key`, and
-    /// takes the focus from any input and the keys from any other list:
+    /// takes the focus from any control and the keys from any other list:
     /// they act on what was chosen last. What the last frame hid is the
     /// row chosen before, so another one is not out of sight for it.
     fn choose_row(&mut self, surface: &str, key: String, row: usize) {
@@ -1330,10 +1362,10 @@ impl DeclaredExtension {
             before,
             Some(Act::Rows { key: held, selected, .. }) if held == key && selected == Some(row)
         );
-        if !unmoved && let Some(drawn) = self.rows.get_mut().get_mut(surface) {
-            drawn.chosen_hidden = false;
+        if !unmoved {
+            self.forget_hidden(surface);
         }
-        self.leave_inputs(surface);
+        self.leave_controls(surface);
         self.set_ui(surface, LAST_LIST.to_owned(), key.clone());
         self.set_ui(surface, key, row.to_string());
     }
@@ -1407,7 +1439,7 @@ impl Extension for DeclaredExtension {
                 header,
                 root,
             },
-            footer: vec![Command::Close],
+            footer: self.footer(surface, space),
             notice: self.notices.get(surface).cloned(),
             confirm: self.asking(surface).cloned(),
             modes: Vec::new(),
@@ -1446,10 +1478,11 @@ impl Extension for DeclaredExtension {
         }
         match command {
             Command::Close => return Outcome::Close,
-            Command::FocusNext => self.focus_next(surface, space),
+            Command::FocusNext => self.step_focus(surface, space, true),
+            Command::FocusPrevious => self.step_focus(surface, space, false),
             Command::Activate => return self.activate(surface, space),
-            Command::NextView => self.cycle_tab(surface, space, true),
-            Command::PreviousView => self.cycle_tab(surface, space, false),
+            Command::NextView => self.step_tab(surface, space, true),
+            Command::PreviousView => self.step_tab(surface, space, false),
             Command::SelectNext => self.move_selection(surface, space, true),
             Command::SelectPrevious => self.move_selection(surface, space, false),
             Command::ScrollPageDown => self.scroll_page(surface, ScrollDirection::Down),
@@ -1484,10 +1517,18 @@ impl Extension for DeclaredExtension {
                 act: NodeAct::Review,
                 ..
             } => Outcome::Consent,
-            ViewHit::Node { node, act } => match self.act(surface, space, node) {
-                Some(meaning) => self.perform(surface, meaning, act),
-                None => Outcome::Stay,
-            },
+            ViewHit::Node { node, act } => {
+                let Some(meaning) = self.act(surface, space, node) else {
+                    return Outcome::Stay;
+                };
+                // A click takes the keys to the control it is on, save to a
+                // button: it has run, and an Enter meant for the agent
+                // would run it again.
+                if !matches!(meaning, Act::Button { .. }) {
+                    self.focus_on(surface, node, space);
+                }
+                self.perform(surface, meaning, act)
+            }
             _ => Outcome::Stay,
         }
     }

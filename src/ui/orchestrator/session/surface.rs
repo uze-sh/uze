@@ -410,7 +410,7 @@ impl Attach<'_> {
             Action::SelectPrevious if self.model.inspector_holds_keys() => {
                 self.model.move_inspector_tool(false);
             }
-            Action::Activate
+            Action::Activate | Action::ToggleChoice
                 if self.model.inspector_holds_keys()
                     && !self.model.inspector_tools().is_empty() =>
             {

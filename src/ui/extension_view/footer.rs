@@ -47,14 +47,41 @@ pub(super) fn render_footer(
         uze_keys::Scope::Workspace,
         keys.scope,
     ];
-    commands
+    let hints = commands.iter().fold(Hints::new(&scopes), |hints, command| {
+        hint(hints, *command, commands, keys.scope)
+    });
+    keys.host
         .iter()
         .copied()
-        .filter_map(action_of)
-        .chain(keys.host.iter().copied())
-        .fold(Hints::new(&scopes), Hints::key)
+        .fold(hints, Hints::key)
         .hovered(keys.hovered)
         .render(frame, area)
+}
+
+/// One of `commands` named by its key. The two ways over a surface's
+/// controls are one run, and what Enter does to the one it is on is a
+/// press, whichever it is; on UZE's own surfaces it opens the selection.
+fn hint<'a>(
+    hints: Hints<'a>,
+    command: Command,
+    commands: &[Command],
+    scope: uze_keys::Scope,
+) -> Hints<'a> {
+    use uze_keys::Action;
+    let both_ways = commands.contains(&Command::FocusPrevious);
+    match command {
+        Command::FocusPrevious => hints,
+        Command::FocusNext if both_ways => {
+            hints.run(Action::FocusPrevious, Action::FocusNext, "controls")
+        }
+        Command::Activate if scope == uze_keys::Scope::Declared => {
+            hints.named(Action::Activate, "press")
+        }
+        _ => match action_of(command) {
+            Some(action) => hints.key(action),
+            None => hints,
+        },
+    }
 }
 
 /// What each extension command means in the product's own vocabulary, read
@@ -63,15 +90,18 @@ pub(super) fn render_footer(
 /// is bound to. Kept here, beside the render that needs it, rather than in
 /// the extension, which knows nothing of either. Where two actions reach
 /// one command, the first row is the one a footer names.
-pub(super) const COMMAND_ACTIONS: [(Command, uze_keys::Action); 52] = [
+pub(super) const COMMAND_ACTIONS: [(Command, uze_keys::Action); 53] = [
     (Command::Close, uze_keys::Action::Dismiss),
     (Command::FocusNext, uze_keys::Action::FocusNext),
-    (Command::FocusNext, uze_keys::Action::FocusPrevious),
+    (Command::FocusPrevious, uze_keys::Action::FocusPrevious),
     (Command::SelectNext, uze_keys::Action::SelectNext),
     (Command::SelectPrevious, uze_keys::Action::SelectPrevious),
     (Command::Collapse, uze_keys::Action::Collapse),
     (Command::Expand, uze_keys::Action::Expand),
     (Command::Activate, uze_keys::Action::Activate),
+    // Space presses what Enter does, under an action of its own: a drawer
+    // borrows the pane's Enter and never its space.
+    (Command::Activate, uze_keys::Action::ToggleChoice),
     (Command::OpenMenu, uze_keys::Action::OpenMenu),
     (Command::ScrollPageUp, uze_keys::Action::ScrollPageUp),
     (Command::ScrollPageDown, uze_keys::Action::ScrollPageDown),

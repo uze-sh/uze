@@ -2596,3 +2596,102 @@ fn a_clock_in_a_header_keeps_a_still_drawer_moving() {
     assert!(!moves(still));
     assert!(moves(clock));
 }
+
+/// A toggle over a list whose rows each hold a button.
+const CONTROLS: &str = r#"<view>
+Stack {
+    Toggle "Regions" id="regions"
+    Text "in eu-west" show="ui.regions=true"
+    List id="mail" each="mail" {
+        Row gap=1 {
+            Text "{subject}" grow=#true
+            Button "Archive" action="archive" item="{.}"
+        }
+    }
+}
+</view>
+"#;
+
+/// The view standing in the pane, or the overlay over it, its controls
+/// walked and pressed with the keys: the arrows and Tab both ways, Enter
+/// and Space. One out of sight is brought there before it is pressed.
+#[test]
+fn a_views_controls_are_walked_and_pressed_from_the_keyboard() {
+    for slot in ["view", "overlay"] {
+        let root = uze_testkit::temp::scratch(&format!("gestures-controls-{slot}"));
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut model = hosting_in(slot, &root, &home, CONTROLS, &mail(60));
+        let id = slot_of(&model, "inbox");
+        match slot {
+            "view" => super::open_surface(&mut model, id),
+            _ => model.open_overlay(id),
+        }
+        let mut driven = driven(model, &home).on_a_roomy_terminal();
+        driven.frame();
+        let key = |driven: &mut Driven<'_>, name: &str| {
+            driven.press_key(key_event(uze_keys::Chord::parse(name).unwrap()));
+            driven.frame();
+        };
+        let shows = |driven: &mut Driven<'_>, text: &str| on_screen(driven, text).is_some();
+        assert!(shows(&mut driven, "←→ controls"), "{slot}");
+        assert!(!shows(&mut driven, "enter press"), "{slot}");
+
+        // An overlay opens with its first row chosen, and the toggle is
+        // the control before it.
+        key(&mut driven, if slot == "view" { "right" } else { "left" });
+        assert!(shows(&mut driven, "enter press"), "{slot}");
+        key(&mut driven, "space");
+        assert!(shows(&mut driven, "in eu-west"), "{slot}: switched on");
+        key(&mut driven, "right");
+        key(&mut driven, "left");
+        key(&mut driven, "enter");
+        assert!(!shows(&mut driven, "in eu-west"), "{slot}: back, and off");
+
+        key(&mut driven, "shift+tab");
+        assert!(
+            shows(&mut driven, "Subject 59"),
+            "{slot}: back around to the last, brought into sight"
+        );
+        key(&mut driven, "enter");
+        let copied = driven.attach.model.clipboard.take();
+        assert_eq!(copied.as_deref(), Some("archived m59"), "{slot}");
+
+        // Scrolled away from, the last is not pressed unseen.
+        for _ in 0..10 {
+            key(&mut driven, "pageup");
+        }
+        assert!(!shows(&mut driven, "Subject 59"), "{slot}");
+        key(&mut driven, "enter");
+        assert_eq!(driven.attach.model.clipboard, None, "{slot}");
+        assert!(shows(&mut driven, "Subject 59"), "{slot}");
+        key(&mut driven, "tab");
+        key(&mut driven, "enter");
+        assert!(shows(&mut driven, "in eu-west"), "{slot}: around again");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// A drawer holding the keys is walked with the Tab it already has; Space
+/// and the arrows that move a caret stay the agent's.
+#[test]
+fn a_drawers_controls_take_no_key_that_types_in_the_pane() {
+    let root = uze_testkit::temp::scratch("gestures-controls-drawer");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let model = hosting(&root, &home, CONTROLS, &mail(3));
+    let mut drawer = Drawer::open(model, &home, 20);
+    let shown = |drawer: &mut Drawer<'_>| drawer.rows().iter().any(|row| row.contains("eu-west"));
+    let title = drawer.at("Inbox");
+    drawer.driven.press(title.0, title.1);
+    drawer.driven.frame();
+    drawer.key("tab");
+    drawer.key("enter");
+    assert!(shown(&mut drawer));
+    assert_eq!(typed(&mut drawer.driven), "");
+    drawer.key("space");
+    assert!(shown(&mut drawer), "not pressed");
+    assert_eq!(typed(&mut drawer.driven), " ");
+    drawer.driven.press(title.0, title.1);
+    drawer.key("left");
+    assert_eq!(typed(&mut drawer.driven), "\u{1b}[D");
+    let _ = std::fs::remove_dir_all(root);
+}

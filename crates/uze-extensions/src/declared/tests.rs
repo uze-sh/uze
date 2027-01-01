@@ -671,6 +671,7 @@ fn a_pressed_button_records_its_action_with_the_item_and_runs_nothing() {
         NodeKind::Button {
             label: "run 12".into(),
             primary: false,
+            focused: false,
         }
     );
     let outcome = extension.hit(VIEW, act(button.id, NodeAct::Press), SPACE);
@@ -743,6 +744,7 @@ fn a_toggle_flips_its_ui_value_from_the_declared_default() {
     assert_eq!(
         toggle.kind,
         NodeKind::Toggle {
+            focused: false,
             label: "detail".into(),
             on: true
         }
@@ -2509,8 +2511,7 @@ fn enter_sending_a_field_as_a_composed_tree_lands_is_not_held_back() {
     pass(&mut extension, start);
     extension.set_data(SOURCE, form("old"));
     pass(&mut extension, start + RELAYOUT_GUARD);
-    // The form first, then the field in it.
-    extension.command(VIEW, Command::FocusNext, SPACE);
+    // The field first, then the form's button.
     extension.command(VIEW, Command::FocusNext, SPACE);
     extension.command(VIEW, Command::Activate, SPACE);
     assert!(extension.typing(VIEW));

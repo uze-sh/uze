@@ -1,5 +1,5 @@
 use ratatui::{Terminal, backend::TestBackend, buffer::Buffer};
-use uze_extensions::view::{Section, Span};
+use uze_extensions::view::{Section, Sight, Sought, Span};
 
 use super::*;
 use crate::ui::extension_view::{SectionState, render_section};
@@ -698,6 +698,7 @@ fn rows_with_buttons() -> Node {
             NodeKind::Button {
                 label: "go".to_owned(),
                 primary: false,
+                focused: false,
             },
         )
     };
@@ -855,6 +856,7 @@ fn runs(choosable: bool, selected: Option<usize>) -> Node {
     let button = NodeKind::Button {
         label: "go".to_owned(),
         primary: false,
+        focused: false,
     };
     let kind = NodeKind::Table {
         columns: vec!["branch".into(), "state".into()],
@@ -1106,6 +1108,7 @@ fn a_toggle_says_its_state_and_its_whole_width_flips_it() {
             NodeKind::Toggle {
                 label: "auto".into(),
                 on: true,
+                focused: false,
             },
         );
         let drawn = draw(&on, 20, 1, 0, at(0));
@@ -1125,6 +1128,7 @@ fn a_toggle_says_its_state_and_its_whole_width_flips_it() {
             NodeKind::Toggle {
                 label: "auto".into(),
                 on: false,
+                focused: false,
             },
         );
         let mark = theme::glyph(Symbol::MarkToggleOff);
@@ -1144,6 +1148,7 @@ fn a_button_is_the_house_button_and_a_click_anywhere_on_it_presses_it() {
             NodeKind::Button {
                 label: "next".into(),
                 primary: false,
+                focused: false,
             },
         );
         let drawn = draw(&button, 20, 1, 0, at(0));
@@ -1164,6 +1169,63 @@ fn a_button_is_the_house_button_and_a_click_anywhere_on_it_presses_it() {
     });
 }
 
+/// A button or a toggle with focus reads as such beside one at rest, one
+/// under the pointer and the primary one, and takes no more room for it.
+#[test]
+fn a_focused_button_and_toggle_are_told_from_every_other() {
+    in_both(|theme| {
+        let button = |primary, focused| {
+            node(
+                6,
+                NodeKind::Button {
+                    label: "next".into(),
+                    primary,
+                    focused,
+                },
+            )
+        };
+        let toggle = |focused| {
+            node(
+                6,
+                NodeKind::Toggle {
+                    label: "auto".into(),
+                    on: false,
+                    focused,
+                },
+            )
+        };
+        let pointed = |act| TreeFrame {
+            hovered: Some(ViewHit::Node { node: 6, act }),
+            ..at(0)
+        };
+        let look = |node: &Node, held| {
+            let drawn = draw(node, 20, 1, 0, held);
+            (drawn.rows(), drawn.fg(2, 0), drawn.bg(2, 0))
+        };
+        let focused = look(&button(false, true), at(0));
+        assert_eq!(focused.2, theme::color(Token::Accent), "{theme}");
+        assert_eq!(look(&button(true, true), at(0)), focused, "{theme}");
+        for other in [
+            look(&button(false, false), at(0)),
+            look(&button(true, false), at(0)),
+            look(&button(false, false), pointed(NodeAct::Press)),
+        ] {
+            assert_eq!(other.0, focused.0, "{theme}");
+            assert_ne!(other.2, focused.2, "{theme}");
+        }
+        let focused = look(&toggle(true), at(0));
+        assert_eq!(focused.1, theme::color(Token::TextBright), "{theme}");
+        assert_eq!(focused.2, theme::color(Token::SurfaceSelected), "{theme}");
+        for other in [
+            look(&toggle(false), at(0)),
+            look(&toggle(false), pointed(NodeAct::Toggle)),
+        ] {
+            assert_eq!(other.0, focused.0, "{theme}");
+            assert_ne!(other.2, focused.2, "{theme}");
+        }
+    });
+}
+
 #[test]
 fn a_button_under_the_pointer_fills_the_way_a_hovered_offer_does() {
     let button = node(
@@ -1171,6 +1233,7 @@ fn a_button_under_the_pointer_fills_the_way_a_hovered_offer_does() {
         NodeKind::Button {
             label: "next".into(),
             primary: false,
+            focused: false,
         },
     );
     let held = TreeFrame {
@@ -1471,6 +1534,7 @@ fn nothing_is_drawn_outside_the_area_it_was_given() {
                 NodeKind::Button {
                     label: "a wide button".into(),
                     primary: false,
+                    focused: false,
                 },
             ),
             words(3, "below", Role::Default),
@@ -1730,6 +1794,7 @@ fn a_gsd_band_board_draws_every_part_and_answers_every_control() {
                         NodeKind::Button {
                             label: "next".into(),
                             primary: false,
+                            focused: false,
                         },
                     ),
                     node(
@@ -1737,6 +1802,7 @@ fn a_gsd_band_board_draws_every_part_and_answers_every_control() {
                         NodeKind::Toggle {
                             label: "auto".into(),
                             on: false,
+                            focused: false,
                         },
                     ),
                 ],
@@ -1858,7 +1924,10 @@ fn seeking(
                     heading: "",
                     scroll,
                     head: 0,
-                    sight: Some(Sight { list: 2, bring }),
+                    sight: Some(Sight {
+                        of: Sought::ChosenRow(2),
+                        bring,
+                    }),
                     root: &root,
                 },
                 &[],
@@ -1975,6 +2044,7 @@ fn a_text_a_row_squeezes_to_nothing_takes_no_rows_and_folds_nothing_away() {
                 NodeKind::Button {
                     label: "clear".into(),
                     primary: false,
+                    focused: false,
                 },
             ),
             node(
@@ -1982,6 +2052,7 @@ fn a_text_a_row_squeezes_to_nothing_takes_no_rows_and_folds_nothing_away() {
                 NodeKind::Button {
                     label: "▶ run phase 12".into(),
                     primary: false,
+                    focused: false,
                 },
             ),
         ],
@@ -2332,9 +2403,9 @@ fn a_form_draws_its_fields_then_a_button_that_sends_it() {
             vec![field(10, "ok", false, false)],
         );
         assert_eq!(
-            draw(&focused, 30, 4, 0, at(0)).fg(2, 2),
+            draw(&focused, 30, 4, 0, at(0)).bg(2, 2),
             theme::color(Token::Accent),
-            "{theme}: focused, the button is the accent"
+            "{theme}: focused, the button is filled as any other is"
         );
     });
 }
@@ -2776,7 +2847,10 @@ fn content(root: &Node, rows: u16, asked: Asked, held: TreeFrame) -> Drawn {
                 heading: "",
                 scroll: asked.scroll,
                 head: asked.head,
-                sight: asked.bring.map(|list| Sight { list, bring: true }),
+                sight: asked.bring.map(|list| Sight {
+                    of: Sought::ChosenRow(list),
+                    bring: true,
+                }),
                 root,
             };
             tree = render_tree_content(frame, area, asked, &[], 0, held, &mut hits);
@@ -2965,7 +3039,10 @@ fn a_chosen_row_is_brought_under_the_head_and_never_behind_it() {
 
     let hidden = |scroll| {
         let mut root = headed(2, 40, Some(9));
-        let asked = |list, bring| Sight { list, bring };
+        let asked = |list, bring| Sight {
+            of: Sought::ChosenRow(list),
+            bring,
+        };
         let mut terminal = Terminal::new(TestBackend::new(21, 11)).unwrap();
         let mut both = [false; 2];
         // The same choice in a list that stands in the head.
