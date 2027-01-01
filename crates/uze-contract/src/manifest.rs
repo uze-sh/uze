@@ -1047,7 +1047,7 @@ impl Grant {
             return is_host_name(host).then(|| Self::Net(host.to_owned()));
         }
         if let Some(host) = name.strip_prefix(Self::OPEN_URL) {
-            return is_host_name(host).then(|| Self::OpenUrl(host.to_owned()));
+            return is_site_name(host).then(|| Self::OpenUrl(host.to_owned()));
         }
         if let Some(called) = name.strip_prefix(Self::MCP) {
             let (server, tool) = called.split_once('/')?;
@@ -1125,23 +1125,21 @@ pub fn is_mcp_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
 }
 
-/// A host as `net:` and `open-url:` spell it: a site's full name in lower
-/// case, its labels of letters, digits and inner hyphens, with no scheme,
-/// port, path or wildcard, so the grant read at consent is the one host
-/// reached.
+/// A host as `net:` spells it: lower case, its labels of letters, digits
+/// and inner hyphens, with no scheme, port, path or wildcard.
 ///
-/// A single label, `localhost` and a last label that reads as a number are
-/// left out: which machine those name depends on the network the person is
-/// on, and the grant would not say.
+/// The word read at consent is the host contacted, so a name that is a number
+/// in every label is taken only as the address it is written as, four decimal
+/// parts: `127.1`, `0x7f.0.0.1` and `2130706433` are other spellings of one.
 pub fn is_host_name(host: &str) -> bool {
-    let Some((_, last)) = host.rsplit_once('.') else {
-        return false;
+    let is_a_number = |label: &str| {
+        let hexadecimal = label.strip_prefix("0x");
+        hexadecimal.map_or_else(
+            || label.bytes().all(|byte| byte.is_ascii_digit()),
+            |digits| digits.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        )
     };
-    let reads_as_a_number =
-        last.starts_with("0x") || last.bytes().all(|byte| byte.is_ascii_digit());
-    !reads_as_a_number
-        && last != "localhost"
-        && host.len() <= 253
+    let labels_hold = host.len() <= 253
         && host.split('.').all(|label| {
             !label.is_empty()
                 && label.len() <= 63
@@ -1150,7 +1148,23 @@ pub fn is_host_name(host: &str) -> bool {
                 && label
                     .bytes()
                     .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-        })
+        });
+    labels_hold && (!host.split('.').all(is_a_number) || host.parse::<std::net::Ipv4Addr>().is_ok())
+}
+
+/// A host as `open-url:` and an address to open spell it: a
+/// [host name](is_host_name) that is a site's full name.
+///
+/// A single label, `localhost` and a last label that reads as a number are
+/// left out: which machine those name depends on the network the person is
+/// on, and the grant would not say.
+pub fn is_site_name(host: &str) -> bool {
+    let Some((_, last)) = host.rsplit_once('.') else {
+        return false;
+    };
+    let reads_as_a_number =
+        last.starts_with("0x") || last.bytes().all(|byte| byte.is_ascii_digit());
+    is_host_name(host) && !reads_as_a_number && last != "localhost"
 }
 
 /// A program's name as `exec:` spells it: a file name a search path can
@@ -1326,9 +1340,9 @@ mod tests {
     }
 
     #[test]
-    fn a_host_is_named_in_full() {
+    fn a_site_is_named_in_full() {
         for name in ["example.com", "a.0b", "9.x1", "xn--mnchen-3ya.de"] {
-            assert!(is_host_name(name), "{name}");
+            assert!(is_site_name(name), "{name}");
         }
         for short in [
             "",
@@ -1340,7 +1354,38 @@ mod tests {
             "0x7f.0x1",
             "a.0x",
         ] {
-            assert!(!is_host_name(short), "{short}");
+            assert!(!is_site_name(short), "{short}");
+        }
+    }
+
+    #[test]
+    fn a_host_to_request_is_written_as_the_host_reached() {
+        for name in [
+            "localhost",
+            "app.localhost",
+            "intranet",
+            "127.0.0.1",
+            "10.0.0.255",
+            "example.1",
+            "0xyz",
+            "1.2.3.a",
+        ] {
+            let granted = Grant::parse(&format!("net:{name}"));
+            assert_eq!(granted, Some(Grant::Net(name.into())));
+            assert_eq!(granted.unwrap().name(), format!("net:{name}"));
+        }
+        for other in [
+            "2130706433",
+            "0x7f000001",
+            "0x7f.0.0.1",
+            "0177.0.0.1",
+            "127.0.0.01",
+            "127.1",
+            "127.0.0.256",
+            "127.0.0.1.",
+            "localhost.",
+        ] {
+            assert_eq!(Grant::parse(&format!("net:{other}")), None, "{other}");
         }
     }
 

@@ -56,7 +56,7 @@ pub use manifest::{
     EventName, ExecDecl, Grant, IconDecl, KeySuggestion, MCP_TIMEOUT, MCP_TIMEOUT_MAX, Manifest,
     McpDecl, Output, PROGRAM_TIME_LIMIT, PreferenceDecl, PreferenceKind, Program, PromptText,
     SOURCE_ENTRY, Slot, SourceDecl, SourceKind, SpriteDecl, SpriteState, StoreScope, SurfaceDecl,
-    Then, is_host_name, is_mcp_name, is_program_name, is_secret_value,
+    Then, is_host_name, is_mcp_name, is_program_name, is_secret_value, is_site_name,
 };
 pub use question::{Answer, Asking, Envelope, Notification, Question, ResidentCall, Sound};
 pub use region::{

@@ -11,7 +11,7 @@ use std::ops::ControlFlow;
 
 use crate::binding::{TextPart, parse_text};
 use crate::clean::{Clean, is_invisible};
-use crate::manifest::is_host_name;
+use crate::manifest::is_site_name;
 
 /// The longest an address may be, as written and as opened. A terminal
 /// drops a hyperlink a little over this, and one limit is simpler to know
@@ -157,7 +157,7 @@ fn host_in(authority: &str) -> Result<String, AddressRefused> {
         return Err(AddressRefused::Port);
     }
     let host = named.to_ascii_lowercase();
-    if is_host_name(&host) {
+    if is_site_name(&host) {
         Ok(host)
     } else {
         Err(AddressRefused::Host(said(&host)))

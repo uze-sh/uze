@@ -521,8 +521,8 @@ fn only_the_grants_this_version_enforces_are_accepted() {
         ("net", "`net` names the host it grants"),
         ("net:https://x.com", "`https://x.com` is not a host name"),
         ("net:*.github.com", "`*.github.com` is not a host name"),
-        ("net:intranet", "`intranet` is not a host name"),
-        ("net:127.0.0.1", "`127.0.0.1` is not a host name"),
+        ("net:127.1", "`127.1` is not a host name"),
+        ("net:0x7f.0.0.1", "`0x7f.0.0.1` is not a host name"),
         (
             "secret",
             "`secret` is not a grant: a secret is a preference the operator sets",
