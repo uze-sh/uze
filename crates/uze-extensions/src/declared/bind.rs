@@ -7,7 +7,9 @@
 //! disagree.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use serde_json::Value;
 use uze_contract::binding::is_present;
@@ -88,7 +90,6 @@ pub(super) enum Act {
     /// Sending records `action` with `item` and the values of `fields`,
     /// by each field's id and the key its value is held under.
     Form {
-        key: String,
         action: String,
         item: Value,
         fields: Vec<(String, String)>,
@@ -115,24 +116,128 @@ impl Act {
             | Self::Field { .. } => false,
         }
     }
+}
 
-    /// The key focus names this input by, when it is one focus stops at.
-    pub(super) fn input_key(&self) -> Option<&str> {
-        match self {
-            Self::Select { key, .. } | Self::Field { key, .. } | Self::Form { key, .. } => {
-                Some(key)
-            }
-            _ => None,
-        }
+/// A node focus stops at: a `Button`, a `Toggle`, a `Select`, a `Field`
+/// or the button of a `Form`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct Control {
+    pub node: usize,
+    /// What focus remembers it by. Never where it stands among the others: a
+    /// row that comes, goes or moves leaves every other control its name.
+    pub name: String,
+}
+
+/// A control as the walk met it, its name not yet its own.
+struct Met<'a> {
+    node: usize,
+    name: String,
+    about: About<'a>,
+}
+
+/// What parts a control from another of the same name.
+enum About<'a> {
+    /// All it is about: the items it stands in and its own.
+    Items(Vec<Rc<Mark<'a>>>),
+    /// Nothing but its turn: two fields of one key show one text, and a row
+    /// that changed under what is typed changes neither.
+    Turn,
+}
+
+/// An item controls are about, entered once however many there are. It is
+/// read through only when something needs to know all it holds.
+struct Mark<'a> {
+    item: Cow<'a, Value>,
+    digest: OnceCell<u64>,
+}
+
+impl<'a> Mark<'a> {
+    fn of(item: Cow<'a, Value>) -> Rc<Self> {
+        Rc::new(Self {
+            item,
+            digest: OnceCell::new(),
+        })
+    }
+
+    fn id(&self) -> Option<String> {
+        id_of(&self.item)
+    }
+
+    /// What the item is known by: its `id` when it has one, else all it
+    /// holds.
+    fn identity(&self) -> String {
+        self.id()
+            .unwrap_or_else(|| format!("{:016x}", self.digest()))
+    }
+
+    fn digest(&self) -> u64 {
+        *self.digest.get_or_init(|| digest_of(&self.item))
     }
 }
 
-/// The UI keys the engine keeps for itself: which input has focus, and
-/// which field is being typed into. A `#` is no field name, so no view can
-/// read either back as `ui.`.
-pub(super) const FOCUS: &str = "#focus";
-pub(super) const EDITING: &str = "#editing";
-/// The list or table a row was last chosen from, kept as the two above are.
+fn id_of(item: &Value) -> Option<String> {
+    match item.get("id") {
+        Some(id @ (Value::String(_) | Value::Number(_))) => Some(id.to_string()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The bytes [`digest_of`] read on this thread: what naming a view's
+    /// controls costs, as a number no machine changes.
+    pub(super) static DIGESTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn digest_of(item: &Value) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let text = item.to_string();
+    #[cfg(test)]
+    DIGESTED.with(|digested| digested.set(digested.get() + text.len()));
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Gives every control a name of its own. Two of one name are parted by all
+/// they are about; two about the very same are numbered out of how many
+/// there are, so that one more or one fewer is none of those before.
+fn told_apart(mut controls: Vec<Met<'_>>) -> Vec<Control> {
+    part(&mut controls, |met, (nth, _)| match &met.about {
+        About::Items(items) => {
+            let all = items
+                .iter()
+                .fold(0_u64, |digest, item| digest.rotate_left(1) ^ item.digest());
+            format!("#{all:016x}")
+        }
+        About::Turn if nth == 0 => String::new(),
+        About::Turn => format!("#{nth}"),
+    });
+    part(&mut controls, |_, (nth, of)| format!("#{nth}/{of}"));
+    let named = controls.into_iter().map(|met| Control {
+        node: met.node,
+        name: met.name,
+    });
+    named.collect()
+}
+
+fn part(controls: &mut [Met<'_>], mark: impl Fn(&Met<'_>, (usize, usize)) -> String) {
+    let mut of: BTreeMap<String, usize> = BTreeMap::new();
+    for control in controls.iter() {
+        *of.entry(control.name.clone()).or_default() += 1;
+    }
+    let mut met: BTreeMap<String, usize> = BTreeMap::new();
+    for control in controls.iter_mut().filter(|control| of[&control.name] > 1) {
+        let nth = met.entry(control.name.clone()).or_default();
+        let marked = mark(control, (*nth, of[&control.name]));
+        *nth += 1;
+        control.name.push_str(&marked);
+    }
+}
+
+/// The UI key the engine keeps for itself: the list or table a row was last
+/// chosen from. A `#` is no field name, so no view can read it back as
+/// `ui.`.
 pub(super) const LAST_LIST: &str = "#list";
 
 /// One build of a surface.
@@ -144,6 +249,9 @@ pub(super) struct Built {
     /// The actions its view has a node for, drawn or not.
     pub named_actions: BTreeSet<String>,
     pub regions: BTreeMap<Region, Vec<TraceNode>>,
+    /// What focus may stop at, in the order bound; none in a slot the keys
+    /// are never in. Where it does stop is for the frame to say.
+    pub controls: Vec<Control>,
     pub items: Vec<TraceNode>,
     pub templates: BTreeMap<String, Vec<TraceNode>>,
     pub folded: bool,
@@ -173,6 +281,32 @@ impl Built {
             .map(|(node, act, _)| (node, act))
     }
 
+    /// How many of `ring`, nodes focus stops at, are drawn ahead of row
+    /// `row` of the list `list`.
+    pub fn controls_ahead(&self, ring: &[usize], list: usize, row: usize) -> usize {
+        fn reached(
+            node: &view::Node,
+            row: (usize, usize),
+            ring: &[usize],
+            ahead: &mut usize,
+        ) -> bool {
+            for (index, child) in node.children.iter().enumerate() {
+                if (node.id, index) == row || reached(child, row, ring, ahead) {
+                    return true;
+                }
+            }
+            // After its children, where a form draws its button; no other
+            // control has any.
+            *ahead += usize::from(ring.contains(&node.id));
+            false
+        }
+        let mut ahead = 0;
+        match reached(&self.root, (list, row), ring, &mut ahead) {
+            true => ahead,
+            false => 0,
+        }
+    }
+
     /// A tree that is only something the engine has to say, such as why
     /// there is no data. Headed by the surface's own title, whatever the
     /// view says: what is said needs its subject.
@@ -194,6 +328,7 @@ impl Built {
             acts: BTreeMap::new(),
             named_actions: BTreeSet::new(),
             regions: TraceNode::regions(view),
+            controls: Vec::new(),
             items: TraceNode::skeleton(&view.items),
             templates: skeletons(view),
             folded: false,
@@ -347,6 +482,8 @@ impl<'a> Builder<'a> {
             folded: false,
             spent: false,
             acts: BTreeMap::new(),
+            controls: Vec::new(),
+            within: Vec::new(),
             region: None,
             cursor: Vec::new(),
             depth: 0,
@@ -366,6 +503,7 @@ impl<'a> Builder<'a> {
             header,
             root,
             acts: self.acts,
+            controls: told_apart(self.controls),
             named_actions: self
                 .view
                 .named_actions()
@@ -419,6 +557,16 @@ impl<'a> Builder<'a> {
 /// Turns one compiled node, in scope, into what its parent collects.
 type Make<'a, T> = fn(&mut Builder<'a>, &'a Compiled, &mut Scopes<'a>, &mut TraceNode) -> Option<T>;
 
+/// A form being built.
+struct FormBuilt {
+    node: usize,
+    /// What it is known by as a control ([`Builder::form_named`]), and its
+    /// fields by it.
+    named: String,
+    /// The fields found in it so far, by id and key.
+    fields: Vec<(String, String)>,
+}
+
 struct Builder<'a> {
     env: Env<'a>,
     lookup: Lookup<'a>,
@@ -435,14 +583,17 @@ struct Builder<'a> {
     acts: BTreeMap<usize, Act>,
     /// The region being built, `None` in the body.
     region: Option<Region>,
+    controls: Vec<Met<'a>>,
+    /// The items of the `each`es the walk is in, outermost first. The
+    /// answer itself, which every control of the view is about, is none.
+    within: Vec<Rc<Mark<'a>>>,
     /// Where in the compiled view the walk is, as child indexes: the key a
     /// `Tabs`, `Toggle` or `List` without an `id` keeps its state under.
     cursor: Vec<usize>,
     depth: usize,
     templates: BTreeMap<String, Vec<TraceNode>>,
-    /// The forms being built, innermost last: each one's node id and the
-    /// fields found in it so far, by id and key.
-    forms: Vec<(usize, Vec<(String, String)>)>,
+    /// The forms being built, innermost last.
+    forms: Vec<FormBuilt>,
 }
 
 impl<'a> Builder<'a> {
@@ -522,7 +673,9 @@ impl<'a> Builder<'a> {
                         break;
                     }
                     scopes.push(element);
+                    self.within.push(Mark::of(Cow::Borrowed(element)));
                     self.instance(node, scopes, trace, make, out);
+                    self.within.pop();
                     scopes.pop();
                 }
             }
@@ -640,7 +793,7 @@ impl<'a> Builder<'a> {
     }
 
     /// Whether the slot the view is drawn in scrolls, so a head has
-    /// something to stay over.
+    /// something to stay over: the same slots the keys may be in.
     fn scrolls(&self) -> bool {
         ["view", "drawer", "overlay"]
             .iter()
@@ -653,19 +806,98 @@ impl<'a> Builder<'a> {
         self.env.ui.get(id).map(String::as_str)
     }
 
-    /// Whether the input kept under `key` has focus.
-    fn focused(&self, key: &str) -> bool {
-        self.env.ui.get(FOCUS).is_some_and(|focus| focus == key)
+    /// Notes node `id`, its state kept under `key` and about `item`, as the
+    /// next control focus may stop at; one that runs an action names it in
+    /// `key`, since a composed tree may put another where it stood. It is
+    /// known by that and by the items it stands in and hands over.
+    fn control(&mut self, id: usize, key: &str, item: Option<&Cow<'a, Value>>) {
+        if !self.takes_controls() {
+            return;
+        }
+        let mut about = self.within.clone();
+        about.extend(item.and_then(|item| self.marked(item)));
+        let name = about.iter().fold(key.to_owned(), |name, item| {
+            format!("{name}/{}", item.identity())
+        });
+        self.controls.push(Met {
+            node: id,
+            name,
+            about: About::Items(about),
+        });
+    }
+
+    /// What `item`, handed over by a control here, is known by. `None` for
+    /// nothing.
+    fn marked(&self, item: &Cow<'a, Value>) -> Option<Rc<Mark<'a>>> {
+        // A row's control most often hands over the row.
+        let entered = self
+            .within
+            .iter()
+            .find(|mark| std::ptr::eq(mark.item.as_ref(), item.as_ref()));
+        (!item.is_null()).then(|| entered.cloned().unwrap_or_else(|| Mark::of(item.clone())))
+    }
+
+    /// Notes node `id`, a field whose text is kept under `key`, as the next
+    /// control: known by that key and by the form it is sent with, never by
+    /// what its row holds, which may change under what is typed.
+    fn field_control(&mut self, id: usize, key: &str) {
+        let form = self.forms.last().map(|form| form.named.as_str());
+        let name = format!("{}>{}", self.in_its_rows(key), form.unwrap_or_default());
+        self.typed_control(id, name);
+    }
+
+    /// Notes node `id`, the form `named`, as the next control: known as its
+    /// fields know it, so that it is another form to both at once.
+    fn form_control(&mut self, id: usize, named: &str) {
+        self.typed_control(id, self.in_its_rows(named));
+    }
+
+    fn typed_control(&mut self, node: usize, name: String) {
+        if self.takes_controls() {
+            self.controls.push(Met {
+                node,
+                name,
+                about: About::Turn,
+            });
+        }
+    }
+
+    /// `name` in the rows it stands in, by the `id` of each that has one.
+    fn in_its_rows(&self, name: &str) -> String {
+        let ids = self.within.iter().filter_map(|item| item.id());
+        ids.fold(name.to_owned(), |name, id| format!("{name}/{id}"))
+    }
+
+    /// What a form is known by: its `id`, what it runs and the `item` it
+    /// runs it on, so that nothing typed for one item is sent for another.
+    /// Never where it stands, since a composed tree may put rows above it or
+    /// another form in its place.
+    fn form_named(&self, node: &Compiled, item: Option<&Cow<'a, Value>>) -> String {
+        let (id, action) = (literal(node, "id"), literal(node, "action"));
+        let item = item.filter(|_| self.takes_controls());
+        let item = item.and_then(|item| self.marked(item));
+        format!(
+            "{}:{}:{}",
+            id.unwrap_or_default(),
+            action.unwrap_or_default(),
+            item.map(|item| item.identity()).unwrap_or_default()
+        )
+    }
+
+    /// Whether a control here is one focus stops at. One in a header is
+    /// none: its button always has a key of its own and its tabs have Tab.
+    fn takes_controls(&self) -> bool {
+        self.scrolls() && self.region.is_none()
     }
 
     /// Notes an input with an `id` as a field of the innermost form being
     /// built, and answers that form's node.
     fn in_form(&mut self, node: &Compiled, key: &str) -> Option<usize> {
-        let (form, fields) = self.forms.last_mut()?;
+        let form = self.forms.last_mut()?;
         if let Some(id) = literal(node, "id") {
-            fields.push((id, key.to_owned()));
+            form.fields.push((id, key.to_owned()));
         }
-        Some(*form)
+        Some(form.node)
     }
 
     fn id(&mut self) -> usize {
@@ -794,7 +1026,9 @@ impl<'a> Builder<'a> {
                 continue;
             }
             scopes.push(element);
+            self.within.push(Mark::of(Cow::Borrowed(element)));
             let mut made = self.expand(&node.children, scopes, &mut trace.children, make_node);
+            self.within.pop();
             scopes.pop();
             match made.len() {
                 0 => continue,
@@ -922,14 +1156,17 @@ fn make_node<'a>(
         NodeName::Tabs => tabs(builder, node, scopes, trace, id),
         NodeName::Select => select(builder, node, scopes, trace, id),
         NodeName::Form => {
-            builder.forms.push((id, Vec::new()));
+            let item = builder.prop(node, scopes, "item");
+            trace.for_an_unnamed_item |=
+                (item.as_deref()).is_some_and(|item| item.is_object() && id_of(item).is_none());
+            builder.forms.push(FormBuilt {
+                node: id,
+                named: builder.form_named(node, item.as_ref()),
+                fields: Vec::new(),
+            });
             children = builder.expand(&node.children, scopes, &mut trace.children, make_node);
-            let fields = builder
-                .forms
-                .pop()
-                .map(|(_, fields)| fields)
-                .unwrap_or_default();
-            form(builder, node, scopes, id, fields)
+            let built = builder.forms.pop()?;
+            form(builder, node, scopes, built, item)
         }
         NodeName::Details => {
             children = builder.expand(&node.children, scopes, &mut trace.children, make_entry);
@@ -1053,18 +1290,20 @@ fn leaf<'a>(
                 Some(held) => held == "true",
                 None => builder.flag_prop(node, scopes, "on"),
             };
+            builder.control(id, &key, None);
             builder.acts.insert(id, Act::Toggle { key, on });
             NodeKind::Toggle {
                 label: control_label(builder.label(node, scopes)),
                 on,
+                focused: false,
             }
         }
         NodeName::Button => {
             let action = literal(node, "action").unwrap_or_default();
-            let item = builder
-                .prop(node, scopes, "item")
-                .map(Cow::into_owned)
-                .unwrap_or(Value::Null);
+            let item = builder.prop(node, scopes, "item");
+            let key = builder.key(node);
+            builder.control(id, &format!("{key}:{action}"), item.as_ref());
+            let item = item.map_or(Value::Null, Cow::into_owned);
             let act = match builder.region {
                 Some(_) => Act::OnChosen { action },
                 None => Act::Button { action, item },
@@ -1073,6 +1312,7 @@ fn leaf<'a>(
             NodeKind::Button {
                 label: control_label(builder.label(node, scopes)),
                 primary: builder.flag_prop(node, scopes, "primary"),
+                focused: false,
             }
         }
         NodeName::Activity => NodeKind::Activity {
@@ -1596,7 +1836,7 @@ fn select<'a>(
         .iter()
         .position(|(_, value)| Some(value) == held)
         .unwrap_or(0);
-    let focused = builder.focused(&key);
+    builder.control(id, &key, None);
     builder.in_form(node, &key);
     let (options, values): (Vec<String>, Vec<String>) = declared.into_iter().unzip();
     builder.acts.insert(
@@ -1611,7 +1851,7 @@ fn select<'a>(
         label: builder.label(node, scopes),
         options,
         chosen,
-        focused,
+        focused: false,
     }
 }
 
@@ -1631,7 +1871,7 @@ fn make_choice<'a>(
     Some((label, value))
 }
 
-/// A line of text as the host holds it, and whether it is typed into.
+/// A line of text as the host holds it.
 fn field<'a>(
     builder: &mut Builder<'a>,
     node: &'a Compiled,
@@ -1640,8 +1880,7 @@ fn field<'a>(
 ) -> NodeKind {
     let key = builder.key(node);
     let value = builder.env.ui.get(&key).cloned().unwrap_or_default();
-    let focused = builder.focused(&key);
-    let editing = builder.env.ui.get(EDITING) == Some(&key);
+    builder.field_control(id, &key);
     let form = builder.in_form(node, &key);
     builder.acts.insert(id, Act::Field { key, form });
     NodeKind::Field {
@@ -1650,8 +1889,8 @@ fn field<'a>(
         placeholder: builder
             .text_prop(node, scopes, "placeholder")
             .unwrap_or_default(),
-        focused,
-        editing,
+        focused: false,
+        editing: false,
     }
 }
 
@@ -1665,27 +1904,21 @@ fn control_label(label: String) -> String {
     label.to_lowercase()
 }
 
-/// A form: its own button, which sends `fields` to its `action`.
+/// A form: its own button, which sends what its fields hold to its `action`.
 fn form<'a>(
     builder: &mut Builder<'a>,
     node: &'a Compiled,
     scopes: &Scopes<'a>,
-    id: usize,
-    fields: Vec<(String, String)>,
+    built: FormBuilt,
+    item: Option<Cow<'a, Value>>,
 ) -> NodeKind {
-    let key = builder.key(node);
-    let focused = builder.focused(&key);
-    let item = builder
-        .prop(node, scopes, "item")
-        .map(Cow::into_owned)
-        .unwrap_or(Value::Null);
+    builder.form_control(built.node, &built.named);
     builder.acts.insert(
-        id,
+        built.node,
         Act::Form {
-            key,
             action: literal(node, "action").unwrap_or_default(),
-            item,
-            fields,
+            item: item.map_or(Value::Null, Cow::into_owned),
+            fields: built.fields,
         },
     );
     NodeKind::Form {
@@ -1694,7 +1927,7 @@ fn form<'a>(
             .filter(|said| !said.is_empty())
             .map(control_label)
             .unwrap_or_else(|| SUBMIT.to_owned()),
-        focused,
+        focused: false,
     }
 }
 

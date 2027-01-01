@@ -2006,6 +2006,7 @@ fn a_default_plugin_that_would_cross_the_trust_boundary_is_not_installed_silentl
             resolved: uze_core::ResolvedSource::Embedded {
                 id: "uze-mcp-conformance".to_owned(),
             },
+            declared_ref: None,
         },
     );
 

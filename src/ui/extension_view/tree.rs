@@ -22,7 +22,7 @@ use ratatui::widgets::{Block, BorderType, Borders};
 use uze_contract::catalog::Size as Length;
 use uze_extensions::view::{
     Align, Border, BorderStyle, BoxLayout, CellGlyph, CellRegion, Ground, Justify, Node, NodeAct,
-    NodeKind, Picture, Segment, Sight, Tab, sprite_frame, sprite_moves,
+    NodeKind, Picture, Segment, Sight, Sought, Tab, sprite_frame, sprite_moves,
 };
 
 use super::*;
@@ -31,6 +31,10 @@ use crate::ui::widget::{Button, form, row::RowState};
 /// How long an activity mark shows each of its frames: the CLI spinner's
 /// beat, so the two read as one motion.
 const ACTIVITY_FRAME_MS: u64 = 120;
+
+/// The narrowest a field's box shows its caret: the column of air it opens
+/// with, and the caret's.
+const BOX_WITH_A_CARET: u16 = 2;
 
 /// The air each side of a badge's label, part of its ground.
 const BADGE_PAD: u16 = 1;
@@ -144,14 +148,17 @@ impl TreeFrame {
 }
 
 /// What one frame of a tree left behind for the host.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct TreeDrawn {
+    /// The controls it has a target for, in the order drawn, scrolled out of
+    /// sight or not.
+    pub(crate) controls: Vec<ControlDrawn>,
     /// Whether anything on it moves with the clock, which is what keeps
     /// the host's clock turning for the next frame.
     pub(crate) animates: bool,
     /// Its scrollbar and the first row it showed, when it scrolls.
     pub(crate) bar: Option<(Scrollbar, usize)>,
-    /// Whether the chosen row looked for is not on screen.
+    /// Whether what was looked for is not on screen.
     pub(crate) chosen_hidden: bool,
     /// Whether the tree's last row is on screen.
     pub(crate) at_end: bool,
@@ -245,15 +252,15 @@ pub(super) fn render_tree(
     render_tree_seeking(frame, area, scroll, (root, total, 0), None, held, hits)
 }
 
-/// [`render_tree`] of a `root` of `total` rows, saying whether the chosen
-/// row of the list `sought` came out on screen, the `over` rows of the
-/// tree's head being drawn apart, over `area`.
+/// [`render_tree`] of a `root` of `total` rows, saying whether `sought`
+/// came out on screen, the `over` rows of the tree's head being drawn
+/// apart, over `area`.
 fn render_tree_seeking(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     scroll: usize,
     (root, total, over): (&Node, usize, usize),
-    sought: Option<usize>,
+    sought: Option<Sought>,
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
@@ -274,11 +281,12 @@ fn render_tree_seeking(
         held,
         hits,
         folded: None,
-        sought: sought.map(|list| Sought { list, row: None }),
+        search: sought.map(|of| Search { of, rows: None }),
         gauge_labels: None,
         form_labels: None,
         ink: None,
         sliding: false,
+        placing: None,
     };
     painter.node(root, area.x, area.width, 0);
     if held.fold && overflows {
@@ -286,12 +294,12 @@ fn render_tree_seeking(
         painter.more(at.min(scroll + rows), more);
     }
     let sliding = painter.sliding;
-    // A list below the window is not even reached, so its row is not found;
-    // one that starts in the head is on screen there.
-    let chosen_hidden = painter.sought.is_some_and(|sought| {
-        sought
-            .row
-            .is_none_or(|row| row.start >= over && nearest_showing(&row, scroll, room) != scroll)
+    // One below the window is not even reached, so it is not found; one
+    // that starts in the head is on screen there.
+    let chosen_hidden = painter.search.is_some_and(|search| {
+        search
+            .rows
+            .is_none_or(|rows| rows.start >= over && nearest_showing(&rows, scroll, room) != scroll)
     });
     // A cut line's target only reads the pointer: behind every target that
     // answers a press, so a row whose text is cut is still what a click on
@@ -306,6 +314,7 @@ fn render_tree_seeking(
         )
     });
     TreeDrawn {
+        controls: Vec::new(),
         animates: tree_animates(root) || sliding,
         bar: None,
         chosen_hidden,
@@ -314,16 +323,55 @@ fn render_tree_seeking(
     }
 }
 
-/// The rows the chosen row of the list `list` takes, counted from the first
-/// of `root`, of `total` rows, drawn in `area`. Read from a drawing with no column to draw
-/// in, so where a row stands is said in one place.
-fn chosen_row(
+/// The rows `sought` takes, counted from the first of `root`, of `total`
+/// rows, drawn in `area`.
+fn rows_of(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    tree: (&Node, usize),
+    sought: Sought,
+    held: TreeFrame,
+) -> Option<Range<usize>> {
+    let search = Some(Search {
+        of: sought,
+        rows: None,
+    });
+    walk(frame, area, tree, (search, None), held).0?.rows
+}
+
+/// The controls of `root`, of `total` rows, that `area` has columns for,
+/// each with the row its line is on, counted from the first. A target is
+/// registered where [`Painter::span`] says, here as on the screen, so a
+/// control is among these exactly when scrolling could put it under the
+/// pointer.
+fn controls_of(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    tree: (&Node, usize),
+    held: TreeFrame,
+) -> Vec<(usize, usize)> {
+    if !holds_a_control(tree.0) {
+        return Vec::new();
+    }
+    let placing = Placing {
+        columns: (area.x, area.right()),
+        placed: Vec::new(),
+    };
+    walk(frame, area, tree, (None, Some(placing)), held)
+        .1
+        .map(|placing| placing.placed)
+        .unwrap_or_default()
+}
+
+/// Walks all of `root` as it is drawn, with no column to draw in, so where
+/// anything stands is said in one place.
+fn walk(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     (root, total): (&Node, usize),
-    list: usize,
+    (search, placing): (Option<Search>, Option<Placing>),
     held: TreeFrame,
-) -> Option<Range<usize>> {
+) -> (Option<Search>, Option<Placing>) {
     let mut painter = Painter {
         frame,
         area: Rect { width: 0, ..area },
@@ -332,14 +380,30 @@ fn chosen_row(
         held,
         hits: &mut Vec::new(),
         folded: None,
-        sought: Some(Sought { list, row: None }),
+        search,
         gauge_labels: None,
         form_labels: None,
         ink: None,
         sliding: false,
+        placing,
     };
     painter.node(root, area.x, area.width, 0);
-    painter.sought?.row
+    (painter.search, painter.placing)
+}
+
+fn is_a_control(kind: &NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Select { .. }
+            | NodeKind::Field { .. }
+            | NodeKind::Toggle { .. }
+            | NodeKind::Button { .. }
+            | NodeKind::Form { .. }
+    )
+}
+
+fn holds_a_control(node: &Node) -> bool {
+    is_a_control(&node.kind) || node.children.iter().any(holds_a_control)
 }
 
 /// The first row nearest `scroll` that shows all of `row` in `room` rows, or
@@ -429,17 +493,17 @@ pub(super) fn render_tree_content(
     };
     let scroll = sight
         .filter(|sight| sight.bring)
-        .and_then(|sight| chosen_row(frame, content, (root, total), sight.list, held))
+        .and_then(|sight| rows_of(frame, content, (root, total), sight.of, held))
         // One that starts in the head is in sight, whatever it runs under.
         .filter(|row| row.start >= over)
         .map_or(scroll, |row| {
             let under_the_head = row.start - over..row.end - over;
             nearest_showing(&under_the_head, scroll, room - over)
         });
-    let list = sight.map(|sight| sight.list);
+    let sought = sight.map(|sight| sight.of);
     let (kept, under) = content_under(content, cells_of(over));
     let tree = (root, total, over);
-    let mut drawn = render_tree_seeking(frame, under, scroll + over, tree, list, held, hits);
+    let mut drawn = render_tree_seeking(frame, under, scroll + over, tree, sought, held, hits);
     drawn.head = head;
     if head.kept {
         render_tree_seeking(frame, kept, 0, (root, total, 0), None, held, hits);
@@ -453,6 +517,15 @@ pub(super) fn render_tree_content(
         ),
         false => Rect::new(body.right(), body.y, Scrollbar::width(), body.height),
     };
+    // Under the head from the row the scroll left at its top; in it, always.
+    let (top, bottom) = (scroll + over, scroll + room);
+    drawn.controls = controls_of(frame, content, (root, total), held)
+        .into_iter()
+        .map(|(node, row)| ControlDrawn {
+            node,
+            in_sight: row < over || (top..bottom).contains(&row),
+        })
+        .collect();
     let bar = Scrollbar::measure(track, room - over, total - over);
     drawn.bar = render_scrollbar(frame, bar, scroll, hits, ViewHit::DragContentScrollbar);
     drawn
@@ -713,7 +786,7 @@ pub(super) fn natural(node: &Node) -> u16 {
         NodeKind::Toggle { label, .. } => toggle_mark_width()
             .saturating_add(1)
             .saturating_add(cells_of(text::columns(label))),
-        NodeKind::Button { label, primary } => button(label, *primary, false).width(),
+        NodeKind::Button { label, .. } => button(label, (false, false), false).width(),
         NodeKind::Select { label, options, .. } => select_width(label, options),
         NodeKind::Field {
             label,
@@ -729,7 +802,7 @@ pub(super) fn natural(node: &Node) -> u16 {
             .map(natural)
             .max()
             .unwrap_or(0)
-            .max(button(submit, false, false).width()),
+            .max(button(submit, (false, false), false).width()),
         NodeKind::Activity { .. } => {
             theme::width(Symbol::ActivityBusy).max(theme::width(Symbol::ActivityIdle))
         }
@@ -1400,16 +1473,17 @@ fn glyph_runs(glyphs: &[CellGlyph]) -> Vec<TextSpan<'static>> {
     spans
 }
 
-/// A plugin's button: what it does is recorded, never run, so none of
-/// them builds or destroys anything, and each is neutral, save the one the
-/// surface means to be pressed next, in the accent UZE's own buttons wear
-/// for what builds.
-pub(super) fn button(label: &str, primary: bool, hovered: bool) -> Button {
-    let hue = match primary {
+/// How a plugin's button stands: what it does is recorded, never run, so
+/// none of them builds or destroys anything, and each is neutral at rest,
+/// save the one the surface means to be pressed next, in the accent UZE's
+/// own buttons wear for what builds. The one with focus is filled with the
+/// accent, as a question's answer the keys are on is.
+pub(super) fn button(label: &str, (primary, focused): (bool, bool), hovered: bool) -> Button {
+    let hue = match primary || focused {
         true => Token::Accent,
         false => Token::TextSecondary,
     };
-    Button::new(label, hue).strong(hovered)
+    Button::new(label, hue).strong(focused || hovered)
 }
 
 /// A segmented bar `width` cells wide: each segment as wide as its weight
@@ -1536,8 +1610,8 @@ struct Painter<'p, 'f> {
     hits: &'p mut Vec<(Rect, ViewHit)>,
     /// Where a folded tree stopped and how many nodes it left out there.
     folded: Option<(usize, usize)>,
-    /// The chosen row being looked for, while that is what is drawn for.
-    sought: Option<Sought>,
+    /// What is being looked for, if anything is.
+    search: Option<Search>,
     /// The label column the gauges of the stack being drawn share, so
     /// their bars start together.
     gauge_labels: Option<u16>,
@@ -1549,13 +1623,22 @@ struct Painter<'p, 'f> {
     ink: Option<Color>,
     /// Whether a cut line slid under the pointer: the clock turns for it.
     sliding: bool,
+    /// What the controls that have a target are noted in, by a walk that
+    /// draws nothing.
+    placing: Option<Placing>,
 }
 
-/// The list, by node id, whose chosen row is looked for, and the rows it
-/// was found to take.
-struct Sought {
-    list: usize,
-    row: Option<Range<usize>>,
+/// The columns a tree really has, `from..to`, and each control met that has
+/// a target in them, by its node and the row its line is on.
+struct Placing {
+    columns: (u16, u16),
+    placed: Vec<(usize, usize)>,
+}
+
+/// What is looked for, and the rows it was found to take.
+struct Search {
+    of: Sought,
+    rows: Option<Range<usize>>,
 }
 
 /// A row of a list or of a choosable table: the node id of its `chooser`,
@@ -1611,9 +1694,33 @@ impl Painter<'_, '_> {
 
     /// `x`..`x + width`, kept inside the area.
     fn columns(&self, x: u16, width: u16) -> Option<(u16, u16)> {
-        let start = x.max(self.area.x);
-        let end = x.saturating_add(width).min(self.area.right());
+        Self::span((self.area.x, self.area.right()), x, width)
+    }
+
+    /// `x`..`x + width`, kept inside `from..to`.
+    fn span((from, to): (u16, u16), x: u16, width: u16) -> Option<(u16, u16)> {
+        let start = x.max(from);
+        let end = x.saturating_add(width).min(to);
         (end > start).then(|| (start, end - start))
+    }
+
+    /// A control's target over `rows` rows from `y`, the first its own line:
+    /// where it is, when it is on screen.
+    fn target(
+        &mut self,
+        (y, rows): (usize, usize),
+        (x, width): (u16, u16),
+        hit: ViewHit,
+    ) -> Option<Rect> {
+        if let (Some(placing), ViewHit::Node { node, .. }) = (&mut self.placing, hit)
+            && Self::span(placing.columns, x, width).is_some()
+            && placing.placed.last() != Some(&(node, y))
+        {
+            placing.placed.push((node, y));
+        }
+        let rect = self.visible(y, rows, x, width)?;
+        self.hits.push((rect, hit));
+        Some(rect)
     }
 
     /// Whether nothing from row `y` on is drawn: a fold still walks on, to
@@ -1684,6 +1791,13 @@ impl Painter<'_, '_> {
         self.hit(y, 1, x, width, hit);
     }
 
+    /// Notes where `drawn` stands, when it is what is looked for.
+    fn found(&mut self, drawn: Sought, rows: Range<usize>) {
+        if let Some(search) = self.search.as_mut().filter(|search| search.of == drawn) {
+            search.rows = Some(rows);
+        }
+    }
+
     fn hovered(&self, hit: ViewHit) -> bool {
         self.held.hovered == Some(hit)
     }
@@ -1723,6 +1837,19 @@ impl Painter<'_, '_> {
     fn node(&mut self, node: &Node, x: u16, width: u16, y: usize) -> bool {
         if self.past_the_window(y) {
             return true;
+        }
+        // Nothing to find in what neither answers nor holds anything.
+        if self.placing.is_some() && !is_a_control(&node.kind) && node.children.is_empty() {
+            return true;
+        }
+        match &node.kind {
+            NodeKind::Select { .. }
+            | NodeKind::Field { .. }
+            | NodeKind::Toggle { .. }
+            | NodeKind::Button { .. } => {
+                self.found(Sought::Control(node.id), y..y + height(node, width));
+            }
+            _ => {}
         }
         match &node.kind {
             NodeKind::Box(layout) => {
@@ -1824,18 +1951,14 @@ impl Painter<'_, '_> {
             NodeKind::Form { submit, focused } => {
                 return self.form(node, submit, *focused, (x, width), y);
             }
-            NodeKind::Toggle { label, on } => self.toggle(node, label, *on, (x, width), y),
-            NodeKind::Button { label, primary } => {
-                let hit = ViewHit::Node {
-                    node: node.id,
-                    act: NodeAct::Press,
-                };
-                let drawn = button(label, *primary, self.hovered(hit));
-                if let Some(rect) = self.visible(y, 1, x, drawn.width().min(width)) {
-                    drawn.render(self.frame, rect);
-                    self.hits.push((rect, hit));
-                }
+            NodeKind::Toggle { label, on, focused } => {
+                self.toggle(node, label, (*on, *focused), (x, width), y);
             }
+            NodeKind::Button {
+                label,
+                primary,
+                focused,
+            } => self.button(node.id, label, (*primary, *focused), (x, width), y),
             NodeKind::Activity { busy } => {
                 self.line(y, x, width, activity_line(*busy, self.held.clock));
             }
@@ -2232,26 +2355,60 @@ impl Painter<'_, '_> {
         true
     }
 
+    /// A button and its target, `focused` while the keys are on it.
+    fn button(
+        &mut self,
+        id: usize,
+        label: &str,
+        (primary, focused): (bool, bool),
+        (x, width): (u16, u16),
+        y: usize,
+    ) {
+        let hit = ViewHit::Node {
+            node: id,
+            act: NodeAct::Press,
+        };
+        let drawn = button(label, (primary, focused), self.hovered(hit));
+        if let Some(rect) = self.target((y, 1), (x, drawn.width().min(width)), hit) {
+            drawn.render(self.frame, rect);
+        }
+    }
+
     /// The mark and the label, the whole of it a click target, the label
-    /// brightening under the pointer.
-    fn toggle(&mut self, node: &Node, label: &str, on: bool, (x, width): (u16, u16), y: usize) {
+    /// brightening under the pointer; while it has focus, on the ground of
+    /// a chosen row, its label in the ink a focused key's has.
+    fn toggle(
+        &mut self,
+        node: &Node,
+        label: &str,
+        (on, focused): (bool, bool),
+        (x, width): (u16, u16),
+        y: usize,
+    ) {
         let hit = ViewHit::Node {
             node: node.id,
             act: NodeAct::Toggle,
         };
-        let ink = match (self.hovered(hit), on) {
-            (true, _) => Token::TextBright,
-            (false, true) => Token::TextPrimary,
-            (false, false) => Token::TextSecondary,
+        let ink = match (focused, self.hovered(hit), on) {
+            (true, _, _) => theme::fg_bold(Token::TextBright),
+            (false, true, _) => theme::fg(Token::TextBright),
+            (false, false, true) => theme::fg(Token::TextPrimary),
+            (false, false, false) => theme::fg(Token::TextSecondary),
         };
         let line = Line::from(vec![
             crate::ui::widget::form::check(on, false),
             TextSpan::raw(" "),
-            TextSpan::styled(label.to_owned(), theme::fg(ink)),
+            TextSpan::styled(label.to_owned(), ink),
         ]);
         let taken = natural(node).min(width);
+        if let (Some(ground), Some(rect)) = (
+            RowState::of(focused, false).ground(),
+            self.visible(y, 1, x, taken),
+        ) {
+            widget::fill(self.frame, rect, ground);
+        }
         self.line(y, x, taken, line);
-        self.hit(y, 1, x, taken, hit);
+        self.target((y, 1), (x, taken), hit);
     }
 
     /// Where an input's label and control stand, `width` columns from its
@@ -2295,9 +2452,11 @@ impl Painter<'_, '_> {
             false => form::key(label, state, control, layout, lit),
         };
         self.line(y, x, width, key.line);
+        // A part past the node's own width is not drawn.
         key.parts
             .into_iter()
-            .map(|(at, cells, part)| (at, cells, target(part)))
+            .map(|(at, cells, part)| (at, cells.min(width.saturating_sub(at)), target(part)))
+            .filter(|(_, cells, _)| *cells > 0)
             .collect()
     }
 
@@ -2346,7 +2505,7 @@ impl Painter<'_, '_> {
             y,
         );
         for (at, cells, hit) in parts {
-            self.hit(y, 1, x.saturating_add(at), cells, hit);
+            self.target((y, 1), (x.saturating_add(at), cells), hit);
         }
     }
 
@@ -2380,18 +2539,21 @@ impl Painter<'_, '_> {
             },
         };
         let lit = self.hovered(hit).then_some(form::Part::Value);
-        self.input(
+        let boxed = self.input(
             (label, control, lit),
             focused || editing,
             |_| hit,
             (x, width),
             y,
         );
-        self.hit(y, 2, x, width, hit);
+        // One with no room for its box has nowhere to show what is typed.
+        if boxed.iter().any(|(_, cells, _)| *cells >= BOX_WITH_A_CARET) {
+            self.target((y, 2), (x, width), hit);
+        }
     }
 
-    /// A form's fields one above another, then its button, accent while it
-    /// has focus, sending the form when pressed as Enter does.
+    /// A form's fields one above another, then its button, sending the form
+    /// when pressed as Enter does.
     fn form(
         &mut self,
         node: &Node,
@@ -2424,19 +2586,8 @@ impl Painter<'_, '_> {
         if self.held.fold && !self.fits(at, 1) {
             return self.fold_at(at, 1);
         }
-        let hit = ViewHit::Node {
-            node: node.id,
-            act: NodeAct::Press,
-        };
-        let hue = match focused {
-            true => Token::Accent,
-            false => Token::TextSecondary,
-        };
-        let drawn = Button::new(submit, hue).strong(self.hovered(hit));
-        if let Some(rect) = self.visible(at, 1, x, drawn.width().min(width)) {
-            drawn.render(self.frame, rect);
-            self.hits.push((rect, hit));
-        }
+        self.found(Sought::Control(node.id), at..at + 1);
+        self.button(node.id, submit, (false, focused), (x, width), at);
         true
     }
 
@@ -2513,11 +2664,8 @@ impl Painter<'_, '_> {
             act: NodeAct::Row(row.index),
         };
         let pointed = self.hovered(hit) || self.pointed_inside(row.held);
-        if let Some(sought) = &mut self.sought
-            && sought.list == row.chooser
-            && row.chosen
-        {
-            sought.row = Some(at..at + rows);
+        if row.chosen {
+            self.found(Sought::ChosenRow(row.chooser), at..at + rows);
         }
         let state = RowState::of(row.chosen, pointed);
         // A section's rows read as the sidebar's own: no ground, the text

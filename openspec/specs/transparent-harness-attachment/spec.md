@@ -5,7 +5,9 @@ Lets a user run `uze setup` once per machine and `uze add <package>` once per
 package, then use `claude` and `codex` normally, with the installed Agent
 Skill available in every session — no per-invocation flags, no launcher, and
 no manual per-project vendor configuration.
+
 ## Requirements
+
 ### Requirement: Machine-level setup is idempotent and harness-scoped
 `uze setup` SHALL detect each supported harness independently (binary
 present, version when cheaply obtainable) and install or refresh that
@@ -260,3 +262,151 @@ the three never disagree.
 - **THEN** the install delivers the agent without the field and reports it
   Degraded for OpenCode, naming the field
 
+### Requirement: A harness reads only its own vendor store
+No configuration or discovery file of a harness that UZE, or a vendor CLI on
+its behalf, writes SHALL name a path under `$UZE_HOME` outside that harness's
+vendor store. The exceptions are a launch argument or environment for one
+process, a scratch directory its reader recreates on demand, an earlier
+artifact reported as drifted, and the harness's own transcripts.
+
+#### Scenario: Every harness file points only into its store
+- **WHEN** plugins with skills, agents, MCP servers, hooks and rules are installed for every harness
+- **THEN** every `$UZE_HOME` path in any harness configuration or discovery file lies inside the vendor store of the harness that owns the file
+
+#### Scenario: The disposable tiers really are
+- **WHEN** `runtime/` and `cache/` are moved away after an install
+- **THEN** each harness still lists and loads every delivered plugin, skill, agent and MCP server, and its hooks and rules still run
+
+#### Scenario: A workspace launch is per process
+- **WHEN** the workspace launches an agent with a context directory under `$UZE_HOME`
+- **THEN** that path appears only in the launched process's arguments or environment, never in a harness configuration file
+
+### Requirement: A delivery never depends on the package bytes being present
+A package whose bytes are missing from the sources SHALL keep its builds, its
+place in every catalogue and its receipts. It SHALL be reported as missing
+its bytes, and SHALL NOT be pruned, detached or rebuilt until the bytes
+return.
+
+#### Scenario: Sources moved away
+- **WHEN** `sources/` is moved away and `uze doctor` or the workspace starts
+- **THEN** every harness still lists and loads every delivered plugin
+- **AND** each package is reported as missing its bytes, and no receipt is detached
+
+### Requirement: A vendor store is the one marketplace UZE registers
+Each harness that installs plugins from a marketplace SHALL have exactly one
+UZE marketplace, and it SHALL be that harness's vendor store. It SHALL hold
+the builds of author-enveloped and generated packages alike, each build
+recording its origin. Publishing SHALL replace only builds whose key changed.
+
+#### Scenario: Both origins in one marketplace
+- **WHEN** a package with its own Claude Code envelope and a package without one are installed for Claude Code
+- **THEN** both are plugins of the one UZE marketplace Claude records, and that marketplace is Claude Code's vendor store
+
+#### Scenario: An unchanged package is not rebuilt
+- **WHEN** one package is updated while another stays the same
+- **THEN** only the updated package's build is replaced, and a file a hook added to the other build is still there
+
+#### Scenario: An upgrade of UZE re-renders
+- **WHEN** UZE is upgraded to a build whose rendering changed and no package changed
+- **THEN** every build is rendered again
+
+#### Scenario: An earlier install moves without losing its plugins
+- **WHEN** a machine with plugins under `uze-local` and `uze-store`, pointing into `runtime/`, is upgraded and installs again
+- **THEN** every plugin is installed from the vendor store's one marketplace, no receipt still names `uze-local`, and `uze-local` is no longer registered
+- **AND** every `uze-store` plugin was repointed, not uninstalled and installed again
+
+#### Scenario: A disabled Codex plugin under uze-local
+- **WHEN** the operator had disabled a Codex plugin installed under `uze-local`
+- **THEN** it is left as it is and reported, and it is not installed a second time
+
+#### Scenario: A repoint that fails on Codex
+- **WHEN** re-adding Codex's marketplace from the vendor store fails
+- **THEN** the previous marketplace root is registered again and the failure is reported
+
+### Requirement: A managed reference that resolves to nothing is adopted, not preserved
+
+When UZE attaches a capability and finds a reference already occupying the
+name it needs, it SHALL distinguish by whether that reference resolves.
+
+A reference that resolves to nothing carries no capability into the harness,
+so preserving it protects no work and blocks the attachment permanently.
+UZE SHALL replace it with the reference it meant to create. A UZE-owned
+target that moved leaves this shape behind on every machine that had one.
+
+#### Scenario: A reference pointing at a path that no longer exists is replaced
+- **WHEN** attaching a capability whose discovery name is occupied by a
+  reference whose target does not exist
+- **THEN** the reference is replaced with the one being attached, the
+  attachment succeeds, and the operation it is part of continues
+
+### Requirement: A reference that still resolves is preserved
+
+A reference that still resolves MAY be somebody's own — a managed-looking
+name is not ownership proof — and SHALL continue to be preserved, with the
+attachment refused and the reason reported.
+
+#### Scenario: A reference somebody repointed at their own content is preserved
+- **WHEN** attaching a capability whose discovery name is occupied by a
+  reference that resolves to content UZE was not attaching
+- **THEN** the reference is left exactly as it is, the attachment is refused,
+  and the reason names the path
+
+### Requirement: A reference whose target cannot be read is preserved
+
+Absence is the only ground for adoption. A reference whose target cannot be
+read for any other reason — a directory this user may not traverse, a volume
+not mounted, a dead network path — SHALL be preserved: UZE cannot tell it
+apart from one that resolves, and what it cannot tell about it does not
+touch.
+
+#### Scenario: A reference whose target cannot be read is preserved
+- **WHEN** attaching a capability whose discovery name is occupied by a
+  reference whose target cannot be read for a reason other than its absence
+- **THEN** the reference is left exactly as it is and the attachment is
+  refused
+
+### Requirement: A held name stops only its own capability
+
+A name held by something UZE does not own SHALL stop that capability and no
+other. Since the package is already in the Store and its other capabilities
+attached by then, it SHALL be reported the way a derived view that failed to
+refresh already is: named, warned about, and not the installation's verdict.
+
+The refusal SHALL be explicit in every case. A silent skip, and an automatic
+retry under a different name, are both forbidden.
+
+#### Scenario: One blocked reference does not decide the whole operation's fate
+- **WHEN** an install delivers several capabilities and one discovery name is
+  occupied by a reference that still resolves
+- **THEN** the refusal names that capability, the capabilities that could be
+  delivered are delivered, and the occupant is untouched
+
+#### Scenario: A blocked capability is never silent
+- **WHEN** any capability is not delivered because its name is held
+- **THEN** the command says which capability, for which harness, and why
+
+### Requirement: A dangling reference UZE wrote is detectable and removable
+
+A reference in a harness's user-scope discovery location that resolves to
+nothing, points inside `$UZE_HOME`, and is claimed by no receipt SHALL be
+reported by `uze doctor` and SHALL be removable through it. Nothing but UZE
+writes inside `$UZE_HOME`, so such a reference can only be UZE's own — left
+by a capability that was renamed or removed while its receipt was lost.
+
+A reference that resolves, or that points anywhere outside `$UZE_HOME`,
+SHALL NOT be reported or touched by this sweep.
+
+#### Scenario: A renamed capability's leftover is found
+- **WHEN** a discovery location holds a reference into `$UZE_HOME` that
+  resolves to nothing and that no receipt claims
+- **THEN** `uze doctor` reports it, names its path, and offers to remove it
+
+#### Scenario: Somebody else's entry is never swept
+- **WHEN** a discovery location holds a reference that resolves, or one
+  pointing outside `$UZE_HOME`
+- **THEN** the sweep neither reports nor touches it
+
+#### Scenario: A healthy machine reports no leftovers
+- **WHEN** every reference in every discovery location resolves and is
+  claimed by a receipt
+- **THEN** `uze doctor` reports no leftovers

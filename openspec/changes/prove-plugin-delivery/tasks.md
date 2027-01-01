@@ -181,3 +181,33 @@
 - [ ] 11.1 Three consecutive clean nightlies of all four verticals with the full red list from 0.2 turned green and no `*` in the registry.
 - [ ] 11.2 Run the `harness-watch` survey again against the captures. Every finding is either covered by a check or recorded as watch.
 - [ ] 11.3 Validate by hand on the operator's machine, per harness: install a hook package, see the pending state where the harness asks, answer it in the harness, and see the hooks fire.
+
+## 12. Delivery work other changes left open
+
+Each was open in a change archived before `remove-agents-lock`, and waits here for nothing else.
+
+From `keep-agents-md-the-operators`:
+
+- [ ] 12.1 Contract scenario per harness: an agent given the policy only through the launch context runs `uze agent work name` as its first command, and the checkout has no UZE region
+- [ ] 12.2 Contract scenario per harness: an isolated agent asked to parallelize uses `uze agent work split|join` and makes no worktree with Git
+
+From `plugin-freshness-and-linked-marketplaces`:
+
+- [ ] 12.3 A source refusing `--filter` still works end to end (a server without `uploadpack.allowFilter` ignores it), and `doctor` reports the Git version floor of the mirror instead of assuming it
+- [ ] 12.4 Measure: `market add` and two installs from one marketplace open one connection, not three (`performance_tests.rs`)
+- [ ] 12.5 The commit distance, where the detail view can afford to ask for it: `mirror::distance` is written and tested, and nothing calls it yet
+- [ ] 12.6 Every read surface reports the freshness and its date, writes nothing, and answers offline (`tests/cli/`)
+- [ ] 12.7 An mtime and size pass short-circuits before the digest, so an unchanged linked checkout costs a stat per file, not two full tree reads (`digest.rs`)
+- [ ] 12.8 Tests: with one unreachable and one reachable marketplace, the reachable half arrives and the skip is named; a local-only marketplace installs, delivers and removes normally on the machine that has it; a reachable marketplace that fails still fails the command
+- [ ] 12.9 `uze --help` tells `update` (plugins) from `upgrade` (the binary) in one line each
+- [ ] 12.10 `uze update` naming a plugin the project does not declare fails with an error that names `-m`, as `uze remove` does
+- [ ] 12.11 A `spawn_*`/`absorb_*` pair for the freshness refresh: every answer carries its question, and a late one is dropped
+- [ ] 12.12 Test: an operator's own action during a background update is not refused
+- [ ] 12.13 Background outcomes arrive as toasts, never in the header
+
+From `project-agent-environment`:
+
+- [ ] 12.14 Bump `noyalib` from 0.0.28 to the current release; the exception that keeps it is written in the `dependencies` rule
+- [ ] 12.15 OpenCode, `model-only-is-not-user-invocable`: read the `/` palette its `slash !== false` filters build, and prove on one capture that a default Skill is listed there and a model-only one is not. Until then the declaration stands
+- [ ] 12.16 OpenCode, `hooks-deny-v2-limitation` and `hooks-order-v2-limitation`: confirm against the registry that 9.4 settled both, and retire whichever is still declared
+- [ ] 12.17 OpenCode, `mcp-tool-executed-in-tui`: a `--discovery` capture read against the tools the request declares, to establish the name the runtime exposes

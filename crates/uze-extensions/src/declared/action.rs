@@ -443,6 +443,7 @@ impl DeclaredExtension {
             }
             Command::Close => self.answer(surface, false),
             Command::FocusNext
+            | Command::FocusPrevious
             | Command::Collapse
             | Command::Expand
             | Command::NextView

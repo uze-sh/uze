@@ -52,6 +52,28 @@ on "cancel" must not save first.
 - A key is never written loose in a body as text with no target: it stands
   in the surface's own hint bar or footer, where it is one.
 - A `run` (↑↓, 1–9) is read, never clicked.
+- What a click can press in a view, the keyboard reaches: ←→ move over the
+  controls in the order drawn, both ways, and enter or space does what the
+  click does. The focused one is drawn in place, with no cell moved: a
+  button filled with the accent, as a question's focused answer is, a
+  toggle bright on `SurfaceSelected`. The hint bar names those keys only
+  while they answer, after what the surface itself offers. A surface beside a live pane takes none of the
+  agent's keys for it (`drawer_answers`): Tab and enter are what it has.
+  A header's button stays out of it, having a key of its own.
+- While a field is typed into, its bar says "esc stop typing", never "close":
+  a key is named by what it does now. A field that shows a caret takes what
+  is typed, and one that does not takes nothing.
+- Focus and typing are true of what is on screen now, never remembered: when
+  the control goes, its surface is put away or the keys go elsewhere, they
+  end, and only a click or a key of the person's starts them again. A click on
+  a button leaves no control focused. Enter presses the control drawn
+  focused, and nothing when that one just went.
+- What the person typed for a field that went on its own (an answer, a
+  resize) is for nothing else: no letter of it is an action's key or the
+  agent's, and its Enter presses nothing, until they show they saw it go (an
+  arrow, a click, Esc, a second of no key).
+- A value longer than its box shows its end while it is typed into, where the
+  caret is.
 - A dialog's bottom border is a hint bar too: its keys answer a click as
   its buttons do.
 - Prove a new hint bar with a click == key test. See
@@ -461,9 +483,21 @@ on "cancel" must not save first.
 - Whichever holds the keys is visible: a drawer's hairline is the accent
   while it does, and at rest while the pane does. One the terminal has no
   room to draw holds none, not even a floating one's Esc.
+- A drawer that takes what is typed says so on its own edge, since it has no
+  hint bar to name Esc on: the accent hairline turns heavy
+  (`drawer::Hold::Typed`) while one of its fields is typed into, and thin
+  again when that ends. The weight changes, never a cell. Only one thing on
+  screen ever looks typed into, and it is where the next letter goes.
 - A question takes every gesture until it is answered, one a view asks
   included: nothing under its scrim answers a click, the wheel or the
-  pointer passing over it.
+  pointer passing over it. While one of uze's stands nothing else opens, and
+  a toast's offer waits for the answer. One that has just come answers
+  nothing for 300 ms (`arrival.rs`): what was pressed was aimed at what stood
+  there before.
+- What is drawn on top is what answers. A new layer is one line of
+  `front::Layer`, which is both what the frame draws by and who a key and a
+  press are for; never an order of its own in either place. The index is over
+  the popups, a question over everything that is not one.
 
 **Shortcuts:**
 - Keep them few: group actions behind a context menu (`alt+.`) rather than

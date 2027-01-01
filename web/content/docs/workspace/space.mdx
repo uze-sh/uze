@@ -74,10 +74,10 @@ The drawer explains the key you are on, its default and the value it has now.
 
 The plugins the project declares, with their marketplace, the commit installed
 and where each stands:
-installed, linked, behind or with an update available, different from
-`agents.lock`, or missing. Below the list, anything that has drifted between
-`agents.yaml`, `agents.lock` and the store is spelled out. `uze install`
-puts it right; see [Plugins](/docs/plugins).
+installed, linked, behind or with an update available, kept at another ref or
+source than declared, or missing. Below the list, each difference is spelled
+out. `uze install` brings what is missing and `uze update` moves a plugin to
+the `ref:` declared; see [Plugins](/docs/plugins).
 
 ## Memory
 

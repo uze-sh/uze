@@ -1738,7 +1738,7 @@ pub fn handle_command(view: &mut CodeView, command: Command, space: Size) -> Cod
                 answer_delete(view, yes);
             }
             Command::Close => answer_delete(view, false),
-            Command::FocusNext | Command::Collapse | Command::Expand => {
+            Command::FocusNext | Command::FocusPrevious | Command::Collapse | Command::Expand => {
                 deleting.on_confirm = !deleting.on_confirm;
             }
             _ => {}
@@ -1773,7 +1773,8 @@ pub fn handle_command(view: &mut CodeView, command: Command, space: Size) -> Cod
     }
 
     match command {
-        Command::FocusNext => {
+        // Its two parts are each other's next and previous.
+        Command::FocusNext | Command::FocusPrevious => {
             view.focus = match view.focus {
                 Focus::Navigator => Focus::Content,
                 Focus::Content => Focus::Navigator,

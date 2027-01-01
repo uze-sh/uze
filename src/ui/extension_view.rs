@@ -19,7 +19,7 @@ use ratatui::{
     widgets::{Clear, Padding, Paragraph},
 };
 use uze_extensions::view::{
-    COMMENT_MARK, Caret, Choosing, Command, Content, ContentLine, ContentRows,
+    COMMENT_MARK, Caret, Choosing, Command, Content, ContentLine, ContentRows, ControlDrawn,
     Layout as ViewLayout, LineTone, MarkerSide, Medium, Mode, Navigator, NavigatorRow, PROSE_INSET,
     PanDirection, Role, RowIcon, RowMark, ScrollTarget, Section, Size, Span, TAB_WIDTH,
     TEXT_PADDING, TrailStep, View, ViewHit,
@@ -86,6 +86,8 @@ pub(crate) struct Rendered {
     pub(crate) chosen_hidden: bool,
     /// What the frame did with the head the content asks to keep.
     pub(crate) head: tree::Head,
+    /// The controls of the content's tree it has a target for.
+    pub(crate) controls: Vec<ControlDrawn>,
     /// How many columns of the content row the gutter took, so a click
     /// on it can be turned into a position in the text.
     ///
@@ -204,7 +206,7 @@ fn told_rows(
 }
 
 /// What a docked view drew that its host needs after the frame.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Docked {
     /// Whether anything on it moves with the clock.
     pub(crate) animates: bool,
@@ -214,6 +216,8 @@ pub(crate) struct Docked {
     pub(crate) chosen_hidden: bool,
     /// What the frame did with the head the view asks to keep.
     pub(crate) head: tree::Head,
+    /// The controls it has a target for.
+    pub(crate) controls: Vec<ControlDrawn>,
 }
 
 impl Docked {
@@ -264,6 +268,7 @@ pub(crate) fn render_docked(
                 bar: drawn.bar,
                 chosen_hidden: drawn.chosen_hidden,
                 head: drawn.head,
+                controls: drawn.controls,
             }
         }
         Content::Message { text, hint, role } => {
@@ -383,6 +388,7 @@ fn render_surface(
             rendered.content_bar = drawn.bar;
             rendered.chosen_hidden = drawn.chosen_hidden;
             rendered.head = drawn.head;
+            rendered.controls = drawn.controls;
             rendered.content_at_end = drawn.at_end;
             rendered.marquee |= drawn.animates;
         }
@@ -628,6 +634,7 @@ fn render_board(
             rendered.content_bar = drawn.bar;
             rendered.chosen_hidden = drawn.chosen_hidden;
             rendered.head = drawn.head;
+            rendered.controls = drawn.controls;
             rendered.content_at_end = drawn.at_end;
             rendered.marquee = drawn.animates;
         }

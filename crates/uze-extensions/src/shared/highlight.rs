@@ -286,7 +286,7 @@ fn lockfile_language(name: &str, first_line: Option<&str>) -> Option<&'static st
     let known = match name {
         "Cargo.lock" | "poetry.lock" | "uv.lock" | "pdm.lock" => Some("toml"),
         "composer.lock" | "flake.lock" | "Pipfile.lock" | "deno.lock" | "bun.lock" => Some("json"),
-        "yarn.lock" | "pubspec.lock" | "Podfile.lock" | "agents.lock" => Some("yaml"),
+        "yarn.lock" | "pubspec.lock" | "Podfile.lock" => Some("yaml"),
         "mix.lock" => Some("ex"),
         _ => None,
     };
@@ -1022,7 +1022,6 @@ fn answer(input, context) {
             ("yarn.lock", "YAML"),
             ("pubspec.lock", "YAML"),
             ("Podfile.lock", "YAML"),
-            ("agents.lock", "YAML"),
             ("mix.lock", "Elixir"),
         ] {
             assert_eq!(syntax_for(Path::new(name), None).name, language, "{name}");

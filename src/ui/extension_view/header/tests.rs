@@ -118,6 +118,7 @@ fn press(id: usize, label: &str) -> Node {
     Node::new(
         id,
         NodeKind::Button {
+            focused: false,
             label: label.to_owned(),
             primary: false,
         },

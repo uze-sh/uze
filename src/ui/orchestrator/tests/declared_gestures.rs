@@ -11,7 +11,7 @@ use uze_extensions::ExtensionHit;
 use uze_extensions::view::{NodeAct, ViewHit};
 use uze_theme::Token;
 
-const MANIFEST: &str = r#"protocol 1
+pub(super) const MANIFEST: &str = r#"protocol 1
 id "inbox"
 name "Inbox"
 description "What waits for the operator"
@@ -24,6 +24,7 @@ source "mail" { fixture "fixtures/mail.json"; }
 
 action "read" label="Read" on="inbox" { clipboard "{id}"; }
 action "archive" label="Archive" on="inbox" { clipboard "archived {id}"; }
+action "say" label="Say" on="inbox" { clipboard "said {form.body}"; with "form.body"; }
 "#;
 
 /// Three paragraphs that wrap to far more rows than the tree has nodes.
@@ -55,7 +56,7 @@ fn letters() -> serde_json::Value {
     serde_json::json!({ "letters": [letter(0), letter(1), letter(2)] })
 }
 
-fn mail(count: usize) -> serde_json::Value {
+pub(super) fn mail(count: usize) -> serde_json::Value {
     let mail: Vec<serde_json::Value> = (0..count)
         .map(|nth| {
             serde_json::json!({
@@ -80,7 +81,7 @@ fn hosting(
 }
 
 /// [`hosting`], its surface in `slot`.
-fn hosting_in(
+pub(super) fn hosting_in(
     slot: &str,
     root: &std::path::Path,
     home: &uze_application::UzeHome,
@@ -92,7 +93,7 @@ fn hosting_in(
 }
 
 /// The extension `declared` says, drawing `views` over `data`.
-fn hosting_declared(
+pub(super) fn hosting_declared(
     root: &std::path::Path,
     home: &uze_application::UzeHome,
     declared: &str,
@@ -134,7 +135,7 @@ fn hosting_declared(
 }
 
 /// The slot `surface` stands in.
-fn slot_of(model: &WorkspaceModel, surface: &str) -> u32 {
+pub(super) fn slot_of(model: &WorkspaceModel, surface: &str) -> u32 {
     model
         .remembered
         .declared
@@ -462,7 +463,7 @@ fn an_overlay_answers_the_page_keys_and_enter() {
 }
 
 /// What the client wrote to the agent's pane since it was last asked.
-fn typed(driven: &mut Driven<'_>) -> String {
+pub(super) fn typed(driven: &mut Driven<'_>) -> String {
     let bytes = driven
         .sent()
         .into_iter()
@@ -519,7 +520,8 @@ fn typing_to_the_agent_takes_back_the_keys_a_drawer_was_lent() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// The same beside a view typed into rather than the agent.
+/// The same beside a view typed into rather than the agent: the keys go
+/// back to it, and its field takes them once it is opened again.
 #[test]
 fn typing_in_the_view_beside_a_drawer_takes_back_the_keys_it_was_lent() {
     let root = uze_testkit::temp::scratch("gestures-lent-view");
@@ -549,7 +551,7 @@ fn typing_in_the_view_beside_a_drawer_takes_back_the_keys_it_was_lent() {
     drawer.driven.press(field.x, field.y);
     drawer.driven.frame();
     let mut fired = 0;
-    for (typed, shown) in [("a", "ya"), ("paste", "yayz")] {
+    for typed in ["a", "paste"] {
         drawer.key("y");
         let (x, y) = drawer.at("Subject 1");
         drawer.driven.press(x, y);
@@ -561,12 +563,14 @@ fn typing_in_the_view_beside_a_drawer_takes_back_the_keys_it_was_lent() {
             letter => drawer.key(letter),
         }
         drawer.key("enter");
-        assert_eq!(drawer.recorded().len(), fired, "Enter is the field's");
-        let area = drawer.driven.area;
-        let rows = frame_rows_at(&mut drawer.driven.attach.model, area);
-        assert!(rows.iter().any(|row| row.contains(shown)), "{rows:#?}");
+        assert_eq!(drawer.recorded().len(), fired, "Enter is the view's");
         drawer.driven.press(field.x, field.y);
         drawer.driven.frame();
+        let area = drawer.driven.area;
+        let rows = frame_rows_at(&mut drawer.driven.attach.model, area);
+        let held = " y".to_owned() + &"y".repeat(fired - 1);
+        let shown = |row: &String| row.contains(&held) && !row.contains(&(held.clone() + "y"));
+        assert!(rows.iter().any(shown), "{rows:#?}");
     }
     let _ = std::fs::remove_dir_all(root);
 }
@@ -932,7 +936,8 @@ fn a_drawer_the_terminal_has_no_room_for_holds_no_key() {
     }
 }
 
-/// The drawer beside the extension's own view, whose `Clear` asks first.
+/// The drawer beside the extension's own view: the view's `Clear` and a
+/// press on the drawer's rows ask first.
 /// `place` is what the drawer declares beside its slot.
 fn beside_a_view_that_asks<'a>(
     place: &str,
@@ -945,6 +950,10 @@ fn beside_a_view_that_asks<'a>(
             "surface \"note\" slot=\"view\" view=\"note.uze\" source=\"mail\" title=\"Note\"\n\nsource \"mail\" {",
         )
         .replace("slot=\"drawer\"", &format!("slot=\"drawer\"{place}"))
+        .replace(
+            "label=\"Read\" on=\"inbox\"",
+            "label=\"Read\" on=\"inbox\" confirm=\"Read {subject}?\"",
+        )
         + "action \"clear\" label=\"Clear\" on=\"note\" confirm=\"Clear it all?\" { clipboard \"cleared\"; }\n";
     let note = "<view>\nButton \"Clear\" action=\"clear\"\n</view>\n";
     let views = [("inbox.uze", MAIL), ("note.uze", note)];
@@ -957,13 +966,84 @@ fn beside_a_view_that_asks<'a>(
 }
 
 /// Where `text` is drawn on the whole screen, first from the top.
-fn on_screen(driven: &mut Driven<'_>, text: &str) -> Option<(u16, u16)> {
+pub(super) fn on_screen(driven: &mut Driven<'_>, text: &str) -> Option<(u16, u16)> {
     let area = driven.area;
     let rows = frame_rows_at(&mut driven.attach.model, area);
     rows.iter().enumerate().find_map(|(y, row)| {
         let x = row[..row.find(text)?].chars().count();
         Some((x as u16, y as u16))
     })
+}
+
+/// The space's "to check" card stands over the whole client: no key under
+/// it, and no press on what it dims, reaches a drawer, which neither closes
+/// nor takes the keys.
+#[test]
+fn a_drawer_under_the_spaces_card_answers_neither_a_key_nor_a_press() {
+    for place in [" float=#true", ""] {
+        let root = uze_testkit::temp::scratch("gestures-under-the-card");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let declared = MANIFEST.replace("slot=\"drawer\"", &format!("slot=\"drawer\"{place}"));
+        let model = hosting_declared(&root, &home, &declared, &[("inbox.uze", MAIL)], &mail(30));
+        let mut drawer = Drawer::open(model, &home, 30);
+        let row = drawer.at("Subject 0");
+        drawer.driven.attach.toggle_space_overview();
+        drawer.driven.attach.model.set_space_issues(true);
+        drawer.driven.frame();
+        assert!(
+            on_screen(&mut drawer.driven, "To check").is_some(),
+            "{place}"
+        );
+
+        drawer.key("esc");
+        let model = &drawer.driven.attach.model;
+        assert!(!model.shows_space_issues(), "{place}: esc is the card's");
+        assert!(model.open_drawer().is_some(), "{place}: and only its");
+
+        drawer.driven.attach.model.set_space_issues(true);
+        drawer.driven.frame();
+        drawer.driven.press(row.0, row.1);
+        let model = &drawer.driven.attach.model;
+        assert!(!model.drawer_focused(), "{place}: the keys are not lent");
+        assert!(model.dock_lent.is_none(), "{place}");
+        assert!(drawer.recorded().is_empty(), "{place}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// The wheel over a floating drawer is the drawer's, whatever it floats
+/// over: the space's overview and a view of the pane stay where they were.
+#[test]
+fn the_wheel_over_a_floating_drawer_scrolls_it_and_nothing_under() {
+    for over_the_overview in [true, false] {
+        let root = uze_testkit::temp::scratch("gestures-wheel-floating");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut drawer = beside_a_view_that_asks(" float=#true", &root, &home);
+        if over_the_overview {
+            drawer.driven.attach.toggle_space_overview();
+            drawer.driven.frame();
+            assert!(drawer.driven.attach.model.space_overview.is_some());
+        }
+        let first = drawer.at("Subject 0");
+        let scrolls = |drawer: &Drawer<'_>| {
+            let model = &drawer.driven.attach.model;
+            let overview = model
+                .space_overview
+                .as_ref()
+                .map(|overview| overview.scroll);
+            (overview, model.navigator_scroll)
+        };
+        let before = scrolls(&drawer);
+        for _ in 0..6 {
+            let down = MouseEventKind::ScrollDown;
+            drawer.driven.mouse(first.0, first.1, down);
+        }
+        assert_eq!(scrolls(&drawer), before, "{over_the_overview}");
+        drawer.driven.frame();
+        let gone = on_screen(&mut drawer.driven, "Subject 0 ").is_none();
+        assert!(gone, "{over_the_overview}: the drawer scrolled");
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
 
 /// A question the view in the pane asks is drawn over a scrim, and nothing
@@ -1031,6 +1111,38 @@ fn nothing_under_a_question_the_view_asks_answers() {
         drawer.driven.frame();
         assert!(on_screen(&mut drawer.driven, "Clear it all?").is_none());
     }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// What a drawer asks about is asked in the extension's view, the one
+/// standing in the pane included: it is not opened anew over its question.
+#[test]
+fn a_drawers_question_is_asked_in_the_view_already_open_beside_it() {
+    let root = uze_testkit::temp::scratch("gestures-asks-open");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = beside_a_view_that_asks("", &root, &home);
+    let question = "Read Subject 0?";
+    let row = drawer.at("Subject 0");
+    for accepted in [false, true] {
+        drawer.driven.press(row.0, row.1);
+        drawer.driven.frame();
+        assert!(on_screen(&mut drawer.driven, question).is_some());
+        assert_eq!(drawer.driven.attach.model.clipboard, None, "not yet");
+        if accepted {
+            drawer.key("right");
+        }
+        drawer.key("enter");
+        assert!(on_screen(&mut drawer.driven, question).is_none());
+        assert!(
+            on_screen(&mut drawer.driven, "clear").is_some(),
+            "the view stays as it stood"
+        );
+    }
+    assert_eq!(
+        drawer.driven.attach.model.clipboard.as_deref(),
+        Some("m0"),
+        "the row that asked"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -2082,7 +2194,6 @@ fn a_key_that_types_is_never_a_drawers_action() {
     for key in [
         "s",
         "shift+s",
-        "space",
         "backspace",
         "delete",
         "home",
@@ -2101,6 +2212,9 @@ fn a_key_that_types_is_never_a_drawers_action() {
         let reached = model.drawer_action(chord(key)).is_some();
         assert_eq!(reached, key == "f7", "{key}");
     }
+    // Space presses a focused control in a view, and here it is typed.
+    assert!(model.drawer_action(chord("space")).is_none());
+    assert!(!model.drawer_takes(uze_keys::Action::ToggleChoice));
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -2558,4 +2672,339 @@ fn a_clock_in_a_header_keeps_a_still_drawer_moving() {
     let clock = "<view>\nheader { trailing { Elapsed since=\"2026-01-01T00:00:00Z\" } }\nText \"a note\"\n</view>\n";
     assert!(!moves(still));
     assert!(moves(clock));
+}
+
+/// A toggle over a list whose rows each hold a button.
+const CONTROLS: &str = r#"<view>
+Stack {
+    Toggle "Regions" id="regions"
+    Text "in eu-west" show="ui.regions=true"
+    List id="mail" each="mail" {
+        Row gap=1 {
+            Text "{subject}" grow=#true
+            Button "Archive" action="archive" item="{.}"
+        }
+    }
+}
+</view>
+"#;
+
+/// The view standing in the pane, or the overlay over it, its controls
+/// walked and pressed with the keys: the arrows and Tab both ways, Enter
+/// and Space. One out of sight is brought there before it is pressed.
+#[test]
+fn a_views_controls_are_walked_and_pressed_from_the_keyboard() {
+    for slot in ["view", "overlay"] {
+        let root = uze_testkit::temp::scratch(&format!("gestures-controls-{slot}"));
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut model = hosting_in(slot, &root, &home, CONTROLS, &mail(60));
+        let id = slot_of(&model, "inbox");
+        match slot {
+            "view" => super::open_surface(&mut model, id),
+            _ => model.open_overlay(id),
+        }
+        let mut driven = driven(model, &home).on_a_roomy_terminal();
+        driven.frame();
+        let key = |driven: &mut Driven<'_>, name: &str| {
+            driven.press_key(key_event(uze_keys::Chord::parse(name).unwrap()));
+            driven.frame();
+        };
+        let shows = |driven: &mut Driven<'_>, text: &str| on_screen(driven, text).is_some();
+        assert!(shows(&mut driven, "←→ controls"), "{slot}");
+        assert!(!shows(&mut driven, "enter press"), "{slot}");
+
+        // An overlay opens with its first row chosen, and the toggle is
+        // the control before it.
+        key(&mut driven, if slot == "view" { "right" } else { "left" });
+        assert!(shows(&mut driven, "enter press"), "{slot}");
+        key(&mut driven, "space");
+        assert!(shows(&mut driven, "in eu-west"), "{slot}: switched on");
+        key(&mut driven, "right");
+        key(&mut driven, "left");
+        key(&mut driven, "enter");
+        assert!(!shows(&mut driven, "in eu-west"), "{slot}: back, and off");
+
+        key(&mut driven, "shift+tab");
+        assert!(
+            shows(&mut driven, "Subject 59"),
+            "{slot}: back around to the last, brought into sight"
+        );
+        key(&mut driven, "enter");
+        let copied = driven.attach.model.clipboard.take();
+        assert_eq!(copied.as_deref(), Some("archived m59"), "{slot}");
+
+        // Scrolled away from, the last is not pressed unseen.
+        for _ in 0..10 {
+            key(&mut driven, "pageup");
+        }
+        assert!(!shows(&mut driven, "Subject 59"), "{slot}");
+        key(&mut driven, "enter");
+        assert_eq!(driven.attach.model.clipboard, None, "{slot}");
+        assert!(shows(&mut driven, "Subject 59"), "{slot}");
+        key(&mut driven, "tab");
+        key(&mut driven, "enter");
+        assert!(shows(&mut driven, "in eu-west"), "{slot}: around again");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// A drawer holding the keys is walked with the Tab it already has; Space
+/// and the arrows that move a caret stay the agent's.
+#[test]
+fn a_drawers_controls_take_no_key_that_types_in_the_pane() {
+    let root = uze_testkit::temp::scratch("gestures-controls-drawer");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let model = hosting(&root, &home, CONTROLS, &mail(3));
+    let mut drawer = Drawer::open(model, &home, 20);
+    let shown = |drawer: &mut Drawer<'_>| drawer.rows().iter().any(|row| row.contains("eu-west"));
+    let title = drawer.at("Inbox");
+    drawer.driven.press(title.0, title.1);
+    drawer.driven.frame();
+    drawer.key("tab");
+    drawer.key("enter");
+    assert!(shown(&mut drawer));
+    assert_eq!(typed(&mut drawer.driven), "");
+    drawer.key("space");
+    assert!(shown(&mut drawer), "not pressed");
+    assert_eq!(typed(&mut drawer.driven), " ");
+    drawer.driven.press(title.0, title.1);
+    drawer.key("left");
+    assert_eq!(typed(&mut drawer.driven), "\u{1b}[D");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+const FIELDS: &str = r#"<view>
+Stack {
+    Field id="who" placeholder="Filter"
+    List id="mail" each="mail" {
+        Text "{subject}"
+    }
+}
+</view>
+"#;
+
+/// A field of a view and of the overlay over one takes what is typed and
+/// what is pasted, its bar says Esc ends the typing rather than closing
+/// what is open, and the surface is still there once it did.
+#[test]
+fn a_field_takes_what_is_typed_in_a_view_and_in_an_overlay() {
+    for slot in ["view", "overlay"] {
+        let root = uze_testkit::temp::scratch(&format!("gestures-field-{slot}"));
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut model = hosting_in(slot, &root, &home, FIELDS, &mail(3));
+        let id = slot_of(&model, "inbox");
+        match slot {
+            "view" => super::open_surface(&mut model, id),
+            _ => model.open_overlay(id),
+        }
+        let mut driven = driven(model, &home).on_a_roomy_terminal();
+        driven.frame();
+        let (x, y) = on_screen(&mut driven, "Filter").unwrap();
+        driven.press(x, y);
+        driven.frame();
+        let key = |driven: &mut Driven<'_>, name: &str| {
+            driven.press_key(key_event(uze_keys::Chord::parse(name).unwrap()));
+            driven.frame();
+        };
+        let shows = |driven: &mut Driven<'_>, text: &str| on_screen(driven, text).is_some();
+        for name in ["h", "i", "space", "q"] {
+            key(&mut driven, name);
+        }
+        assert!(shows(&mut driven, "hi q"), "{slot}: typed");
+        driven.paste("uiet");
+        driven.frame();
+        assert!(shows(&mut driven, "hi quiet"), "{slot}: pasted");
+        assert!(shows(&mut driven, "esc stop typing"), "{slot}");
+        assert!(!shows(&mut driven, "esc close"), "{slot}");
+
+        key(&mut driven, "esc");
+        assert!(!shows(&mut driven, "stop typing"), "{slot}");
+        key(&mut driven, "z");
+        assert!(shows(&mut driven, "hi quiet"), "{slot}: kept");
+        assert!(!shows(&mut driven, "quietz"), "{slot}: typing ended");
+        assert_eq!(typed(&mut driven), "", "{slot}: nothing reached the pane");
+        key(&mut driven, "esc");
+        assert!(
+            !shows(&mut driven, "Subject 1"),
+            "{slot}: and then it closed"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// A field of a drawer takes what is typed only once it was opened for
+/// typing in a drawer holding the keys, and a key it does not answer, a
+/// press outside it or Esc ends that, its caret with it: nothing typed
+/// after is the drawer's.
+#[test]
+fn a_drawers_field_takes_what_is_typed_only_while_it_is_typed_into() {
+    let root = uze_testkit::temp::scratch("gestures-field-drawer");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut model = hosting(&root, &home, FIELDS, &mail(3));
+    let pane = model.focused_pane();
+    let agent = super::render::blank_pane(pane, 80, 24);
+    model.panes.insert(pane, agent);
+    let mut drawer = Drawer::open(model, &home, 20);
+    let shown = |drawer: &mut Drawer<'_>, text: &str| {
+        let rows = drawer.rows();
+        // The whole value: nothing of a word follows it.
+        rows.iter().any(|row| {
+            row.split_once(text)
+                .is_some_and(|(_, after)| !after.starts_with(char::is_alphanumeric))
+        })
+    };
+    let title = drawer.at("Inbox");
+    drawer.driven.press(title.0, title.1);
+    drawer.driven.frame();
+    drawer.key("tab");
+    drawer.key("x");
+    assert_eq!(
+        typed(&mut drawer.driven),
+        "x",
+        "a focused field is not typed into"
+    );
+    assert!(shown(&mut drawer, "Filter"), "still empty");
+
+    // By the keys alone: Tab to the field, Enter to type in it.
+    drawer.driven.press(title.0, title.1);
+    drawer.key("tab");
+    drawer.key("enter");
+    for name in ["h", "i", "space", "q"] {
+        drawer.key(name);
+    }
+    drawer.driven.paste("uiet");
+    drawer.driven.frame();
+    assert!(shown(&mut drawer, "hi quiet"), "{:#?}", drawer.rows());
+    assert_eq!(
+        typed(&mut drawer.driven),
+        "",
+        "none of it reached the agent"
+    );
+    drawer.key("backspace");
+    assert!(shown(&mut drawer, "hi quie"));
+
+    // Esc ends the typing and leaves the drawer open.
+    drawer.key("esc");
+    assert!(shown(&mut drawer, "hi quie"), "still open");
+    drawer.key("y");
+    assert!(shown(&mut drawer, "hi quie"));
+    assert_eq!(typed(&mut drawer.driven), "y");
+
+    // A chord of the agent's is the agent's, and so is what follows it.
+    let field = drawer.at("hi quie");
+    drawer.driven.press(field.0, field.1);
+    drawer.driven.frame();
+    drawer.key("s");
+    assert!(shown(&mut drawer, "hi quies"), "a click opens it too");
+    drawer.key("ctrl+c");
+    drawer.key("n");
+    assert_eq!(typed(&mut drawer.driven), "\u{3}n");
+    assert!(shown(&mut drawer, "hi quies"));
+
+    // Given the keys back, it is not typed into where it was left.
+    drawer.driven.press(title.0, title.1);
+    drawer.driven.frame();
+    drawer.key("o");
+    assert_eq!(typed(&mut drawer.driven), "o");
+    assert!(shown(&mut drawer, "hi quies"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+const UNDER_A_ROW: &str = r#"<view>
+header {
+    title {
+        Tabs id="tab" {
+            Tab "New" value="new"
+            Tab "Old" value="old"
+        }
+    }
+    trailing {
+        Button "Refresh" action="sync"
+    }
+}
+Stack {
+    Toggle "Regions" id="regions"
+    Text "in eu-west" show="ui.regions=true"
+    Text "old mail" show="ui.tab=old"
+}
+</view>
+"#;
+
+/// Tabs on a drawer's header row have its Tab, as tabs in its body do; and
+/// with none, Tab goes to the controls under the row and never to its
+/// button, which has a key of its own. The row draws the same whatever is
+/// focused.
+#[test]
+fn a_drawers_header_keeps_tab_for_its_tabs_and_its_button_out_of_the_ring() {
+    let tabs = UNDER_A_ROW.find("    title {").unwrap()..UNDER_A_ROW.find("    trailing").unwrap();
+    let without_tabs = UNDER_A_ROW
+        .replace(&UNDER_A_ROW[tabs], "")
+        .replace("    Text \"old mail\" show=\"ui.tab=old\"\n", "");
+    for (source, switches) in [(UNDER_A_ROW, true), (without_tabs.as_str(), false)] {
+        let root = uze_testkit::temp::scratch(&format!("gestures-headed-{switches}"));
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut drawer = headed(&root, &home, ("", source), 3);
+        let shows = |drawer: &mut Drawer<'_>, text: &str| {
+            drawer.rows().iter().any(|row| row.contains(text))
+        };
+        let (x, y) = drawer.at("regions");
+        drawer.driven.press(x, y);
+        drawer.driven.frame();
+        drawer.key("enter");
+        assert!(!shows(&mut drawer, "in eu-west"), "pressed on and off");
+        let head = drawer.at("refresh");
+        drawer.key("tab");
+        assert_eq!(drawer.at("refresh"), head);
+        assert_eq!(shows(&mut drawer, "old mail"), switches);
+        drawer.key("enter");
+        assert!(
+            shows(&mut drawer, "in eu-west"),
+            "the toggle is still the one focused"
+        );
+        assert_eq!(
+            drawer.recorded(),
+            [],
+            "and the header's button was not pressed"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// A view an action shows is opened where the agent in front stands,
+/// unless it is the one in the pane and holds the question just put to it.
+#[test]
+fn a_shown_view_is_opened_unless_it_stands_asking() {
+    let root = uze_testkit::temp::scratch("gestures-shown");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let declared = MANIFEST
+        .replace(
+            "slot=\"drawer\"",
+            "slot=\"view\"",
+        )
+        .replace(
+            "source \"mail\" {",
+            "surface \"note\" slot=\"view\" view=\"note.uze\" source=\"mail\" title=\"Note\"\n\nsource \"mail\" {",
+        )
+        + "action \"clear\" label=\"Clear\" on=\"note\" confirm=\"Clear it all?\" { clipboard \"cleared\"; }\n";
+    let note = "<view>\nButton \"Clear\" action=\"clear\"\n</view>\n";
+    let views = [("inbox.uze", MAIL), ("note.uze", note)];
+    let mut model = hosting_declared(&root, &home, &declared, &views, &mail(3));
+    let (inbox, note) = (slot_of(&model, "inbox"), slot_of(&model, "note"));
+    let here = model.focused_cwd();
+    super::open_surface_on(&mut model, note, root.clone());
+    assert_ne!(model.open_root, here);
+    model.show_surface(inbox, "note");
+    assert_eq!(model.open_root, here, "brought to the agent in front");
+
+    let mut driven = driven(model, &home);
+    driven.area = Rect::new(0, 0, 200, 24);
+    driven.frame();
+    let clear = on_screen(&mut driven, "clear").expect("the button");
+    driven.press(clear.0, clear.1);
+    assert!(driven.attach.model.view_asks());
+    driven.attach.model.show_surface(inbox, "note");
+    assert!(driven.attach.model.view_asks(), "still asking");
+    driven.attach.model.show_surface(note, "inbox");
+    assert_eq!(driven.attach.model.open_slot, Some(inbox), "another one");
+    let _ = std::fs::remove_dir_all(root);
 }

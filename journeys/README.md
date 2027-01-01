@@ -205,6 +205,10 @@ this, and the linter refuses it rather than the reviewer. Synchronization is
 `until`) is a regular expression, so escape what it means literally —
 `'\+ new'`; `journey validate` refuses one that does not compile.
 
+It names what only the gesture puts on the screen. Text that was already
+there is matched at once, and the checks then read the machine before the
+gesture has finished.
+
 ### Checks (`then`)
 
 | verb | reads |

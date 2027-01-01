@@ -196,6 +196,7 @@ fn the_board_is_drawn_from_its_fixture() {
                 NodeKind::Button {
                     label: String::new(),
                     primary: false,
+                    focused: false,
                 }
             ),
             view::Node::new(
@@ -203,6 +204,7 @@ fn the_board_is_drawn_from_its_fixture() {
                 NodeKind::Button {
                     label: String::new(),
                     primary: false,
+                    focused: false,
                 }
             ),
         ])
@@ -225,6 +227,7 @@ fn the_board_is_drawn_from_its_fixture() {
         NodeKind::Button {
             label: "▶ executar fase 12".into(),
             primary: false,
+            focused: false,
         }
     );
 

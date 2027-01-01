@@ -4,8 +4,8 @@ proves: openspec/specs/command-grammar
 about: |
   `-m` is the one way a caller that cannot choose a working directory states
   intent — a script, a container, the conformance Lab. Inside a project,
-  the same verb without it declares the package in agents.yaml and the
-  lock; with it, the machine half happens and the project's files are left
+  the same verb without it declares the package in agents.yaml; with
+  it, the machine half happens and the project's files are left
   byte-identical. The flag means the same machine scope on every verb it
   appears on, and this journey holds the strictest reading: not one byte
   of the project may move.
@@ -36,14 +36,14 @@ world:
       Commit body.
 
 scenes:
-  - scene: the project has a lock, and the command is about to leave it alone
+  - scene: the project declares the package, and the command is about to leave it alone
     when:
       - shell: "{uze} market add {world}/market"
       - shell: "{uze} add flow@demo"
         say: declare the package the project's own way first
     then:
-      - file: "{project}/agents.lock"
-        exists: true
+      - file: "{project}/agents.yaml"
+        contains: flow
       - capture: { name: project_before, tree: "{project}" }
         about: the whole project tree as the declaring left it
 

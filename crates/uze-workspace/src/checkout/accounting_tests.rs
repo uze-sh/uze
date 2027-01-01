@@ -3,7 +3,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use uze_core::path::Canonical as _;
+use uze_core::{path::Canonical as _, project_earlier::LEFTOVER_LOCK};
 use uze_testkit::git::Repository;
 
 use super::*;
@@ -476,9 +476,8 @@ fn every_worktree_is_accounted_for_by_owner() {
     assert_eq!(owners.len(), 5, "the primary is never listed");
 }
 
-/// A lock with the same pins and fewer or more entries is what `install`
-/// leaves; a moved pin is what `update` leaves, and that is somebody's work.
-/// The lock is the only content UZE derives in a slot.
+/// An earlier release running beside this one rewrites the lock it
+/// generates: the one change in a slot that is nobody's work.
 mod derived_content {
     use super::*;
 
@@ -498,47 +497,44 @@ mod derived_content {
     }
 
     #[test]
-    fn a_lock_that_only_gained_an_entry_leaves_the_slot_free() {
+    fn a_lock_an_earlier_release_rewrote_leaves_the_slot_free() {
         let (repository, mut store, agent, slot) =
-            launched_with("derived-lock", &[("agents.lock", LOCK)]);
-        let grown = format!("{LOCK}  b:\n    marketplace: m\n    integrity: sha256:bbbb\n");
-        fs::write(slot.path.join("agents.lock"), grown).unwrap();
+            launched_with("derived-lock", &[(LEFTOVER_LOCK, LOCK)]);
+        let rewritten = LOCK.replace("sha256:aaaa", "sha256:cccc");
+        fs::write(slot.path.join(LEFTOVER_LOCK), rewritten).unwrap();
 
         assert_eq!(end(&repository, &mut store, &agent), FREED);
         let (_, next) = launch(&repository, &mut store, "next");
         super::assert_moved_from(&slot.path, &next);
         assert_eq!(
-            fs::read_to_string(next.path.join("agents.lock")).unwrap(),
+            fs::read_to_string(next.path.join(LEFTOVER_LOCK)).unwrap(),
             LOCK,
             "the next agent starts from the base's lock"
         );
     }
 
     #[test]
-    fn a_moved_pin_is_shelved() {
+    fn taking_the_leftover_lock_out_is_shelved() {
         let (repository, mut store, agent, slot) =
-            launched_with("derived-pin", &[("agents.lock", LOCK)]);
-        fs::write(
-            slot.path.join("agents.lock"),
-            LOCK.replace("sha256:aaaa", "sha256:cccc"),
-        )
-        .unwrap();
+            launched_with("removed-lock", &[(LEFTOVER_LOCK, LOCK)]);
+        fs::remove_file(slot.path.join(LEFTOVER_LOCK)).unwrap();
 
         assert_eq!(end(&repository, &mut store, &agent), SHELVED);
-        let kept = shelf::shelf_of(repository.root(), agent.id.as_str()).unwrap();
-        assert!(
-            repository
-                .git(&["show", &format!("{kept}:agents.lock")])
-                .contains("sha256:cccc"),
-            "the moved pin is the work kept"
-        );
     }
 
-    /// A lock that appears in a slot is only entries gained, from none.
+    #[test]
+    fn a_file_of_that_name_uze_did_not_generate_is_shelved() {
+        let (repository, mut store, agent, slot) =
+            launched_with("foreign-lock", &[(LEFTOVER_LOCK, "agents: {}\n")]);
+        fs::write(slot.path.join(LEFTOVER_LOCK), "agents:\n  a: {}\n").unwrap();
+
+        assert_eq!(end(&repository, &mut store, &agent), SHELVED);
+    }
+
     #[test]
     fn a_lock_made_in_a_slot_leaves_it_free() {
         let (repository, mut store, agent, slot) = launched_with("derived-new-lock", &[]);
-        fs::write(slot.path.join("agents.lock"), LOCK).unwrap();
+        fs::write(slot.path.join(LEFTOVER_LOCK), LOCK).unwrap();
 
         assert_eq!(end(&repository, &mut store, &agent), FREED);
     }
@@ -608,14 +604,14 @@ mod work_facts {
     }
 
     #[test]
-    fn a_lock_that_only_gained_an_entry_is_no_ones_work() {
+    fn a_lock_an_earlier_release_rewrote_is_no_ones_work() {
         let repository = repository("facts-lock");
-        repository.commit_file("agents.lock", LOCK);
+        repository.commit_file(LEFTOVER_LOCK, LOCK);
         let root = repository.root();
         assert!(!holds_uncommitted_work(root), "a clean checkout");
 
-        let grown = format!("{LOCK}  b:\n    marketplace: m\n    integrity: sha256:bbbb\n");
-        fs::write(root.join("agents.lock"), grown).unwrap();
+        let rewritten = LOCK.replace("sha256:aaaa", "sha256:cccc");
+        fs::write(root.join(LEFTOVER_LOCK), rewritten).unwrap();
         assert!(!holds_uncommitted_work(root));
 
         fs::write(root.join("feature.rs"), "fn f() {}\n").unwrap();

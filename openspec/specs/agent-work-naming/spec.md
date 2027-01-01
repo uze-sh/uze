@@ -5,7 +5,9 @@ How the work an agent does acquires the two names people read — the branch
 a reviewer meets on a pull request, and the label an operator reads beside
 its siblings — so that neither is a generated identifier, and neither
 overwrites a name a person chose.
+
 ## Requirements
+
 ### Requirement: The work is named through a surface any harness can reach
 The system SHALL provide `uze agent work name <type>/<subject>`, which an
 agent runs to name its work. It SHALL take no identifier argument and SHALL
@@ -41,16 +43,15 @@ and the operator's branch SHALL be left as it is.
 - **THEN** its label takes the name and no branch is renamed
 
 ### Requirement: The name is asked for as the agent's first action
-The projected instruction SHALL ask an agent to name its work as its first
-action — before it reads a file, plans, or edits — and the naming clause
-SHALL be the first thing that instruction asks for. A name states an
+The launch instructions SHALL ask an agent to name its work as its first
+action, before it reads a file, plans, or edits, and the naming clause
+SHALL be the first thing those instructions ask for. A name states an
 intention, which an agent holds from the request it was given; a moment
 reached after the work has begun is one weighed against the work.
 
 #### Scenario: Naming is the first thing the instruction asks for
-- **WHEN** a project declares a branch vocabulary and its policy is
-  projected
-- **THEN** the naming clause is the first item of the projected region, and
+- **WHEN** a project declares a branch vocabulary and an agent is launched
+- **THEN** the naming clause is the first item of its launch-instructions section, and
   it states the moment as the agent's first action rather than as a step
   before some later one
 
@@ -61,7 +62,7 @@ reached after the work has begun is one weighed against the work.
 
 #### Scenario: A project that names nothing asks for nothing
 - **WHEN** a project declares no branch vocabulary
-- **THEN** the projected instruction carries no naming clause at all
+- **THEN** the launch instructions carry no naming clause at all
 
 ### Requirement: A name has two halves and each is read by someone different
 A name SHALL be authored once as a type and a subject. The branch SHALL
@@ -217,10 +218,11 @@ published under its own name.
 
 ### Requirement: The agent surface is documented where agents read
 Commands whose audience is the agent SHALL be excluded from the help a
-person reads and SHALL be documented in the instruction text projected
-into the project, which is the surface an agent actually reads. The
-projected text SHALL name the project's own vocabulary, so the instruction
-an agent reads is the one its project will accept.
+person reads and SHALL be documented where an agent reads: the launch
+instructions for an agent the workspace launched, and the official plugin's
+Skills for any agent. Neither SHALL be written into the project. The launch
+instructions SHALL name the project's own vocabulary, so the instruction an
+agent reads is the one its project will accept.
 
 #### Scenario: The human help does not carry the agent surface
 - **WHEN** a person asks for help
@@ -228,7 +230,6 @@ an agent reads is the one its project will accept.
   person is offered
 
 #### Scenario: The projected instruction carries the vocabulary in force
-- **WHEN** a project declares its branch vocabulary
-- **THEN** the projected instruction names that vocabulary and the naming
-  command, and it changes when the declaration changes
-
+- **WHEN** a project declares its branch vocabulary and an agent is launched
+- **THEN** its launch instructions name that vocabulary and the naming
+  command, and the next launch after the declaration changes names the new one

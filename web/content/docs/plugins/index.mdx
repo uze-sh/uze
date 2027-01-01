@@ -32,14 +32,10 @@ that runs a command when it loads) lists them and asks before installing.
 
 ## Your project remembers
 
-Adding a plugin writes two files at the project root. Commit them:
+Adding a plugin writes it into `agents.yaml` at the project root. Commit it.
 
-- `agents.yaml`: the plugins this project wants.
-- `agents.lock`: the exact version each one resolved to.
-
-Anyone who clones the project gets the same plugins, at the same versions,
-with `uze install`, which installs what the project declares and takes no
-plugin:
+Anyone who clones the project gets the same plugins with `uze install`, which
+installs what the project declares and the machine lacks, and takes no plugin:
 
 ```bash
 git clone …
@@ -53,8 +49,9 @@ uze update             # every plugin, to the newest version
 uze update <plugin>    # just one
 ```
 
-`uze install` never moves a version; `uze update` does, and rewrites
-`agents.lock`.
+`uze install` never moves a plugin you already have; `uze update` does. To keep
+a marketplace's plugins at one revision on every machine, give it a full commit
+as its [`ref:`](/docs/plugins/marketplaces#hold-a-marketplace-at-one-revision).
 
 Each agent receives a plugin through its own native mechanism.
 [How delivery works](/docs/plugins/delivery) explains the routes and what keeps

@@ -117,13 +117,11 @@ scenes:
   - scene: a project nobody has set up is reported on, not written to
     when:
       - shell: "{uze} status"
-        say: ask a project with no lock how it stands
+        say: ask a project that declares nothing how it stands
     then:
       - file: "{project}/agents.yaml"
         exists: false
         about: reading a project never creates the manifest; only `uze install` does
-      - file: "{project}/agents.lock"
-        exists: false
       - file: "{project}/AGENTS.md"
         exists: false
       - file: "{project}/CLAUDE.md"

@@ -12,7 +12,7 @@ use crate::ui::widget::{
     tabs::{self, Tab},
 };
 use uze_application::ShellCommand;
-use uze_application::application::{FreshnessState, memory::Entry as MemoryEntry};
+use uze_application::application::{Difference, FreshnessState, memory::Entry as MemoryEntry};
 use uze_application::{
     ActionState, CheckoutOwner, DeclarationKey, DeclaredValue, DirectorySpace, ProjectSpace,
     SpaceMemory, SpaceOverview, SpacePlugin,
@@ -447,30 +447,28 @@ fn cause_line(overview: &SpaceOverviewView, space: &DirectorySpace) -> (String, 
         (Section::Plugins, Some(project)) => {
             let plugins = &project.plugins;
             let mut causes = Vec::new();
-            if let Some(problem) = &plugins.lock_problem {
-                causes.push(format!("agents.lock malformed: {problem}"));
+            if let Some(problem) = &plugins.declaration_problem {
+                causes.push(format!("agents.yaml malformed: {problem}"));
             }
-            if !plugins.drift.is_clear() {
-                causes.push("agents.lock drifted".to_owned());
-            }
-            let missing = plugins
-                .plugins
-                .iter()
-                .filter(|plugin| !plugin.installed)
-                .count();
+            let missing = plugins.drift.missing.len();
             if missing > 0 {
                 causes.push(format!("{missing} missing"));
+            }
+            let differently = plugins.drift.held_differently.len();
+            if differently > 0 {
+                causes.push(format!("{differently} not as declared"));
+            }
+            if plugins.drift.stale_projection {
+                causes.push("AGENTS.md stale".to_owned());
             }
             if causes.is_empty() && plugins.plugins.is_empty() {
                 ("no plugins declared".to_owned(), Token::TextSecondary)
             } else if causes.is_empty() {
-                let lock = if plugins.plugins.iter().any(|plugin| plugin.locked) {
-                    "agents.lock in sync"
-                } else {
-                    "no agents.lock yet"
-                };
                 (
-                    format!("{} · {lock}", plural(plugins.plugins.len(), "plugin")),
+                    format!(
+                        "{} · all installed",
+                        plural(plugins.plugins.len(), "plugin")
+                    ),
                     Token::TextSecondary,
                 )
             } else {
@@ -590,7 +588,8 @@ fn render_section(
             return render_memory(frame, area, overview, &space.memory, hits, track, room);
         }
         (Section::Plugins, Some(project))
-            if project.plugins.plugins.is_empty() && project.plugins.lock_problem.is_none() =>
+            if project.plugins.plugins.is_empty()
+                && project.plugins.declaration_problem.is_none() =>
         {
             return empty(
                 frame,
@@ -629,7 +628,7 @@ fn nothing_to_list(
                 })
         }),
         Section::Plugins => project_of(space).is_none_or(|project| {
-            project.plugins.plugins.is_empty() && project.plugins.lock_problem.is_none()
+            project.plugins.plugins.is_empty() && project.plugins.declaration_problem.is_none()
         }),
         Section::Memory => no_facts(&space.memory),
         // Measuring keeps the drawer's column standing, empty, so the
@@ -781,9 +780,9 @@ fn freshness_word(state: &FreshnessState) -> (String, Token) {
     }
 }
 
-/// The project's plugins, a table like the Context one: the lock is said
-/// under it only when it has something to say; in sync, the cause line
-/// says it.
+/// The project's plugins, a table like the Context one. What does not agree
+/// with the declaration is said under it, and nothing when all of it does:
+/// the cause line says that.
 fn plugin_lines(project: &ProjectSpace, room: u16) -> Vec<SectionLine> {
     let plugins = &project.plugins;
     let width = usize::from(room);
@@ -817,21 +816,24 @@ fn plugin_lines(project: &ProjectSpace, room: u16) -> Vec<SectionLine> {
         }
     }
     let drift = &plugins.drift;
-    let lock_said = plugins.lock_problem.is_some() || !drift.is_clear();
-    if lock_said {
+    if plugins.declaration_problem.is_some()
+        || drift.stale_projection
+        || !drift.unread_files.is_empty()
+        || !drift.held_differently.is_empty()
+    {
         if !lines.is_empty() {
             lines.push(blank());
         }
-        lines.push(ruled_heading("agents.lock".to_owned(), width));
+        lines.push(ruled_heading("agents.yaml".to_owned(), width));
         // Beside its label where there is room for both, beneath it where not.
-        let beside = width >= KEY_INDENT + usize::from(LOCK_LABEL) + 24;
+        let beside = width >= KEY_INDENT + usize::from(NOTE_LABEL) + 24;
         let mut line = |label: &str, said: String, tone: Token| {
             let said = Span::styled(said, theme::fg(tone));
             if beside {
                 lines.push(SectionLine {
                     spans: vec![
                         Span::raw(" ".repeat(KEY_INDENT)),
-                        cell(label, LOCK_LABEL, Token::TextMuted),
+                        cell(label, NOTE_LABEL, Token::TextMuted),
                         said,
                     ],
                     row: None,
@@ -850,23 +852,24 @@ fn plugin_lines(project: &ProjectSpace, room: u16) -> Vec<SectionLine> {
                 });
             }
         };
-        if let Some(problem) = &plugins.lock_problem {
+        if let Some(problem) = &plugins.declaration_problem {
             line("malformed", problem.clone(), Token::StateDanger);
         }
-        for (label, names) in [
-            ("declared, not locked yet", &drift.unresolved),
-            ("locked, no longer declared", &drift.surplus),
-            ("locked, not in the store", &drift.missing),
-        ] {
-            if !names.is_empty() {
-                line(label, names.join(", "), Token::TextPrimary);
-            }
+        for held in &drift.held_differently {
+            line(&held.plugin, held.summary(), Token::TextPrimary);
         }
         if drift.stale_projection {
             line("AGENTS.md", "stale".to_owned(), Token::StateWarning);
         }
+        for file in &drift.unread_files {
+            line(
+                file,
+                uze_application::application::UNREAD_FILE.to_owned(),
+                Token::TextSecondary,
+            );
+        }
     }
-    if lock_said || plugins.plugins.iter().any(|plugin| !plugin.installed) {
+    if !drift.is_clear() {
         lines.push(blank());
         lines.push(SectionLine {
             spans: vec![
@@ -891,8 +894,12 @@ fn plugin_state(plugin: &SpacePlugin) -> (String, Token) {
     if !plugin.installed {
         return ("missing".to_owned(), Token::StateWarning);
     }
-    if plugin.differs_from_lock {
-        return ("differs from lock".to_owned(), Token::StateWarning);
+    if let Some(held) = &plugin.held_differently {
+        let differs = match held.difference {
+            Difference::Ref { .. } => "another ref",
+            Difference::Source { .. } => "another source",
+        };
+        return (differs.to_owned(), Token::StateWarning);
     }
     match plugin.freshness.as_ref().map(|freshness| &freshness.state) {
         Some(FreshnessState::Behind {
@@ -2182,8 +2189,8 @@ const PLUGINS: [Column; 4] = [
     },
 ];
 
-/// The label column of the lock's lines.
-const LOCK_LABEL: u16 = 28;
+/// The label column of the lines under the plugins.
+const NOTE_LABEL: u16 = 28;
 
 /// The Memory table.
 const FACTS: [Column; 5] = [
@@ -2699,18 +2706,11 @@ impl DrawerLines {
                 self.pair("freshness", word, tone);
             }
         }
-        self.pair(
-            "agents.lock",
-            if !plugin.locked {
-                "not recorded"
-            } else if plugin.differs_from_lock {
-                "differs"
-            } else {
-                "recorded"
-            }
-            .to_owned(),
-            Token::TextPrimary,
-        );
+        if let Some(held) = &plugin.held_differently {
+            self.blank();
+            self.said(&held.summary(), Token::StateWarning);
+            self.said(held.action(), Token::TextMuted);
+        }
         if !plugin.installed {
             self.blank();
             self.said("uze install", Token::TextCode);

@@ -776,7 +776,6 @@ fn describe(step: &uze::steps::Step) -> Option<Described> {
         "download" => Described::Now(format!("Downloading {} files", field("files"))),
         "deliver" => Described::Now(format!("Delivering to {}", agents(&field("harness")))),
         "detach" => Described::Now(format!("Removing from {}", agents(&field("harness")))),
-        "lock" => Described::Now("Recording it in agents.yaml and agents.lock".to_owned()),
         _ => return None,
     })
 }

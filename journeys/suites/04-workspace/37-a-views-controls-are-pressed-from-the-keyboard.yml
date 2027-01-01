@@ -1,0 +1,240 @@
+journey: a view's buttons and toggles are pressed from the keyboard, and the arrows go both ways over them
+tags: [gate, tui, workspace]
+proves: web/content/docs/workspace/extensions.mdx
+about: |
+  A view of an extension with a toggle over a list whose rows each hold a
+  button is worked with no mouse: the arrows walk over its controls and
+  back, Space switches the toggle and Enter presses a button. The last
+  scene asks a question from the extension's drawer with that view already
+  open, and answers it there.
+
+  The machine is what each scene checks: the button's action writes the
+  service it was handed, and what the toggle said then, to the extension's
+  store. The screen only gates each gesture.
+
+world:
+  project: demo-app
+  files:
+    market/marketplace.json: |
+      {
+        "name": "studio",
+        "description": "A marketplace this journey stages and installs from its clone.",
+        "plugins": [
+          { "name": "services", "source": "./plugins/services", "description": "The services of a project." }
+        ]
+      }
+    market/plugins/services/plugin.json: |
+      {
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "services",
+        "version": "1.0.0",
+        "description": "The services of a project."
+      }
+    market/plugins/services/extensions/services/extension.kdl: |
+      protocol 1
+      id "services"
+      name "Services"
+      description "The services of a project, deployed from a view"
+
+      wants "store"
+
+      surface "count" slot="bar" view="count.uze" source="services" opens="list"
+      surface "near" slot="bar" view="near.uze" source="services" opens="beside"
+      surface "list" slot="view" view="list.uze" source="services" title="Services"
+      surface "beside" slot="drawer" view="beside.uze" source="services" title="Beside"
+
+      source "services" {
+          script "list.uze"
+      }
+
+      action "deploy" label="Deploy" on="list" {
+          with "ui.dry"
+          call "deploy"
+      }
+
+      action "retire" label="Retire" on="beside" confirm="Retire {name}?" {
+          call "retire" in="list.uze"
+      }
+    market/plugins/services/extensions/services/count.uze: |
+      <view>
+      Text "services {count}"
+      </view>
+    market/plugins/services/extensions/services/near.uze: |
+      <view>
+      Text "retiring"
+      </view>
+    market/plugins/services/extensions/services/beside.uze: |
+      <view>
+      List each="services" action="retire" { Text "old {name}"; }
+      </view>
+    market/plugins/services/extensions/services/list.uze: |
+      <view>
+      Stack gap=1 {
+          Toggle "Dry run" id="dry"
+          Text "nothing is shipped" show="ui.dry=true"
+          List each="services" {
+              Row gap=2 {
+                  Text "service {name}" grow=#true
+                  Button "Deploy" action="deploy" item="{.}"
+              }
+          }
+      }
+      </view>
+
+      <script>
+      fn answer(input, context) {
+          #{ data: #{ count: 3, services: [
+              #{ name: "auth" }, #{ name: "billing" }, #{ name: "search" }
+          ] } }
+      }
+
+      fn kept(said) {
+          let log = store().log ?? [];
+          log.push(said);
+          #{ data: (), toast: said, store: #{ log: log } }
+      }
+
+      fn deploy(input, context) {
+          let dry = input.ui?.dry ?? "false";
+          kept(`deployed ${input.item.name}, dry ${dry}`)
+      }
+
+      fn retire(input, context) {
+          kept(`retired ${input.item.name}`)
+      }
+      </script>
+
+scenes:
+  - scene: an extension is allowed and its view opened from the bar
+    when:
+      - shell: "{uze} market add {world}/market"
+        say: register the marketplace, linked to nothing
+      - shell: "cd {project} && {uze} add services@studio > {world}/install.log 2>&1"
+        say: add the plugin, with nobody at a terminal to answer
+      - open: ["{uze}", "workspace"]
+        expect: demo-app
+        expect_timeout: 20
+        pause: 1.0
+      - click: "new"
+        say: open the new-agent popup from the space's row
+        in: sidebar
+        expect: 'overrides .*Claude Code'
+      - type: "{project}"
+        say: place an agent in the project
+        expect: 'agent 1(?!: preparing)'
+        expect_timeout: 90
+        pause: 1.0
+      - click: "≡ uze"
+        say: cross to the management modal by the bar's own door
+        in: bar
+        expect: Marketplace
+        expect_timeout: 20
+        pause: 1.0
+      - click: "Extensions"
+        say: open its Extensions screen from its tab
+        expect: "from plugins"
+        expect_timeout: 20
+        pause: 1.0
+      - click: "services@studio"
+        say: choose the extension
+        expect: "enable"
+        expect_timeout: 10
+      - key: "Enter"
+        say: enable it
+        expect: "Runs a script everywhere"
+        expect_timeout: 10
+      - click: "Allow and enable"
+        say: allow its store
+        expect: "Enabled everywhere"
+        expect_timeout: 10
+      - key: "Escape"
+        say: put the modal away
+        expect: "first steps"
+        expect_timeout: 10
+      - wait: screen
+        until: 'services 3'
+        in: bar
+        timeout: 20
+        say: the bar counts the services
+      - click: "services 3"
+        say: open the view from it
+        in: bar
+        expect: 'service billing'
+        expect_timeout: 10
+    then:
+      - json: "{uze_home}/state/extensions/consent.json"
+        at: extensions.services@studio/services.enabled_everywhere
+        equals: "true"
+        count: 1
+        about: the extension is enabled
+      - file: "{uze_home}/state/extensions/store/services@studio/services/*.json"
+        exists: false
+        about: and opening its view ran nothing
+
+  - scene: and then a button is pressed with the arrows and Enter
+    when:
+      - key: ["Right", "Right", "Right"]
+        say: move over the toggle and the first button to the second
+        expect: 'press'
+        expect_timeout: 10
+      - key: "Enter"
+        say: press it
+        expect: 'deployed billing'
+        expect_timeout: 10
+      - wait: shell
+        until: "grep -qs 'deployed billing' {uze_home}/state/extensions/store/services@studio/services/*.json"
+        timeout: 10
+        say: what was deployed is recorded
+    then:
+      - json: "{uze_home}/state/extensions/store/services@studio/services/*.json"
+        at: store.log
+        equals: '["deployed billing, dry false"]'
+        count: 1
+        about: the second service was handed to the action, once
+
+  - scene: and then the arrows go back to the toggle, Space switches it on, and back again to the last button
+    when:
+      - key: ["Left", "Left", "Space"]
+        say: go back to the toggle and switch it on
+        expect: 'nothing is shipped'
+        expect_timeout: 10
+      - key: ["Left", "Enter"]
+        say: go back once more, around to the last button, and press it
+        expect: 'deployed search'
+        expect_timeout: 10
+      - wait: shell
+        until: "grep -qs 'deployed search' {uze_home}/state/extensions/store/services@studio/services/*.json"
+        timeout: 10
+        say: what was deployed is recorded
+    then:
+      - json: "{uze_home}/state/extensions/store/services@studio/services/*.json"
+        at: store.log
+        equals: '["deployed billing, dry false", "deployed search, dry true"]'
+        count: 1
+        about: the toggle the keys switched is what the action was told, and the last service what it was handed
+
+  - scene: and then a drawer's row asks in the view that is already open
+    when:
+      - click: "retiring"
+        say: open the drawer beside the view
+        in: bar
+        expect: 'old auth'
+        expect_timeout: 10
+      - click: "old auth"
+        say: press a row whose action asks first
+        expect: 'Retire auth\?'
+        expect_timeout: 10
+      - key: ["Right", "Enter"]
+        say: answer yes
+        expect: 'retired auth'
+        expect_timeout: 10
+      - wait: shell
+        until: "grep -qs 'retired auth' {uze_home}/state/extensions/store/services@studio/services/*.json"
+        timeout: 10
+        say: what was retired is recorded
+    then:
+      - json: "{uze_home}/state/extensions/store/services@studio/services/*.json"
+        at: store.log
+        equals: '["deployed billing, dry false", "deployed search, dry true", "retired auth"]'
+        count: 1
+        about: the question was answered, and the row it named was retired once

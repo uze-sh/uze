@@ -914,7 +914,20 @@ fn a_tests_press_reaches_an_extension_action_by_its_key() {
     written.push_str(
         "\ntest \"its key reloads the board\" {\n    surface \"board\"\n    press \"ctrl+r\"\n    expect-action \"reload\"\n}\n",
     );
+    // The keys of a field are its own while it is typed into.
+    written.push_str(
+        "\ntest \"its field takes what is typed\" {\n    surface \"board\"\n    click \"Owner\"\n    press \"z\"\n    press \"space\"\n    press \"q\"\n    expect-text \"z q\"\n    press \"esc\"\n    press \"right\"\n    expect-text \"z q\"\n}\n",
+    );
     fs::write(&test, written).unwrap();
+    let view = extension.join("board.uze");
+    let written = fs::read_to_string(&view).unwrap();
+    let fielded = written.replacen(
+        "    List each",
+        "    Field \"Owner\" id=\"owner\"\n    List each",
+        1,
+    );
+    assert_ne!(fielded, written);
+    fs::write(&view, fielded).unwrap();
 
     // The footer now names the key, so the snapshot is written again.
     let updated = uze(&root)
@@ -934,7 +947,7 @@ fn a_tests_press_reaches_an_extension_action_by_its_key() {
     assert!(snapshot.contains("ctrl+r reload"), "{snapshot}");
     let (passed, output) = check(&root, &plugin);
     assert!(passed, "{output}");
-    assert!(output.contains("4 tests passed"), "{output}");
+    assert!(output.contains("5 tests passed"), "{output}");
     let _ = fs::remove_dir_all(root);
 }
 
@@ -1414,6 +1427,50 @@ fn a_head_a_size_does_not_keep_is_noted_and_fails_nothing() {
     assert!(output.contains("rows and ≥ 3 left)"), "{output}");
     assert!(!output.contains("test \"roomy\""), "{output}");
     assert!(output.contains("2 tests passed"), "{output}");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_form_whose_item_has_no_id_is_said_and_passes() {
+    let root = uze_testkit::temp::scratch("authoring-cli-extension-form");
+    let at = root.join("my-market");
+    assert!(
+        create_marketplace(&root, &at)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(
+        uze(&root)
+            .args([
+                "agent",
+                "plugin",
+                "create",
+                "greet",
+                "--market",
+                "tools",
+                "--extension",
+                "board"
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let plugin = at.join("plugins/greet");
+    let component = plugin.join("extensions/board/board.uze");
+    let written = fs::read_to_string(&component).unwrap();
+    let form = "<view>\nForm action=\"refresh\" item=\"{.}\" { Field \"Text\" id=\"body\"; }\n";
+    fs::write(&component, written.replace("<view>\n", form)).unwrap();
+    // Of what the scaffold drew, which this no longer does.
+    fs::remove_dir_all(plugin.join("extensions/board/tests")).unwrap();
+    let (passed, output) = check(&root, &plugin);
+    assert!(passed, "{output}");
+    assert!(
+        output.contains("this form's item has no `id` in the fixture"),
+        "{output}"
+    );
     let _ = fs::remove_dir_all(root);
 }
 

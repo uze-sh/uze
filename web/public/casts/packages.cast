@@ -67,7 +67,6 @@
 [10.176023, "o", "\r\u001b[2K\u001b[1m⠦\u001b[0m Delivering to 4 agents…                                                                                                     "]
 [10.251089, "o", "\r\u001b[2K\u001b[1m⠧\u001b[0m Delivering to 4 agents…                                                                                                     "]
 [10.298874, "o", "\r\u001b[2K\u001b[1m⠇\u001b[0m Delivering to 4 agents…                                                                                                     "]
-[10.315913, "o", "\r\u001b[2K\u001b[1m⠇\u001b[0m Recording it in agents.yaml and agents.lock…                                                                                "]
 [10.316189, "o", "\r\u001b[2K"]
 [10.316266, "o", "\u001b[1m\u001b[38;2;242;240;234muze add\u001b[0m \u001b[38;2;107;113;118mv1.0.0-beta.23\u001b[0m\r\n\r\n\u001b[38;2;143;209;158m+\u001b[0m review@acme   \u001b[38;2;107;113;118mf199e23\u001b[0m\r\n\r\n1 plugin added to this project \u001b[38;2;107;113;118m[887ms]\u001b[0m\r\n"]
 [10.318272, "o", "\u001b[?2004h"]

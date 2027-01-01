@@ -1113,10 +1113,9 @@ pub struct StatusReport {
     pub portability: Portability,
     pub harnesses: Vec<StatusHarness>,
     pub packages_installed: usize,
-    pub project_lock: ProjectLockStatus,
-    /// What `agents.yaml` asks for that the rest of the chain has not
-    /// caught up to. Empty when the declaration, the lock, the Store and
-    /// the projection all agree.
+    pub declared_plugins: DeclaredPlugins,
+    /// Where this machine and the project's files differ from what
+    /// `agents.yaml` declares.
     pub drift: EnvironmentDrift,
     /// Human-readable, one-line-each context problems the project itself
     /// has, such as rules that do not validate.
@@ -1138,7 +1137,7 @@ pub struct StatusReport {
     /// which is then one of [`Self::issues`].
     pub rules: Option<crate::application::RulesReport>,
     /// The rules each declared plugin gives this project, judged against
-    /// the revision `agents.lock` pins.
+    /// the plugin installed here.
     pub plugin_rules: crate::application::PluginRulesReport,
 }
 
@@ -1220,8 +1219,8 @@ pub struct MachineStatusReport {
     pub extensions: Vec<super::ExtensionReport>,
 }
 
-/// Drift along the chain a project's environment passes through:
-/// declared -> locked -> installed -> delivered.
+/// Where this machine and the project's files differ from what the project
+/// declares.
 ///
 /// Every field is a normal state, never an error: a project mid-edit is a
 /// project someone is working on. What makes drift worth reporting is that
@@ -1229,12 +1228,14 @@ pub struct MachineStatusReport {
 /// that anything is owed.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct EnvironmentDrift {
-    /// Declared in the manifest, and the lock does not answer for it.
-    pub unresolved: Vec<String>,
-    /// In the lock, and the manifest no longer declares it.
-    pub surplus: Vec<String>,
-    /// Recorded in the lock and absent from this machine's Store.
+    /// Declared in the manifest and absent from this machine's Store.
     pub missing: Vec<String>,
+    /// Declared one way and held here another.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_differently: Vec<HeldDifferently>,
+    /// See [`ProjectEnvironmentPlan::unread_files`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_files: Vec<String>,
     /// `AGENTS.md`, or a harness's file bridged to it, still carries a
     /// region an earlier release wrote, which `uze install` removes.
     pub stale_projection: bool,
@@ -1250,9 +1251,9 @@ pub struct EnvironmentDrift {
 impl From<&ProjectEnvironmentPlan> for EnvironmentDrift {
     fn from(plan: &ProjectEnvironmentPlan) -> Self {
         Self {
-            unresolved: plan.unresolved.clone(),
-            surplus: plan.surplus.clone(),
             missing: plan.missing.clone(),
+            held_differently: plan.held_differently.clone(),
+            unread_files: plan.unread_files.clone(),
             unreproducible_marketplaces: plan.unreproducible_marketplaces.clone(),
             stale_projection: plan.stale_projection.is_some(),
         }
@@ -1260,11 +1261,10 @@ impl From<&ProjectEnvironmentPlan> for EnvironmentDrift {
 }
 
 impl EnvironmentDrift {
+    /// Whether `uze install` would change nothing. What is held
+    /// differently, and files nothing reads, are the person's to settle.
     pub fn is_clear(&self) -> bool {
-        self.unresolved.is_empty()
-            && self.surplus.is_empty()
-            && self.missing.is_empty()
-            && !self.stale_projection
+        self.missing.is_empty() && !self.stale_projection
     }
 }
 
@@ -1686,11 +1686,10 @@ pub(crate) mod tests {
     fn environment() -> crate::application::project_environment::ProjectEnvironmentPlan {
         crate::application::project_environment::ProjectEnvironmentPlan {
             missing: Vec::new(),
-            unresolved: Vec::new(),
-            surplus: Vec::new(),
+            held_differently: Vec::new(),
+            unread_files: Vec::new(),
             stale_projection: None,
             unreproducible_marketplaces: Vec::new(),
-            has_changes: false,
         }
     }
 
@@ -1706,17 +1705,20 @@ pub(crate) mod tests {
         assert_eq!(drift.missing, ["flow@market"]);
         assert!(!drift.is_clear());
 
-        let mut unresolved = environment();
-        unresolved.unresolved = vec!["review".to_owned()];
-        let drift = EnvironmentDrift::from(&unresolved);
-        assert_eq!(drift.unresolved, ["review"]);
-        assert!(!drift.is_clear());
-
-        let mut surplus = environment();
-        surplus.surplus = vec!["old@market".to_owned()];
-        let drift = EnvironmentDrift::from(&surplus);
-        assert_eq!(drift.surplus, ["old@market"]);
-        assert!(!drift.is_clear());
+        let mut left = environment();
+        left.held_differently = vec![HeldDifferently {
+            plugin: "review".to_owned(),
+            marketplace: "market".to_owned(),
+            difference: Difference::Ref {
+                held: Some("v1".to_owned()),
+                declared: Some("v2".to_owned()),
+            },
+        }];
+        left.unread_files = vec!["generated.before".to_owned()];
+        let drift = EnvironmentDrift::from(&left);
+        assert_eq!(drift.held_differently, left.held_differently);
+        assert_eq!(drift.unread_files, ["generated.before"]);
+        assert!(drift.is_clear(), "an install settles neither");
 
         let mut stale = environment();
         stale.stale_projection = Some(crate::application::project_environment::StaleProjection {
