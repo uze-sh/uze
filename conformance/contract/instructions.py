@@ -23,6 +23,8 @@ record naming the agent, UZE's own launcher):
   carries the instructions too.
 - An agent in the operator's checkout: its request carries the
   instructions and states the project's root as the working directory.
+  The same process then starts a new conversation, and compacts it: the
+  turn after each carries the instructions, once.
 
 Both read the provider's structural summary, never the pane and never
 UZE's report. What a model does with the instructions is not measured.
@@ -41,7 +43,7 @@ from shared.common import (
     provider_struct,
     start_provider,
 )
-from shared.markers import INSTRUCTIONS
+from shared.markers import COMPACTION, INSTRUCTIONS
 
 from . import continuity
 
@@ -168,6 +170,16 @@ def _primary(world, bindings):
         if ready:
             out["turn"] = driver.hook_turn(tui, f"{INSTRUCTIONS['turn']} carry on")
             tui.snapshot("instructions-primary-turn", out["turn"].plain)
+            driver.clear(tui)
+            out["cleared"] = driver.hook_turn(
+                tui, f"{INSTRUCTIONS['cleared_turn']} start over"
+            )
+            tui.snapshot("instructions-primary-cleared", out["cleared"].plain)
+            driver.compact(tui)
+            out["compacted"] = driver.hook_turn(
+                tui, f"{INSTRUCTIONS['compacted_turn']} and then?"
+            )
+            tui.snapshot("instructions-primary-compacted", out["compacted"].plain)
     out["requests"] = [r.get("summary", {}) for r in provider_struct(world)]
     _record(world, "instructions-primary", out["requests"])
     return out
@@ -182,6 +194,8 @@ def _record(world, name, requests):
                     "markers": sorted(
                         k for k, v in r.get("instruction_markers", {}).items() if v
                     ),
+                    "count": r.get("instruction_count"),
+                    "compacted": _compacted(r),
                     "turns": r.get("instruction_turns", {}),
                     "working_directories": r.get("working_directories", []),
                 }
@@ -194,6 +208,10 @@ def _record(world, name, requests):
 
 def _carries(request, key):
     return bool(request.get("instruction_markers", {}).get(INSTRUCTIONS[key]))
+
+
+def _compacted(request):
+    return bool(request.get("rule_markers", {}).get(COMPACTION))
 
 
 def _own_turn(request, key):
@@ -293,4 +311,39 @@ def _assert_primary(bindings, out):
         bool(turn) and stated == [continuity.PROJECT],
         f"the agent's requests state {stated} as the working directory; it works in "
         f"{continuity.PROJECT}",
+    )
+    _assert_a_new_conversation(out)
+    _assert_a_compacted_one(bindings, out)
+
+
+def _assert_a_new_conversation(out):
+    turn = [r for r in out["requests"] if _carries(r, "cleared_turn")]
+    carried_over = [r for r in turn if _carries(r, "turn")]
+    check(
+        "instructions-clear-starts-a-conversation",
+        bool(turn) and not carried_over,
+        f"{out['cleared'].detail}; {len(turn)} requests of the turn after /clear, "
+        f"{len(carried_over)} still carrying the turn before it",
+    )
+    counts = [r["instruction_count"] for r in turn]
+    check(
+        "instructions-reach-a-new-conversation-once",
+        # A title or a summary asked on the side carries none.
+        max(counts, default=0) == 1,
+        f"the requests of the turn after /clear carry the instructions {counts} times",
+    )
+
+
+def _assert_a_compacted_one(bindings, out):
+    turn = [r for r in out["requests"] if _carries(r, "compacted_turn")]
+    counts = [r["instruction_count"] for r in turn if _compacted(r)]
+    declared.presence(
+        bindings,
+        "instructions-outlive-a-compaction-once",
+        "instructions-outlive-a-compaction-once",
+        max(counts, default=0) == 1,
+        f"{out['compacted'].detail}; {len(turn)} requests of the turn after the "
+        f"compaction, {len(counts)} carrying its summary and the instructions "
+        f"{counts} times",
+        measured=bool(turn),
     )
