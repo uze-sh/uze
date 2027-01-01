@@ -184,6 +184,42 @@ again when they change. A launch with nobody to ask says so and does not start. 
 started by hand, without the launcher, is the vendor's own question. Each integration says which
 files its harness reads, so the core names none.
 
+## Decisions taken while building `uze-dots`
+
+The plan was silent on these. Each can be changed without moving data.
+
+- **Who knows the paths.** The crate is handed the directory of the solutions, the record and
+  the locks. `UzeHome` names them (task 2.2).
+- **A name is ASCII**: letters, digits, `-`, `_` and `.`, up to 100, no leading `.` or `-`, no
+  trailing `.`, and no Windows device. The file is shared, so the strictest platform decides.
+  Two projects that differ only by case are refused, and `next.js` is a name. Marketplaces and
+  plugins keep the rule they have.
+- **An address is HTTPS or SSH**, or plain HTTP to this machine, as `uze add` already has it. A
+  local path, `file://`, `git://`, a transport helper, a query and any credential are refused,
+  and a refusal never repeats a credential. It is kept as written and compared reduced.
+- **One repository is one project of a solution.** Declaring it under two names is refused, since
+  a clone would have no single answer.
+- **The marketplace built into UZE has no `git`**, as in `agents.yaml`: `uze:` lists plugins alone.
+- **Bounds.** `dots.yaml` is at most 256 KiB, is a file inside the solution once links are
+  followed, and has no YAML alias. Past the parser's strict limits it is refused.
+- **An edit is checked before it is written.** The result has to read back as the change asked
+  for and nothing else. Otherwise the file keeps its bytes and the person is asked to edit it.
+  Where a marketplace is declared already, adding a plugin never changes its source.
+- **A busy solution is refused after two seconds**, not waited for: the other command may be
+  cloning for minutes. So the second of two `uze install` says to run again.
+- **A record that does not read is never set aside**, unlike others: nothing can say again where
+  a person keeps their clones. It is named, left as it is, and nothing is recorded meanwhile.
+- **`dots.yaml` is read under the record's lock**, and a project is declared there before its
+  clone is recorded. In the other order, a launch in between would take the clone out.
+- **A solution whose directory is gone holds no clone**, so another may take it. What nobody took
+  stays recorded, should the directory come back.
+- **A clone holds its own `.git`.** A submodule, a bare repository and a Git directory kept apart
+  are none, as for the rules engine and the workspace's checkouts. A worktree named by a person
+  is recorded as its clone.
+
+*Cost:* checking out an older commit of the solution that lacks a project takes its clone out of the
+record, as a pull does, and UZE asks where it is when the project returns.
+
 ## Open requirements
 
 - **`dots.yaml` and the clones record from end to end.** The proof of concept's scene

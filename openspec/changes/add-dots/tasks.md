@@ -5,13 +5,16 @@
 
 ## 2. The file and the record (`uze-dots`)
 
-- [ ] 2.1 The crate, its layering rule in `tests/architecture/layering.rs`, and its line in `AGENTS.md`
+- [x] 2.1 The crate, its layering rule in `tests/architecture/layering.rs`, and its line in `AGENTS.md`
 - [ ] 2.2 `dots/` in `UzeHome`, in the authored tier, entered by no sweep, and `state/clones.json` in the record tier. The `persistence-tiers` rule says so
-- [ ] 2.3 Read `dots.yaml`: `marketplaces` and `projects`, everything else refused by name (a path, a repeated key, plugins under a project, a section nothing reads yet), names that are one directory, a source in its reduced identity with no credentials in it, comments kept on a write
-- [ ] 2.4 `state/clones.json` with its shape, ladder and lock: per solution its directory, the digest of the `dots.yaml` last read, and where each project is cloned. Every command that runs for a solution brings its entry in step
-- [ ] 2.5 Find the solution of a directory through the record: the solution's own directory, a clone, any worktree of it
-- [ ] 2.6 One clone, one solution (D4): refused by name, with the offer to clone again. Tests: accepted, declined, and with no terminal
-- [ ] 2.7 One operation at a time on a solution, through a lock in `state/`
+- [x] 2.3 Read `dots.yaml`: `marketplaces` and `projects`, everything else refused by name (a path, a repeated key, plugins under a project, a section nothing reads yet), names that are one directory, a source in its reduced identity with no credentials in it, comments kept on a write
+- [x] 2.4 `state/clones.json` with its shape, ladder and lock: per solution its directory, the digest of the `dots.yaml` last read, and where each project is cloned. `uze-dots` takes its path from the caller
+- [x] 2.5 Find the solution of a directory through the record: the solution's own directory, a clone, any worktree of it
+- [x] 2.6 One clone, one solution (D4): refused by name, with nothing written
+- [x] 2.7 One operation at a time on a solution: every edit to `dots.yaml` takes its lock (`Solution::begin`)
+- [ ] 2.8 Every command that runs for a solution brings its entry in step (`ClonesRecord::bring_in_step`)
+- [ ] 2.9 The offer to clone again where D4 refuses. Tests: accepted, declined, and with no terminal
+- [ ] 2.10 That lock's path in `UzeHome`, in `state/`, held by every command that changes a solution or clones for it
 
 ## 3. `uze dots`
 
@@ -47,6 +50,6 @@
 This change adds. The inventory of 2027-01-01 found nothing whose last caller it takes
 away: `agents.yaml` and its reader serve projects until `retire-agents-yaml`.
 
-- [ ] 7.1 `dots.yaml`'s editor is the manifest's, `project/manifest/edit.rs`, called and not copied. `retire-agents-yaml` moves it
+- [x] 7.1 `dots.yaml`'s editor is the manifest's, `project/manifest/edit.rs`, called and not copied. `retire-agents-yaml` moves it
 - [ ] 7.2 No `#[allow(dead_code)]` or `#[allow(unused…)]` is added. Clippy says nothing of an unused `pub` item across crates, so grep each `pub` item of `uze-dots` for a caller outside its own file and its tests
 - [ ] 7.3 `cargo deny check`, each dependency of a touched `Cargo.toml` named in that crate's sources, `make attributions`, `openspec validate --all --strict`, `make check` and the journeys touched
