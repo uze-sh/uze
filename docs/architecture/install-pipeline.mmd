@@ -9,6 +9,7 @@ flowchart LR
   lacking -->|yes, at any revision| kept[Left as it is]
   lacking -->|no| resolve[Resolve marketplaces<br/>at the declared ref]
   resolve -->|unreachable by declaration| skip[Skip it, and name it]
+  resolve -->|listed as an extension| workspace[Left to the workspace's<br/>Marketplace, and named]
   resolve --> mirror[(Marketplace mirror<br/>bare, no blobs, fetched not re-cloned)]
   mirror --> acquire[Acquire the plugin's subdirectory]
   linked[/Linked to a checkout<br/>this machine develops/] -->|tracked and new, minus ignored| acquire
