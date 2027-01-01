@@ -1,4 +1,6 @@
 <view>
+// Each `Stack show=…` under the tabs only switches between them: what it
+// holds is the example.
 Stack gap=1 {
     Tabs id="shown" sticky=#true {
         Tab "Text" value="text"

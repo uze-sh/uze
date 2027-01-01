@@ -4,9 +4,13 @@ Stack {
         Tab "Runs" value="runs"
         Tab "Notes" value="notes"
     }
-    Row sticky=#true gap=1 {
-        Icon "comment" role="muted"
+    Row sticky=#true gap=1 show="ui.shown=runs" {
+        Icon "list" role="muted"
         Text "{count} runs, newest first" role="muted"
+    }
+    Row sticky=#true gap=1 show="ui.shown=notes" {
+        Icon "comment" role="muted"
+        Text "{note_count} notes" role="muted"
     }
     Table "Run" "State" each="runs" action="open-run" show="ui.shown=runs" {
         Row {
@@ -24,6 +28,7 @@ lookup "mark" {
     passed "check"
     failed "cross"
     running "clock"
+    waiting "pause"
 }
 
 lookup "tone" default="muted" {

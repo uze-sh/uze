@@ -46,7 +46,8 @@ it. The person then opens the workspace.
    you. Tell them, in this order:
    - `cd <directory> && uze workspace`;
    - the workspace offers the project's extensions the first time it opens
-     there: review what each one may reach and enable them;
+     there: review what each one may reach and enable them
+     (`showcase` runs nothing, and draws without it);
    - where each one shows, from the table above.
 
 Answer with the directory and the command to run, nothing else.

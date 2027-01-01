@@ -7,6 +7,8 @@ test "the tabs stay and answer at the end of the runs" {
     expect-no-text "run 120"
     click "Notes"
     expect-text "Retries back off with jitter"
+    expect-text "12 notes"
+    expect-no-text "newest first"
 }
 
 test "a run is chosen with the arrows and pressed with Enter" {

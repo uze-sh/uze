@@ -7,9 +7,9 @@ stand, in two extensions:
 - `surfaces`: a bar item, a floating and a bottom drawer, a band, a sidebar
   row, a sidebar section and an overlay.
 
-Everything is drawn from fixtures and nothing runs, so it asks for no
-permission. Install it with `uze add -m showcase@uze`, enable both on the
-Extensions screen, and open an agent: each screen has a door in the bar.
+Install it with `uze add -m showcase@uze` and open an agent: each screen has
+a door in the bar. Both draw from fixtures and run nothing, so there is
+nothing to allow or enable. Switch either off on the Extensions screen.
 
 Each component is recorded beside the KDL that draws it in the
 [component catalog](https://github.com/uze-sh/uze/blob/main/docs/extensions/components/README.md).

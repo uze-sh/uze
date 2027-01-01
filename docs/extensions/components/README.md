@@ -11,7 +11,7 @@ uze add -m showcase@uze
 uze workspace
 ```
 
-Enable `showcase` and `surfaces` on the Extensions screen and open an agent: each screen has a door in the bar under it. The plugin draws from fixtures and runs nothing, so it asks for no permission. From a checkout of this repository, `make try` installs this checkout's uze and makes a project with the showcase in it.
+Open an agent, and each screen has a door in the bar under it. The plugin's two extensions, `showcase` and `surfaces`, draw as soon as it is installed: they run nothing, so there is nothing to allow or enable. Switch either off on the Extensions screen. From a checkout of this repository, `make try` installs this checkout's uze and makes a project with the showcase in it.
 
 To record the page again after a change, run `python3 .demo/components/record.py`, or name the recordings to make: `python3 .demo/components/record.py button form`. The agent in the recordings is a stand-in that prints one line.
 
@@ -243,7 +243,7 @@ Properties: [`Details`](../reference.md#details), [`Entry`](../reference.md#entr
 
 ## Lists
 
-Source: [`showcase/runs.uze`](../../../plugins/showcase/extensions/showcase/runs.uze). These are the components that take the keyboard.
+Source: [`showcase/runs.uze`](../../../plugins/showcase/extensions/showcase/runs.uze). In a docked drawer, as in these recordings, a click gives it the keyboard.
 
 ### `Tabs` and `Tab`
 
@@ -265,7 +265,7 @@ List each="notes" gap=1 show="ui.shown=notes" {
 }
 ```
 
-The host holds the choice as `ui.<id>`, and `show` on any node compares with it. The first tab is chosen until one is pressed. The labels are drawn lowercase.
+The host holds the choice as `ui.<id>`, and `show` on any node compares with it. The first tab is chosen until one is pressed. Tab and Shift+Tab step through them. The labels are drawn lowercase.
 
 Properties: [`Tabs`](../reference.md#tabs), [`Tab`](../reference.md#tab).
 
@@ -284,7 +284,18 @@ Table "Run" "State" each="runs" action="open-run" show="ui.shown=runs" {
 }
 ```
 
-With an `action`, ↑↓ choose a row, Enter runs the action on it and a click does both. Nothing is selected until a row is chosen. A docked drawer takes the keyboard when it is clicked. Without an `action` or an `id`, the table is only read.
+```kdl
+lookup "mark" {
+    passed "check"
+    failed "cross"
+    running "clock"
+    waiting "pause"
+}
+```
+
+With an `action`, ↑↓ choose a row, Enter runs the action on it and a click does both. Nothing is selected until a row is chosen. Without an `action` or an `id`, the table is only read.
+
+Give every state an icon. An `Icon` with none takes no room, so the text after it moves left and the column no longer lines up; where a state has nothing to show, `min-width=1` on the `Icon` keeps its place.
 
 Properties: [`Table`](../reference.md#table).
 
@@ -309,20 +320,24 @@ Properties: [`List`](../reference.md#list).
 
 Keeps the top of a view in sight while the rest scrolls.
 
-![The runs scroll to the end and back while the tabs and the count stay](media/sticky.gif)
+![The runs scroll down and back while the tabs and the count stay](media/sticky.gif)
 
 ```kdl
 Tabs id="shown" sticky=#true {
     Tab "Runs" value="runs"
     Tab "Notes" value="notes"
 }
-Row sticky=#true gap=1 {
-    Icon "comment" role="muted"
+Row sticky=#true gap=1 show="ui.shown=runs" {
+    Icon "list" role="muted"
     Text "{count} runs, newest first" role="muted"
+}
+Row sticky=#true gap=1 show="ui.shown=notes" {
+    Icon "comment" role="muted"
+    Text "{note_count} notes" role="muted"
 }
 ```
 
-Only the first nodes of a view can stay. In a surface too short to keep them and three rows more, they scroll with the rest.
+Only the first nodes of a view can stay. They do while they take at most half of the surface's rows and leave at least three under them; in a shorter one they scroll with the rest.
 
 ## Measures
 
@@ -386,7 +401,7 @@ Source: [`showcase/status.uze`](../../../plugins/showcase/extensions/showcase/st
 
 Shows how far something is, as one bar or as one segment per part.
 
-![A block bar, a thin line, and a bar of four phases](media/progress.gif)
+![A block bar, a thin line, and a bar of three phases: done, 70% done and not started](media/progress.gif)
 
 ```kdl
 Stack gap=1 {
@@ -398,7 +413,7 @@ Stack gap=1 {
 }
 ```
 
-A segment is as wide as its `weight`, so a bar can show parts of different sizes.
+A segment is as wide as its `weight`, so a bar can show parts of different sizes, and what is left of it is a thin track. Here the first phase is done, the second, the widest, is 70% done, and the third has not started.
 
 Properties: [`Progress`](../reference.md#progress), [`Segment`](../reference.md#segment).
 
@@ -423,7 +438,7 @@ Properties: [`Pips`](../reference.md#pips).
 
 Shows the state of each thing in a series, one mark each.
 
-![Six builds as coloured marks in a row](media/marks.gif)
+![Six builds as coloured marks in a row, no two neighbours alike](media/marks.gif)
 
 ```kdl
 Row gap=1 {
@@ -433,6 +448,8 @@ Row gap=1 {
     }
 }
 ```
+
+Marks touch, so neighbours in the same role read as one longer mark. Where the count matters, say it beside them.
 
 Properties: [`Marks`](../reference.md#marks), [`Mark`](../reference.md#mark).
 
@@ -512,7 +529,7 @@ Properties: [`Log`](../reference.md#log).
 
 ## Input
 
-Source: [`showcase/input.uze`](../../../plugins/showcase/extensions/showcase/input.uze). ←→ move between the inputs of a view.
+Source: [`showcase/input.uze`](../../../plugins/showcase/extensions/showcase/input.uze). Every one of them answers a click. → moves the keyboard to the next `Select`, `Field` or `Form` of the view, and around to the first; it does not stop at a `Button` or a `Toggle`.
 
 ### `Button`
 
@@ -536,7 +553,7 @@ action "deploy" label="Deploy" on="input" confirm="Deploy {name}?" {
 }
 ```
 
-`item` is what the action receives, and what its `confirm` can name. The question opens on Cancel. The label is drawn lowercase.
+`item` is what the action receives, and what its `confirm` can name. A button answers only a click: for the keyboard, give its action a `key`. The question opens on Cancel. The label is drawn lowercase.
 
 Properties: [`Button`](../reference.md#button).
 
@@ -558,7 +575,7 @@ Stack gap=1 {
 }
 ```
 
-The host holds it as `ui.<id>`, and nothing runs when it changes.
+It answers only a click. The host holds it as `ui.<id>`, and nothing runs when it changes.
 
 Properties: [`Toggle`](../reference.md#toggle).
 
@@ -581,7 +598,7 @@ Stack gap=1 {
 }
 ```
 
-Where its options do not fit side by side, only the chosen one is drawn, and a click or Enter moves to the next.
+With the keyboard on it, Enter moves to the next option. Where the options do not fit side by side, only the chosen one is drawn, and a click moves to the next too.
 
 Properties: [`Select`](../reference.md#select), [`Choice`](../reference.md#choice).
 
@@ -603,7 +620,7 @@ Stack gap=1 {
 }
 ```
 
-A click starts typing and Esc stops it. A list with `filter` narrows as the person types, with nothing run.
+A click starts typing, or Enter with the keyboard on it, and Esc stops. A list with `filter` narrows as the person types, with nothing run.
 
 Properties: [`Field`](../reference.md#field).
 
@@ -630,7 +647,7 @@ action "invite" label="Invite" on="input" confirm="Invite {form.who} as {form.ac
 }
 ```
 
-Tab moves to the next input, and Enter in a field sends the form. The action reads only the fields its `with` names.
+While typing, Tab moves to the next input and Enter sends the form. The action reads only the fields its `with` names.
 
 Properties: [`Form`](../reference.md#form).
 

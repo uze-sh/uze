@@ -2,7 +2,7 @@
  ┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
  │ Runs                                                                                            │
  │   runs  notes                                                                                   │
- │  ◆ 40 runs, newest first                                                                        │
+ │  ◆ 12 notes                                                                                     │
  │   Note 1                                                                                        ┃
  │   Retries back off with jitter                                                                  ┃
  │                                                                                                 ┃
@@ -33,7 +33,7 @@
  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
  a bbbb                                                                                            a
  a   bbbb  ccccc                                                                                   a
- a  b bb bbbbb bbbbbb bbbbb                                                                        a
+ a  b bb bbbbb                                                                                     a
  a   cccc c                                                                                        d
  a   bbbbbbb bbbb bbb bbbb bbbbbb                                                                  d
  a                                                                                                 d

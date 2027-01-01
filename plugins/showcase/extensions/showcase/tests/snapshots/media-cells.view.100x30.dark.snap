@@ -3,13 +3,13 @@
 
    cells  image  sprite
 
-  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
-  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
-  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
-  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
-  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
-  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
-  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+  ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
 
 
 
@@ -34,13 +34,13 @@ esc close  ·  i inspector
 
    bbbbb  aaaaa  aaaaaa
 
-  c d e e d c c d d d c c c c c c d d c c c d e e d c
-  e e d d e f g g g e d d d e e d c c c e f g g f e e
-  c c c d f g f f e e f g g f d c c d e e e d d e f g
-  c d d e e d d d e g g g f e d e e e e c c c d f f f
-  f f e d c c d e f f e e e f g g f e d c d d e e d d
-  g f d c d d e e d c c e f g g f e e e f f e d c c c
-  c c c d d d c c c c c c d c c c c e e e d c c c c c
+  c d e e d c c d d d c c c c c c
+  e e d d e f g g g e d d d e e d
+  c c c d f g f f e e f g g f d c
+  c d d e e d d d e g g g f e d e
+  f f e d c c d e f f e e e f g g
+  g f d c d d e e d c c e f g g f
+  c c c d d d c c c c c c d c c c
 
 
 
