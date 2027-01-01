@@ -223,6 +223,24 @@ fn the_built_in_marketplace_is_neither_fetched_nor_removed() {
     }
 }
 
+/// One registered from a directory here is read where it is: nothing says
+/// whether it moved, so the drawer does not claim what came from it is
+/// current.
+#[test]
+fn a_marketplace_read_in_place_is_never_called_up_to_date() {
+    let mut model = offering(
+        vec![MarketplaceSummary {
+            read_in_place: true,
+            ..registered("acme")
+        }],
+        Vec::new(),
+    );
+    model.choose_menu_row(from("acme"));
+    let screen = screen_at(&model, 200);
+    assert!(screen.contains("Read where it is"), "{screen}");
+    assert!(!screen.contains("Up to date"), "{screen}");
+}
+
 /// The address is a whole row of target, on the rows it is drawn on, and
 /// opens the marketplace's page.
 #[test]

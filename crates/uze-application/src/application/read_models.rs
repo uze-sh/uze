@@ -309,6 +309,9 @@ pub struct MarketplaceSummary {
     /// and nothing pins from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked_to: Option<PathBuf>,
+    /// Registered from a directory of this machine, which is read where it
+    /// is: nothing compares what came from it with what it holds now.
+    pub read_in_place: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -701,10 +701,14 @@ impl Marketplace<'_> {
     pub fn fetch(&self, name: &str) -> Result<()> {
         let registered = uze_core::state::marketplace_get(&self.0.home, name)?
             .ok_or_else(|| UzeError::UnknownMarketplace(name.to_owned()))?;
-        self.0
-            .marketplace_catalogues
-            .refresh(name, &registered.source)?;
-        Ok(())
+        let catalogues = &self.0.marketplace_catalogues;
+        match registered.source {
+            PackageSource::Git { .. } => catalogues.refresh(name, &registered.source).map(drop),
+            _ => {
+                catalogues.forget_listing(name);
+                catalogues.read(name, &registered.source).map(drop)
+            }
+        }
     }
 
     #[tracing::instrument(name = "marketplace.remove", skip_all, fields(name = %name), err)]
@@ -793,6 +797,7 @@ impl Marketplace<'_> {
             plugin_count: official.manifest.plugins.len(),
             extension_count: official.manifest.extensions.len(),
             linked_to: None,
+            read_in_place: false,
         });
         for (name, record) in uze_core::state::marketplace_list(&self.0.home)? {
             let manifest = self
@@ -818,6 +823,7 @@ impl Marketplace<'_> {
                 plugin_count,
                 extension_count,
                 linked_to: record.link,
+                read_in_place: matches!(record.source, PackageSource::Local { .. }),
             });
         }
         Ok(out)
@@ -2068,5 +2074,38 @@ mod removal_tests {
         ];
         assert_eq!(prefetched(&app, &two), 2);
         fs::remove_dir_all(&home_root).unwrap();
+    }
+
+    /// Fetching reads again what this process had already listed, from the
+    /// mirror's remote or from the directory the marketplace is read at.
+    #[test]
+    fn fetching_lists_what_the_marketplace_offers_now() {
+        for remote in [false, true] {
+            let root = uze_testkit::temp::scratch("market-fetch");
+            let market = root.join("market");
+            uze_testkit::marketplace::stage_extensions(&market, "studio", &["gsd-band"]);
+            let app = UzeApplication::new(UzeHome::at(root.join("uze")), Vec::new());
+            let source = if remote {
+                PackageSource::git(format!("file://{}", market.display()))
+            } else {
+                PackageSource::Local {
+                    path: market.clone(),
+                }
+            };
+            app.marketplace().register_typed_source(&source).unwrap();
+            let offered = || app.marketplace().list().unwrap()[1].extension_count;
+            assert_eq!(offered(), 1);
+            uze_testkit::marketplace::stage_extensions(
+                &market,
+                "studio",
+                &["gsd-band", "gsd-panel"],
+            );
+            assert_eq!(offered(), 1, "nothing read it again");
+
+            app.marketplace().fetch("studio").unwrap();
+
+            assert_eq!(offered(), 2, "remote: {remote}");
+            fs::remove_dir_all(&root).unwrap();
+        }
     }
 }

@@ -78,7 +78,7 @@ impl MarketplacePluginSummary {
     pub fn offers(&self) -> Vec<ActionOffer> {
         entry_offers(
             self.installed,
-            &self.freshness.state,
+            not_updatable(&self.freshness.state),
             is_protected_plugin(&self.marketplace, &self.name)
                 .then_some("bundled with uze, which puts it back when it is missing"),
         )
@@ -88,9 +88,14 @@ impl MarketplacePluginSummary {
 impl ExtensionSummary {
     /// What can be done to it: what installing, updating and removing it
     /// offer, then `standing`, what it offers where it stands, once it is
-    /// installed.
+    /// installed. Only the workspace updates one, so it offers to while
+    /// nothing says whether there is anything newer.
     pub fn offers(&self, standing: Vec<ActionOffer>) -> Vec<ActionOffer> {
-        let mut offers = entry_offers(self.installed, &self.freshness.state, None);
+        let current = match &self.freshness.state {
+            FreshnessState::Unpinned | FreshnessState::NotChecked => None,
+            compared => not_updatable(compared),
+        };
+        let mut offers = entry_offers(self.installed, current, None);
         if self.installed {
             offers.splice(0..0, standing);
         }
@@ -99,8 +104,9 @@ impl ExtensionSummary {
 }
 
 /// What can be done to an entry of a marketplace, whatever its kind:
-/// `kept` is why it cannot be taken off.
-fn entry_offers(installed: bool, state: &FreshnessState, kept: Option<&str>) -> Vec<ActionOffer> {
+/// `current` is why it cannot be updated, and `kept` why it cannot be taken
+/// off.
+fn entry_offers(installed: bool, current: Option<&str>, kept: Option<&str>) -> Vec<ActionOffer> {
     let unavailable = ActionOffer::unavailable;
     if !installed {
         return vec![
@@ -109,15 +115,6 @@ fn entry_offers(installed: bool, state: &FreshnessState, kept: Option<&str>) -> 
             unavailable(Action::RemovePlugin, "not installed"),
         ];
     }
-    let current = match state {
-        FreshnessState::Behind { .. } => None,
-        FreshnessState::UpToDate => Some("already up to date"),
-        FreshnessState::Linked { .. } => {
-            Some("linked to a checkout on this machine, which is what it follows")
-        }
-        FreshnessState::Unpinned => Some("installed from a source no marketplace tracks"),
-        FreshnessState::NotChecked => Some("its marketplace could not be compared against"),
-    };
     vec![
         unavailable(Action::InstallPlugin, "already installed"),
         ActionOffer::unless(current, Action::UpdatePlugin),
@@ -162,6 +159,19 @@ impl HarnessHealth {
     /// question answered two ways.
     pub fn offers(&self) -> Vec<ActionOffer> {
         vec![ActionOffer::available(Action::SetupHarness)]
+    }
+}
+
+/// Why something that stands at `state` has nothing to be updated to.
+fn not_updatable(state: &FreshnessState) -> Option<&'static str> {
+    match state {
+        FreshnessState::Behind { .. } => None,
+        FreshnessState::UpToDate => Some("already up to date"),
+        FreshnessState::Linked { .. } => {
+            Some("linked to a checkout on this machine, which is what it follows")
+        }
+        FreshnessState::Unpinned => Some("installed from a source no marketplace tracks"),
+        FreshnessState::NotChecked => Some("its marketplace could not be compared against"),
     }
 }
 
@@ -507,6 +517,13 @@ mod tests {
                 Action::RemovePlugin
             ]
         );
+        extension.freshness = Freshness::not_checked();
+        assert!(
+            available(&extension).contains(&Action::UpdatePlugin),
+            "only the workspace updates it, so not knowing is no reason to refuse"
+        );
+        extension.freshness.state = FreshnessState::UpToDate;
+        assert!(!available(&extension).contains(&Action::UpdatePlugin));
     }
 
     fn find(offers: &[ActionOffer], action: Action) -> Option<&ActionOffer> {
@@ -526,6 +543,7 @@ mod tests {
             plugin_count: 0,
             extension_count: 0,
             linked_to: None,
+            read_in_place: false,
         };
         let bundled = summary(uze_core::manifest::BUILT_IN_MARKETPLACE).offers();
         assert!(!found(&bundled, Action::RemoveMarketplace).is_available());

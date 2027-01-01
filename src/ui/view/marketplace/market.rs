@@ -77,8 +77,15 @@ pub(super) fn detail<'a>(model: &TuiModel, name: &str, width: usize) -> Detail<'
             Token::TextSecondary,
         );
     }
-    let status = match updates {
-        0 => Status::new(Token::StateSuccess, "Up to date", ""),
+    let read_from = summary.and_then(|summary| match &summary.linked_to {
+        Some(_) => Some("What comes from it follows its files as you save them"),
+        None => summary
+            .read_in_place
+            .then_some("What you install or update is its last commit"),
+    });
+    let status = match (updates, read_from) {
+        (0, Some(note)) => Status::new(Token::StateSuccess, "Read where it is", note),
+        (0, None) => Status::new(Token::StateSuccess, "Up to date", ""),
         _ => Status::new(
             Token::StateWarning,
             counted(updates, "update"),

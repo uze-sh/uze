@@ -103,6 +103,7 @@ pub(super) fn model_with_data() -> TuiModel {
         plugin_count: 1,
         extension_count: 0,
         linked_to: None,
+        read_in_place: false,
     }];
     model.offer_plugins(vec![MarketplacePluginSummary {
         description: Some("A flow plugin".to_owned()),
@@ -256,6 +257,7 @@ pub(super) fn registered(name: &str) -> MarketplaceSummary {
         plugin_count: 0,
         extension_count: 0,
         linked_to: None,
+        read_in_place: false,
     }
 }
 
