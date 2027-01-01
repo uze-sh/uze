@@ -18,15 +18,17 @@ use ratatui::layout::Rect;
 use uze_application::{CheckedExtension, ExtensionDiagnostic, UzeApplication};
 use uze_contract::{GivenData, Slot, StepKind, TestDecl, ThemeName};
 use uze_extensions::contract::Extension as _;
-use uze_extensions::declared::{Absence, DeclaredExtension, TraceEntry, TraceNode};
+use uze_extensions::declared::{Absence, DeclaredExtension, NO_ROOM, TraceEntry, TraceNode};
 use uze_extensions::view::{
     ContentRows, ScrollDirection, ScrollTarget, Size, TEXT_PADDING, ViewHit,
 };
 use uze_keys::{Action, Front, Resolution, Scope};
 
 use crate::ui::extension_view::{
-    FooterKeys, NavigatorFrame, SectionState, command_for, render, render_docked, render_section,
-    tree::{AIR_UNDER_DRAWER_TITLE, Head, render_title},
+    FooterKeys, NavigatorFrame, SectionState, command_for, header_of, render, render_docked,
+    render_header, render_section, render_title,
+    tree::{AIR_UNDER_DRAWER_TITLE, Head, TreeFrame},
+    under_header,
 };
 use uze_theme::Token;
 
@@ -165,6 +167,7 @@ fn run_one(
         stage.engine.set_data(source, Ok(value));
     }
     let mut noted = false;
+    let mut left_out = Vec::new();
     for step in &test.steps {
         stage.draw();
         if let Some(head) = stage.head_not_kept().filter(|_| !noted) {
@@ -176,6 +179,15 @@ fn run_one(
                 head.room,
                 Head::ROWS_UNDER,
             ));
+        }
+        for node in stage.without_room() {
+            if !left_out.contains(&node) {
+                run.notes.push(format!(
+                    "test \"{}\": no room for a `{node}` of the header at {width}x{height}",
+                    test.name,
+                ));
+                left_out.push(node);
+            }
         }
         let at = step.span.offset;
         match &step.kind {
@@ -252,11 +264,9 @@ fn run_one(
                     return Err(fail(at, "the surface draws nothing yet".to_owned()));
                 };
                 let mut reasons = Vec::new();
-                let found = absent_because(&trace.items, *node, because, &mut reasons)
-                    || trace
-                        .templates
-                        .values()
-                        .any(|body| absent_because(body, *node, because, &mut reasons));
+                let found = trace
+                    .lists()
+                    .any(|nodes| absent_because(nodes, *node, because, &mut reasons));
                 if !found {
                     let said = match reasons.is_empty() {
                         true => format!("no `{node}` is absent"),
@@ -382,6 +392,7 @@ fn absent_because(
                     | Absence::EachEmpty { field }
                     | Absence::EachNotList { field } => field.clone(),
                     Absence::Show { id, value, .. } => format!("ui.{id}={value}"),
+                    Absence::NoRoom => NO_ROOM.to_owned(),
                     _ => return false,
                 };
                 let matched = reason == because || reason.trim_start_matches("ui.") == because;
@@ -425,6 +436,25 @@ impl Stage {
     fn head_not_kept(&self) -> Option<Head> {
         let head = self.drawn.as_ref()?.head;
         (head.rows > 0 && !head.kept).then_some(head)
+    }
+
+    /// The nodes of the header the last drawing had no room for.
+    fn without_room(&self) -> Vec<uze_contract::NodeName> {
+        fn walk(nodes: &[TraceNode], found: &mut Vec<uze_contract::NodeName>) {
+            for node in nodes {
+                if let TraceEntry::Node(name) = node.entry
+                    && node.absent.contains(&Absence::NoRoom)
+                {
+                    found.push(name);
+                }
+                walk(&node.children, found);
+            }
+        }
+        let mut found = Vec::new();
+        if let Some(trace) = self.engine.trace(&self.surface) {
+            trace.lists().for_each(|nodes| walk(nodes, &mut found));
+        }
+        found
     }
 
     /// The surface's title, as the workspace heads it.
@@ -484,16 +514,25 @@ impl Stage {
                                 false,
                                 None,
                             );
-                            let content = render_title(frame, inner, &said);
+                            let under = under_header(inner, self.engine.header_rows(&self.surface));
                             let space = Size {
-                                width: content.width,
-                                height: content.height,
+                                width: under.width,
+                                height: under.height,
                             };
                             if let Some(view) = self.engine.view(&self.surface, space) {
+                                let headed = render_header(
+                                    frame,
+                                    inner,
+                                    &said,
+                                    header_of(&view),
+                                    TreeFrame::now(None),
+                                    &mut hits,
+                                );
+                                self.engine.header_left_out(&self.surface, &headed.left_out);
                                 let docked = render_docked(
                                     frame,
                                     &view,
-                                    content,
+                                    headed.under,
                                     AIR_UNDER_DRAWER_TITLE,
                                     None,
                                     &mut hits,

@@ -58,6 +58,9 @@ pub(super) enum Act {
     Toggle { key: String, on: bool },
     /// Pressing records `action` with the `item` it would receive.
     Button { action: String, item: Value },
+    /// Pressing records `action` on the row chosen in the surface, as the
+    /// action's key does.
+    OnChosen { action: String },
     /// A click in a region of a `Cells` records its `action` with its
     /// `item`, by the region's index.
     Cells { regions: Vec<(String, Value)> },
@@ -1033,7 +1036,11 @@ fn leaf<'a>(
                 .prop(node, scopes, "item")
                 .map(Cow::into_owned)
                 .unwrap_or(Value::Null);
-            builder.acts.insert(id, Act::Button { action, item });
+            let act = match builder.region {
+                Some(_) => Act::OnChosen { action },
+                None => Act::Button { action, item },
+            };
+            builder.acts.insert(id, act);
             NodeKind::Button {
                 label: control_label(builder.label(node, scopes)),
                 primary: builder.flag_prop(node, scopes, "primary"),

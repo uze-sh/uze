@@ -12,8 +12,10 @@ use uze_contract::{
     NodeName, Output, REGIONS, Region, RegionSpec, Slot, SourceKind, SurfaceDecl, region_of,
 };
 
-use super::super::document::{Place, accepts, count, entries, nearest, refuse_extra, spelled};
 use super::{Compiler, Within};
+use crate::capability::extension::document::{
+    Place, accepts, count, entries, nearest, refuse_extra, spelled,
+};
 
 /// What is wrong, and what to write instead.
 type Fault = (String, String);

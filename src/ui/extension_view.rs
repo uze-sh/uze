@@ -34,15 +34,18 @@ use crate::ui::widget::{
 mod file_tabs;
 mod footer;
 mod geometry;
+mod header;
 mod lines;
 mod navigator;
 mod picture;
 mod prose;
 mod section;
+mod strip;
 pub(crate) mod tree;
 
 pub(crate) use footer::*;
 pub(crate) use geometry::*;
+pub(crate) use header::*;
 pub(crate) use lines::*;
 use navigator::*;
 pub(crate) use prose::*;

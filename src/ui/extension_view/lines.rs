@@ -400,7 +400,7 @@ pub(super) fn mode_width(mode: &Mode) -> u16 {
         true => icon.saturating_sub(1),
         false => icon,
     };
-    TextSpan::raw(&mode.label).width() as u16 + icon + 2 * MODE_PAD
+    text::laid_out(&mode.label) as u16 + icon + 2 * MODE_PAD
 }
 
 /// How many cells a mark takes, counted from what would be drawn rather

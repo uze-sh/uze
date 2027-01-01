@@ -10,6 +10,7 @@
 use ratatui::text::{Line, Span};
 use uze_theme::Token;
 
+use super::text;
 use crate::ui::theme::{self, Symbol};
 
 /// One segment: its name, what a click on it answers (`None` for the one
@@ -38,7 +39,7 @@ pub(crate) fn segmented<T: Clone>(
             // The separator alone, its own air and no more: a hint bar's
             // keys are spread wider, views on a border sit close.
             let gap = theme::glyph(Symbol::HintSeparator);
-            at += gap.chars().count() as u16;
+            at += text::laid_out(&gap) as u16;
             spans.push(Span::styled(gap, theme::fg(Token::TextFaint)));
         }
         let tone = match () {
@@ -46,7 +47,7 @@ pub(crate) fn segmented<T: Clone>(
             _ if segment.hovered => Token::TextBright,
             _ => Token::TextMuted,
         };
-        let width = segment.label.chars().count() as u16;
+        let width = text::laid_out(segment.label) as u16;
         spans.push(Span::styled(segment.label.to_owned(), theme::fg(tone)));
         if let Some(target) = &segment.target {
             placed.push((at, width, target.clone()));
@@ -55,4 +56,36 @@ pub(crate) fn segmented<T: Clone>(
     }
     spans.push(Span::raw(" "));
     (Line::from(spans), placed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn segment(label: &str) -> Segment<'_, ()> {
+        Segment {
+            label,
+            target: Some(()),
+            hovered: false,
+        }
+    }
+
+    #[test]
+    fn a_wide_label_is_placed_by_cells() {
+        let gap = text::laid_out(&theme::glyph(Symbol::HintSeparator)) as u16;
+        // Two wide characters, one a selector widens, one with a mark over it.
+        let labels = ["日本", "\u{2699}\u{fe0f}", "e\u{301}t", "end"];
+        let (line, placed) = segmented(&labels.map(segment), 0);
+        let mut at = 1;
+        for ((from, width, ()), cells) in placed.into_iter().zip([4, 2, 2, 3]) {
+            assert_eq!((from, width), (at, cells));
+            at += cells + gap;
+        }
+        let drawn: usize = line
+            .spans
+            .iter()
+            .map(|span| text::laid_out(&span.content))
+            .sum();
+        assert_eq!(drawn, usize::from(at - gap) + 1);
+    }
 }

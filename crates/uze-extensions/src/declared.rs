@@ -1169,6 +1169,10 @@ impl DeclaredExtension {
                 Outcome::Stay
             }
             (Act::Button { action, item }, NodeAct::Press) => self.act_on(surface, &action, item),
+            (Act::OnChosen { action }, NodeAct::Press) => {
+                let item = self.selected_item(surface);
+                self.act_on(surface, &action, item)
+            }
             (Act::Cells { regions }, NodeAct::Region(index)) => match regions.get(index).cloned() {
                 Some((action, item)) => self.act_on(surface, &action, item),
                 None => Outcome::Stay,

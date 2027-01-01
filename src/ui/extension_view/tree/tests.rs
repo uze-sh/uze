@@ -1052,6 +1052,53 @@ fn tabs_wider_than_the_room_draw_only_the_ones_that_fit_whole() {
 }
 
 #[test]
+fn tabs_that_do_not_fit_keep_the_chosen_one() {
+    let labels = ["open", "merged", "closed", "mine"];
+    let strip = |chosen: usize| {
+        let tabs = labels.iter().enumerate();
+        node(
+            4,
+            NodeKind::Tabs {
+                tabs: tabs
+                    .map(|(index, label)| tab(label, index == chosen))
+                    .collect(),
+            },
+        )
+    };
+    let hit = |index| ViewHit::Node {
+        node: 4,
+        act: NodeAct::Tab(index),
+    };
+    // Its right first, then its left.
+    let drawn = draw(&strip(1), 18, 1, 0, at(0));
+    assert_eq!(drawn.rows()[0], " merged  closed +2");
+    assert_eq!(drawn.hit_at(1, 0), Some(hit(1)));
+    assert_eq!(drawn.hit_at(9, 0), Some(hit(2)));
+    assert_eq!(drawn.hit_at(17, 0), None, "the count is no target");
+    assert_eq!(drawn.fg(16, 0), theme::color(Token::TextFaint));
+    let drawn = draw(&strip(3), 14, 1, 0, at(0));
+    assert_eq!(drawn.rows()[0], " closed  mine");
+
+    for width in 0..=40u16 {
+        for chosen in 0..labels.len() {
+            let drawn = draw(&strip(chosen), width, 1, 0, at(0));
+            let stands = drawn.hits.iter().any(|(_, own)| *own == hit(chosen));
+            assert_eq!(stands, width > 2, "{width}, {chosen}: {:?}", drawn.rows());
+            assert!(drawn.hits.iter().all(|(rect, _)| rect.right() <= width));
+
+            // The header's strip, in the same room less what parts them,
+            // keeps to the same rule.
+            let widths: Vec<u16> = labels.iter().map(|label| label.len() as u16 + 2).collect();
+            let range = strip::standing(&widths, chosen, 0, width);
+            let whole = drawn.hits.iter().filter(|(rect, _)| rect.width > 2).count();
+            if width > 2 {
+                assert_eq!(whole, range.len(), "{width}, {chosen}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_toggle_says_its_state_and_its_whole_width_flips_it() {
     in_both(|theme| {
         let on = node(

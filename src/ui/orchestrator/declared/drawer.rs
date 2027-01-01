@@ -99,8 +99,16 @@ impl WorkspaceModel {
     /// frame had room to draw it and nothing is over it, a question of the
     /// view beside it included.
     pub(in crate::ui::orchestrator) fn drawer_stand(&self) -> Option<DrawerStand> {
+        self.stand_under_the_index()
+            .filter(|_| self.chrome_answers())
+    }
+
+    /// [`Self::drawer_stand`], the action index open over it or not.
+    fn stand_under_the_index(&self) -> Option<DrawerStand> {
         let drawer = self.open_drawer().filter(|_| {
-            self.dock_drawn.get().is_some() && self.chrome_answers() && !self.view_asks()
+            self.dock_drawn.get().is_some()
+                && self.nothing_over_but_the_index()
+                && !self.view_asks()
         })?;
         Some(DrawerStand {
             drawer,
@@ -114,6 +122,45 @@ impl WorkspaceModel {
     /// Whether the open drawer has the navigation keys now.
     pub(in crate::ui::orchestrator) fn drawer_focused(&self) -> bool {
         self.dock_lent.is_some() && self.dock_lent == self.drawer_stand()
+    }
+
+    /// The plugin's drawer in front of the keyboard: the one holding the
+    /// keys, or that held them when the index was opened over it, whose
+    /// actions the index then lists and runs.
+    pub(in crate::ui::orchestrator) fn drawer_in_keys(&self) -> Option<&HostedSlot> {
+        self.dock_lent
+            .filter(|lent| Some(*lent) == self.stand_under_the_index())?;
+        self.open_drawer_slot()
+            .filter(|slot| slot.owner.declared().is_some())
+    }
+
+    /// The action of the drawer in front that `chord` reaches. What types
+    /// a character never is one: it is the pane's.
+    pub(in crate::ui::orchestrator) fn drawer_action(
+        &self,
+        chord: uze_keys::Chord,
+    ) -> Option<Action> {
+        if matches!(chord.key, uze_keys::Key::Char(_)) && !chord.mods.ctrl && !chord.mods.alt {
+            return None;
+        }
+        let (owner, surface) = super::front_of(self.drawer_in_keys()?)?;
+        let front = uze_keys::Front {
+            owner: &owner,
+            surface: &surface,
+        };
+        let scopes = [
+            uze_keys::Scope::Global,
+            uze_keys::Scope::Workspace,
+            uze_keys::Scope::Declared,
+            uze_keys::Scope::Surfaces,
+        ];
+        match uze_keys::active().resolve_for(chord, &scopes, Some(front)) {
+            uze_keys::Resolution::Act(action) => super::actions_of(Some((owner, surface)))
+                .iter()
+                .any(|(own, _)| *own == action)
+                .then_some(action),
+            _ => None,
+        }
     }
 
     /// Whether the open drawer answers `action` now.

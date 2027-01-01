@@ -1000,6 +1000,22 @@ pub(super) fn switch_id(identity: &ExtensionIdentity) -> String {
     crate::ui::extension_switch::declared_id(identity)
 }
 
+/// `slot`'s declared extension as the keymap names it, and its surface.
+fn front_of(slot: &HostedSlot) -> Option<(String, String)> {
+    let owner = crate::keymap::extension_owner(slot.owner.declared()?);
+    Some((owner, slot.surface.id.clone()))
+}
+
+fn actions_of(front: Option<(String, String)>) -> Vec<(Action, Option<uze_keys::Chord>)> {
+    let Some((owner, surface)) = front else {
+        return Vec::new();
+    };
+    uze_keys::active().extension_actions(uze_keys::Front {
+        owner: &owner,
+        surface: &surface,
+    })
+}
+
 impl WorkspaceModel {
     pub(super) fn offers_declared(&self, owner: &Owner) -> bool {
         self.offers_extension(&owner.switch_id())
@@ -1051,34 +1067,52 @@ impl WorkspaceModel {
         }
     }
 
+    /// The rows `slot`'s header takes now: the host's own until an engine
+    /// says otherwise.
+    pub(super) fn header_rows(&self, slot: &HostedSlot) -> u16 {
+        self.remembered
+            .declared
+            .engine(&slot.owner)
+            .map_or(1, |engine| engine.header_rows(&slot.surface.id))
+    }
+
+    /// Tells `slot`'s engine which nodes of its header the frame had no
+    /// room for.
+    pub(super) fn tell_left_out(&self, slot: &HostedSlot, nodes: &[usize]) {
+        if let Some(engine) = self.remembered.declared.engine(&slot.owner) {
+            engine.header_left_out(&slot.surface.id, nodes);
+        }
+    }
+
     /// The declared extension and surface in front of the keyboard: its
-    /// owner as the keymap names it, and the surface's id.
+    /// owner as the keymap names it, and the surface's id. The overlay,
+    /// else the drawer holding the keys, else the view in the pane.
     pub(super) fn declared_front(&self) -> Option<(String, String)> {
-        let slot = self.overlay_slot().or_else(|| self.slot_in_pane())?;
-        let identity = slot.owner.declared()?;
-        Some((
-            crate::keymap::extension_owner(identity),
-            slot.surface.id.clone(),
-        ))
+        front_of(
+            self.overlay_slot()
+                .or_else(|| self.drawer_in_keys())
+                .or_else(|| self.slot_in_pane())?,
+        )
     }
 
     /// The declared actions the surface in front offers, each with the
-    /// chord that reaches it: the footer's and the index's list.
+    /// chord that reaches it: the index's list.
     pub(super) fn declared_actions(&self) -> Vec<(Action, Option<uze_keys::Chord>)> {
-        match self.declared_front() {
-            Some((owner, surface)) => uze_keys::active().extension_actions(uze_keys::Front {
-                owner: &owner,
-                surface: &surface,
-            }),
-            None => Vec::new(),
-        }
+        actions_of(self.declared_front())
+    }
+
+    /// The declared actions of the view in the pane, for its own footer.
+    pub(super) fn view_actions(&self) -> Vec<(Action, Option<uze_keys::Chord>)> {
+        actions_of(self.slot_in_pane().and_then(front_of))
     }
 
     /// Hands the surface in front one of its declared actions, asked for
     /// by a key, a footer hint or the index.
     pub(super) fn press_declared_action(&mut self, action: uze_keys::ExtensionActionId) {
         let overlay = self.overlay_slot().map(|slot| slot.id);
-        let (Some(id), Some((owner, _))) = (overlay.or(self.open_slot), self.declared_front())
+        let drawer = self.drawer_in_keys().map(|slot| slot.id);
+        let (Some(id), Some((owner, _))) =
+            (overlay.or(drawer).or(self.open_slot), self.declared_front())
         else {
             return;
         };
@@ -1092,9 +1126,10 @@ impl WorkspaceModel {
             .slot_engine_mut(id)
             .map(|(surface, engine)| engine.press(&surface, &local))
             .unwrap_or(Outcome::Stay);
-        match overlay {
-            Some(_) => self.follow_overlay(outcome),
-            None => self.follow_surface(outcome),
+        match (overlay, drawer) {
+            (Some(_), _) => self.follow_overlay(outcome),
+            (None, Some(_)) => self.follow_drawer(outcome),
+            (None, None) => self.follow_surface(outcome),
         }
     }
 
