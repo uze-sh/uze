@@ -1241,9 +1241,12 @@ reachable.
 
 A plugin installed for a project carries the `ref:` it was declared at, and
 every update of it on this machine, the background one included, resolves
-that ref: a tag or a commit holds it, a branch is followed. One declared at
-no ref follows the ref this machine registered its marketplace at, and a
-project registering a marketplace registers its repository, not its `ref:`.
+that ref: a full commit holds it, and a branch or a tag is followed to what it
+names now. One declared at no ref is recorded at the default branch and follows
+it, whatever ref this machine registered the marketplace at. Only a package
+nothing declared, or one a release before the record installed, follows the
+registered ref, and a project registering a marketplace registers its
+repository, not its `ref:`.
 
 A machine holding a plugin from another repository, or at another ref, than
 the project declares keeps it: install and status name both, offline, and
@@ -1251,6 +1254,9 @@ the person settles it.
 
 > `tests/lifecycle/declared_ref.rs::a_tag_and_a_commit_hold_a_plugin_through_every_update_of_this_machine`
 > `tests/lifecycle/declared_ref.rs::a_branch_is_followed_by_this_machine_and_the_default_branch_is_not`
+> `tests/lifecycle/declared_ref.rs::a_tag_moved_at_its_source_is_followed`
+> `tests/lifecycle/declared_ref.rs::a_marketplace_declared_at_no_ref_follows_the_default_branch_whatever_was_registered`
+> `tests/lifecycle/declared_ref.rs::a_package_with_no_recorded_ref_follows_the_registry_until_the_project_updates_it`
 > `tests/lifecycle/declared_ref.rs::a_plugin_kept_at_another_ref_is_named_and_left_until_it_is_updated`
 > `tests/lifecycle/declared_ref.rs::a_plugin_held_from_another_source_is_named_with_both`
 > `tests/lifecycle/declared_ref.rs::an_add_takes_the_projects_ref_and_never_moves_what_is_installed`

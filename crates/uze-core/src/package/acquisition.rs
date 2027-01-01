@@ -231,14 +231,42 @@ fn names_a_local_path(url: &str) -> bool {
 pub struct Provenance {
     pub requested: PackageSource,
     pub resolved: ResolvedSource,
-    /// The `ref:` of the marketplace this package was resolved at, which
-    /// what updates it on this machine goes on following. Absent, it
-    /// follows the ref the marketplace is registered at.
+    /// What a project declaring this package's marketplace says it follows,
+    /// which every update of it on this machine obeys. Absent when nothing
+    /// declared it, and then it follows the ref the marketplace is
+    /// registered at.
     ///
     /// Additive: apart from `requested`, whose reference an earlier release
     /// also filled with a commit nobody declared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub declared_ref: Option<String>,
+    pub declared_ref: Option<DeclaredRef>,
+}
+
+/// What a declared marketplace's plugins follow: its `ref:`, or the
+/// repository's default branch when it gives none. The two are told apart
+/// from nothing having declared it, which is another answer.
+///
+/// Written as the revision Git resolves, so the default branch is `HEAD`.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DeclaredRef(String);
+
+impl DeclaredRef {
+    const DEFAULT_BRANCH: &str = "HEAD";
+
+    pub fn new(reference: Option<&str>) -> Self {
+        Self(reference.unwrap_or(Self::DEFAULT_BRANCH).to_owned())
+    }
+
+    /// The branch, tag or commit named, or `None` for the default branch:
+    /// how a [`PackageSource`] spells it.
+    pub fn named(&self) -> Option<&str> {
+        Some(self.as_str()).filter(|name| *name != Self::DEFAULT_BRANCH)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 impl Provenance {

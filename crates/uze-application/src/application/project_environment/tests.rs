@@ -1007,7 +1007,7 @@ fn a_marketplace_the_project_declares_at_another_repository_is_a_conflict() {
     );
 
     assert!(
-        matches!(refused, Err(UzeError::MarketplaceSourceConflict { .. })),
+        matches!(refused, Err(UzeError::MarketplaceConflict { .. })),
         "{refused:?}"
     );
     assert!(app.plugins().list().unwrap().is_empty());

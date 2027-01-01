@@ -40,13 +40,15 @@ In `agents.yaml`, a marketplace's `ref:` says what its plugins follow:
 marketplaces:
   ours:
     git: https://github.com/acme/plugins
-    ref: v1.4.0        # a tag or a commit holds them; a branch is followed
+    ref: 4f1c0e9b7a3d2f6685c1b0e94d7a8f3b2c6e5d10
     plugins: [review]
 ```
 
-With a tag or a commit, every machine installs that revision and `uze update`
-leaves it there until you change the `ref:`. With a branch, `uze update` moves
-them to its end. Without a `ref:`, they follow the repository's default branch.
+With a full commit, every machine installs that revision and `uze update`
+leaves it there until you change the `ref:`. With a branch or a tag,
+`uze update` moves them to what it names then: a tag is usually still, but its
+author can move it. Without a `ref:`, they follow the repository's default
+branch.
 
 A machine keeps one revision of each plugin for all its projects. When two
 projects declare one marketplace at different refs, the installed plugin stays,

@@ -232,7 +232,12 @@ impl Project<'_> {
                     .ok()?
                     .reference
             }
-            None => installed.provenance.declared_ref.clone(),
+            None => installed
+                .provenance
+                .declared_ref
+                .as_ref()
+                .and_then(DeclaredRef::named)
+                .map(str::to_owned),
         };
         (held != wanted.reference).then_some(Difference::Ref {
             held,
@@ -373,23 +378,19 @@ impl Project<'_> {
         declared: Option<&DeclaredMarketplace>,
     ) -> Result<MarketplaceRequest> {
         let registered = MarketplaceRequest::declared(&registered.source)?;
-        let Some((git, declared)) =
-            declared.and_then(|declared| Some((declared.git.as_ref()?, declared)))
-        else {
+        let Some(declared) = declared else {
             return Ok(registered);
         };
-        if !uze_core::acquisition::forge::same_repository(git, &registered.repository.identity) {
-            return Err(UzeError::MarketplaceSourceConflict {
-                marketplace: marketplace.to_owned(),
-                declared_source: git.clone(),
-                registered_source: registered.repository.identity,
+        if let Some(git) = &declared.git
+            && !uze_core::acquisition::forge::same_repository(git, &registered.repository.identity)
+        {
+            return Err(UzeError::MarketplaceConflict {
+                name: marketplace.to_owned(),
+                existing: registered.repository.identity,
+                requested: git.clone(),
             });
         }
-        Ok(MarketplaceRequest {
-            reference: declared.r#ref.clone(),
-            declared_ref: declared.r#ref.clone(),
-            ..registered
-        })
+        Ok(registered.at(DeclaredRef::new(declared.r#ref.as_deref())))
     }
 
     /// Brings a built-in plugin to this binary's bytes and reports it as an
@@ -501,7 +502,7 @@ impl Project<'_> {
     ///
     /// The half `install` deliberately does not do: a command that adds what
     /// is missing never moves what is there, so moving has to be asked for.
-    /// A tag or a commit as `ref:` holds the plugin where it is.
+    /// A full commit as `ref:` holds the plugin where it is.
     ///
     /// With no `plugin`, every plugin the manifest declares; with one, only
     /// that one. The project's own files are left as they are, apart from

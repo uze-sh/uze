@@ -14,7 +14,7 @@ use uze_core::{UzeHome, trust::AlwaysTrust};
 use uze_testkit::git::Repository;
 
 /// A marketplace whose `v1` tag and `next` branch sit at its first commit,
-/// a machine, and a project declaring the marketplace at one ref.
+/// a machine, and a project declaring the marketplace at one ref or none.
 struct Declared {
     market: Repository,
     project: PathBuf,
@@ -42,14 +42,45 @@ impl Declared {
     }
 
     fn declare(&self, reference: &str) {
+        self.declare_source(&format!("ref: {reference}"));
+    }
+
+    fn declare_the_default_branch(&self) {
+        self.declare_source("# and no ref");
+    }
+
+    fn declare_source(&self, reference: &str) {
         fs::write(
             self.project.join("agents.yaml"),
             format!(
-                "marketplaces:\n  ai:\n    git: file://{}\n    ref: {reference}\n    plugins:\n      - flow\n",
+                "marketplaces:\n  ai:\n    git: file://{}\n    {reference}\n    plugins:\n      - flow\n",
                 self.market.root().display()
             ),
         )
         .unwrap();
+    }
+
+    /// `uze market add <marketplace><at>`, as `@v1` for a tag.
+    fn register(&self, at: &str) {
+        self.app()
+            .marketplace()
+            .add(&format!("file://{}{at}", self.market.root().display()))
+            .unwrap();
+    }
+
+    /// Takes what the package was declared at out of the record, which is
+    /// how a release before it wrote one.
+    fn forget_what_was_declared(&self) {
+        let path = UzeHome::at(&self.home).registry_path();
+        let mut record: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let mut forgotten = 0;
+        for package in record["packages"].as_object_mut().unwrap().values_mut() {
+            let provenance = package["provenance"].as_object_mut().unwrap();
+            forgotten += usize::from(provenance.remove("declared_ref").is_some());
+        }
+        assert_eq!(forgotten, 1, "{record}");
+        fs::write(&path, record.to_string()).unwrap();
     }
 
     /// A process of its own, so nothing one command read answers for the
@@ -63,6 +94,19 @@ impl Declared {
             .project()
             .install(&self.project, &AlwaysTrust)
             .unwrap()
+    }
+
+    fn add(&self) {
+        self.app()
+            .project()
+            .add(
+                "flow",
+                "ai",
+                &self.project,
+                &AlwaysTrust,
+                &uze_application::NoNameCollisionAuthority,
+            )
+            .unwrap();
     }
 
     /// What `uze status` names.
@@ -154,11 +198,7 @@ fn a_branch_is_followed_by_this_machine_and_the_default_branch_is_not() {
 
     world.market.git(&["switch", "-q", "next"]);
     publish(&world.market, "second, on next");
-    world
-        .app()
-        .marketplace()
-        .add(&format!("file://{}", world.market.root().display()))
-        .unwrap();
+    world.register("");
     assert!(
         matches!(world.freshness(), FreshnessState::Behind { .. }),
         "{:?}",
@@ -172,6 +212,83 @@ fn a_branch_is_followed_by_this_machine_and_the_default_branch_is_not() {
     );
     assert_eq!(world.body(), "second, on next");
     assert_eq!(world.freshness(), FreshnessState::UpToDate);
+}
+
+/// A tag names whatever its source says it names now, so only a full commit
+/// holds a plugin against the marketplace's own author.
+#[test]
+fn a_tag_moved_at_its_source_is_followed() {
+    let world = Declared::at("moved-tag", |_| "v1".to_owned());
+    world.install();
+    publish(&world.market, "second");
+    world.market.git(&["tag", "--force", "v1"]);
+
+    world.update(true);
+
+    assert_eq!(world.body(), "second");
+}
+
+/// A project declaring no `ref:` asks for the default branch, which is not
+/// the same as asking for nothing: the ref this machine registered the
+/// marketplace at does not take its place.
+#[test]
+fn a_marketplace_declared_at_no_ref_follows_the_default_branch_whatever_was_registered() {
+    let world = Declared::at("default-branch", |_| "v1".to_owned());
+    publish(&world.market, "second");
+    world.register("@v1");
+    world.declare_the_default_branch();
+
+    world.install();
+    assert_eq!(world.body(), "second");
+    assert_eq!(world.held_differently(), []);
+    assert_eq!(world.freshness(), FreshnessState::UpToDate);
+
+    for machine in [true, false] {
+        let outcomes = world.update(machine);
+        assert!(
+            matches!(outcomes[..], [UpdateOutcome::AlreadyCurrent { .. }]),
+            "{outcomes:?}"
+        );
+    }
+    let applied = world.app().plugins().auto_update();
+    assert!(applied.is_empty(), "{applied:?}");
+    assert_eq!(world.body(), "second");
+
+    publish(&world.market, "third");
+    world.update(true);
+    assert_eq!(world.body(), "third");
+}
+
+/// A package a release before this one installed says nothing of what it was
+/// declared at. It follows the registered ref, as it did then, and the
+/// project that declares another is told until its own update records it.
+#[test]
+fn a_package_with_no_recorded_ref_follows_the_registry_until_the_project_updates_it() {
+    let world = Declared::at("upgraded-machine", |_| "v1".to_owned());
+    world.register("@v1");
+    world.install();
+    world.forget_what_was_declared();
+    publish(&world.market, "second");
+    assert_eq!(world.held_differently(), []);
+
+    world.declare_the_default_branch();
+    world.update(true);
+    assert_eq!(world.body(), "first");
+    let expected = [HeldDifferently {
+        plugin: "flow".to_owned(),
+        marketplace: "ai".to_owned(),
+        difference: Difference::Ref {
+            held: Some("v1".to_owned()),
+            declared: None,
+        },
+    }];
+    assert_eq!(world.held_differently(), expected);
+
+    world.update(false);
+    assert_eq!(world.body(), "second");
+    assert_eq!(world.held_differently(), []);
+    world.update(true);
+    assert_eq!(world.body(), "second");
 }
 
 #[test]
@@ -274,29 +391,27 @@ fn a_plugin_held_from_another_source_is_named_with_both() {
 fn an_add_takes_the_projects_ref_and_never_moves_what_is_installed() {
     let world = Declared::at("add-at-a-ref", |_| "v1".to_owned());
     publish(&world.market, "second");
-    world
-        .app()
-        .marketplace()
-        .add(&format!("file://{}", world.market.root().display()))
-        .unwrap();
-    let add = || {
-        world
-            .app()
-            .project()
-            .add(
-                "flow",
-                "ai",
-                &world.project,
-                &AlwaysTrust,
-                &uze_application::NoNameCollisionAuthority,
-            )
-            .unwrap();
-    };
+    world.register("@next");
 
-    add();
+    world.add();
     assert_eq!(world.body(), "first");
 
     world.declare("main");
-    add();
+    world.add();
     assert_eq!(world.body(), "first");
+}
+
+/// Adding to a project that declares the marketplace at no ref reads its
+/// default branch, and not the ref this machine registered it at.
+#[test]
+fn an_add_to_a_marketplace_declared_at_no_ref_takes_the_default_branch() {
+    let world = Declared::at("add-at-the-default-branch", |_| "v1".to_owned());
+    publish(&world.market, "second");
+    world.register("@v1");
+    world.declare_the_default_branch();
+
+    world.add();
+
+    assert_eq!(world.body(), "second");
+    assert_eq!(world.held_differently(), []);
 }

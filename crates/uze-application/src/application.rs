@@ -11,7 +11,7 @@ use std::{
 use serde::Serialize;
 
 use uze_core::{
-    PackageSource, Result, UzeError, UzeHome, UzeStore,
+    DeclaredRef, PackageSource, Result, UzeError, UzeHome, UzeStore,
     capability::CapabilityKind,
     detection_cache::DetectionCache,
     exposure::{ExposureMechanism, ExposurePlan, PackageExposurePlan},

@@ -148,7 +148,7 @@ impl UzeApplication {
         let Some(mirrored) = marketplace_catalogue::mirrored_at(
             &self.home,
             marketplace,
-            package.provenance.declared_ref.as_deref(),
+            package.provenance.declared_ref.as_ref(),
         ) else {
             return Freshness::not_checked();
         };

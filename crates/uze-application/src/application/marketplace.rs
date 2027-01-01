@@ -30,7 +30,7 @@ pub(crate) struct MarketplaceRequest {
     /// [`Self::reference`] when a project declared it, which the package
     /// then carries as the ref this machine keeps it at. One the machine
     /// registered is not carried: registering another moves the package.
-    pub(crate) declared_ref: Option<String>,
+    pub(crate) declared_ref: Option<DeclaredRef>,
 }
 
 /// Names the marketplace and the URL on an access refusal.
@@ -182,28 +182,34 @@ impl MarketplaceRequest {
         })
     }
 
-    /// [`Self::of`] a source a project declares, whose `ref:` is its pin.
+    /// [`Self::of`] a source a project declares, whose `ref:`, or the lack
+    /// of one, is what its plugins follow.
     pub(crate) fn declared(source: &PackageSource) -> Result<Self> {
         let request = Self::of(source)?;
-        Ok(Self {
-            declared_ref: request.reference.clone(),
-            ..request
-        })
+        let declared_ref = DeclaredRef::new(request.reference.as_deref());
+        Ok(request.at(declared_ref))
+    }
+
+    /// This request at what a project declares instead.
+    pub(crate) fn at(self, declared_ref: DeclaredRef) -> Self {
+        Self {
+            reference: declared_ref.named().map(str::to_owned),
+            declared_ref: Some(declared_ref),
+            ..self
+        }
     }
 
     /// What updates `installed`: its marketplace as this machine registered
-    /// it, at the ref the package was declared at when it was declared at
-    /// one.
+    /// it, at what the package was declared to follow when something
+    /// declared it.
     pub(crate) fn following(
         record: &uze_core::state::MarketplaceRecord,
         installed: &StoredPackage,
     ) -> Result<Self> {
         let request = Self::of(&record.source)?;
-        let declared_ref = installed.provenance.declared_ref.clone();
-        Ok(Self {
-            reference: declared_ref.clone().or(request.reference),
-            declared_ref,
-            ..request
+        Ok(match installed.provenance.declared_ref.clone() {
+            Some(declared_ref) => request.at(declared_ref),
+            None => request,
         })
     }
 

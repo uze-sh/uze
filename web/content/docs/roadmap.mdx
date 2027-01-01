@@ -32,8 +32,8 @@ too, installed by `irm https://uze.sh/i | iex` (see
 - **Project context**: `AGENTS.md` as the baseline, the operator's alone: uze
   writes nothing into it, and plugins speak through `always_on` rules.
 - **Project environments that travel with the repository**: `agents.yaml`
-  declares the plugins, a marketplace's `ref:` holds them at a branch, a tag or
-  a commit, and `git clone && uze install` brings them to any machine.
+  declares the plugins, a marketplace's `ref:` says which branch, tag or commit
+  they follow, and `git clone && uze install` brings them to any machine.
 - **Environment maintenance**: `doctor` repairs the uze-owned artifacts it can
   prove are safe to rebuild, and escalates only real decisions.
 - **The terminal workspace**: persistent panes, parallel agents in isolated

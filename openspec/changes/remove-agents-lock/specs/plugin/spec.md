@@ -7,7 +7,8 @@ UZE SHALL fetch each registered Git marketplace whose last answer is over
 an hour old, one process at a time, and SHALL then apply the pending
 updates that need no new trust. Each outcome SHALL be raised as a toast. A
 plugin installed for a declared `ref:` SHALL be kept at what that `ref:`
-names, so one naming a tag or a commit holds it.
+names, so one naming a full commit holds it. One declared at no `ref:` SHALL be
+kept at the repository's default branch.
 
 #### Scenario: A plugin released while the workspace is open
 

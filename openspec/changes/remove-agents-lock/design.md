@@ -37,7 +37,8 @@ the only thing that made two machines agree by accident rather than by request.
 ### D2. `ref:` is the pin (settled)
 
 It already accepts a branch, a tag or a commit, is authored and is reviewed. A
-team that wants one revision writes it there.
+team that wants one revision writes its full commit there: a branch and a tag are
+followed to what they name now, since an author can move both.
 
 *Alternative:* a lock for the whole machine, under `~/.uze`. The Store's own
 record already says which revision each package came from.
@@ -85,7 +86,10 @@ Each is for review. None changes what the decisions above promise.
   of it. So a package installed for a project records the `ref:` it was declared at
   (`Provenance::declared_ref`, additive), and background updates, repair and freshness follow it. A
   package an earlier release installed carries none and follows the registry until the next
-  `uze update` in the project. One whose project declares a `ref:` is named once for it.
+  `uze update` in the project, and is named until then if the two differ.
+- **No `ref:` is an answer too.** It is recorded as the default branch (`HEAD`), apart from nothing
+  having declared the package. Recorded as absent, it fell back to the ref the marketplace was
+  registered at, and a machine-wide update took the plugin back to it.
 - **`uze add` takes the project's `ref:`** when `agents.yaml` already declares the marketplace, and
   never moves a plugin already held from the same repository. It declares only once the Store holds
   the plugin.

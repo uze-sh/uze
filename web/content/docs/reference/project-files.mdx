@@ -58,7 +58,7 @@ with what it takes from each. Exactly one source per marketplace:
 marketplaces:
   ours:
     git: https://github.com/acme/plugins
-    ref: main               # optional: branch, tag or commit; also the pin
+    ref: main               # optional: branch, tag or full commit
     subdirectory: market    # optional
     plugins: [review, changelog]
   local:
@@ -67,9 +67,10 @@ marketplaces:
 ```
 
 Plugins are bare names: the source above says where they come from, and `ref:`
-says what they follow. A tag or a commit holds them at that revision on every
-machine, a branch is followed by `uze update`, and with no `ref:` they follow
-the repository's default branch.
+says what they follow. With a branch or a tag, `uze update` moves them to what
+it names at that moment, so a tag its author moves is followed too. Only a full
+commit, all 40 characters of it, holds them at one revision on every machine.
+With no `ref:` they follow the repository's default branch.
 
 A machine keeps one revision of each plugin, shared by every project and every
 agent on it:

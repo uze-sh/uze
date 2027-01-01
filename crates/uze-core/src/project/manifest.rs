@@ -179,9 +179,9 @@ pub const SCAFFOLD: &str = r"# This project's agent environment: what `uze insta
 
 # The marketplaces this project draws from, and what it takes from each.
 # Exactly one source per marketplace — `git:` or `path:` — and a Git one may
-# be narrowed by `ref:` and `subdirectory:`. The `ref:` is also the pin: a
-# branch is followed by `uze update`, a tag or a commit holds the plugins
-# listed under it.
+# be narrowed by `ref:` and `subdirectory:`. The `ref:` is also the pin:
+# `uze update` follows a branch, and a tag its author moves; a full commit
+# holds the plugins listed under it.
 #
 # UZE's own marketplace, `uze`, is built into the binary: list what the
 # project takes from it under `uze:` with no source. Its `uze` plugin is
@@ -393,7 +393,7 @@ fn explain(reason: &str) -> String {
         if reason.contains("unknown field") && reason.contains(resolved) {
             return format!(
                 "`{resolved}` is not declared: UZE resolves it on each machine. To hold a \
-                 marketplace at one revision, name that commit or tag as its `ref:`."
+                 marketplace at one revision, name that full commit as its `ref:`."
             );
         }
     }

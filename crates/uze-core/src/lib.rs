@@ -78,7 +78,9 @@ pub use project::{
 /// places is the failure it exists to end.
 pub use uze_document as document;
 
-pub use acquisition::{MaterializedPackage, PackageSource, Provenance, ResolvedSource};
+pub use acquisition::{
+    DeclaredRef, MaterializedPackage, PackageSource, Provenance, ResolvedSource,
+};
 pub use capability::Resource;
 pub use error::{Result, UzeError};
 pub use exposure::{ExposureMechanism, ExposurePlan, PackageExposurePlan};

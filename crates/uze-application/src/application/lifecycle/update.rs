@@ -139,7 +139,7 @@ impl Plugins<'_> {
     ///
     /// At the ref the package was declared at, and the marketplace's
     /// registered one where none was: a machine keeps each plugin at the
-    /// newest its ref names, and a tag or a commit holds it.
+    /// newest its ref names, and a full commit holds it.
     ///
     /// A link is best-effort: one pointing at a checkout that has since
     /// been moved or broken must not make the package un-updatable, so its

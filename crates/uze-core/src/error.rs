@@ -221,14 +221,6 @@ pub enum UzeError {
     /// The authored manifest: a file only its author can fix.
     #[error("malformed agents.yaml at {path}: {reason}")]
     MalformedManifest { path: PathBuf, reason: String },
-    #[error(
-        "marketplace source conflict for `{marketplace}`: agents.yaml declares {declared_source}, this machine has {registered_source}"
-    )]
-    MarketplaceSourceConflict {
-        marketplace: String,
-        declared_source: String,
-        registered_source: String,
-    },
     #[error("marketplace mismatch for plugin `{plugin}`: expected `{expected}`, found `{found}`")]
     MarketplaceMismatch {
         plugin: String,
