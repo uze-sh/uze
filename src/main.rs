@@ -1155,6 +1155,7 @@ mod status_output_tests {
             rules,
             not_rules,
             manifest: None,
+            handed: Default::default(),
         });
         status
     }

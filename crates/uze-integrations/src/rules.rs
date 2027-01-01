@@ -44,20 +44,22 @@ pub(crate) const KIND: &str = "rules-engine";
 /// rules rather than waiting.
 pub(crate) const ENGINE_TIMEOUT_SECONDS: u16 = 10;
 
-/// The directory a package ships rules in. Rules reach a harness per
-/// project, and every plugin route UZE has is machine-wide: a package's
+/// The directory a package ships rules in. Which rules apply depends on the
+/// checkout, and every plugin route UZE has is machine-wide: a package's
 /// `rules/` is therefore carried by no envelope (spec: "A package's rules
-/// never reach a harness's machine-wide rules"). A project that declares
-/// the plugin receives them as copies in its own checkout instead
-/// (plugin-rules), which the project's rules route delivers.
+/// never reach a harness's machine-wide rules"). The rules engine and a
+/// launch read them where the package is installed (ADR-063), and
+/// a project that declares the plugin keeps copies of its own
+/// (`plugin-rules`).
 pub(crate) const PACKAGE_RULES_DIR: &str = uze_core::rules::plugin::PACKAGE_RULES_DIR;
 
-/// Why a package's `rules/` is not delivered, said wherever it is withheld,
-/// naming the command that declares it in a project.
+/// Why a package's `rules/` is not in what a harness is given of it, said
+/// wherever it is withheld, naming the command that brings the rules.
 pub(crate) fn package_rules_withheld(package: &str) -> String {
     format!(
-        "rules are delivered per project, never machine-wide: `uze {package}` in a project copies \
-         them into its `.agents/rules/`"
+        "rules are read where the plugin is installed, not delivered with it: `uze add {package}` \
+         brings them to your projects, and one that declares the plugin keeps copies in its \
+         `.agents/rules/`"
     )
 }
 

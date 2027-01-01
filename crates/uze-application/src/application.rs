@@ -87,7 +87,10 @@ pub use extensions::{
 };
 pub use read_models::*;
 pub use requirements::{PackageRequirements, RequirementLine, RequirementStatus};
-pub use rules::{ManifestSummary, NotARuleSummary, RuleSummary, RulesReport, TriggerCount};
+pub use rules::{
+    HandedFrom, HandedReport, ManifestSummary, NotARuleSummary, RuleSummary, RulesReport,
+    TriggerCount, launch_rules,
+};
 pub use rules_engine::RulesSetup;
 pub use setup::ProvisionRoute;
 pub use theme::{GlyphSetSummary, ThemeSummary};

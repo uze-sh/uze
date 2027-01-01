@@ -681,6 +681,7 @@ mod agent_context_tests {
                     link: &root.join("link"),
                     launch: "launch",
                     session: None,
+                    rules: None,
                 },
             )
             .unwrap();

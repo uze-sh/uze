@@ -259,6 +259,7 @@ mod tests {
                 link: &root.join("link"),
                 launch: "l",
                 session: Some(&session),
+                rules: None,
             },
         )
         .unwrap();

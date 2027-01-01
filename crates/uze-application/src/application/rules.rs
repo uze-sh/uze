@@ -9,9 +9,11 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use uze_core::Result;
+use uze_core::integration::{CarriedRule, LaunchRules};
 use uze_core::rules::{self, Activation, Trigger};
+use uze_core::{Result, UzeHome};
 
+use super::dots::clones_record;
 use super::services::Project;
 
 /// What a checkout's `.agents/rules/` and `.agents/rules.json` hold.
@@ -30,6 +32,32 @@ pub struct RulesReport {
     /// is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manifest: Option<ManifestSummary>,
+    /// The rules an agent here is handed from outside the checkout.
+    pub handed: HandedReport,
+}
+
+/// The rules of a dots and of installed plugins that reach a checkout,
+/// read where they are kept.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct HandedReport {
+    /// Each source and its rules, in the order they are handed over.
+    pub from: Vec<HandedFrom>,
+    /// The plugins whose own rules are left out, since the checkout holds
+    /// them as copies.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub copied: Vec<String>,
+    /// Every file there that is no rule, which is its author's to fix and
+    /// not this checkout's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_rules: Vec<NotARuleSummary>,
+}
+
+/// One dots' or plugin's rules, each by its absolute path.
+#[derive(Clone, Debug, Serialize)]
+pub struct HandedFrom {
+    /// The dots' name, or `<plugin>@<marketplace>`.
+    pub name: String,
+    pub rules: Vec<RuleSummary>,
 }
 
 /// What a report says of `.agents/rules.json`.
@@ -123,6 +151,35 @@ impl RulesReport {
     }
 }
 
+impl From<rules::Rule> for RuleSummary {
+    fn from(rule: rules::Rule) -> Self {
+        let trigger = rule.trigger().as_str();
+        let (patterns, description) = match rule.activation {
+            Activation::Glob(globs) => (globs.iter().map(ToString::to_string).collect(), None),
+            Activation::ModelDecision { description } => (Vec::new(), Some(description)),
+            Activation::AlwaysOn | Activation::Manual => (Vec::new(), None),
+        };
+        let plugin = rules::plugin::Namespace::owner_of(&rule.path)
+            .map(|(namespace, _)| namespace.to_string());
+        Self {
+            path: rule.path,
+            trigger,
+            patterns,
+            description,
+            plugin,
+        }
+    }
+}
+
+impl From<rules::NotARuleFile> for NotARuleSummary {
+    fn from(file: rules::NotARuleFile) -> Self {
+        Self {
+            path: file.path,
+            reason: file.reason.to_string(),
+        }
+    }
+}
+
 impl From<rules::ProjectRules> for RulesReport {
     fn from(found: rules::ProjectRules) -> Self {
         let manifest =
@@ -133,41 +190,15 @@ impl From<rules::ProjectRules> for RulesReport {
             });
         Self {
             manifest,
+            handed: HandedReport::default(),
             root: found.root,
             directory: rules::RULES_DIR,
             present: found.present,
-            rules: found
-                .rules
-                .into_iter()
-                .map(|rule| {
-                    let trigger = rule.trigger().as_str();
-                    let (patterns, description) = match rule.activation {
-                        Activation::Glob(globs) => {
-                            (globs.iter().map(ToString::to_string).collect(), None)
-                        }
-                        Activation::ModelDecision { description } => {
-                            (Vec::new(), Some(description))
-                        }
-                        Activation::AlwaysOn | Activation::Manual => (Vec::new(), None),
-                    };
-                    let plugin = rules::plugin::Namespace::owner_of(&rule.path)
-                        .map(|(namespace, _)| namespace.to_string());
-                    RuleSummary {
-                        path: rule.path,
-                        trigger,
-                        patterns,
-                        description,
-                        plugin,
-                    }
-                })
-                .collect(),
+            rules: found.rules.into_iter().map(RuleSummary::from).collect(),
             not_rules: found
                 .not_rules
                 .into_iter()
-                .map(|file| NotARuleSummary {
-                    path: file.path,
-                    reason: file.reason.to_string(),
-                })
+                .map(NotARuleSummary::from)
                 .collect(),
         }
     }
@@ -179,9 +210,101 @@ impl Project<'_> {
     /// file.
     #[tracing::instrument(name = "project.rules", skip_all, fields(path = %path.display()), err)]
     pub fn rules(&self, path: &Path) -> Result<RulesReport> {
-        let root = rules::checkout_root(path)?;
-        Ok(rules::discover(&root)?.into())
+        let (own, handed) = read_at(&self.0.home, path)?;
+        let mut report: RulesReport = own.into();
+        report.handed = HandedReport {
+            from: handed
+                .from
+                .into_iter()
+                .map(|(name, rules)| HandedFrom {
+                    name,
+                    rules: rules.into_iter().map(RuleSummary::from).collect(),
+                })
+                .collect(),
+            copied: handed.copied,
+            not_rules: handed
+                .not_rules
+                .into_iter()
+                .map(NotARuleSummary::from)
+                .collect(),
+        };
+        Ok(report)
     }
+}
+
+/// The rules a launch carries to a harness that asks the rules engine for
+/// none, in the checkout `path` is in; `None` when there are none.
+pub fn launch_rules(home: &UzeHome, path: &Path) -> Option<LaunchRules> {
+    let (own, handed) = read_at(home, path)
+        .inspect_err(|error| tracing::warn!(%error, "the launch carries no rules"))
+        .ok()?;
+    let by_glob = own
+        .rules
+        .iter()
+        .chain(handed.from.iter().flat_map(|(_, rules)| rules))
+        .any(|rule| rule.trigger() == Trigger::Glob);
+    let carried: Vec<_> = handed
+        .from
+        .into_iter()
+        .flat_map(|(from, rules)| rules.into_iter().map(move |rule| (from.clone(), rule)))
+        .filter(|(_, rule)| matches!(rule.trigger(), Trigger::AlwaysOn | Trigger::ModelDecision))
+        .map(|(from, rule)| CarriedRule {
+            from,
+            file: rule.path.into(),
+        })
+        .collect();
+    (by_glob || !carried.is_empty()).then_some(LaunchRules { carried, by_glob })
+}
+
+/// What reaches a checkout from outside it, by who it is from.
+#[derive(Default)]
+struct HandedHere {
+    from: Vec<(String, Vec<rules::Rule>)>,
+    copied: Vec<String>,
+    not_rules: Vec<rules::NotARuleFile>,
+}
+
+/// The rules of the checkout `path` is in, and those it is handed. As for the
+/// rules engine, a directory outside every repository is handed none, and so
+/// is every one while the clones record does not read.
+fn read_at(home: &UzeHome, path: &Path) -> Result<(rules::ProjectRules, HandedHere)> {
+    let own = rules::discover(&rules::checkout_root(path)?)?;
+    if !own.root.join(".git").exists() {
+        return Ok((own, HandedHere::default()));
+    }
+    let handed = match clones_record(home).read() {
+        Ok(clones) => clones.handed(&own.root),
+        Err(error) => {
+            tracing::warn!(%error, "no dots' or plugin's rules reach this checkout");
+            rules::Handed::default()
+        }
+    };
+    let found = handed.read(&own);
+    let dots = handed
+        .dots
+        .as_deref()
+        .and_then(Path::file_name)
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|_| !found.dots.is_empty());
+    let here = HandedHere {
+        from: dots
+            .map(|name| (name, found.dots))
+            .into_iter()
+            .chain(
+                found
+                    .plugins
+                    .into_iter()
+                    .map(|(id, rules)| (id.as_str().to_owned(), rules)),
+            )
+            .collect(),
+        copied: found
+            .copied
+            .iter()
+            .map(|id| id.as_str().to_owned())
+            .collect(),
+        not_rules: found.not_rules,
+    };
+    Ok((own, here))
 }
 
 #[cfg(test)]
@@ -299,6 +422,7 @@ mod tests {
             ],
             not_rules: Vec::new(),
             manifest: None,
+            handed: HandedReport::default(),
         };
         assert_eq!(
             report.by_trigger(),

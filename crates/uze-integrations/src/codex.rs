@@ -1467,6 +1467,7 @@ mod port_tests {
                     link: &root.join("link"),
                     launch: "launch",
                     session: None,
+                    rules: None,
                 },
             )
             .unwrap();
@@ -1597,7 +1598,7 @@ mod port_tests {
     }
 
     #[test]
-    fn a_packages_rules_are_withheld_as_delivered_per_project() {
+    fn a_packages_rules_are_withheld_naming_where_they_are_read() {
         let root = uze_testkit::temp::scratch("codex-port-withheld");
         let package_root = root.join("pkg");
         fs::create_dir_all(package_root.join("rules")).unwrap();
@@ -1607,7 +1608,7 @@ mod port_tests {
         assert_eq!(withheld.len(), 1, "{withheld:?}");
         assert_eq!(withheld[0].path, "rules");
         assert!(
-            withheld[0].reason.contains("per project"),
+            withheld[0].reason.contains("where the plugin is installed"),
             "{}",
             withheld[0].reason
         );

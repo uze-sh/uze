@@ -479,7 +479,7 @@ mod generated_native_tests {
         assert_eq!(withheld.len(), 1);
         assert_eq!(withheld[0].path, "rules");
         assert!(
-            withheld[0].reason.contains("per project"),
+            withheld[0].reason.contains("where the plugin is installed"),
             "{}",
             withheld[0].reason
         );

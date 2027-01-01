@@ -1132,10 +1132,11 @@ mod generated_native_tests {
             .iter()
             .find(|withheld| withheld.path == "rules")
             .unwrap();
-        assert!(rules.reason.contains("per project"), "{}", rules.reason);
         assert!(
-            rules.reason.contains(&format!("`uze {}`", pkg.id.as_str())),
-            "the machine scope names the command that declares the plugin in a project: {}",
+            rules
+                .reason
+                .contains(&format!("`uze add {}`", pkg.id.as_str())),
+            "the report names the command that brings the rules: {}",
             rules.reason
         );
         let _ = fs::remove_dir_all(_root);
