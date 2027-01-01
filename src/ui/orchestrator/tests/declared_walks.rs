@@ -2,12 +2,18 @@
 //! or resized over a plugin's surface, in any order: what is typed goes
 //! where the person sees it going. What they see is read off the frames and
 //! what they did is known by the walk; where the engine believes the keys
-//! are is never asked.
+//! are is never asked. While something of uze's stands over the surface, one
+//! thing or several, a key or a press is for the one on top alone.
 
 use super::declared_gestures::*;
 use super::declared_keys::*;
+use super::front::Layer;
+use super::layers::DECIDED;
 use super::support::*;
-use super::{RenameBuffer, RenameTarget, WorkspaceHit, WorkspaceModel};
+use super::{
+    ActionIndexOverlay, ContextMenu, HarnessChoice, InterruptDialog, MenuTarget, RenameBuffer,
+    RenameTarget, WorkspaceHit, WorkspaceModel,
+};
 use crossterm::event::MouseEventKind;
 use ratatui::layout::Rect;
 use serde_json::{Value, json};
@@ -37,7 +43,7 @@ Stack {
         Text "{note}"
         Field "Subject" id="what"
     }
-    Form action="say" submit="Comment" { Field "Text" id="body"; }
+    Form action="say" item="{about}" submit="Comment" { Field "Text" id="body"; }
 }
 </view>
 "#;
@@ -75,10 +81,20 @@ fn composed(data: &Value) -> Value {
     }
     nodes.push(json!({
         "type": "Form",
-        "props": { "action": data["sends"], "submit": "Comment" },
+        "props": { "action": data["sends"], "item": data["about"], "submit": "Comment" },
         "children": [field("Text", "body")],
     }));
     json!({ "type": "Stack", "children": nodes })
+}
+
+/// Puts another item in the place of the one the form is about.
+fn another_about(data: &mut Value) {
+    let other = if data["about"]["subject"] == "one" {
+        "two"
+    } else {
+        "one"
+    };
+    data["about"]["subject"] = json!(other);
 }
 
 /// Numbers of a seed, the same on every machine.
@@ -122,7 +138,7 @@ impl Chance {
     /// with one thing about it changed.
     fn after(&mut self, data: &Value) -> Value {
         let mut data = data.clone();
-        match self.below(6) {
+        match self.below(7) {
             0 => data["filtered"] = json!(data["filtered"] != json!(true)),
             1 => {
                 data["sends"] = json!(if data["sends"] == "say" {
@@ -141,6 +157,7 @@ impl Chance {
                     asked["note"] = note.clone();
                 }
             }
+            4 => another_about(&mut data),
             _ => data["mail"] = json!(self.rows()),
         }
         data
@@ -286,6 +303,7 @@ struct Met {
     lit: usize,
     ran: usize,
     cut: usize,
+    covered: usize,
 }
 
 struct Walk<'a> {
@@ -295,7 +313,7 @@ struct Walk<'a> {
     data: Value,
     clock: Instant,
     hand: Hand,
-    /// What the form sent to when the field of it was opened.
+    /// What the form sent, and where, when the field of it was opened.
     sends: Value,
     next: VecDeque<Step>,
     /// The control last seen with focus, and whether it has gone since with
@@ -353,8 +371,16 @@ impl Walk<'_> {
             "what" => self.data["asked"]
                 .as_array()
                 .is_some_and(|asked| !asked.is_empty()),
-            _ => !self.place.composed || self.data["sends"] == self.sends,
+            _ => self.sent_by_the_form() == self.sends,
         }
+    }
+
+    fn sent_by_the_form(&self) -> Value {
+        let to = match self.place.composed {
+            true => &self.data["sends"],
+            false => &Value::Null,
+        };
+        json!([to, self.data["about"]])
     }
 
     /// What the person believes once `did` is done and, when `drawn`, seen.
@@ -366,7 +392,7 @@ impl Walk<'_> {
                 let on = [Hand::Into(id), Hand::Hidden(id), Hand::Lost(id)].contains(&hand);
                 assert!(on || opened, "nobody opened {id}: {}", self.says());
                 if !on || did == Did::Gestured {
-                    self.sends = self.data["sends"].clone();
+                    self.sends = self.sent_by_the_form();
                 }
                 assert!(self.stands(id), "{id} is not that field: {}", self.says());
                 Hand::Into(id)
@@ -580,29 +606,71 @@ impl Walk<'_> {
         model.dirty = true;
     }
 
-    /// Something of uze's comes over the surface, or what was over it goes.
-    /// What it covers is typed into no more, and nothing is owed to it.
+    /// The thing of uze's drawn on top, with nothing of the workspace over
+    /// it.
+    fn on_top(&mut self) -> Option<Layer> {
+        standing(self.model()).pop()
+    }
+
+    /// Does `gesture`, which is for what is on top alone while something is:
+    /// whatever that covers is there after it as it was, and the surface and
+    /// the pane under them all have heard nothing.
+    fn only_the_top(&mut self, gesture: impl FnOnce(&mut Self) -> Did) -> Did {
+        let Some(top) = self.on_top() else {
+            return gesture(self);
+        };
+        let _ = self.desk.typed();
+        let mut under = standing(self.model());
+        under.pop();
+        let before = (self.fields(), self.desk.engine().recorded().len());
+        let (open, seen) = (self.is_open(), self.seen().lit);
+        let did = gesture(self);
+        self.met.covered += 1;
+        let left = standing(self.model());
+        assert!(
+            under.iter().all(|layer| left.contains(layer)),
+            "{top:?} on top of {under:?}, and {left:?} are left: {}",
+            self.says()
+        );
+        let after = (self.fields(), self.desk.engine().recorded().len());
+        assert_eq!(after, before, "under {top:?}: {}", self.says());
+        assert_eq!(self.is_open(), open, "under {top:?}: {}", self.says());
+        let pane = self.desk.typed();
+        assert!(pane.is_empty(), "{pane:?} under {top:?}: {}", self.says());
+        assert_eq!(seen, None, "lit under {top:?}: {}", self.says());
+        did
+    }
+
+    /// Something of uze's comes over the surface, or over what is over it
+    /// already, or all of it goes. What it covers is typed into no more, and
+    /// nothing is owed to it.
     fn covers(&mut self) {
-        let which = self.chance.below(5);
+        let which = self.chance.below(8);
+        let another = self.chance.one_in(3);
         let cut = self.hand == Hand::Cut;
         let attach = &mut self.desk.driven.attach;
         let model = &mut attach.model;
         let up = is_covered(model);
+        let tab = model.selected_tab().unwrap();
+        let anchor = Rect::new(4, 4, 30, 8);
         model.dirty = true;
-        if up {
+        if up && !another {
             model.action_index = None;
             model.release_notes = None;
             model.status_catalog = None;
+            model.context_menu = None;
+            model.interrupt = None;
             model.renaming = None;
             model.space_overview = None;
             return;
         }
         match which {
             0 => {
-                model.action_index = Some(super::ActionIndexOverlay {
+                model.action_index = Some(ActionIndexOverlay {
                     scopes: vec![uze_keys::Scope::Global],
                     offered: Vec::new(),
-                    filter: String::new(),
+                    // Of no action: a press runs none.
+                    filter: "nothing so called".to_owned(),
                     selected: 0,
                     grabbed: false,
                 });
@@ -611,13 +679,32 @@ impl Walk<'_> {
                 let notes = crate::ui::release_notes::ReleaseNotesModal::opening("1.0.0");
                 model.release_notes = Some(notes);
             }
-            2 => model.status_catalog = Some(Rect::new(4, 4, 30, 8)),
-            3 if self.place.slot != "overlay" => {
-                let tab = model.selected_tab().unwrap();
+            2 => model.status_catalog = Some(anchor),
+            3 => {
+                let items = vec![uze_keys::Action::RenameSelection];
+                model.context_menu = Some(ContextMenu::new(MenuTarget::Tab(tab), items, anchor));
+            }
+            4 => {
+                model.interrupt = Some(InterruptDialog {
+                    target: MenuTarget::Tab(tab),
+                    label: "agent 1".into(),
+                    choice: HarnessChoice {
+                        integration: "other".into(),
+                        display_name: "Other".into(),
+                        continuity_gap: None,
+                    },
+                    restart: false,
+                    overrides: Vec::new(),
+                    on_confirm: false,
+                });
+            }
+            5 if self.place.slot != "overlay" && !up => {
                 model.renaming = Some((RenameTarget::Tab(tab), RenameBuffer::default()));
             }
             _ if self.place.is_a_drawer() => {
-                attach.toggle_space_overview();
+                if model.space_overview.is_none() {
+                    attach.toggle_space_overview();
+                }
                 attach.model.set_space_issues(true);
             }
             _ => return,
@@ -677,7 +764,10 @@ impl Walk<'_> {
                 let model = self.model();
                 let listed = model.action_index.is_some() || model.space_overview.is_some();
                 let key = if listed && key == "enter" { "esc" } else { key };
-                self.presses(key);
+                self.only_the_top(|walk| {
+                    walk.presses(key);
+                    Did::Gestured
+                });
                 match key {
                     "down" | "up" => Did::Moved,
                     "enter" if matches!(self.hand, Hand::Lost(_)) => Did::Moved,
@@ -687,31 +777,36 @@ impl Walk<'_> {
                     _ => Did::Gestured,
                 }
             }
-            Step::Letter => {
-                self.types(None);
+            Step::Letter => self.only_the_top(|walk| {
+                walk.types(None);
                 Did::Typed
-            }
-            Step::Paste(text) => {
-                self.types(Some(text));
+            }),
+            Step::Paste(text) => self.only_the_top(|walk| {
+                walk.types(Some(text));
                 Did::Typed
-            }
-            Step::Click { a_field } => self.clicks(a_field),
+            }),
+            Step::Click { a_field } => self.only_the_top(|walk| walk.clicks(a_field)),
             Step::Wheel => {
                 let way = self
                     .chance
                     .of(&[MouseEventKind::ScrollDown, MouseEventKind::ScrollUp]);
                 let notches = self.chance.of(&[1, 3, 12]);
-                self.desk.wheel(way, notches);
-                Did::Scrolled
+                self.only_the_top(|walk| {
+                    walk.desk.wheel(way, notches);
+                    Did::Scrolled
+                })
             }
             Step::Data { drawn: shown } | Step::Gone { drawn: shown } => {
                 match (step, self.hand) {
                     (Step::Gone { .. }, Hand::Into("who")) => self.data["filtered"] = json!(false),
                     (Step::Gone { .. }, Hand::Into("what")) => self.data["asked"] = json!([]),
-                    (Step::Gone { .. }, Hand::Into(_)) if self.place.composed => {
-                        let other = if self.sends == "say" { "shout" } else { "say" };
-                        self.data["sends"] = json!(other);
+                    (Step::Gone { .. }, Hand::Into(_))
+                        if self.place.composed && self.chance.one_in(2) =>
+                    {
+                        let say = self.data["sends"] == "say";
+                        self.data["sends"] = json!(if say { "shout" } else { "say" });
                     }
+                    (Step::Gone { .. }, Hand::Into(_)) => another_about(&mut self.data),
                     // The rest of the row typed into, and nothing else.
                     (Step::Data { .. }, Hand::Into("what")) => {
                         let note = format!("note {}", self.chance.below(9));
@@ -818,11 +913,16 @@ impl Walk<'_> {
 }
 
 fn is_covered(model: &WorkspaceModel) -> bool {
-    model.action_index.is_some()
-        || model.release_notes.is_some()
-        || model.status_catalog.is_some()
-        || model.renaming.is_some()
-        || model.space_overview.is_some()
+    !standing(model).is_empty() || model.renaming.is_some() || model.space_overview.is_some()
+}
+
+/// What of uze's stands over the surfaces walked over, the one on top last:
+/// in the order decided, which is the one drawn.
+fn standing(model: &WorkspaceModel) -> Vec<Layer> {
+    let over_them = |layer: &&Layer| !matches!(layer, Layer::Workspace | Layer::Overlay);
+    let all = DECIDED.iter().filter(over_them).copied();
+    all.filter(|layer| model.standing(*layer).is_some())
+        .collect()
 }
 
 fn walk(place: Place, seed: u64, steps: usize) -> Met {
@@ -838,6 +938,7 @@ fn walk(place: Place, seed: u64, steps: usize) -> Met {
         "filtered": true,
         "sends": "say",
         "once": { "subject": "once" },
+        "about": { "subject": "one" },
     });
     let views = [("inbox.uze", ANYTHING)];
     let model = hosting_declared(root, home, &place.manifest(), &views, &place.answer(&data));
@@ -848,7 +949,7 @@ fn walk(place: Place, seed: u64, steps: usize) -> Met {
         desk,
         place,
         chance,
-        sends: data["sends"].clone(),
+        sends: Value::Null,
         data,
         clock: Instant::now(),
         hand: Hand::Free,
@@ -894,8 +995,14 @@ fn walks(seeds: u64, steps: usize) {
                     met.lit += walked.lit;
                     met.ran += walked.ran;
                     met.cut += walked.cut;
+                    met.covered += walked.covered;
                 }
-                let least = met.carets.min(met.lit).min(met.ran).min(met.cut);
+                let least = met
+                    .carets
+                    .min(met.lit)
+                    .min(met.ran)
+                    .min(met.cut)
+                    .min(met.covered);
                 assert!(least > 0, "{place:?} met {met:?}");
             });
         }
