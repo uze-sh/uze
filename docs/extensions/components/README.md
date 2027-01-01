@@ -529,13 +529,13 @@ Properties: [`Log`](../reference.md#log).
 
 ## Input
 
-Source: [`showcase/input.uze`](../../../plugins/showcase/extensions/showcase/input.uze). Every one of them answers a click. → moves the keyboard to the next `Select`, `Field` or `Form` of the view, and around to the first; it does not stop at a `Button` or a `Toggle`.
+Source: [`showcase/input.uze`](../../../plugins/showcase/extensions/showcase/input.uze). Every one of them answers a click, and the keyboard in a view and in an overlay: → moves to the next one and ← to the one before, around at either end, and Enter or Space does what a click does. From a row chosen with ↑↓, → goes to that row's own. Where a view has no `Tabs`, Tab and Shift+Tab move the same way. Give each repeated item an `id`, so what the keyboard is on stays with its item when the data changes. A drawer that holds the keys answers only Tab, Shift+Tab and Enter, since the rest are the agent's. A button in a drawer's header is never stopped at: it has its `key`.
 
 ### `Button`
 
 Runs one of the extension's actions.
 
-![A press on deploy asks Deploy billing?, and confirming opens a card](media/button.gif)
+![The arrows reach billing's deploy, Enter asks Deploy billing?, and confirming opens a card](media/button.gif)
 
 ```kdl
 List each="services" gap=1 {
@@ -553,7 +553,7 @@ action "deploy" label="Deploy" on="input" confirm="Deploy {name}?" {
 }
 ```
 
-`item` is what the action receives, and what its `confirm` can name. A button answers only a click: for the keyboard, give its action a `key`. The question opens on Cancel. The label is drawn lowercase.
+`item` is what the action receives, and what its `confirm` can name. Give its action a `key` when it deserves one of its own. The question opens on Cancel. The label is drawn lowercase.
 
 Properties: [`Button`](../reference.md#button).
 
@@ -561,7 +561,7 @@ Properties: [`Button`](../reference.md#button).
 
 Switches something on and off.
 
-![Switching regions on shows a region beside each service](media/toggle.gif)
+![Space on regions shows a region beside each service](media/toggle.gif)
 
 ```kdl
 Stack gap=1 {
@@ -575,7 +575,7 @@ Stack gap=1 {
 }
 ```
 
-It answers only a click. The host holds it as `ui.<id>`, and nothing runs when it changes.
+The host holds it as `ui.<id>`, and nothing runs when it changes.
 
 Properties: [`Toggle`](../reference.md#toggle).
 
@@ -620,7 +620,7 @@ Stack gap=1 {
 }
 ```
 
-A click starts typing, or Enter with the keyboard on it, and Esc stops. A list with `filter` narrows as the person types, with nothing run.
+A click starts typing, or Enter with the keyboard on it, and Esc stops. In a drawer, typing also stops when the keyboard goes back to the agent or the field leaves the screen, and until it starts every letter is the agent's. The drawer's edge is heavy while it lasts. A list with `filter` narrows as the person types, with nothing run.
 
 Properties: [`Field`](../reference.md#field).
 

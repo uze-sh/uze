@@ -348,7 +348,7 @@ fn cells_to(said: &str, room: u16) -> u16 {
 }
 
 fn neutral(label: &str, hovered: bool) -> Button {
-    button(label, false, hovered)
+    button(label, (false, false), hovered)
 }
 
 fn separator_width() -> u16 {

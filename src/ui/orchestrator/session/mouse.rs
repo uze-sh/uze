@@ -1,6 +1,7 @@
 //! The pointer: pressing, dragging, releasing, hovering, the wheel, clicks and the context menu, each resolved against the hits the frame recorded.
 
 use super::*;
+use crate::ui::orchestrator::front::{Asked, Front};
 
 impl Attach<'_> {
     /// A gesture on a toast, asked before anything that is open: a toast
@@ -34,6 +35,11 @@ impl Attach<'_> {
             return None;
         }
         self.model.pressing_toast = true;
+        // What its offer opens would be under the question in front, or
+        // over it unanswered: the message stays, and offers it after.
+        if matches!(hit, WorkspaceHit::ToastAction(_)) && self.model.a_question_stands() {
+            return Some(Flow::Continue);
+        }
         Some(self.click(hit, rect, mouse, viewport))
     }
 
@@ -48,9 +54,6 @@ impl Attach<'_> {
         if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
             self.model.menu_following_until = None;
         }
-        if self.under_the_views_question(mouse) {
-            return Flow::Continue;
-        }
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => self.press(mouse, viewport),
             MouseEventKind::Drag(MouseButton::Left) => self.drag(mouse, viewport),
@@ -62,7 +65,7 @@ impl Attach<'_> {
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => self.wheel(mouse, viewport),
             MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight
-                if self.model.open_slot.is_some() =>
+                if matches!(self.model.front(), Front::View(_)) =>
             {
                 let space = self.surface_space();
                 let columns = if mouse.kind == MouseEventKind::ScrollLeft {
@@ -92,10 +95,12 @@ impl Attach<'_> {
         else {
             return;
         };
+        let space = space.id;
+        self.model.leaves_the_tab();
         let _ = send_request(
             &mut self.stream,
             &ClientRequest::CreateTab {
-                space: Some(space.id),
+                space: Some(space),
                 label: "shell 1".into(),
                 agent: None,
                 columns,
@@ -128,30 +133,77 @@ impl Attach<'_> {
         true
     }
 
-    /// Whether `mouse` lands under the scrim of the question the view in
-    /// the pane asks, where nothing answers it: only the question's own
-    /// answers do, and whatever the host draws over it.
-    fn under_the_views_question(&mut self, mouse: MouseEvent) -> bool {
+    /// Whether `mouse` moves or lets go of something held in a layer that
+    /// is no longer the front: a drag moves it no further, and the release
+    /// lets go of it and does nothing else.
+    pub(super) fn holds_something_covered(&mut self, mouse: MouseEvent) -> bool {
+        let front = self.model.front_layer();
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.model.pressed_in = Some(front);
+                false
+            }
+            MouseEventKind::Drag(MouseButton::Left) => {
+                self.model.pressed_in.is_some_and(|layer| layer != front)
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                let pressed_in = self.model.pressed_in.take();
+                let covered = pressed_in.is_some_and(|layer| layer != front);
+                if covered {
+                    self.let_go_of_everything();
+                }
+                covered
+            }
+            _ => false,
+        }
+    }
+
+    /// Ends whatever the left button held without finishing it: nothing is
+    /// moved, copied or sent for it.
+    fn let_go_of_everything(&mut self) {
+        let model = &self.model;
+        let marking = match &model.selection {
+            Some(Selection::Pane(_)) => true,
+            Some(Selection::Text(marking)) => marking.held(),
+            None => false,
+        };
+        if marking {
+            self.drop_selection();
+        }
         let model = &mut self.model;
-        if !model.view_asks()
-            || model.open_overlay.is_some()
-            || model.something_is_over_the_workspace()
-            || matches!(mouse.kind, MouseEventKind::Drag(_) | MouseEventKind::Up(_))
+        if let Some(index) = model.action_index.as_mut() {
+            index.grabbed = false;
+        }
+        if let Some(step) = model.directory_step.as_mut()
+            && let Some(over) = step.overrides.as_mut()
         {
-            return false;
+            over.grabbed = false;
         }
-        let answers = matches!(
-            model.hit_at(mouse.column, mouse.row),
-            Some(WorkspaceHit::DismissToast(_) | WorkspaceHit::ToastAction(_))
-                | Some(WorkspaceHit::Extension(ExtensionHit {
-                    hit: ViewHit::Answer(_),
-                    ..
-                }))
-        );
-        if !answers && model.hovered.take().is_some() {
-            model.dirty = true;
+        model.marking_lines = false;
+        model.board_grab = None;
+        model.edge_drag = None;
+        model.dragging_content = false;
+        model.recent.grab = None;
+        model.timeline_grab = None;
+        model.dragging_sidebar = false;
+        model.dragging_overview_drawer = false;
+        model.dragging_dock = false;
+        model.dragging_dock_content = false;
+        model.dragging_space = None;
+        model.dragging_tab = None;
+        model.dirty = true;
+    }
+
+    fn question_press(&mut self, asked: Asked, column: u16, row: u16) {
+        match asked {
+            Asked::Approval => self.approval_press(column, row),
+            Asked::Offer => self.extension_offer_press(column, row),
+            Asked::AgentWrite => self.agent_write_press(column, row),
+            Asked::Proposal => self.proposal_press(column, row),
+            Asked::Interrupt => self.interrupt_press(column, row),
+            Asked::Overview => self.overview_question_press(column, row),
+            Asked::SpaceIssues => self.space_issues_press(column, row),
         }
-        !answers
     }
 
     /// A left button going down.
@@ -179,7 +231,7 @@ impl Attach<'_> {
         // being typed there; the form's own targets leave it themselves,
         // knowing which row they land on, and so does a hint: it is a key
         // the typing scope offers, and "cancel" must not save first.
-        if !matches!(
+        let leaves_the_form = !matches!(
             over,
             Some(
                 WorkspaceHit::OverviewPick(_)
@@ -188,7 +240,9 @@ impl Attach<'_> {
                     | WorkspaceHit::OverviewChoice(..)
                     | WorkspaceHit::HintAction(_)
             )
-        ) {
+        );
+        // A press on what stands over the overview is no press beside it.
+        if leaves_the_form && !self.model.something_is_over_the_workspace() {
             self.finish_editing();
         }
         // A footer's keys, and the inspector beside a declared view, are
@@ -243,32 +297,24 @@ impl Attach<'_> {
                 self.model.inspector.keys = false;
             }
         }
+        let front = self.model.front();
         match mouse {
-            _ if self.model.approval.is_some() => {
-                self.approval_press(mouse.column, mouse.row);
+            _ if let Front::Question(asked) = front => {
+                self.question_press(asked, mouse.column, mouse.row);
             }
-            _ if self.model.extension_offer.is_some() => {
+            // Its answers are the view's; nothing else answers under it.
+            _ if matches!(front, Front::ViewQuestion(_)) => {
+                if self.slot_hit_at(mouse.column, mouse.row).is_some() {
+                    self.slot_press(mouse.column, mouse.row);
+                }
+            }
+            _ if front == Front::OfferChoice => {
                 self.extension_offer_press(mouse.column, mouse.row);
             }
-            _ if self.model.agent_write.is_some() => {
-                self.agent_write_press(mouse.column, mouse.row);
-            }
-            _ if self.model.proposal.is_some() => {
-                self.proposal_press(mouse.column, mouse.row);
-            }
-            _ if self.model.interrupt.is_some() => {
-                self.interrupt_press(mouse.column, mouse.row);
-            }
-            _ if self.model.asks_overview_question() => {
-                self.overview_question_press(mouse.column, mouse.row);
-            }
-            _ if self.model.shows_space_issues() => {
-                self.space_issues_press(mouse.column, mouse.row);
-            }
-            _ if self.model.open_overlay.is_some() && self.model.action_index.is_none() => {
+            _ if matches!(front, Front::Overlay(_)) => {
                 return self.overlay_press(mouse.column, mouse.row, viewport);
             }
-            _ if self.model.release_notes.is_some() && self.model.action_index.is_none() => {
+            _ if front == Front::ReleaseNotes => {
                 match self.model.hit_at(mouse.column, mouse.row) {
                     // Its mark and its keys are the keys they name.
                     Some(WorkspaceHit::HintAction(action)) => return self.act(action, viewport),
@@ -279,8 +325,8 @@ impl Attach<'_> {
                     }
                 }
             }
-            _ if self.model.action_index.is_some() => {
-                match hit_at(&self.model, mouse.column, mouse.row) {
+            _ if front == Front::ActionIndex => {
+                match self.model.hit_at(mouse.column, mouse.row) {
                     // Its keys are the keys they name.
                     Some(WorkspaceHit::HintAction(action)) => {
                         return self.action_index_action(action, viewport);
@@ -299,7 +345,7 @@ impl Attach<'_> {
                 }
                 // A click on a row performs it, the way choosing it with
                 // the keyboard does; anywhere else closes without acting.
-                let chosen = match hit_at(&self.model, mouse.column, mouse.row) {
+                let chosen = match self.model.hit_at(mouse.column, mouse.row) {
                     Some(WorkspaceHit::ActionIndexEntry(position)) => {
                         self.model.action_index.as_ref().and_then(|index| {
                             action_index_rows(
@@ -320,24 +366,15 @@ impl Attach<'_> {
                     return self.act(action, viewport);
                 }
             }
-            _ if self.model.renaming.is_some() => {
+            _ if front == Front::Rename => {
                 // Same rule the management modal's dialogs use: a click
                 // outside the thing being edited discards it rather
                 // than silently confirming or acting on the click.
                 self.model.renaming = None;
                 self.model.dirty = true;
             }
-            // A source's input being edited: its keys' hints are pressed,
-            // and any other click puts the edit away, as a rename's does.
-            _ if self.model.inspector.edit.is_some() => {
-                if let Some(WorkspaceHit::HintAction(action)) = over {
-                    return self.act(action, viewport);
-                }
-                self.model.inspector.edit = None;
-                self.model.dirty = true;
-            }
-            _ if self.model.directory_step.is_some() => {
-                match hit_at(&self.model, mouse.column, mouse.row) {
+            _ if matches!(front, Front::Directory { .. }) => {
+                match self.model.hit_at(mouse.column, mouse.row) {
                     Some(WorkspaceHit::PickDirectory(index)) => {
                         if let Some(step) = self.model.directory_step.as_mut() {
                             step.picker.select(index);
@@ -394,15 +431,8 @@ impl Attach<'_> {
                 }
                 self.model.dirty = true;
             }
-            _ if self.model.agent_picker.is_some() => {
-                // `hit_at`, not the tree's own first-rect search: the
-                // picker is drawn last and hangs over whatever asked for
-                // it — the sidebar row a "resume" was clicked on, with
-                // rows of its own under half of every option. Its hover
-                // half already reads the last rect; a click that read the
-                // first one landed on the tree beneath instead, and the
-                // picker closed having launched nothing.
-                match hit_at(&self.model, mouse.column, mouse.row) {
+            _ if front == Front::AgentPicker => {
+                match self.model.hit_at(mouse.column, mouse.row) {
                     Some(WorkspaceHit::PickAgent(index)) => {
                         if let Some(mut picker) = self.model.agent_picker.take()
                             && index < picker.options.len()
@@ -422,12 +452,12 @@ impl Attach<'_> {
                 }
                 self.model.dirty = true;
             }
-            _ if self.model.commit_detail_open() => {
+            _ if front == Front::CommitDetail => {
                 // Informational, like the support dropdown: any click
                 // dismisses it rather than leaking into the pane.
                 self.model.dismiss_commit_detail();
             }
-            _ if self.model.status_catalog.is_some() => {
+            _ if front == Front::StatusCatalog => {
                 // Informational, like the support dropdown: any click
                 // dismisses it rather than leaking into the pane.
                 self.model.status_catalog = None;
@@ -436,7 +466,7 @@ impl Attach<'_> {
             // Only its own hits: a click anywhere else reaches what it
             // was aimed at, and recent stays open beside it.
             _ if self.model.recent.open
-                && self.model.context_menu.is_none()
+                && !self.model.something_is_over_the_workspace()
                 && self
                     .model
                     .hit_at(mouse.column, mouse.row)
@@ -457,16 +487,8 @@ impl Attach<'_> {
                     _ => self.close_recent(),
                 }
             }
-            _ if self.model.context_menu.is_some() => {
-                // `.rev()`: the popup renders last, so its own rows sit
-                // at the tail of `hits` — searching forward could match
-                // an older, now visually-covered sidebar row underneath
-                // it instead (the tight, gapless sidebar packing meant
-                // this landed on a covered row far more often than not,
-                // which is what made the popup's own click feel
-                // intermittent — it depended on which row was
-                // right-clicked, not on timing).
-                let hit = hit_at(&self.model, mouse.column, mouse.row);
+            _ if front == Front::ContextMenu => {
+                let hit = self.model.hit_at(mouse.column, mouse.row);
                 self.model.dirty = true;
                 // A group's own row opens it and keeps the menu: it is a
                 // way into choices, not a choice.
@@ -508,6 +530,15 @@ impl Attach<'_> {
                     _ => {}
                 }
             }
+            // A source's input being edited: its keys' hints are pressed,
+            // and any other click puts the edit away, as a rename's does.
+            _ if front == Front::InspectorInput => {
+                if let Some(WorkspaceHit::HintAction(action)) = over {
+                    return self.act(action, viewport);
+                }
+                self.model.inspector.edit = None;
+                self.model.dirty = true;
+            }
             _ if on_surface && self.presses_on_line_number(mouse.column, mouse.row) => {
                 let extend = carries_the_mark(mouse.modifiers);
                 self.mark_line_at(mouse.column, mouse.row, extend);
@@ -533,7 +564,7 @@ impl Attach<'_> {
             _ => {
                 let Some((hit_rect, hit)) = self.model.hit_rect_at(mouse.column, mouse.row) else {
                     self.model.last_click = None;
-                    if !self.model.no_modal_open() {
+                    if !self.model.pane_answers() {
                         return Flow::Continue;
                     }
                     if self.selects_in_pane(mouse, layout.pane) {
@@ -734,7 +765,7 @@ impl Attach<'_> {
                 && self.model.timeline_grab.is_none()
                 && self.model.dragging_tab.is_none()
                 && self.model.dragging_space.is_none()
-                && self.model.no_modal_open() =>
+                && self.model.pane_answers() =>
             {
                 forward_mouse(&mut self.stream, &self.model, layout.pane, mouse);
             }
@@ -788,7 +819,7 @@ impl Attach<'_> {
             && self.model.timeline_grab.is_none()
             && self.model.dragging_tab.is_none()
             && self.model.dragging_space.is_none()
-            && self.model.no_modal_open()
+            && self.model.pane_answers()
         {
             forward_mouse(&mut self.stream, &self.model, layout.pane, mouse);
         }
@@ -900,7 +931,7 @@ impl Attach<'_> {
             .get(&self.model.focused_pane())
             .is_some_and(|snapshot| snapshot.mouse.reports_clicks);
         inside
-            && self.model.no_modal_open()
+            && self.model.pane_answers()
             && !(program_owns_the_mouse && mouse.modifiers.contains(KeyModifiers::SHIFT))
     }
 
@@ -989,6 +1020,11 @@ impl Attach<'_> {
     /// The right button: the tab/space context menu, anchored where it
     /// was asked for.
     pub(super) fn open_context_menu(&mut self, mouse: MouseEvent) -> Flow {
+        // A menu is a row's, and no row is reached under something else: a
+        // second one never takes the place of the one open, either.
+        if self.model.something_is_over_the_workspace() {
+            return Flow::Continue;
+        }
         // A row of the surface in front asks it for its actions, whichever
         // surface it is (the code tree's, the review's list): the menu is
         // the extension's, and only the gesture is the host's, as Alt+. is.
@@ -1003,53 +1039,39 @@ impl Attach<'_> {
             self.model.hit_surface(slot, ViewHit::OpenMenu(row), space);
             return Flow::Continue;
         }
-        match mouse {
-            _ if self.model.renaming.is_none()
-                && self.model.directory_step.is_none()
-                && self.model.agent_picker.is_none()
-                && self.model.context_menu.is_none() =>
-            {
-                // The only way to close a space or an agent tab: right-
-                // click it, then confirm in the popup this opens (see
-                // `ContextMenu`) — never a direct click, so a stray
-                // click can't kill a running agent or a whole space's
-                // worth of them by accident. Guarded on `context_menu`
-                // being closed too (like the left-click/Enter handlers
-                // already are) so right-clicking a different row while
-                // a menu is open can't silently swap its target instead
-                // of requiring the open menu be dismissed first.
-                let hit = self.model.hit_at(mouse.column, mouse.row);
-                // Anchored to the cursor itself, not the clicked row's
-                // rect — a row spans the sidebar's full width, so
-                // anchoring to `rect.x` always opened the menu at the
-                // row's left edge regardless of where along it you
-                // right-clicked, which read as the popup ignoring the
-                // mouse entirely.
-                let anchor = Rect::new(mouse.column, mouse.row, 1, 1);
-                // `rename` is always offered. A tab can close with a
-                // sibling as usual, and a lone agent can close because
-                // the action replaces it with a plain shell. A space can
-                // always close: the last one is replaced by a space at
-                // home. Renaming a lone shell remains its only action.
-                // Anywhere on a space's header is the space, its fold
-                // included: that is the header's own control, not a target
-                // of a menu of its own.
-                if let Some(
-                    WorkspaceHit::SelectSpace(space) | WorkspaceHit::ToggleSpaceCollapsed(space),
-                ) = hit
-                {
-                    let items = vec![Action::RenameSelection, Action::CloseTab];
-                    self.model.context_menu =
-                        Some(ContextMenu::new(MenuTarget::Space(space), items, anchor));
-                    self.model.dirty = true;
-                } else if let Some(WorkspaceHit::SelectTab(tab)) = hit {
-                    self.model.context_menu = Some(self.tab_menu(tab, anchor));
-                    self.model.dirty = true;
-                } else if let Some(WorkspaceHit::RecentRow(index)) = hit {
-                    self.open_recent_menu(index, anchor);
-                }
-            }
-            _ => {}
+        // The only way to close a space or an agent tab: right-
+        // click it, then confirm in the popup this opens (see
+        // `ContextMenu`) — never a direct click, so a stray
+        // click can't kill a running agent or a whole space's
+        // worth of them by accident.
+        let hit = self.model.hit_at(mouse.column, mouse.row);
+        // Anchored to the cursor itself, not the clicked row's
+        // rect — a row spans the sidebar's full width, so
+        // anchoring to `rect.x` always opened the menu at the
+        // row's left edge regardless of where along it you
+        // right-clicked, which read as the popup ignoring the
+        // mouse entirely.
+        let anchor = Rect::new(mouse.column, mouse.row, 1, 1);
+        // `rename` is always offered. A tab can close with a
+        // sibling as usual, and a lone agent can close because
+        // the action replaces it with a plain shell. A space can
+        // always close: the last one is replaced by a space at
+        // home. Renaming a lone shell remains its only action.
+        // Anywhere on a space's header is the space, its fold
+        // included: that is the header's own control, not a target
+        // of a menu of its own.
+        if let Some(WorkspaceHit::SelectSpace(space) | WorkspaceHit::ToggleSpaceCollapsed(space)) =
+            hit
+        {
+            let items = vec![Action::RenameSelection, Action::CloseTab];
+            self.model.context_menu =
+                Some(ContextMenu::new(MenuTarget::Space(space), items, anchor));
+            self.model.dirty = true;
+        } else if let Some(WorkspaceHit::SelectTab(tab)) = hit {
+            self.model.context_menu = Some(self.tab_menu(tab, anchor));
+            self.model.dirty = true;
+        } else if let Some(WorkspaceHit::RecentRow(index)) = hit {
+            self.open_recent_menu(index, anchor);
         }
         Flow::Continue
     }
@@ -1108,12 +1130,12 @@ impl Attach<'_> {
     /// moving the highlight under the pointer is what makes them read as
     /// menus rather than as keyboard-only lists.
     pub(super) fn hover(&mut self, mouse: MouseEvent) -> Flow {
-        match mouse {
-            _ if self.model.directory_step.is_some() => {
+        match self.model.front() {
+            Front::Directory { .. } => {
                 // The highlight follows the pointer, the same way the
                 // agent picker and the sidebar context menu already do, and
                 // the popup's controls light under it.
-                let hit = hit_at(&self.model, mouse.column, mouse.row);
+                let hit = self.model.hit_at(mouse.column, mouse.row);
                 let control = hit.filter(|hit| {
                     matches!(
                         hit,
@@ -1141,11 +1163,11 @@ impl Attach<'_> {
                     self.model.dirty = true;
                 }
             }
-            _ if self.model.agent_picker.is_some() => {
+            Front::AgentPicker => {
                 // Keep this dropdown's pointer behavior aligned with the
                 // sidebar context menu: the highlighted option follows
                 // the cursor, while keyboard navigation remains intact.
-                let hit = hit_at(&self.model, mouse.column, mouse.row);
+                let hit = self.model.hit_at(mouse.column, mouse.row);
                 if let Some(WorkspaceHit::PickAgent(index)) = hit
                     && let Some(picker) = self.model.agent_picker.as_mut()
                     && picker.selected != index
@@ -1154,7 +1176,7 @@ impl Attach<'_> {
                     self.model.dirty = true;
                 }
             }
-            _ if self.model.context_menu.is_some() => {
+            Front::ContextMenu => {
                 // Hovering a row selects it, same as Up/Down — so the
                 // popup reads as a real menu (highlight follows the
                 // cursor) instead of only reacting to a click. Only
@@ -1165,7 +1187,7 @@ impl Attach<'_> {
                 // A group opens under the pointer and closes when it moves
                 // to another row of the menu; inside it, the highlight
                 // follows the pointer the same way.
-                let hit = hit_at(&self.model, mouse.column, mouse.row);
+                let hit = self.model.hit_at(mouse.column, mouse.row);
                 if let Some(menu) = self.model.context_menu.as_mut() {
                     let before = (menu.selected, menu.submenu);
                     match hit {
@@ -1229,8 +1251,19 @@ impl Attach<'_> {
             .pane
             .contains(ratatui::layout::Position::new(mouse.column, mouse.row))
             || on_content_scrollbar;
+        // As they are drawn: the menu of agents over the whole column, then
+        // a drawer, then what stands in the pane.
+        let at = Position::new(mouse.column, mouse.row);
+        let on_menu = self.model.menu_open && layout.sidebar.contains(at);
+        let drawer = self.model.dock_drawn.get();
+        let on_drawer = !on_menu && drawer.is_some_and(|drawer| drawer.contains(at));
+        let on_sidebar = match self.model.menu_open {
+            true => on_menu,
+            false => !on_drawer && mouse.column < layout.sidebar.right(),
+        };
+        let front = self.model.front();
         match mouse {
-            _ if self.model.release_notes.is_some() && self.model.action_index.is_none() => {
+            _ if front == Front::ReleaseNotes => {
                 if let Some(modal) = &mut self.model.release_notes {
                     modal.wheel(mouse.kind == MouseEventKind::ScrollDown);
                     self.model.dirty = true;
@@ -1239,7 +1272,7 @@ impl Attach<'_> {
             // The index is nothing but a long list, so the wheel walks it
             // the way the arrows do. It sits ahead of every surface below
             // because it is drawn over all of them.
-            _ if self.model.action_index.is_some() => {
+            _ if front == Front::ActionIndex => {
                 let action = if mouse.kind == MouseEventKind::ScrollUp {
                     Action::SelectPrevious
                 } else {
@@ -1249,10 +1282,10 @@ impl Attach<'_> {
             }
             // The offer's list scrolls under the wheel; its cursor stays
             // where the keys left it.
-            _ if self.model.extension_offer.is_some() => {
+            _ if matches!(front, Front::OfferChoice | Front::Question(Asked::Offer)) => {
                 self.extension_offer_wheel(mouse.kind == MouseEventKind::ScrollDown);
             }
-            _ if self.model.commit_detail.is_some() => {
+            _ if front == Front::CommitDetail => {
                 if let Some(popup) = self.model.commit_detail.as_mut() {
                     let limit = render::commit_detail_layout(
                         Rect::new(0, 0, size.width, size.height),
@@ -1269,9 +1302,9 @@ impl Attach<'_> {
             }
             // The wheel over the overrides list scrolls it, and leaves
             // what is marked alone.
-            _ if self.model.directory_step.is_some()
+            _ if matches!(front, Front::Directory { .. })
                 && matches!(
-                    hit_at(&self.model, mouse.column, mouse.row),
+                    self.model.hit_at(mouse.column, mouse.row),
                     Some(WorkspaceHit::OverrideRow(_) | WorkspaceHit::OverridesScroll)
                 ) =>
             {
@@ -1294,9 +1327,9 @@ impl Attach<'_> {
             // The wheel over the directory step walks the directories it
             // offers — the same move the arrow keys make, and what keeps a
             // listing taller than the popup reachable by pointer.
-            _ if self.model.directory_step.is_some()
+            _ if matches!(front, Front::Directory { .. })
                 && matches!(
-                    hit_at(&self.model, mouse.column, mouse.row),
+                    self.model.hit_at(mouse.column, mouse.row),
                     Some(WorkspaceHit::PickDirectory(_))
                 ) =>
             {
@@ -1314,12 +1347,9 @@ impl Attach<'_> {
                     self.model.dirty = true;
                 }
             }
-            // Whatever else stands over the workspace has nothing to scroll,
-            // and nothing behind it answers for it.
-            _ if self.model.something_is_over_the_workspace() => {}
             // An overlay is modal: over its card the wheel is its, with
             // somewhere to scroll or not, and beside it nobody's.
-            _ if self.model.overlay_slot().is_some() => {
+            _ if matches!(front, Front::Overlay(_)) => {
                 let card = render::overlay_card(Rect::new(0, 0, size.width, size.height));
                 if card.contains(Position::new(mouse.column, mouse.row)) {
                     self.model
@@ -1330,16 +1360,56 @@ impl Attach<'_> {
                         });
                 }
             }
+            // Whatever else stands over the workspace has nothing to scroll,
+            // and nothing behind it answers for it.
+            _ if self.model.something_is_over_the_workspace() => {}
             // Recent has the column while it is open, so the wheel over it
             // scrolls its list, and the selection stays where the keys
             // left it.
-            _ if self.model.recent.open && mouse.column < layout.sidebar.right() => {
+            _ if self.model.recent.open && on_sidebar => {
                 self.scroll_recent(if mouse.kind == MouseEventKind::ScrollUp {
                     ScrollDirection::Up
                 } else {
                     ScrollDirection::Down
                 });
             }
+            // The drawer scrolls under the pointer, wherever the keys are:
+            // where its card was drawn, a fitted one being shorter than the
+            // room it was given.
+            _ if on_drawer => {
+                self.model
+                    .scroll_drawer(if mouse.kind == MouseEventKind::ScrollUp {
+                        ScrollDirection::Up
+                    } else {
+                        ScrollDirection::Down
+                    });
+            }
+            _ if self.model.chrome_answers()
+                && self.model.over_timeline(mouse.column, mouse.row) =>
+            {
+                scroll_timeline(
+                    &mut self.model,
+                    if mouse.kind == MouseEventKind::ScrollUp {
+                        ScrollDirection::Up
+                    } else {
+                        ScrollDirection::Down
+                    },
+                );
+            }
+            // Anywhere else in the sidebar scrolls the space tree — the
+            // timeline section took the wheel over itself in the branch
+            // above, and the tree is the rest of that column.
+            _ if on_sidebar && self.model.chrome_answers() => {
+                scroll_tree(
+                    &mut self.model,
+                    if mouse.kind == MouseEventKind::ScrollUp {
+                        ScrollDirection::Up
+                    } else {
+                        ScrollDirection::Down
+                    },
+                );
+            }
+            _ if on_sidebar => {}
             // An open list of options is walked, as a dropdown is; the
             // section under it only scrolls, leaving the selection where
             // the keys put it.
@@ -1381,22 +1451,6 @@ impl Attach<'_> {
                     overview.scroll[section] = overview.scroll[section].scrolled(direction);
                     self.model.dirty = true;
                 }
-            }
-            // The drawer scrolls under the pointer, wherever the keys are:
-            // where its card was drawn, a fitted one being shorter than the
-            // room it was given.
-            _ if self
-                .model
-                .dock_drawn
-                .get()
-                .is_some_and(|drawer| drawer.contains(Position::new(mouse.column, mouse.row))) =>
-            {
-                self.model
-                    .scroll_drawer(if mouse.kind == MouseEventKind::ScrollUp {
-                        ScrollDirection::Up
-                    } else {
-                        ScrollDirection::Down
-                    });
             }
             _ if self.model.inspecting
                 && matches!(
@@ -1446,32 +1500,7 @@ impl Attach<'_> {
                     None => {}
                 }
             }
-            _ if self.model.chrome_answers()
-                && self.model.over_timeline(mouse.column, mouse.row) =>
-            {
-                scroll_timeline(
-                    &mut self.model,
-                    if mouse.kind == MouseEventKind::ScrollUp {
-                        ScrollDirection::Up
-                    } else {
-                        ScrollDirection::Down
-                    },
-                );
-            }
-            // Anywhere else in the sidebar scrolls the space tree — the
-            // timeline section took the wheel over itself in the branch
-            // above, and the tree is the rest of that column.
-            _ if self.model.chrome_answers() && mouse.column < layout.sidebar.right() => {
-                scroll_tree(
-                    &mut self.model,
-                    if mouse.kind == MouseEventKind::ScrollUp {
-                        ScrollDirection::Up
-                    } else {
-                        ScrollDirection::Down
-                    },
-                );
-            }
-            _ if self.model.no_modal_open() => {
+            _ if self.model.pane_answers() => {
                 forward_scroll(&mut self.stream, &self.model, layout.pane, mouse);
                 if let Some(Selection::Pane(selection)) = self.model.selection.as_ref()
                     && let Some(extend) = selection.rescrolled()
@@ -1656,6 +1685,7 @@ impl Attach<'_> {
                     self.model.take_pane_back();
                 }
                 self.model.acknowledge_completed_tab(tab);
+                self.model.leaves_the_tab();
                 let _ = send_request(
                     &mut self.stream,
                     &ClientRequest::SelectTab { tab: selected },
@@ -1687,9 +1717,11 @@ impl Attach<'_> {
                 }
             }
             WorkspaceHit::CloseTab(tab) => {
+                self.model.leaves_the_tab();
                 close_tab_keeping_a_shell(&mut self.stream, &self.model, &self.identities, tab);
             }
             WorkspaceHit::NewTab => {
+                self.model.leaves_the_tab();
                 let _ = send_request(
                     &mut self.stream,
                     &ClientRequest::CreateTab {
@@ -1834,6 +1866,13 @@ impl Attach<'_> {
                 self.model.dirty = true;
             }
             WorkspaceHit::DockBody => {
+                let space = self.model.dock_space.get();
+                let drawer = self.model.open_drawer();
+                let declared = &mut self.model.remembered.declared;
+                if let Some((surface, engine)) = drawer.and_then(|id| declared.slot_engine_mut(id))
+                {
+                    engine.missed(&surface, space);
+                }
                 self.model.dirty = true;
             }
             WorkspaceHit::CloseDrawer => self.model.close_drawer(),

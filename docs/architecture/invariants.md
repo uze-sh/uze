@@ -3703,6 +3703,26 @@ pressed by habit on the wrong question.
 > `src/ui/orchestrator/tests/tasks.rs::discarding_a_preserved_task_is_asked_for_rather_than_done_on_the_keystroke`
 > `src/ui/orchestrator/tests/recent.rs::a_question_opens_on_its_way_out_and_the_arrow_reaches_going_ahead`
 
+### A control of an extension's view answers the keyboard
+
+Every `Button`, `Toggle`, `Select`, `Field` and `Form` of a declared view or
+overlay is reached with the arrows, both ways and in the order drawn, and
+enter or space does what a click does, once it is in sight. A drawer does
+the same with the keys it already holds and takes none more, and a slot the
+keys are never in draws no focus.
+
+Focus is on a control only while the frame has a click target for it. A
+repeated one is known by its row's item, so focus never slides to another
+row: it ends with what it was on, and the Enter on its way does nothing.
+
+> `crates/uze-extensions/src/declared/input_tests.rs::focus_moves_through_the_controls_in_the_order_drawn_and_back`
+> `crates/uze-extensions/src/declared/input_tests.rs::nothing_in_a_section_takes_focus`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_views_controls_are_walked_and_pressed_from_the_keyboard`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_controls_take_no_key_that_types_in_the_pane`
+> `src/ui/extension_view/tree/tests.rs::the_controls_told_of_are_the_ones_a_press_reaches`
+> `crates/uze-extensions/src/declared/input_tests.rs::a_rows_control_is_known_by_what_its_row_holds`
+> `crates/uze-extensions/src/declared/input_tests.rs::enter_waits_for_the_frame_that_shows_what_it_presses`
+
 ### A move with no key is still reachable from the keyboard
 
 One chord per meaning keeps the keymap short, so the rarer moves hold
@@ -3926,6 +3946,51 @@ and what fits the room it gave up is drawn.
 > `src/ui/extension_view/header/tests.rs::the_pointer_and_the_clock_move_nothing`
 > `src/ui/extension_view/header/tests.rs::what_does_not_fit_leaves_in_order_and_whole`
 
+### What is typed goes to a field only while its caret is in sight
+
+A field is typed into once the person opened it there, and only while it is
+drawn with its caret and its surface holds the keys. Whatever breaks that
+ends the typing for good: the field, the surface or the keys coming back
+resume nothing, and only Tab moves it to another field. A paste goes where a
+letter does, and what is no field's is the pane's, once. In a view or an
+overlay, where no pane waits, a letter brings a field scrolled away back into
+sight and goes into it.
+
+A form's field is the form's item's too: with another in its place the typing
+is over, and nothing typed for one is sent for the other.
+
+What is typed for a field that went with no gesture of the person's reaches
+nothing, Enter included: no action, no chosen row, no pane. A gesture that is
+not text, or a second with no key, ends that.
+
+> `src/ui/orchestrator/tests/declared_walks.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::what_is_typed_for_a_field_that_went_is_for_nothing_else`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::typing_the_person_ended_holds_nothing_back`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::a_gesture_that_leaves_the_field_typed_into_ends_nothing`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::a_form_about_another_item_leaves_what_is_typed_for_nothing`
+> `src/ui/orchestrator/tests/declared_keys.rs::a_field_that_went_is_not_typed_into_when_it_is_back`
+> `src/ui/orchestrator/tests/declared_keys.rs::a_paste_goes_where_a_letter_does`
+> `src/ui/orchestrator/tests/declared_keys.rs::a_drawer_typed_into_is_drawn_by_a_heavy_edge`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_field_takes_what_is_typed_only_while_it_is_typed_into`
+
+### What is drawn on top is what answers
+
+The client's layers are one list: a frame is drawn by it and the last one
+standing is the front. A key and the pointer are for the front alone, and a
+press that misses its targets reaches nothing under it. A question under
+another waits for it, and while one stands nothing else opens. One that has
+just come to the front answers nothing until a frame has shown it for 300 ms.
+
+> `src/ui/orchestrator/tests/layers.rs::the_layers_are_drawn_in_the_order_decided`
+> `src/ui/orchestrator/tests/layers.rs::the_layer_on_top_on_the_screen_is_the_one_that_answers`
+> `src/ui/orchestrator/tests/layers.rs::the_answers_shown_are_the_ones_pressed`
+> `src/ui/orchestrator/tests/layers.rs::the_question_under_another_is_answered_after_it`
+> `src/ui/orchestrator/tests/layers.rs::nothing_opens_while_a_question_stands`
+> `src/ui/orchestrator/tests/layers.rs::a_question_answers_nothing_until_it_was_seen`
+> `src/ui/orchestrator/tests/layers.rs::a_burst_answers_one_question`
+> `src/ui/orchestrator/tests/layers.rs::nothing_the_pointer_does_on_the_overview_reaches_the_pane`
+> `src/ui/orchestrator/tests/declared_walks.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
+
 ### In a drawer, no control means no key
 
 An action answers its key, and stands in the index, only while the view as
@@ -3946,6 +4011,7 @@ not, while the drawer holds the keys, and a letter is never one of them.
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_header_answers_a_click_and_a_key_alike`
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_focused_drawers_action_answers_its_key_and_the_index`
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_key_that_types_is_never_a_drawers_action`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_header_keeps_tab_for_its_tabs_and_its_button_out_of_the_ring`
 
 ---
 

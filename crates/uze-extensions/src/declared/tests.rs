@@ -198,11 +198,44 @@ pub(super) const SPACE: Size = Size {
     height: 30,
 };
 
+/// A frame of the view, drawn by a host with room for all of it.
 pub(super) fn tree(extension: &DeclaredExtension) -> view::Node {
-    match extension.view(VIEW, SPACE).expect("a view surface").content {
+    let drawn = |_: &view::Node| Some(true);
+    frame(extension, drawn)
+}
+
+/// A frame in which each control is in sight, scrolled out of it, or has no
+/// room, as `drawn` says.
+pub(super) fn frame(
+    extension: &DeclaredExtension,
+    drawn: impl Fn(&view::Node) -> Option<bool>,
+) -> view::Node {
+    let root = match extension.view(VIEW, SPACE).expect("a view surface").content {
         Content::Tree { root, .. } => root,
         other => panic!("not a tree: {other:?}"),
-    }
+    };
+    let controls: Vec<view::ControlDrawn> = nodes(&root)
+        .into_iter()
+        .filter(|node| {
+            matches!(
+                node.kind,
+                NodeKind::Button { .. }
+                    | NodeKind::Toggle { .. }
+                    | NodeKind::Select { .. }
+                    | NodeKind::Field { .. }
+                    | NodeKind::Form { .. }
+            )
+        })
+        .filter_map(|node| {
+            let in_sight = drawn(node)?;
+            Some(view::ControlDrawn {
+                node: node.id,
+                in_sight,
+            })
+        })
+        .collect();
+    extension.controls_drawn(VIEW, &controls);
+    root
 }
 
 /// Every node, depth first.
@@ -671,6 +704,7 @@ fn a_pressed_button_records_its_action_with_the_item_and_runs_nothing() {
         NodeKind::Button {
             label: "run 12".into(),
             primary: false,
+            focused: false,
         }
     );
     let outcome = extension.hit(VIEW, act(button.id, NodeAct::Press), SPACE);
@@ -743,6 +777,7 @@ fn a_toggle_flips_its_ui_value_from_the_declared_default() {
     assert_eq!(
         toggle.kind,
         NodeKind::Toggle {
+            focused: false,
             label: "detail".into(),
             on: true
         }
@@ -1370,6 +1405,29 @@ fn fields_of(gaps: &[super::FixtureGap]) -> Vec<&str> {
             icon => panic!("{icon:?}"),
         })
         .collect()
+}
+
+/// The author hears of a form whose item has nothing to be known by, which
+/// is the one whose typing any change to it ends.
+#[test]
+fn a_form_for_an_item_with_no_id_is_a_gap_of_the_fixture() {
+    let form = || {
+        n(NodeName::Form)
+            .literal("action", json!("say"))
+            .child(n(NodeName::Field).arg("Text").literal("id", json!("body")))
+    };
+    let gaps = |form: N, item: Value| {
+        let view = compiled_view(vec![form.item()], Vec::new(), Vec::new());
+        let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({ "open": item }))]);
+        let gaps = super::fixture_gaps(&extension(view), &fixtures, "en");
+        gaps.into_iter().map(|found| found.gap).collect::<Vec<_>>()
+    };
+    let about = || form().prop("item", "{open}");
+    assert_eq!(gaps(about(), json!({ "pr": 1 })), [super::Gap::FormItemId]);
+    for known in [json!({ "id": 7, "pr": 1 }), json!("one"), json!(3)] {
+        assert_eq!(gaps(about(), known.clone()), [], "{known}");
+    }
+    assert_eq!(gaps(form(), json!({ "pr": 1 })), [], "about nothing");
 }
 
 #[test]
@@ -2466,10 +2524,11 @@ fn enter_as_a_composed_tree_lands_is_held_back() {
     assert_eq!(extension.recorded().len(), 1, "and then it runs, once");
 }
 
-/// The Enter that sends what is being typed is aimed at no row, so a tree
-/// landing under it does not hold it back.
+/// The Enter that sends what is being typed sends the form on screen: one a
+/// tree just landed under waits for the person to have seen it, and what
+/// was typed waits with it.
 #[test]
-fn enter_sending_a_field_as_a_composed_tree_lands_is_not_held_back() {
+fn enter_in_a_form_waits_out_the_guard_of_the_tree_that_landed() {
     let mut compiled = extension(compiled_view(
         vec![n(NodeName::Text).arg("a view").item()],
         Vec::new(),
@@ -2509,16 +2568,25 @@ fn enter_sending_a_field_as_a_composed_tree_lands_is_not_held_back() {
     pass(&mut extension, start);
     extension.set_data(SOURCE, form("old"));
     pass(&mut extension, start + RELAYOUT_GUARD);
-    // The form first, then the field in it.
+    // The field first, then the form's button.
+    tree(&extension);
     extension.command(VIEW, Command::FocusNext, SPACE);
-    extension.command(VIEW, Command::FocusNext, SPACE);
+    tree(&extension);
     extension.command(VIEW, Command::Activate, SPACE);
     assert!(extension.typing(VIEW));
     extension.command(VIEW, Command::Type('x'), SPACE);
 
     extension.set_data(SOURCE, form("new"));
+    tree(&extension);
     extension.command(VIEW, Command::Activate, SPACE);
-    assert_eq!(extension.recorded().len(), 1, "sent once, at once");
+    assert!(
+        extension.recorded().is_empty(),
+        "the form was just replaced"
+    );
+    assert!(extension.typing(VIEW));
+    pass(&mut extension, start + RELAYOUT_GUARD * 2);
+    extension.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(extension.recorded().len(), 1, "and then it is sent, once");
     assert!(!extension.typing(VIEW));
 }
 

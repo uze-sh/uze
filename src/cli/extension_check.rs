@@ -1,7 +1,8 @@
 //! The extensions half of `uze agent plugin check`: each extension's
 //! fixtures bound to its views by the engine the workspace draws with, and
 //! every field a view names that its fixture lacks, and every icon the
-//! fixture names that there is none of, said as a warning; with
+//! fixture names that there is none of, and every form whose item has no
+//! `id`, said as a warning; with
 //! `--run`, each script run in the engine first, so what it answers is
 //! what the views are bound to and the tests draw.
 
@@ -21,7 +22,8 @@ const LOCALE: &str = "en";
 /// Binds each surface of `checked` to its source's fixture, under every
 /// choice of its tabs, and adds a warning, placed in the view, for each
 /// field the view reaches for that the fixture does not hold and each name
-/// it gives an icon that none has. The one
+/// it gives an icon that none has, and for each form whose item it gives no
+/// `id`. The one
 /// analysis the check and the language server both add to what the
 /// application found, so they say the same thing. Also warns of a header
 /// whose row the data could leave empty.
@@ -47,6 +49,10 @@ pub(crate) fn bind_fixtures(checked: &mut CheckedExtension) {
             Gap::Icon(name) => {
                 format!("there is no icon `{name}`, which the fixture {fixture} names")
             }
+            Gap::FormItemId => format!(
+                "this form's item has no `id` in the fixture {fixture}: what is typed in it \
+                 ends when any of the item changes"
+            ),
         };
         checked.warn_at(&found.view, found.span.offset, said);
     }

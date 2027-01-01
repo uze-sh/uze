@@ -1340,11 +1340,47 @@ pub(crate) fn open_link(
     answered: impl FnOnce(String, Option<String>) + Send + 'static,
 ) {
     let parent = tracing::Span::current();
+    let open = opener_of(&url);
     thread::spawn(move || {
         let _span = tracing::info_span!(parent: &parent, "tui.open_url").entered();
-        let opener = answered_or(|| open_in_browser(&url), None);
+        let opener = answered_or(|| open(&url), None);
         answered(url, opener);
     });
+}
+
+/// What opens `url`, and answers with the name of what took it.
+type Opener = fn(&str) -> Option<String>;
+
+#[cfg(not(test))]
+fn opener_of(_url: &str) -> Opener {
+    open_in_browser
+}
+
+/// Under test a link is written down by the thread that asked for it, and
+/// nothing on the machine opens.
+#[cfg(test)]
+fn opener_of(url: &str) -> Opener {
+    opened::ask(url);
+    |url| is_web_address(url).then(|| "a test".to_owned())
+}
+
+/// The links a test asked to open.
+#[cfg(test)]
+pub(crate) mod opened {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn ask(url: &str) {
+        ASKED.with_borrow_mut(|asked| asked.push(url.to_owned()));
+    }
+
+    /// Every one this thread asked for since it was last read.
+    pub(crate) fn taken() -> Vec<String> {
+        ASKED.take()
+    }
 }
 
 /// Hands `url` to whatever this machine opens links with, and answers with
@@ -1371,6 +1407,9 @@ fn open_in_browser(url: &str) -> Option<String> {
     // associates with it.
     if !is_web_address(url) {
         return None;
+    }
+    if cfg!(test) {
+        panic!("a test reached the machine's own browser with {url}: links go through `open_link`");
     }
     // `$BROWSER` is a colon-separated list, and an entry may carry the URL
     // in a `%s` placeholder rather than as a trailing argument.
@@ -2092,6 +2131,12 @@ mod tests {
             assert!(!is_web_address(refused), "{refused}");
             assert_eq!(open_in_browser(refused), None, "{refused}");
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "a test reached the machine's own browser")]
+    fn no_test_opens_the_machines_own_browser() {
+        open_in_browser("https://example.com");
     }
 
     /// Opening a link spawns processes, so the press answers when the

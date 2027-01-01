@@ -362,6 +362,29 @@ chosen from, and never cross to another: click a row there instead. An action's
 `key` runs it on the row selected in the surface's first list, or in its first
 table with an `action` or an `id` when that comes before.
 
+Every control answers the keyboard as well as a click:
+
+| Key | In a view or an overlay | In a drawer that holds the keys |
+| --- | --- | --- |
+| `→` `←` | The next control, the one before | The agent's |
+| `Tab` `Shift+Tab` | The next tab, the one before; with no `Tabs`, the next control and the one before | The same |
+| `Enter` | Presses, switches or types into the control in focus | The same |
+| `Space` | As `Enter` | The agent's |
+
+From a row chosen with the arrows, `→` goes to that row's own buttons. A button
+in a drawer's header is reached by its key or a click. Give each row an `id` in
+its data, so a button in focus stays with its row when the data changes.
+
+A field takes letters once you click it or press `Enter` on it, and `Esc` stops
+the typing. In a drawer, clicking outside it or pressing a `Ctrl` or `Alt` chord
+stops the typing too, and so does scrolling the field off the screen. What you
+type next goes to the agent. The drawer's edge is heavy while you are typing
+into it.
+
+When new data or a resize takes the field away while you type, the rest of what
+you type goes nowhere, `Enter` included. Press `Esc` or an arrow, click, or stop
+typing for a second, and the keys are back to what they do.
+
 ### Sources and actions
 
 A source says where a surface's data comes from:

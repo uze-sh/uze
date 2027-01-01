@@ -47,15 +47,43 @@ pub(super) fn render_footer(
         uze_keys::Scope::Workspace,
         keys.scope,
     ];
-    commands
+    let typing = keys.scope == uze_keys::Scope::CodeEditing;
+    let over_controls = commands.contains(&Command::FocusPrevious);
+    let hints = commands
         .iter()
         .copied()
+        .filter(|command| !(over_controls && CONTROL_KEYS.contains(command)))
         .filter_map(action_of)
         .chain(keys.host.iter().copied())
-        .fold(Hints::new(&scopes), Hints::key)
-        .hovered(keys.hovered)
-        .render(frame, area)
+        .fold(Hints::new(&scopes), |hints, action| match action {
+            // Esc leaves the field and the surface stays.
+            uze_keys::Action::Dismiss if typing => hints.named(action, "stop typing"),
+            _ => hints.key(action),
+        });
+    // Last: the same on every surface, they give way first where the row is
+    // narrow, never what the extension itself offers.
+    let hints = match over_controls {
+        true => hints.run(
+            uze_keys::Action::FocusPrevious,
+            uze_keys::Action::FocusNext,
+            "controls",
+        ),
+        false => hints,
+    };
+    let hints = match over_controls && commands.contains(&Command::Activate) {
+        true => hints.named(uze_keys::Action::Activate, "press"),
+        false => hints,
+    };
+    hints.hovered(keys.hovered).render(frame, area)
 }
+
+/// What a footer that names both ways over a surface's controls says of
+/// them: the two as one run, and Enter as the press it is there.
+const CONTROL_KEYS: [Command; 3] = [
+    Command::FocusPrevious,
+    Command::FocusNext,
+    Command::Activate,
+];
 
 /// What each extension command means in the product's own vocabulary, read
 /// both ways: a key the workspace resolves is handed down as the command
@@ -63,15 +91,18 @@ pub(super) fn render_footer(
 /// is bound to. Kept here, beside the render that needs it, rather than in
 /// the extension, which knows nothing of either. Where two actions reach
 /// one command, the first row is the one a footer names.
-pub(super) const COMMAND_ACTIONS: [(Command, uze_keys::Action); 52] = [
+pub(super) const COMMAND_ACTIONS: [(Command, uze_keys::Action); 53] = [
     (Command::Close, uze_keys::Action::Dismiss),
     (Command::FocusNext, uze_keys::Action::FocusNext),
-    (Command::FocusNext, uze_keys::Action::FocusPrevious),
+    (Command::FocusPrevious, uze_keys::Action::FocusPrevious),
     (Command::SelectNext, uze_keys::Action::SelectNext),
     (Command::SelectPrevious, uze_keys::Action::SelectPrevious),
     (Command::Collapse, uze_keys::Action::Collapse),
     (Command::Expand, uze_keys::Action::Expand),
     (Command::Activate, uze_keys::Action::Activate),
+    // Space presses what Enter does, under an action of its own: a drawer
+    // borrows the pane's Enter and never its space.
+    (Command::Activate, uze_keys::Action::ToggleChoice),
     (Command::OpenMenu, uze_keys::Action::OpenMenu),
     (Command::ScrollPageUp, uze_keys::Action::ScrollPageUp),
     (Command::ScrollPageDown, uze_keys::Action::ScrollPageDown),

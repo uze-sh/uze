@@ -70,7 +70,7 @@ pub(super) struct ExtensionOfferDialog {
 impl ExtensionOfferDialog {
     /// Every row chosen but an update that wants more than was allowed:
     /// widening what an extension reaches is never the default.
-    fn new(project: PathBuf, named: String, offers: Vec<ExtensionReport>) -> Self {
+    pub(super) fn new(project: PathBuf, named: String, offers: Vec<ExtensionReport>) -> Self {
         let chosen = offers
             .iter()
             .map(|offer| offer.condition != ExtensionCondition::Held)

@@ -118,7 +118,12 @@ pub(super) fn render_declared_drawer(
         area,
         super::facing(place.side),
         gap,
-        model.dragging_dock || model.drawer_focused(),
+        match (model.drawer_typing(), model.drawer_focused()) {
+            (true, _) => widget::drawer::Hold::Typed,
+            (_, true) => widget::drawer::Hold::Held,
+            _ if model.dragging_dock => widget::drawer::Hold::Held,
+            _ => widget::drawer::Hold::Rest,
+        },
         note,
     );
     let close_rect = render_close_mark(frame, inner, model, WorkspaceHit::CloseDrawer);
@@ -157,7 +162,7 @@ pub(super) fn render_declared_drawer(
         )
     });
     model.dock_bar.set(docked.bar);
-    model.tell_rows(slot.id, docked.told_rows());
+    model.tell_drawn(slot.id, docked.told_rows(), &docked.controls);
     let animates = docked.animates || headed.animates;
     let errors = model.remembered.declared.errors_of(&slot.owner);
     if !errors.is_empty() {
@@ -328,7 +333,10 @@ pub(super) fn render_overlay(
             content,
             crate::ui::extension_view::NavigatorFrame::default(),
             crate::ui::extension_view::FooterKeys {
-                scope: uze_keys::Scope::Declared,
+                scope: match model.overlay_typing() {
+                    true => uze_keys::Scope::CodeEditing,
+                    false => uze_keys::Scope::Declared,
+                },
                 hovered: model.hovered_hint(),
                 host: &[],
             },
@@ -337,7 +345,7 @@ pub(super) fn render_overlay(
         )
     });
     model.overlay_area.set(drawn.content_area);
-    model.tell_rows(slot.id, drawn.told_rows());
+    model.tell_drawn(slot.id, drawn.told_rows(), &drawn.controls);
     let tag = slot.id;
     let mut targets: Vec<(Rect, WorkspaceHit)> = vec![(close_rect, WorkspaceHit::CloseOverlay)];
     targets.extend(view_hits.into_iter().map(|(rect, hit)| {

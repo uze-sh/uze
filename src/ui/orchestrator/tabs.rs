@@ -432,18 +432,6 @@ pub(super) fn next_shell_label_for_tab(model: &WorkspaceModel, tab: TabId) -> St
     format!("shell {}", count + 1)
 }
 
-/// The hit zone under a pointer position, latest-drawn first — an overlay
-/// row drawn over the sidebar owns the click rather than the row beneath
-/// it.
-pub(super) fn hit_at(model: &WorkspaceModel, column: u16, row: u16) -> Option<WorkspaceHit> {
-    model
-        .hits
-        .iter()
-        .rev()
-        .find(|(rect, _)| rect.contains(Position::new(column, row)))
-        .map(|(_, hit)| *hit)
-}
-
 /// Where a shell of no agent starts when nothing says otherwise: the
 /// person's home. Somewhere to start rather than a repository to branch
 /// agents from, which is an agent's own question wherever it lands.

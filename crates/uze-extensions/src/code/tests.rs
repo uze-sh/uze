@@ -1256,6 +1256,13 @@ fn deleting_is_asked_in_the_confirm_dialog() {
             .confirm
             .is_some_and(|confirm| confirm.on_confirm)
     );
+    press(&mut view, Command::FocusPrevious);
+    assert!(
+        super::view(&view, space())
+            .confirm
+            .is_some_and(|confirm| !confirm.on_confirm),
+        "and back"
+    );
     press(&mut view, Command::Close);
 
     press(&mut view, Command::Delete);
@@ -5130,4 +5137,18 @@ fn a_directory_row_says_whether_it_is_open() {
     view.select(PathBuf::from("/w/src"));
     press(&mut view, Command::Collapse);
     assert_eq!(collapsed(&view), Some(true));
+}
+
+/// Two parts, so the one before is the other one.
+#[test]
+fn going_back_a_part_is_going_to_the_other() {
+    let (mut view, _) = tree_fixture();
+    let opened = view.focus;
+    press(&mut view, Command::FocusNext);
+    let other = view.focus;
+    assert_ne!(other, opened);
+    for part in [opened, other] {
+        press(&mut view, Command::FocusPrevious);
+        assert_eq!(view.focus, part);
+    }
 }
