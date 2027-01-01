@@ -662,6 +662,7 @@ nothing to the Store; every root verb given one refuses and changes nothing.
 
 > `crates/uze-application/src/application/extensions/install.rs::tests::installing_records_where_it_came_from_and_accepts_nothing`
 > `tests/cli/extensions.rs::a_plugin_verb_given_an_extension_names_the_workspace`
+> `tests/architecture/layering.rs::the_package_manager_names_no_extension_type`
 
 ### A file the operator owns keeps its link and its mode
 
@@ -3382,13 +3383,13 @@ cannot enforce is named as an outcome, the same way on every platform.
 > `tests/lifecycle/extension_programs_windows.rs::a_confined_program_writes_nowhere_but_its_scratch`
 > `crates/uze-platform/src/confine.rs::tests::the_summary_names_what_a_program_can_still_do_and_the_limits_it_lacks`
 
-### An extension's store is its own, bounded, and leaves with its plugin
+### An extension's store is its own, bounded, and leaves with it
 
 What an extension keeps is one record per extension and place, a project
 or a folder that is in none (or for the machine under `store:global`), at
 most 1 MiB, patched only from a
-fresh answer of an extension that wants `store`, and removed with its
-plugin.
+fresh answer of an extension that wants `store`, and removed with the
+extension.
 
 > `crates/uze-workspace/src/extensions/store.rs::tests::a_store_is_patched_key_by_key_and_kept_per_project`
 > `tests/lifecycle/extension_programs.rs::answers_keep_a_store_and_a_script_runs_a_granted_program`

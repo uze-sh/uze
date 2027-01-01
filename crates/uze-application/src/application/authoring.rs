@@ -436,4 +436,63 @@ mod tests {
         assert!(!about("known"), "{:?}", report.warnings);
         let _ = std::fs::remove_dir_all(root);
     }
+
+    /// A plugin installs no extension, so one it still holds is said, with
+    /// where it goes, and fails nothing.
+    #[test]
+    fn a_plugin_still_holding_an_extension_is_told_where_it_goes() {
+        let root = uze_testkit::temp::scratch("authoring-held-extension");
+        let plugin = root.join("flow");
+        uze_testkit::fixtures::copy_tree(
+            &uze_testkit::fixtures::extension("gsd-band"),
+            &plugin.join("extensions/gsd-band"),
+        );
+        std::fs::write(plugin.join("plugin.json"), r#"{"name":"flow"}"#).unwrap();
+        let app = UzeApplication::new(UzeHome::at(root.join("uze")), Vec::new());
+
+        let report = app.project().check(&plugin, false).unwrap();
+
+        assert!(report.findings.is_empty(), "{:?}", report.findings);
+        assert!(
+            report.warnings.iter().any(|warning| {
+                warning.contains("extensions/gsd-band") && warning.contains("marketplace")
+            }),
+            "{:?}",
+            report.warnings
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Each extension a marketplace lists is checked with it: under the name
+    /// it is offered by, and only from inside the marketplace.
+    #[test]
+    fn a_marketplace_check_places_what_is_wrong_with_its_extensions() {
+        let root = uze_testkit::temp::scratch("authoring-market-extensions");
+        let market = root.join("market");
+        uze_testkit::marketplace::stage_extensions(&market, "studio", &["gsd-band"]);
+        let app = UzeApplication::new(UzeHome::at(root.join("uze")), Vec::new());
+        let findings = || app.project().check(&market, true).unwrap().findings;
+        assert!(findings().is_empty(), "{:?}", findings());
+
+        std::fs::write(
+            market.join("marketplace.json"),
+            r#"{"name":"studio","extensions":[
+                {"name":"board","source":"./extensions/gsd-band"},
+                {"name":"outside","source":"../elsewhere"}]}"#,
+        )
+        .unwrap();
+
+        let found = findings();
+        assert!(
+            found
+                .iter()
+                .any(|finding| finding.starts_with("board:") && finding.contains("gsd-band")),
+            "{found:?}"
+        );
+        assert!(
+            found.iter().any(|finding| finding.starts_with("outside:")),
+            "{found:?}"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
