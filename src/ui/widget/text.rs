@@ -84,13 +84,20 @@ pub(crate) fn laid_out(text: &str) -> usize {
     laid_out_to(text, usize::MAX)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The graphemes [`laid_out_to`] read on this thread: what a measure
+    /// costs, as a number no machine changes.
+    pub(crate) static WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// [`laid_out`], given up on once it is past `most`: a longer text answers
 /// some width over it, having read no more than that.
 pub(crate) fn laid_out_to(text: &str, most: usize) -> usize {
     let mut used = 0;
     for grapheme in Span::raw(text).styled_graphemes(Style::default()) {
         #[cfg(test)]
-        tests::WALKED.with(|walked| walked.set(walked.get() + 1));
+        WALKED.with(|walked| walked.set(walked.get() + 1));
         used += usize::from(grapheme.symbol.cell_width());
         if used > most {
             break;
@@ -239,14 +246,8 @@ pub(crate) fn fold(text: &str, width: usize) -> Vec<String> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-
-    thread_local! {
-        /// The graphemes [`laid_out_to`] read on this thread: what a
-        /// measure costs, as a number no machine changes.
-        pub(crate) static WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
 
     #[test]
     fn a_label_is_cut_in_the_cells_it_is_laid_out_in() {

@@ -660,7 +660,7 @@ fn every_node_a_header_may_hold_is_drawn() {
 /// What a row costs is bounded by the row, whatever the data holds.
 #[test]
 fn a_header_is_measured_no_further_than_it_is_drawn() {
-    use crate::ui::widget::text::tests::WALKED;
+    use crate::ui::widget::text::WALKED;
     let long = "x".repeat(250);
     let many: Vec<&str> = std::iter::repeat_n(long.as_str(), 500).collect();
     let short: Vec<&str> = std::iter::repeat_n("a", 500).collect();
