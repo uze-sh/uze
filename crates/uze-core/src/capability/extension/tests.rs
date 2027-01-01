@@ -1400,6 +1400,18 @@ lookup "mark" { merged "git-merge"; }"#;
     compile_loaded(identity("board"), &loaded).expect("one installed still loads");
 }
 
+#[test]
+fn a_default_given_twice_is_said_once() {
+    let told = icons_told(
+        r#"Icon "{mark:state}"
+lookup "mark" default="check" default="merge" { open "check"; }"#,
+    );
+    let [(2, message, _)] = told.as_slice() else {
+        panic!("{told:#?}");
+    };
+    assert!(message.contains("given more than once"), "{message}");
+}
+
 fn png_head(width: u32, height: u32) -> Vec<u8> {
     let mut head = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
     head.extend(width.to_be_bytes());

@@ -9,7 +9,7 @@ use kdl::{KdlDocument, KdlNode, KdlValue};
 use uze_contract::icons::{ICONS, is_vocabulary};
 use uze_contract::{Binding, CompiledView, Item, NodeName};
 
-use super::document::{Place, Report, entries, nearest};
+use super::document::{Place, Report, nearest};
 
 /// How many names a suggestion offers.
 const OFFERED_MAX: usize = 3;
@@ -100,11 +100,12 @@ fn table(lookup: &KdlNode, read: &Read, declared: &[&str], report: &mut Report<'
     if !read.any && read.keys.iter().all(answers) {
         return;
     }
-    let default = entries(lookup, report)
-        .props
-        .iter()
-        .find(|(prop, _)| *prop == "default")
-        .map(|(_, entry)| *entry);
+    // The first, as the decoder keeps: one given twice it has already said.
+    let default = lookup.entries().iter().find(|entry| {
+        entry
+            .name()
+            .is_some_and(|property| property.value() == "default")
+    });
     if let Some(entry) = default
         && let Some(name) = entry.value().as_string()
         && !name.is_empty()
