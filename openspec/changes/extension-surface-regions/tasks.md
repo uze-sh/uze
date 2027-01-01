@@ -64,5 +64,5 @@ red. FIXTURE, DOCS and LOOK are neither. -->
 ## 7. In the real terminal
 
 - [x] 7.1 A journey, `journeys/suites/04-workspace/36-a-drawers-tabs-stand-on-its-title-row.yml` (renumber if 35 has not landed), tagged `gate`: open a drawer, change its tab on the title row by click and by key, run a header button's action by click and by its key. It checks the records the action's script wrote to the store, never the screen. Three runs in the `uze-journeys` container. It must fail with the header's hits not registered
-- [ ] 7.2 LOOK in a real terminal, in a world of its own: both themes, the three glyph sets, side, bottom, floating and fitted, at 80 and 200 columns, and a `Button` at the right end of `trailing` right under the close mark
-- [ ] 7.3 `make check` and `openspec validate --all --strict`
+- [x] 7.2 LOOK in a real terminal, in a world of its own: both themes, the three glyph sets, side, bottom, floating and fitted, at 80 and 200 columns, and a `Button` at the right end of `trailing` right under the close mark
+- [x] 7.3 `make check` and `openspec validate --all --strict`
