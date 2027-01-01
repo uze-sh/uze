@@ -91,7 +91,7 @@ one:
 
 | Agent | Route |
 |---|---|
-| Antigravity | reads `.agents/rules/` and `.agents/rules.json` itself, with or without uze; `glob` rules come with an agent the workspace launches |
+| Antigravity | reads `.agents/rules/` and `.agents/rules.json` itself, with or without uze; `glob` rules, and those of a plugin, come with an agent the workspace launches while you are signed in |
 | Claude Code | through the rules engine `uze setup` installs |
 | Codex | through the rules engine; a path named only inside a shell command is found on a best-effort basis |
 | OpenCode | through the rules engine |
@@ -104,8 +104,9 @@ Windows the engine is not available yet, and `uze status` says so.
 
 Antigravity stopped applying `glob` rules itself in 1.4.7. An agent you start
 from the workspace still gets them, right after the tool call that touched a
-matching file, as long as you are signed in to Antigravity. Started by hand, or
-signed out, it gets the other kinds only.
+matching file, and it gets the rules of the plugins you installed too. Both need
+you to be signed in to Antigravity. Started by hand, or signed out, it gets only
+your project's own rules of the other kinds.
 
 ## Share rules through a plugin
 
@@ -126,8 +127,8 @@ own rules always come first.
 
 A plugin that only a project's `agents.yaml` declared, and that you never added
 yourself, brings its rules to that project and no other. Run `uze add` with its
-name to have them everywhere. Antigravity gets an installed plugin's rules with
-an agent the workspace launches.
+name to have them everywhere. Antigravity gets an installed plugin's rules only
+with an agent the workspace launches while you are signed in.
 
 ### Declaring the plugin
 

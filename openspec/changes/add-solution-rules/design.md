@@ -112,9 +112,10 @@ solution's glob rule, its plugin's and its own project's, nothing of the person'
 of the maestro's. Without the two hooks it got none of the three. The always-on and on-demand
 rules arrived from the files, in `systemInstruction`.
 
-*Limits, said in `status`:* hooks run only while signed in, so signed out no glob rule
-arrives; and only a launch UZE makes has them, so one started by hand gets neither these nor
-the solution's files.
+*Limits, said in `status`:* hooks run only while signed in, and a launch has its directory
+only then, so signed out an agent gets its project's always-on and on-demand rules and
+nothing else; and only a launch UZE makes has them, so one started by hand gets neither these
+nor the solution's files.
 
 *Measured in the product* (`conformance/contract/solution.py`, 2027-01-01, Linux, one run
 each, signed in, in the terminal interface, a record UZE filled): Claude Code 2.1.358, Codex

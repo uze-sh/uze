@@ -479,6 +479,13 @@ fn antigravity_is_left_to_its_own_rules() {
         "{}",
         route.reason
     );
+    assert!(
+        route.reason.contains(
+            "come only with an agent the workspace launches while Antigravity is signed in"
+        ),
+        "signed out, a launch carries nothing from outside the checkout: {}",
+        route.reason
+    );
     assert!(machine.attach(&machine.antigravity).is_empty());
     assert!(
         !machine.home.runtime_dir().exists() && !machine.root.join("agents").exists(),

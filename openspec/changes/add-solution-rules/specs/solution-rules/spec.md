@@ -138,8 +138,8 @@ solution's rules, UZE SHALL report which triggers do not reach the projects ther
 why, and SHALL NOT report them as delivered.
 
 #### Scenario: A harness that is signed out
-- **WHEN** a harness runs the hooks of a launch only while signed in, and the person is signed out
-- **THEN** status reports its glob rules as not delivered, naming the sign-in
+- **WHEN** a harness takes what a launch carries only while signed in, and the person is signed out
+- **THEN** status says that its glob rules, and every rule from outside the checkout, need the sign-in
 
 #### Scenario: Started by hand
 - **WHEN** a harness whose launch brings the rules is started without the workspace
