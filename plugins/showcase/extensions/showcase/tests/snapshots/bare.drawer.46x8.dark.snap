@@ -1,0 +1,23 @@
+# uze snapshot · protocol 1 · drawer 46x8 · dark
+ ┌───────────────────────────────────────────┐
+ │  40 runs, newest first                    ┃
+ │   run 120                                 │
+ │   run 119                                 │
+ │   run 118                                 │
+ │   run 117                                 │
+ │                                           │
+ └───────────────────────────────────────────┘
+---
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ a  bb bbbbb bbbbbb bbbbb                    c
+ a   ddd ddd                                 a
+ a   ddd ddd                                 a
+ a   ddd ddd                                 a
+ a   ddd ddd                                 a
+ a                                           a
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+a border.default
+b text.muted
+c text.faint
+d text.bright

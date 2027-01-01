@@ -1,0 +1,89 @@
+test "a header's tab and button answer by pointer and by key" {
+    surface "headed"
+    expect-text "Nightly runs"
+    expect-no-text "Headed"
+    press "down"
+    press "down"
+    click "Copy"
+    expect-action "copy-latest" name="run 119"
+    press "down"
+    press "ctrl+y"
+    expect-action "copy-latest" name="run 118"
+    click "Notes"
+    expect-text "Note 1"
+    press "tab"
+    expect-text "run 120"
+}
+
+test "a narrow header drops its quiet text first" {
+    surface "headed"
+    size 40 12
+    expect-absent "Text" because="no room"
+    expect-text "copy"
+}
+
+test "tabs stand where the title was" {
+    surface "switched"
+    expect-no-text "Switched"
+    click "Notes"
+    expect-text "Note 1"
+}
+
+test "with no title and nothing else there is no row" {
+    surface "bare"
+    expect-no-text "Bare"
+}
+
+test "headed at 46 by 30" {
+    surface "headed"
+    size 46 30
+    snapshot "headed"
+}
+
+test "headed at 46 by 8" {
+    surface "headed"
+    size 46 8
+    snapshot "headed"
+}
+
+test "headed at 30 by 12" {
+    surface "headed"
+    size 30 12
+    snapshot "headed"
+}
+
+test "switched at 46 by 30" {
+    surface "switched"
+    size 46 30
+    snapshot "switched"
+}
+
+test "switched at 46 by 8" {
+    surface "switched"
+    size 46 8
+    snapshot "switched"
+}
+
+test "switched at 30 by 12" {
+    surface "switched"
+    size 30 12
+    snapshot "switched"
+}
+
+test "bare at 46 by 30" {
+    surface "bare"
+    size 46 30
+    snapshot "bare"
+}
+
+test "bare at 46 by 8" {
+    surface "bare"
+    size 46 8
+    snapshot "bare"
+}
+
+test "bare at 30 by 12" {
+    surface "bare"
+    size 30 12
+    snapshot "bare"
+}

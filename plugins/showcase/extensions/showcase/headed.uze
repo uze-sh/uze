@@ -1,0 +1,12 @@
+<view>
+header {
+    title "Nightly runs"
+    trailing {
+        Text "{count} runs" role="muted"
+        Tabs id="shown" { Tab "Runs" value="runs"; Tab "Notes" value="notes"; }
+        Button "Copy" action="copy-latest"
+    }
+}
+List id="run" each="runs" show="ui.shown=runs" { Text "{name}"; }
+List each="notes" gap=1 show="ui.shown=notes" { Text "{title}"; }
+</view>

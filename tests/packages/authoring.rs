@@ -1558,3 +1558,62 @@ fn a_header_row_that_may_be_empty_is_warned_about() {
     assert!(passed, "{output}");
     assert!(!output.contains("this header hides"), "{output}");
 }
+
+const TABBED: &str = "header {\n    title \"Mail\"\n    trailing {\n        Text \"a quiet note\"\n        Tabs id=\"state\" { Tab \"open\"; Tab \"merged\"; }\n        Button \"Refresh\" action=\"refresh\"\n    }\n}\nText \"what is open\" show=\"ui.state=open\"\nText \"what is merged\" show=\"ui.state=merged\"";
+
+#[test]
+fn a_header_is_drawn_clicked_and_snapshotted_by_the_harness() {
+    let steps = "    expect-text \"Mail\"\n    expect-no-text \"Board\"\n    expect-text \"what is open\"\n    click \"merged\"\n    expect-text \"what is merged\"\n    expect-absent \"Text\" because=\"ui.state=open\"\n    press-button \"Refresh\"\n    expect-action \"refresh\"\n    snapshot \"headed\"";
+    let drawer = Drawer::new(
+        "authoring-header-drawn",
+        TABBED,
+        "{}",
+        &drawn_at("a tab of the header chooses the body", "46 30", steps),
+    );
+    let updated = uze(&drawer.root)
+        .args(["agent", "plugin", "check", "--update-snapshots"])
+        .arg(&drawer.plugin)
+        .output()
+        .unwrap();
+    assert!(updated.status.success(), "{updated:?}");
+    let snapshot = drawer
+        .extension
+        .join("tests/snapshots/headed.drawer.46x30.dark.snap");
+    let taken = fs::read_to_string(&snapshot).unwrap();
+    assert!(
+        taken.contains("open · merged") && taken.contains("refresh"),
+        "{taken}"
+    );
+    let (passed, output) = drawer.check();
+    assert!(passed, "{output}");
+
+    // The row is part of what is held.
+    drawer.write(&TABBED.replace("Mail", "Post"));
+    let (passed, output) = drawer.check();
+    assert!(!passed, "{output}");
+}
+
+#[test]
+fn what_a_size_drops_from_a_header_is_noted_and_fails_nothing() {
+    let absent = "    expect-absent \"Text\" because=\"no room\"";
+    let drawer = Drawer::new(
+        "authoring-header-room",
+        TABBED,
+        "{}",
+        &drawn_at("narrow", "36 12", absent),
+    );
+    let (passed, output) = drawer.check();
+    assert!(passed, "{output}");
+    assert!(
+        output.contains("no room for a `Text` of the header at 36x12"),
+        "{output}"
+    );
+    fs::write(
+        drawer.extension.join("tests/board.test.kdl"),
+        drawn_at("wide", "80 12", absent),
+    )
+    .unwrap();
+    let (passed, output) = drawer.check();
+    assert!(!passed, "it fits there: {output}");
+    assert!(!output.contains("no room for a"), "{output}");
+}

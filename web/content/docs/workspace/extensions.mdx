@@ -303,6 +303,35 @@ test "the drawer lists them, and ctrl+y copies one" {
 }
 ```
 
+### The row that heads a drawer
+
+A surface is a body, what its view holds, and a few named regions around it.
+A drawer has two, on its first row, written in one `header` at the top of the
+view:
+
+| Region | Holds | Left alone |
+| --- | --- | --- |
+| `title` | A text, one `Tabs`, or `#false` for nothing | The `title` in the manifest |
+| `trailing` | Short texts and marks, one `Tabs`, buttons whose action has a `key` | Nothing |
+
+```kdl
+header {
+    title "Requests"
+    trailing {
+        Tabs id="state" { Tab "Open" value="open"; Tab "Merged" value="merged"; }
+        Button "Sync" action="sync"
+    }
+}
+```
+
+With `title #false` and no `trailing` the row is gone, and the body starts at
+the top. The door in the bar and the consent keep the manifest's title.
+
+In a narrow drawer the texts and marks leave first, then the tabs around the
+chosen one, which a `+2` counts, and the buttons last. What left is still
+reached: tabs with `Tab`, an action by its `key` or from the index (`F1`),
+once a click gave the drawer the keys.
+
 ### Lists, tables and a head that stays
 
 Three properties shape a longer drawer:

@@ -21,6 +21,9 @@ surface "media" slot="view" view="media.uze" source="sample" title="Media"
 surface "data" slot="view" view="data.uze" source="sample" title="Data"
 surface "structure" slot="drawer" view="structure.uze" source="usage" title="Structure"
 surface "runs" slot="drawer" view="runs.uze" source="runs" title="Runs"
+surface "headed" slot="drawer" view="headed.uze" source="runs" title="Headed"
+surface "switched" slot="drawer" view="switched.uze" source="runs" title="Switched"
+surface "bare" slot="drawer" view="bare.uze" source="runs" title="Bare"
 
 // What an action here opens: a card that says the press arrived.
 surface "pressed" slot="overlay" view="pressed.uze" source="sample" title="Pressed"
@@ -66,6 +69,10 @@ action "invite" label="Invite" on="input" confirm="Invite {form.who} as {form.ac
 }
 
 action "open-run" label="Open the run" on="runs" {
+    open "pressed"
+}
+
+action "copy-latest" label="Copy the latest" on="headed" key="ctrl-y" {
     open "pressed"
 }
 

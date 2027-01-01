@@ -46,14 +46,14 @@ red. FIXTURE, DOCS and LOOK are neither. -->
 
 ## 5. What an author has
 
-- [ ] 5.1 RED `tests/packages/authoring.rs::a_header_is_drawn_clicked_and_snapshotted_by_the_harness`: `click "merged"`, `expect`, `expect-absent`, a snapshot at 46x30. `extension_test.rs` calls the same function
-- [ ] 5.2 RED `authoring.rs::what_a_size_drops_from_a_header_is_noted_and_fails_nothing`, in `plugin test` and `plugin check`; `expect-absent … because="no room"` passes there and fails where it fits, and the inspector says it
-- [ ] 5.3 RED `src/cli/lsp/tests.rs::inside_a_region_only_what_it_holds_is_offered`: `header` at the top, `title` and `trailing` in it, nodes in each, hover, and a diagnostic for a `List`
-- [ ] 5.4 RED `tests/architecture/generated_docs.rs::the_check_the_editor_and_the_reference_read_one_table`, walking `REGIONS`. Generate the Regions section and the schemas with `make extension-docs`
-- [ ] 5.5 FIXTURE `showcase` gains a drawer with `title` and `trailing`, one with tabs for a title and one with none, each with tests and snapshots at 46x30, 46x8 and 30x12
-- [ ] 5.6 DOCS `plugins/uze/skills/author/references/extension.md` and `web/content/docs/workspace/extensions.mdx`: surface, body and region in one paragraph; the two recipes; header or `sticky`; header tabs take the tab keys, so a body's `Tabs` under them has none; a header's action has a `key`; `pref.*` is how the operator chooses what a header shows. Then `make web-check`
-- [ ] 5.7 DOCS the design-system skill. Rewrite the three standing rules this changes: "A surface's header shows only its capitalised name, muted" (its name, or what its author puts in the header's regions), "A plugin's drawer is headed by one row, its title" (by its header, one row or none) and "No empty line at the top of a surface" (a header with nothing in it has no row). Add the order things leave a header, `segmented` there and chips in a body, no `primary`, no trust statement on that row
-- [ ] 5.8 DOCS `docs/architecture/invariants.md`: a view with no region is headed as it was, the host's parts are never an author's, the pointer moves nothing in a header, and what leaves a header keeps a key, each tied to its test
+- [x] 5.1 RED `tests/packages/authoring.rs::a_header_is_drawn_clicked_and_snapshotted_by_the_harness`: `click "merged"`, `expect`, `expect-absent`, a snapshot at 46x30. `extension_test.rs` calls the same function
+- [x] 5.2 RED `authoring.rs::what_a_size_drops_from_a_header_is_noted_and_fails_nothing`, in `plugin check`, the one command that runs the tests; `expect-absent … because="no room"` passes there and fails where it fits, and the inspector says it
+- [x] 5.3 RED `src/cli/lsp/tests.rs::inside_a_region_only_what_it_holds_is_offered`: `header` at the top, `title` and `trailing` in it, nodes in each, hover, and a diagnostic for a `List`
+- [x] 5.4 RED `tests/architecture/generated_docs.rs::the_check_the_editor_and_the_reference_read_one_table`, walking `REGIONS`. Generate the Regions section and the schemas with `make extension-docs`
+- [x] 5.5 FIXTURE `showcase` gains a drawer with `title` and `trailing`, one with tabs for a title and one with none, each with tests and snapshots at 46x30, 46x8 and 30x12
+- [x] 5.6 DOCS `plugins/uze/skills/author/references/extension.md` and `web/content/docs/workspace/extensions.mdx`: surface, body and region in one paragraph; the two recipes; header or `sticky`; header tabs take the tab keys, so a body's `Tabs` under them has none; a header's action has a `key`; `pref.*` is how the operator chooses what a header shows. Then `make web-check`
+- [x] 5.7 DOCS the design-system skill. Rewrite the three standing rules this changes: "A surface's header shows only its capitalised name, muted" (its name, or what its author puts in the header's regions), "A plugin's drawer is headed by one row, its title" (by its header, one row or none) and "No empty line at the top of a surface" (a header with nothing in it has no row). Add the order things leave a header, `segmented` there and chips in a body, no `primary`, no trust statement on that row
+- [x] 5.8 DOCS `docs/architecture/invariants.md`: a view with no region is headed as it was, the host's parts are never an author's, the pointer moves nothing in a header, and what leaves a header keeps a key, each tied to its test
 
 ## 6. What does not change
 

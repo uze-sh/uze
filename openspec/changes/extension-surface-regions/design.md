@@ -309,8 +309,8 @@ Quiet nodes go before controls because they can be read elsewhere and a
 control may be the one way to something. What leaves is still reachable: the
 tabs by their keys, an action by its key and the index (D4, D5). A drawer on
 a side is never under 44 columns, so steps 3 to 6 are for a top, bottom or
-fitted one on a small terminal and for long labels. `plugin check` and
-`plugin test` note what a size drops. The binder cannot know it, having no
+fitted one on a small terminal and for long labels. `plugin check`
+notes what a size drops. The binder cannot know it, having no
 width: the header's answer of what it left out is laid over the trace, and
 "no room" becomes one more reason the inspector and
 `expect-absent … because="no room"` can give.

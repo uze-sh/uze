@@ -58,7 +58,7 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
   |---|---|
   | `view` | the full frame, opened from its door in the bar under the agent area |
   | `section` | a block of the sidebar |
-  | `drawer` | a panel on the `side="right"` (the default), `"left"`, `"bottom"` or `"top"` of the agent area, opened from its door in the bar. Beside the pane, which gives up that room, or with `float=#true` over it, so the agent's terminal keeps its size; a floating one with `size="fit"` is a card as big as what it holds. Float what is glanced at and closed (a map, a timer), dock what is read while the agent works. Its `title` takes the first row and your view starts on the next, so begin with content, not with a blank line |
+  | `drawer` | a panel on the `side="right"` (the default), `"left"`, `"bottom"` or `"top"` of the agent area, opened from its door in the bar. Beside the pane, which gives up that room, or with `float=#true` over it, so the agent's terminal keeps its size; a floating one with `size="fit"` is a card as big as what it holds. Float what is glanced at and closed (a map, a timer), dock what is read while the agent works. Its `title` takes the first row, which your view's `header` can change or take away, and your view starts on the next, so begin with content, not with a blank line |
   | `status` | one row of the sidebar's header, folded to it |
   | `band` | `rows=1`…`6` along the `place="top"` (or `"bottom"`) of each agent's pane, taken before the pane is sized, so no answer resizes the agent |
   | `overlay` | a card over the frame, opened by an `open` action, closed by Esc |
@@ -737,6 +737,60 @@ is, use the heat ramp, `heat-0` (none) to `heat-4` (the most), five steps of
 one hue the theme keeps apart in light and dark: a contribution map, a load
 chart. `ui.` and `context.` are scopes: a fixture field named `context`
 is not reachable as `{context.…}`.
+
+### The drawer's first row: `header`
+
+A surface is a **body**, the nodes at the top level of its `<view>`, and a
+few named **regions** UZE places around it. A drawer has two, on the row that
+heads it, and each has a default you may leave alone: `title`, the manifest's
+title, and `trailing`, nothing. They are written in one `header { … }` at the
+top of the view.
+
+The title kept, with controls at the row's end:
+
+```kdl
+header {
+    title "Requests"
+    trailing {
+        Text "{count} open" role="muted"
+        Tabs id="state" { Tab "Open" value="open"; Tab "Merged" value="merged"; }
+        Button "Sync" action="sync"
+    }
+}
+```
+
+Tabs in the title's place:
+
+```kdl
+header {
+    title { Tabs id="state" { Tab "Open" value="open"; Tab "Merged" value="merged"; } }
+}
+```
+
+- `title` is a literal text, one `Tabs`, or `#false` for nothing. With no
+  title and no `trailing`, the row is gone and the body starts on it. The
+  bar's door, the index and the consent always use the manifest's `title`.
+- `trailing` holds `Text`, `Badge`, `Icon`, `Pips`, `Elapsed`, `Activity`,
+  `Tabs` and `Button`. UZE lays them out, spaces them and cuts them: `each`,
+  `grow`, `sticky`, `truncate`, `marquee` and `primary` are refused there,
+  and a `Text` or a `Badge` is at most 24 cells.
+- A header's `Tabs` take the tab keys, one `Tabs` per header. `Tabs` in the
+  body under them are then reached by pointer alone.
+- A header's `Button` names an action with a `key`, and takes no `item`:
+  clicked or by its key, it is handed the row chosen in the drawer. The key
+  answers while the drawer holds the keys, after a click in it.
+- On a narrow drawer things leave in one order: the title's end, the texts
+  and marks from the last written, the tabs around the chosen one (`+2` says
+  how many), the title, the buttons, so write what matters most first. A
+  test at a size that drops a node says so in the check, as a note, and
+  `expect-absent "Text" because="no room"` asserts it.
+- Until the source answers, the title and tabs written literally are drawn;
+  the rest waits for the data.
+- To let the person choose what the row shows, read a preference:
+  `Elapsed since="{started}" when="pref.clock"`.
+- `header` or `sticky`? What names or switches the whole drawer, one row, is
+  the header's. A filter, a form or column names stay at the top of the body
+  with `sticky`.
 
 ### A head that stays: `sticky`
 

@@ -1,0 +1,8 @@
+<view>
+header {
+    title { Tabs id="shown" { Tab "Runs" value="runs"; Tab "Notes" value="notes"; } }
+    trailing { Badge "{count}" role="info"; }
+}
+List each="runs" show="ui.shown=runs" { Text "{name}"; }
+List each="notes" gap=1 show="ui.shown=notes" { Text "{title}"; }
+</view>

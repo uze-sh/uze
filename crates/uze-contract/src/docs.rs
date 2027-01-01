@@ -21,9 +21,9 @@ use serde_json::{Map, Value, json};
 use crate::catalog::{CATALOG, COMMON_PROPS, COMPOSED_PROPS, NodeSpec, PropKind, RoleName};
 use crate::{
     ActionDecl, AgentEvent, AgentTarget, BandDecl, BandPlace, Deliver, Does, Envelope, EventName,
-    ExecDecl, Grant, KeySuggestion, Manifest, Output, PROTOCOL, PreferenceDecl, PreferenceKind,
-    Program, PromptText, RESERVED_IDS, Slot, SourceDecl, SourceKind, SpriteDecl, SpriteState,
-    SurfaceDecl,
+    ExecDecl, Grant, HEADER, HEADER_NODE_MAX, HEADER_REFUSED_PROPS, KeySuggestion, Manifest,
+    Output, PROTOCOL, PreferenceDecl, PreferenceKind, Program, PromptText, REGIONS, RESERVED_IDS,
+    Slot, SourceDecl, SourceKind, SpriteDecl, SpriteState, SurfaceDecl,
 };
 
 /// Where the schema is committed, from the repository root.
@@ -465,7 +465,8 @@ fn slot_doc(slot: Slot) -> &'static str {
              `\"top\"` of the agent area, opened by a gesture: beside the pane, which gives up \
              that room, or with `float=#true` over it, the agent's terminal keeping its size; \
              a floating one with `size=\"fit\"` is a card as big as what it holds. \
-             Its title takes one row, and the view starts on the next."
+             Its title takes one row, or what the view's `header` makes of it, and the view \
+             starts on the next."
         }
         Slot::Status => "One row of the sidebar's header.",
         Slot::Band => {
@@ -748,6 +749,7 @@ pub fn reference() -> String {
             .iter()
             .map(|slot| vec![code(slot.name()), slot_doc(*slot).to_owned()]),
     );
+    regions(&mut line);
     expect_names(
         "source kind",
         SourceKind::NAMES,
@@ -900,6 +902,41 @@ pub fn reference() -> String {
     icons(&mut line);
     catalog(&mut line);
     out
+}
+
+fn regions(line: &mut impl FnMut(&str)) {
+    table(
+        line,
+        "## Regions",
+        &["region", "on", "holds", "left out", "where"],
+        REGIONS.iter().map(|spec| {
+            let mut holds = Vec::new();
+            if spec.text {
+                holds.push("a literal text".to_owned());
+            }
+            if spec.hides {
+                holds.push("`#false` for nothing".to_owned());
+            }
+            holds.push(code_list(spec.nodes.iter().map(|node| node.as_str())));
+            vec![
+                code(spec.region.name()),
+                code(spec.slot.name()),
+                holds.join("; "),
+                spec.region.default_doc().to_owned(),
+                spec.region.doc().to_owned(),
+            ]
+        }),
+    );
+    line(&format!(
+        "A surface is its body, the nodes at the top level of its view, and these regions, \
+         which a view writes at its top: `{HEADER} {{ title \"…\"; trailing {{ … }} }}`. The host \
+         lays them out: a node there takes none of {}, a `Text` or a `Badge` is at most \
+         {HEADER_NODE_MAX} cells, a header has one `Tabs`, and a `Button` names an action with a \
+         `key` and takes no `item`, since it is handed the row chosen in the surface. With \
+         `title #false` and no `trailing` there is no row.",
+        code_list(HEADER_REFUSED_PROPS.iter().copied())
+    ));
+    line("");
 }
 
 fn icons(line: &mut impl FnMut(&str)) {

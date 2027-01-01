@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use uze_application::extension_locate::{At, Located, locate};
 use uze_contract::catalog::{CATALOG, COMMON_PROPS, PropKind, prop_doc};
 use uze_contract::testing::{STEPS, step_doc};
-use uze_contract::{NodeName, RoleName, Slot};
+use uze_contract::{HEADER, HEADER_REFUSED_PROPS, NodeName, REGIONS, Region, RoleName, Slot};
 
 /// Which file of an extension is being edited.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -180,8 +180,13 @@ const DIRECTIVES: &[(&str, &str)] = &[
         "template",
         "Nodes named for reuse with `use`: `template \"row\" { … }`.",
     ),
-    ("use", "Draw a template here, bound to the current item."),
+    USE,
+    (
+        HEADER,
+        "What heads the surface, in place of its title: `header { title \"…\"; trailing { … } }`.",
+    ),
 ];
+const USE: (&str, &str) = ("use", "Draw a template here, bound to the current item.");
 
 /// LSP completion item kinds, by what a name is.
 const KIND_FUNCTION: u8 = 3;
@@ -236,6 +241,19 @@ pub(crate) fn completions(kind: FileKind, text: &str, offset: usize, fields: &Va
 /// The nodes valid where a view's cursor is: what the enclosing node may
 /// hold, every node at the top, and the directives at the top.
 fn view_nodes(located: &Located) -> Vec<Value> {
+    if located.path == [HEADER] {
+        return regions()
+            .map(|region| item(region.name(), KIND_KEYWORD, &region_doc(region)))
+            .collect();
+    }
+    if let Some(region) = region_around(located) {
+        return CATALOG
+            .iter()
+            .filter(|spec| held_by(region, spec.name))
+            .map(|spec| item(spec.name.as_str(), KIND_FUNCTION, spec.name.doc()))
+            .chain([item(USE.0, KIND_KEYWORD, USE.1)])
+            .collect();
+    }
     let parent = located.path.last().and_then(|name| NodeName::parse(name));
     let allowed: Vec<NodeName> = match parent {
         Some(parent) => parent
@@ -256,9 +274,37 @@ fn view_nodes(located: &Located) -> Vec<Value> {
                 .map(|(name, doc)| item(name, KIND_KEYWORD, doc)),
         );
     } else if parent.is_some() {
-        items.push(item("use", KIND_KEYWORD, DIRECTIVES[2].1));
+        items.push(item(USE.0, KIND_KEYWORD, USE.1));
     }
     items
+}
+
+/// The regions a header has on any surface, each once.
+fn regions() -> impl Iterator<Item = Region> {
+    let first = |at: usize| {
+        let region = REGIONS[at].region;
+        (!REGIONS[..at].iter().any(|spec| spec.region == region)).then_some(region)
+    };
+    (0..REGIONS.len()).filter_map(first)
+}
+
+/// Whether `region` holds `node` on any surface that has it.
+fn held_by(region: Region, node: NodeName) -> bool {
+    REGIONS
+        .iter()
+        .any(|spec| spec.region == region && spec.nodes.contains(&node))
+}
+
+/// The region whose nodes the cursor's statement is among.
+fn region_around(located: &Located) -> Option<Region> {
+    match located.path.as_slice() {
+        [header, region] if header == HEADER => Region::in_header(region),
+        _ => None,
+    }
+}
+
+fn region_doc(region: Region) -> String {
+    format!("{} Left out: {}.", region.doc(), region.default_doc())
 }
 
 fn properties(kind: FileKind, located: &Located) -> Vec<Value> {
@@ -300,6 +346,9 @@ fn properties(kind: FileKind, located: &Located) -> Vec<Value> {
                 .props
                 .iter()
                 .chain(COMMON_PROPS)
+                .filter(|(prop, _)| {
+                    region_around(located).is_none() || !HEADER_REFUSED_PROPS.contains(prop)
+                })
                 .map(|(prop, _)| item(prop, KIND_PROPERTY, prop_doc(prop).unwrap_or_default()))
                 .collect(),
             None => Vec::new(),
@@ -447,6 +496,10 @@ pub(crate) fn hover(kind: FileKind, word: &str) -> Option<String> {
                 .iter()
                 .find(|(name, _)| *name == word)
                 .map(|(name, doc)| format!("**{name}**\n\n{doc}"))
+                .or_else(|| {
+                    let region = Region::in_header(word)?;
+                    Some(format!("**{word}** (header)\n\n{}", region_doc(region)))
+                })
                 .or_else(|| prop_doc(word).map(|doc| format!("**{word}**\n\n{doc}")))
         }
         FileKind::Test => step_doc(word).map(|doc| format!("**{word}**\n\n{doc}")),
@@ -526,6 +579,28 @@ mod tests {
         assert_eq!(said, ["Segment", "use"]);
         let top = at_cursor(FileKind::View, "|", &Value::Null);
         assert!(top.contains(&"Stack".to_owned()) && top.contains(&"lookup".to_owned()));
+    }
+
+    #[test]
+    fn a_region_offers_what_the_table_says_it_holds() {
+        let in_header = at_cursor(FileKind::View, "header {\n    |", &Value::Null);
+        let named: Vec<&str> = regions().map(Region::name).collect();
+        assert_eq!(in_header, named);
+        for region in regions() {
+            let marked = format!("header {{\n    {} {{\n        |", region.name());
+            let offered = at_cursor(FileKind::View, &marked, &Value::Null);
+            for spec in CATALOG {
+                let held = held_by(region, spec.name);
+                let name = spec.name.as_str().to_owned();
+                assert_eq!(offered.contains(&name), held, "{name} in {}", region.name());
+            }
+        }
+        let on = "header {\n    trailing {\n        Text \"a\" |";
+        let props = at_cursor(FileKind::View, on, &Value::Null);
+        assert!(props.contains(&"when".to_owned()), "{props:?}");
+        for refused in HEADER_REFUSED_PROPS {
+            assert!(!props.contains(&(*refused).to_owned()), "{refused}");
+        }
     }
 
     #[test]

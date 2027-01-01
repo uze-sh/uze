@@ -1,0 +1,33 @@
+# uze snapshot · protocol 1 · drawer 30x12 · dark
+ ┌───────────────────────────┐
+ │     runs · notes   copy   │
+ │   run 120                 ┃
+ │   run 119                 │
+ │   run 118                 │
+ │   run 117                 │
+ │   run 116                 │
+ │   run 115                 │
+ │   run 114                 │
+ │   run 113                 │
+ │                           │
+ └───────────────────────────┘
+---
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ a     bbbb c ddddd   eeee   a
+ a   fff fff                 c
+ a   fff fff                 a
+ a   fff fff                 a
+ a   fff fff                 a
+ a   fff fff                 a
+ a   fff fff                 a
+ a   fff fff                 a
+ a   fff fff                 a
+ a                           a
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+a border.default
+b accent
+c text.faint
+d text.muted
+e text.secondary
+f text.bright

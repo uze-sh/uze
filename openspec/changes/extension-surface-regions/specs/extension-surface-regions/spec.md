@@ -118,7 +118,7 @@ text cut at its end.
 - **THEN** the chosen tab is the one drawn, with a faint `+3` that answers nothing, and the keys that change tabs reach the others
 
 #### Scenario: An author sees what left
-- **WHEN** `plugin check` or `plugin test` draws a drawer at a size that drops a header's node
+- **WHEN** `plugin check` draws a drawer at a size that drops a header's node
 - **THEN** it notes the node and the size and fails nothing, and the inspector gives "no room" as why the node is absent
 
 ### Requirement: The pointer and the clock move nothing in a header
