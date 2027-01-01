@@ -129,7 +129,7 @@ fn hosting_compiled(compiled: CompiledExtension) -> WorkspaceModel {
     };
     let installed = InstalledExtension {
         identity: identity(),
-        dir: PathBuf::from("/market/plugins/gsd/extensions/gsd-band"),
+        dir: PathBuf::from("/market/extensions/gsd-band"),
         linked: false,
     };
     assert!(model.absorb_extension_answer(ExtensionAnswer {

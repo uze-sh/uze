@@ -197,7 +197,7 @@ fn identity() -> ExtensionIdentity {
 fn installed() -> InstalledExtension {
     InstalledExtension {
         identity: identity(),
-        dir: PathBuf::from("/market/plugins/gsd/extensions/gsd-band"),
+        dir: PathBuf::from("/market/extensions/gsd-band"),
         linked: true,
     }
 }
@@ -832,7 +832,7 @@ fn notes() -> InstalledExtension {
             marketplace: "market".to_owned(),
             id: "notes".to_owned(),
         },
-        dir: PathBuf::from("/market/plugins/notes/extensions/notes"),
+        dir: PathBuf::from("/market/extensions/notes"),
         linked: false,
     }
 }

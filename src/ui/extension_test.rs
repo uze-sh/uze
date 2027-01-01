@@ -1,4 +1,4 @@
-//! An extension's tests, run by `uze agent plugin check`: each surface
+//! An extension's tests, run by `uze agent extension check`: each surface
 //! drawn by the engine and the renderer the workspace uses, on a test
 //! backend, driven by the gestures an operator could make.
 //!

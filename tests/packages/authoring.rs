@@ -1240,39 +1240,14 @@ fn a_head_a_size_does_not_keep_is_noted_and_fails_nothing() {
 #[test]
 fn a_form_whose_item_has_no_id_is_said_and_passes() {
     let root = uze_testkit::temp::scratch("authoring-cli-extension-form");
-    let at = root.join("my-market");
-    assert!(
-        create_marketplace(&root, &at)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(
-        uze(&root)
-            .args([
-                "agent",
-                "plugin",
-                "create",
-                "greet",
-                "--market",
-                "tools",
-                "--extension",
-                "board"
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let plugin = at.join("plugins/greet");
-    let component = plugin.join("extensions/board/board.uze");
+    let board = scaffolded_board(&root);
+    let component = board.join("board.uze");
     let written = fs::read_to_string(&component).unwrap();
     let form = "<view>\nForm action=\"refresh\" item=\"{.}\" { Field \"Text\" id=\"body\"; }\n";
     fs::write(&component, written.replace("<view>\n", form)).unwrap();
     // Of what the scaffold drew, which this no longer does.
-    fs::remove_dir_all(plugin.join("extensions/board/tests")).unwrap();
-    let (passed, output) = check(&root, &plugin);
+    fs::remove_dir_all(board.join("tests")).unwrap();
+    let (passed, output) = check_extension(&root, &board);
     assert!(passed, "{output}");
     assert!(
         output.contains("this form's item has no `id` in the fixture"),

@@ -1,11 +1,11 @@
-// Tests for the board, run by `uze agent plugin check`: the surface is
+// Tests for the board, run by `uze agent extension check`: the surface is
 // drawn the way the workspace draws it, then driven by clicks and keys.
 test "the board opens on its tasks" {
     surface "board"
     expect-text "This week"
     expect-text "Write the view"
     // The cells it drew, kept beside this file. After a change you meant,
-    // `uze agent plugin check --update-snapshots` writes them again.
+    // `uze agent extension check --update-snapshots` writes them again.
     snapshot "board"
 }
 

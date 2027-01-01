@@ -1,6 +1,6 @@
 //! The official `contributions` extension (`extensions/contributions`) counts a
 //! person once, however each machine they committed from spelled their
-//! name: a plugin check runs its views against fixtures, never its script
+//! name: a check runs its views against fixtures, never its script
 //! against a log, so the grouping is proved here.
 
 use std::path::PathBuf;

@@ -53,7 +53,7 @@ mod chime;
 pub mod extension_host;
 mod extension_switch;
 /// An extension's tests, drawn and driven the way the workspace draws and
-/// drives its surfaces; run by `uze agent plugin check`.
+/// drives its surfaces; run by `uze agent extension check`.
 pub mod extension_test;
 mod extension_view;
 mod graphics;

@@ -34,7 +34,7 @@ mod compose;
 
 /// Whether `tree`, a composed source's answer, is one the workspace would
 /// draw for `manifest`, or the first reason it is not: what `uze agent
-/// plugin check --run` says of a composed source.
+/// extension check --run` says of a composed source.
 pub fn validate_composed(
     tree: &serde_json::Value,
     manifest: &uze_contract::Manifest,
