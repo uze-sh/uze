@@ -180,7 +180,7 @@ def run(cfg, prov_ip):
 
     common.check(
         "runtime-plugin-only",
-        "uze.ts" in plugins and "hooks-" not in plugins,
+        " uze" in plugins and "hooks-" not in plugins,
         plugins,
     )
     common.check("deny-handler-ran", bool(seen("mm-deny", "A")), f"{observed}")

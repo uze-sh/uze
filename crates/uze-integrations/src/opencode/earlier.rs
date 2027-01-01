@@ -1,8 +1,8 @@
 //! What the OpenCode integration does only because an earlier release left
 //! it in OpenCode's own configuration (the `earlier-releases` rule): plugin
-//! files of their own that one plugin now carries. Each is retired where it
-//! always was — setup, and the inspection and detach of a receipt — reading
-//! what it handles from here.
+//! files of their own that one plugin directory now carries. Each is retired
+//! where it always was — setup, and the inspection and detach of a receipt —
+//! reading what it handles from here.
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +10,10 @@ use uze_core::document::earlier::{Earlier, Lasts};
 
 /// The file an earlier release wrote the rules plugin to, by itself.
 pub(crate) const RETIRED_RULES_FILE: &str = "uze-rules.ts";
+
+/// The file an earlier release wrote the whole plugin to, before it was a
+/// directory.
+pub(crate) const RETIRED_PLUGIN_FILE: &str = "uze.ts";
 
 /// Files earlier releases wrote in the plugin directory, each with the
 /// first line that proves the file there is still one of them. Setup takes
@@ -23,6 +27,7 @@ pub(crate) const RETIRED_PLUGIN_FILES: &[(&str, &str)] = &[
         RETIRED_RULES_FILE,
         "// Generated rules plugin — do not edit; it is written again.",
     ),
+    (RETIRED_PLUGIN_FILE, super::runtime_plugin::OWNED),
 ];
 
 /// This vertical's entries. Setup retires the plugin files on every run
@@ -31,9 +36,13 @@ pub(crate) const RETIRED_PLUGIN_FILES: &[(&str, &str)] = &[
 pub(crate) fn earlier() -> Vec<Earlier> {
     vec![
         Earlier {
-            name: "OpenCode plugin files of their own, now sections of one plugin",
+            name: "OpenCode plugin files of their own, now parts of one plugin directory",
             lasts: Lasts::Unbounded,
-            spelled: &["uze-agent-context.ts", RETIRED_RULES_FILE],
+            spelled: &[
+                "uze-agent-context.ts",
+                RETIRED_RULES_FILE,
+                RETIRED_PLUGIN_FILE,
+            ],
             site: file!(),
         },
         Earlier {

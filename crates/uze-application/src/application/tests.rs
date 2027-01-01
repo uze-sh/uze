@@ -3029,7 +3029,7 @@ fn agents_setup_delivers_are_reported_by_what_stands_in_their_way() {
 
     let blocked = DeclaringIntegration {
         agents_shortfall: Some(uze_core::integration::SetupShortfall::Blocked(
-            "plugins/uze.ts".into(),
+            "plugins/uze/index.ts".into(),
         )),
         ..not_yet
     };
