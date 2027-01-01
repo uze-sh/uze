@@ -1,3 +1,21 @@
+> **Superseded in part.** What shipped from this change stays, and its main
+> promise, that UZE never writes `AGENTS.md`, is kept by every change below. It is
+> archived before them, because they modify requirements it modifies.
+>
+> - **By `remove-agents-lock`:** in `project-footprint`, `agents.lock` among the
+>   files UZE may write in "UZE writes only the declaration and agnostic artifacts
+>   into a project"; in `checkout-accounting`, "Content UZE derives never parks a
+>   checkout".
+> - **By `add-dots`, and then `retire-agents-yaml`:** in `command-grammar`, "A
+>   directory is a project only on evidence, and may be none".
+> - **By `retire-agents-yaml`:** the rest of that `project-footprint` requirement,
+>   since UZE then writes nothing into a project; in `worktree-policy`, "Changing the
+>   policy from the popup is an explicit, versioned edit" and the mention of
+>   `agents.yaml` in "Isolating an agent leaves the synchronized region behind".
+>
+> **Still this change's:** tasks 5.1, 5.2, 6.6 and 6.7, and every requirement not
+> named above. `uze agent work split` and `join`, which 5.2 exercises, stay as they are.
+
 ## Why
 
 `AGENTS.md` is the operator's file, and UZE writes three kinds of text into
@@ -108,9 +126,8 @@ rule behind it.
   launch context on all four harnesses.
 - Other open changes edited to match: `project-agent-environment`
   (agents-manifest: a policy change reaches the next launch),
-  `prove-plugin-delivery` (9.2 becomes a leak check),
-  `track-touched-repositories` (a nudge would go in the launch
-  instructions) and `shelve-work-not-checkouts` (derived content is the lock
+  `prove-plugin-delivery` (9.2 becomes a leak check)
+  and `shelve-work-not-checkouts` (derived content is the lock
   only). `resolve-instruction-files` owns the `CLAUDE.md` bridge, and this
   change's cleanup is a no-op once that change removes it.
 - No new dependency.

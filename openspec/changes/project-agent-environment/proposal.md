@@ -1,3 +1,28 @@
+> **Superseded in part.** What shipped from this change stays true in the code
+> until the changes below land; each replaces only what is named here.
+>
+> **By `remove-agents-lock`:**
+> - the whole `agents-lock` capability, which is dropped from this change when it
+>   is archived;
+> - in `project-agent-environment`, "Lock persistence ordering", and the lock's
+>   part in every other requirement: what is installed is compared with the
+>   declaration, and nothing is recorded in the project;
+> - tasks 6.7, 6.11, 6.12, 7.4, 9.17 and 9b.11, which test or shape the lock.
+>   Task 9b.10 was already taken by `plugin-freshness-and-linked-marketplaces`.
+>
+> **By `retire-agents-yaml`:**
+> - the `agents-manifest` capability: the declaration moves to the solution's
+>   `dots.yaml`, and a lone project's settings to the operator's `config.toml`;
+> - in `project-agent-environment`, "Project-scoped desired state", "Project root
+>   resolution", "The plan is founded on the manifest", "Install converges what
+>   the manifest no longer declares" and "Remove disambiguation", which become the
+>   solution's;
+> - tasks 11.2, 11.4, 11.5 and 11.6, the policy popup over `agents.yaml`.
+>
+> **Still this change's:** trust on install, the `@` in the shorthand, vendor
+> neutrality, `uze install` as one act, drift reported and never applied, and
+> tasks 9.6, 9.19, 9.21, 9.25 and 9c.3 to 9c.5.
+
 ## Why
 
 UZE has global machine state (`~/.uze/store`, `marketplaces.json`, `attachments.json`) and project-scoped context (`AGENTS.md`, `.agents/`, harness bridges), but projects lack a reproducible declaration of which plugins compose their agent environment.

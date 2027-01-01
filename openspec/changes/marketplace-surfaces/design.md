@@ -1,0 +1,272 @@
+## Context
+
+See proposal.md for why, and ADR-063 for the design this belongs to. What the
+code holds today:
+
+- `MarketplaceManifest` has a mandatory `plugins` and no
+  `deny_unknown_fields`, so an older build should ignore another top-level
+  list (not yet proven by a test).
+- `Identity { marketplace, plugin, id }` keys consent, secrets, preferences
+  and `ext.<plugin>@<marketplace>/<id>.<action>`.
+- `Extensions::installed` walks installed plugins and discovers
+  `extensions/*/extension.kdl`, reading a linked marketplace's working tree.
+- Opening a project that declares a plugin with an extension offers to enable
+  it (`extension-consent`). Installing came from `uze add` or `uze install`.
+- `uze-application/build.rs` embeds `marketplace.json` and `plugins/`, and `bootstrap.rs`
+  reads the bundled plugins out of them. An `extensions/` beside them would ship
+  listed and with no bytes.
+- `mcp "rtc" plugin=...` is optional, and omitting it means the extension's
+  own plugin (`extensions/mcp.rs`).
+- `trust.rs` asks whether a package may introduce code a harness executes.
+  ADR-041 made running extension code a separate question, answered by grants
+  in the workspace.
+
+```
+                marketplace (a Git repository)
+                marketplace.json
+                        |
+            +-----------+-----------+
+            v                       v
+        plugins[]              extensions[]
+        plugin.json            extension.kdl
+            |                       |
+            +-----------+-----------+
+                        v
+    SHARED: registry, mirror, access, freshness,
+            acquisition, name rule
+                        |
+            +-----------+-----------+
+            v                       v
+    uze add / install        the workspace
+    Engine, Router,          install, grants,
+    receipts                 enabled per project
+            |                       |
+            v                       v
+          AGENT                    TUI
+```
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- The catalogue says what a thing is; nothing infers it from a package's
+  contents.
+- An extension is installed, allowed, enabled and removed in the one place that
+  runs it, and the delivery pipeline never sees it.
+- The next kind adds a list, a manifest and a consumer, and leaves the shared
+  half alone.
+
+**Non-Goals:**
+
+- Themes as a kind (see Later).
+- A dependency resolver, version constraints or bundles.
+- Installing an extension from the command line, a script or CI.
+- Changing the extension contract: `extension.kdl`, views, scripts, grants and
+  the `Host` boundary stay as they are.
+- Carrying an earlier identity's consent forward.
+
+## Decisions
+
+### D1. Kinds are sibling lists in `marketplace.json` (settled)
+
+```json
+{
+  "name": "uze",
+  "plugins":    [{ "name": "uze",  "source": "./plugins/uze" }],
+  "extensions": [{ "name": "gsd",  "source": "./extensions/gsd", "category": "productivity" }]
+}
+```
+
+The entry keeps the shape of a plugin's. Its `name` must equal the manifest's
+`id`, because the identity is spoken in both places and two spellings would be
+a question with no answer.
+
+*Alternatives:* a `type` field on one list reads well for tools and badly for
+a person, and an older build would install an extension as a plugin. A second
+file duplicates the marketplace's identity. An `extension` field in
+`plugin.json` keeps the envelope this change removes.
+
+### D2. Extensions are installed in the workspace only (settled)
+
+An extension needs the workspace to be seen, asks for its grants there, and is
+enabled there per project. Installing it elsewhere split one act in two and made
+`uze add` mean two things. The root verbs refuse an extension's name and say
+what it is and where to go, because the catalogue holds the answer.
+
+*Alternatives:* one `uze add` for every kind, which this change first proposed:
+it gave the package manager something it can neither deliver nor show. `uze
+extension add`: a second way in, which would still end at the workspace's grant
+dialog.
+
+*Cost:* a machine set up by a script has its extensions installed when the
+workspace is first opened.
+
+### D3. A project recommends, never declares (settled)
+
+```yaml
+workspace:
+  recommends: [board@acme]
+```
+
+The workspace offers what is recommended and not installed, in the one dialog
+that already offers enabling. What was put away is remembered on this machine
+and not offered again, and the Marketplace still marks it as recommended.
+
+**For review:** the recommended marketplace must be one the same file declares,
+or the built-in one, so the workspace knows where it comes from. A name alone
+has no source.
+
+### D4. The identity is `<id>@<marketplace>`
+
+`Identity` drops `plugin`. `ext.<id>@<marketplace>.<action>` and the host's
+attribution follow. A built-in extension stays a bare id, and reserved ids stay
+reserved. This does not reuse `PackageId`: an extension and a plugin never
+share a namespace on disk, only a name rule and a uniqueness check.
+
+### D5. Extension bytes live beside plugin bytes, not in the store tier
+
+`sources/extensions/<marketplace>/<id>/`, named in `UzeHome`. `sources/` costs
+"the packages, until they are acquired again", while `store/` is "what each
+harness reads", which an extension never is. A linked marketplace is still read
+from its working tree.
+
+### D6. A dependency is a flat, one-way reference
+
+```kdl
+needs "std@cardinal"
+mcp "rtc" plugin="std@cardinal" timeout="5m"
+```
+
+- `needs` names a plugin; `mcp ... plugin=` is now mandatory and implies it.
+- Only an extension says it. An agent has to work without the workspace.
+- It holds no version and is not transitive: one lookup against what is
+  installed.
+- UZE never installs what is named. A gap is shown in the extension's drawer,
+  which offers `uze add <plugin>@<marketplace>`, and the extension still
+  installs.
+- A surface whose need is unmet is drawn as such, and its grant call answers
+  with an error.
+
+Prompting the agent in words needs no reference. `gsd` works that way: GSD is
+the operator's own install.
+
+### D7. Authoring is `uze agent extension create|check|lsp`
+
+`create <id> --market <name>` writes `extensions/<id>/` and its catalogue entry;
+`check <path>` takes `--run` and `--update-snapshots`; `lsp` moves over. The
+`uze:author` Skill stays the single guide, with a section per kind. An author
+installs the extension from the linked marketplace in the workspace.
+
+### D8. No carry-over, one rung
+
+The old identity is not migrated. Under the `earlier-releases` rule that still
+needs a declared entry: a rung of the `state/extensions.json` ladder that drops
+records keyed by the old identity (`Lasts::Unbounded`), and retired entries for
+secrets and preferences. The release notes name the edit.
+
+A manifest still declaring an extension, or a plugin that only carried them,
+under `plugins:` is a skip that `uze install` names, with the recommendation
+that replaces it. It does not stop the other plugins.
+
+### D9. The Marketplace screen
+
+- Tabs lose Extensions: `Overview · Marketplace · Integrations · Shortcuts ·
+  Settings`.
+- Nothing folds. A menu column lists the kinds and, under `from`, `all` and each
+  marketplace. Choosing a marketplace narrows the grid and puts its source and
+  actions in the drawer. With `all`, a marketplace is a section's heading.
+- Everything is a card from `view::catalog`. A plugin's foot counts what it
+  brings. An extension's says where it stands, and its drawer draws the
+  workspace with those areas lit.
+- A filter `all · installed · updates` stands over the grid.
+- The screen answers both "what can I get" and "what runs", which replaces the
+  design system's "Marketplace says what a package brings; Extensions says what
+  runs". The rule changes with it.
+- Below about 130 columns the menu lies across the top, and the drawer stays.
+
+*Rejected:* keeping the Extensions tab beside a new view; a tree that folds; a
+plain list per kind. *Cost:* a plugin's resources stop being rows of their own
+and are read in its drawer.
+
+## Decisions marked for review
+
+Recommendations nobody has confirmed. Each is how the tasks are written.
+
+- **R1. The extension domain does not move crates here.** What the design needs
+  is that the package manager stops naming `capability::extension`, which a
+  layering test can prove. The move to `uze-workspace` is a refactor with no
+  behaviour change and should not share a review with an identity change.
+- **R2. No bundle.** An author who wants a skill and its panel publishes two
+  entries. A bundle can come later as a catalogue concept.
+- **R3. The item says the minimum uze it needs.** `extension.kdl` gains
+  `requires-uze "1.2.0"`. An older binary is refused with `uze upgrade`, and an
+  update it cannot run is held. `protocol` does not cover it, since any new
+  catalogue node breaks an older binary. Left out of the tasks until confirmed.
+- **R4. `pingpong` stays in the catalogue** as the example plugin. An earlier
+  draft moved it to the test fixtures.
+- **R5. `showcase` and `surfaces` are two entries.** They were one package only
+  because a plugin was the envelope.
+
+## Later
+
+Written down so they are not rediscovered; no part of this change.
+
+- **Themes as a kind**, in `themes[]`: a theme is a person's preference, so it
+  would install on the machine and no project would name it. Its card would
+  stand on the theme's own colours, and could be tried before it is chosen.
+- **A market of its own repository**, sharing the name `uze` with what the
+  binary embeds. It moves bytes to a format this change settles first.
+
+## Candidate ADRs
+
+- An extension is a marketplace kind of its own, installed by the workspace and
+  not a plugin capability: it supersedes `extension-platform` D11 and sets how
+  every later kind arrives. ADR-063 states the outcome, not this mechanism.
+
+## Diagrams
+
+`core-components.mmd` and `workspace-components.mmd` gain the second list and
+the workspace's install path; `install-pipeline.mmd` loses the kind it guesses.
+
+## Order
+
+After `remove-agents-lock`, so no lock has to learn a second kind. The in-flight
+`extension-*` changes carry delta specs saying `plugin@marketplace`, or that a plugin a
+project declares offers its extensions. They are archived first, and this change then
+gains the `MODIFIED` deltas for what they put in main. Today's deltas assume only what
+`openspec/specs/` holds.
+
+| Change | Its open tasks |
+| --- | --- |
+| `extension-anywhere` | 6.1 and 6.2 are runs of the gate, done when it is archived |
+| `extension-platform` | 26.1 is `agent-events-engine`'s. 26.2 to 26.6 are work on the engine, on dialogs and on one integration, which this change neither needs nor does: they move to a change of their own before it is archived. 26.7 re-records the GIFs after the move of 7.3 here. 26.8 is a fault of the workspace, fixed on its own |
+
+## Risks / Trade-offs
+
+- [The workspace cannot be opened, over a plain SSH session or in CI, so no
+  extension is installed] → nothing outside the workspace could have run one.
+- [A recommendation is read from a repository somebody else wrote] → it offers a
+  name from a marketplace the same file declares. Installing and every grant are
+  still the operator's, one by one.
+- [Third-party plugins carrying `extensions/` stop showing them] → the plugin
+  check names where each goes. Third-party marketplaces have not been surveyed.
+- [A user's file with an unknown key read by an older build] → `recommends` is a
+  `workspace:` key, which the package manager carries unread and an older
+  workspace reports.
+
+## Migration Plan
+
+1. Teach the catalogue the second list, reading both shapes.
+2. Give the workspace its own install, update and remove.
+3. Switch the identity and the discovery, and retire plugin-carried extensions
+   with D8's rung.
+4. Move the extensions of the two trees to `extensions/`, nothing lost, refuse extensions at the root verbs,
+   and update the docs, Skills and journeys.
+
+Rollback before release is a revert. After it, a machine keeps its
+`sources/extensions/` bytes as inert files, and consent is asked again.
+
+## Open Questions
+
+- Should `uze status` and `uze doctor` list installed extensions, read only?
+  The design-system skill decides this when the report is written.

@@ -1,3 +1,22 @@
+> **Superseded in part.** What shipped from this change stays, and freshness keeps
+> meaning the commit. It is archived before the changes below.
+>
+> **By `remove-agents-lock`**, where the thing compared is what this machine has
+> installed and no longer what a project locked:
+> - in `plugin-freshness`, "`uze update` moves a project's pins; `uze install` never
+>   does", "A linked marketplace is never the source of a pin" as far as it speaks of
+>   the lock, "A linked marketplace's plugins are not checked against the lock's
+>   integrity", and the lock in the scenarios of the others;
+> - in `marketplace`, the reproduction at a commit recorded in `agents.lock`;
+> - tasks 8.2 and 8.3, journeys about a pin, and the pin half of 6.4, 6.5 and 8.4.
+>
+> **By `retire-agents-yaml`:** that an update is scoped to a project, and "A project
+> declaring a machine-local marketplace is reported as not fully reproducible", since a
+> marketplace is then declared only by URL.
+>
+> **Still this change's:** tasks 2.5b, 2.6, 3.2b, 3.6, 5.3d, 6.3, 7.3, 7.6, 7.7, 8.1 and
+> 8.5 to 8.7, the rest of 6.4, 6.5 and 8.4, and every requirement not named above.
+
 ## Why
 
 UZE can install a plugin and cannot tell you whether the one you have is the
