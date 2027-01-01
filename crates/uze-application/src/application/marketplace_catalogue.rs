@@ -180,10 +180,11 @@ pub(crate) struct MirrorHold {
 /// How long a writer waits for another to finish with a mirror: a fetch
 /// over a slow link, a clone of a large marketplace.
 const MIRROR_PATIENCE: Duration = Duration::from_secs(120);
-/// How long the background pass waits: only long enough to outlast a
-/// descriptor a `fork` on another thread still holds (see
-/// `MutationLock`). A mirror another process is fetching is that
-/// process's to bring up to date.
+/// How long the background pass waits: only long enough to outlast a holder
+/// that is not fetching, as the collector is while it prunes. The pass has
+/// stamped its attempt by then, so giving up at once would put the fetch off
+/// by [`MAX_AGE`]. A mirror another process is fetching is that process's to
+/// bring up to date.
 const BACKGROUND_PATIENCE: Duration = Duration::from_millis(25);
 
 impl MarketplaceCatalogues {
@@ -854,14 +855,13 @@ impl super::Collectable for MarketplaceMirrors {
 }
 
 /// The right to fetch marketplaces in the background, held by one process
-/// at a time; `None` while another holds it. The wait only outlasts a
-/// descriptor a `fork` on another thread still holds (see
-/// `MutationLock`), never another process.
+/// at a time; `None` while another holds it, which is never waited for: what
+/// it fetches is recorded for every reader.
 fn claim_fetch(home: &UzeHome) -> Option<uze_core::persistence::FileLock> {
     uze_core::persistence::FileLock::acquire(
         &home.fetch_lock_path(),
-        Duration::from_millis(25),
-        Duration::from_millis(1),
+        Duration::ZERO,
+        Duration::ZERO,
     )
     .ok()
 }

@@ -1348,13 +1348,12 @@ mod mirror_tests {
         meta["cached_at_unix_nanos"] = serde_json::json!(0);
         fs::write(&meta_path, serde_json::to_vec_pretty(&meta).unwrap()).unwrap();
 
-        let held = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(home.fetch_lock_path())
-            .unwrap();
-        uze_platform::lock::try_lock(&held, uze_platform::lock::Mode::Exclusive).unwrap();
+        let held = uze_core::persistence::FileLock::acquire(
+            &home.fetch_lock_path(),
+            std::time::Duration::ZERO,
+            std::time::Duration::ZERO,
+        )
+        .unwrap();
 
         assert!(
             application
