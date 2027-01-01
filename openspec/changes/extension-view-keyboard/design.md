@@ -113,12 +113,14 @@ Enter go nowhere until a gesture that is not text, or a second with no key.
 The host holds this (`orchestrator/cut_short.rs`), not the engine, since the
 surface itself may be what went and the keys would be the agent's: it
 compares what took the last thing typed with what takes text now, before each
-event and after each frame. Esc ends the wait and does nothing else, since it
+event and after event and after each frame. What is typed into is read from the surface after
+every event, never guessed from the key: a chord of nothing, a function key
+or a toast put away leaves the field as it was, and so the wait. Esc and does nothing else, since it
 was to stop the typing, and would otherwise close the surface or interrupt
 the agent. The second is counted on the clock every engine is told.
 
-The person ended it themselves with Esc, a press elsewhere, a key that is no
-field's, or by scrolling a drawer's field away, which the engine tells from
+The person ended it themselves with Esc, a press elsewhere, another tab, a
+key that closes what they type into, or by scrolling a drawer's field away, which the engine tells from
 rows an answer put above it. What comes in front of the surface takes its own
 keys.
 
@@ -133,14 +135,31 @@ row from a narrow surface for as long as it is open. Its hairline is the
 accent while it holds the keys, and heavy while a field of it is typed into:
 a change of weight, which reads in any theme and moves no cell.
 
-### D10 — One answer to what is in front
+### D10 — What is drawn on top is what answers
 
-`WorkspaceModel::front` ranks everything the client can stand in front of
-the person, as it is drawn, and every question of the kind follows from it:
-the scopes and who performs an action, which modal a press and the wheel go
-to, whether the sidebar and a drawer answer, and who reads raw input. Each
-used to keep a list, and a card missing from one left the drawer under it
-answering Esc.
+The client's layers are one list (`front::Layer`, declared once): a frame
+draws them in it and the last one standing is the front, so there is no
+second order to keep. Everything follows from the front: the scopes a key is
+read in and who performs it, where text goes, whether the sidebar, a drawer
+or the pane answers, and the pointer.
+
+- The pointer is resolved only among the front layer's targets, and a
+  toast's. A press that misses them is that layer's own: it puts the layer
+  away or does nothing, and never reaches what is under. What the button held
+  when something came over it is let go of.
+- Questions are ranked among themselves the same way. One under another
+  waits, and is answered once it is on top.
+- While a question of uze's stands nothing else opens: the index, the
+  management screen, a menu, an overlay, what a toast offers. The toast stays
+  for afterwards, and the refusal says nothing, as any key with no use there.
+  A question that arrives over an open popup is drawn over it, and the popup
+  stands as it was once the question is answered.
+- What stands in the pane, a view or the overview, covers the pane for the
+  pointer as for the keys.
+
+The action index is over the popups, since it lists the actions of the one
+it was opened from. A view's own question is a layer, over the chrome beside
+it and under uze's popups.
 
 ## Risks / Trade-offs
 

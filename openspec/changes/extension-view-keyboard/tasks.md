@@ -38,3 +38,13 @@
 - [x] 6.4 RED `declared_gestures.rs::a_drawer_under_the_spaces_card_answers_neither_a_key_nor_a_press`, and everything in front said by `Front`
 - [x] 6.5 `declared_cut_short.rs::a_burst_does_what_its_events_do_a_frame_apart`, the loop and the tests taking input through one function
 - [x] 6.6 The random walk reads the frames alone, over every kind of surface
+
+## 7. What is drawn on top
+
+- [x] 7.1 RED `layers.rs::the_layer_on_top_on_the_screen_is_the_one_that_answers`, and one list the frame is drawn by and the front is read from
+- [x] 7.2 RED `layers.rs::the_question_under_another_is_answered_after_it`, and `the_answers_shown_are_the_ones_pressed`
+- [x] 7.3 RED `layers.rs::nothing_opens_while_a_question_stands`
+- [x] 7.4 RED `layers.rs::a_row_under_something_else_has_no_menu_and_does_not_light`, and `nothing_the_pointer_does_on_the_overview_reaches_the_pane`
+- [x] 7.5 RED `declared_cut_short.rs::a_gesture_that_leaves_the_field_typed_into_ends_nothing`
+- [x] 7.6 RED `input_tests.rs::a_form_about_another_item_ends_the_typing_in_it`, and the form's button known as its fields know it
+- [x] 7.7 The random walk over a surface with uze's own layers coming and going on top

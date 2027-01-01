@@ -140,6 +140,20 @@ one second with no key. Typing the person ended SHALL hold nothing back.
 - **WHEN** the operator scrolls a drawer's field out of sight and types a letter
 - **THEN** the letter reaches the agent's pane
 
+### Requirement: A gesture is for what is drawn on top
+When several things stand in front of the operator, a key or a press SHALL be
+for the one drawn on top, and a press that misses its controls SHALL reach
+nothing under it. While a question of uze's stands, nothing else SHALL open,
+and another question under it SHALL wait for it.
+
+#### Scenario: A question over an open menu
+- **WHEN** a question comes while a menu is open and the operator presses Esc
+- **THEN** the question is put away and the menu is still open
+
+#### Scenario: A card over a control
+- **WHEN** something of uze's stands over an overlay's button and the operator presses where the button is
+- **THEN** the button's action does not run
+
 ### Requirement: Enter in a form's field sends the form on screen
 Enter in a field of a form SHALL send it only while the form's button is in
 sight as the last frame drew it. Out of sight, Enter SHALL only bring it into

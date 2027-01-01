@@ -490,7 +490,12 @@ on "cancel" must not save first.
   screen ever looks typed into, and it is where the next letter goes.
 - A question takes every gesture until it is answered, one a view asks
   included: nothing under its scrim answers a click, the wheel or the
-  pointer passing over it.
+  pointer passing over it. While one of uze's stands nothing else opens, and
+  a toast's offer waits for the answer.
+- What is drawn on top is what answers. A new layer is one line of
+  `front::Layer`, which is both what the frame draws by and who a key and a
+  press are for; never an order of its own in either place. The index is over
+  the popups, a question over everything that is not one.
 
 **Shortcuts:**
 - Keep them few: group actions behind a context menu (`alt+.`) rather than

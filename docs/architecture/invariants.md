@@ -3956,6 +3956,9 @@ letter does, and what is no field's is the pane's, once. In a view or an
 overlay, where no pane waits, a letter brings a field scrolled away back into
 sight and goes into it.
 
+A form's field is the form's item's too: with another in its place the typing
+is over, and nothing typed for one is sent for the other.
+
 What is typed for a field that went with no gesture of the person's reaches
 nothing, Enter included: no action, no chosen row, no pane. A gesture that is
 not text, or a second with no key, ends that.
@@ -3963,10 +3966,27 @@ not text, or a second with no key, ends that.
 > `src/ui/orchestrator/tests/declared_walks.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
 > `src/ui/orchestrator/tests/declared_cut_short.rs::what_is_typed_for_a_field_that_went_is_for_nothing_else`
 > `src/ui/orchestrator/tests/declared_cut_short.rs::typing_the_person_ended_holds_nothing_back`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::a_gesture_that_leaves_the_field_typed_into_ends_nothing`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::a_form_about_another_item_leaves_what_is_typed_for_nothing`
 > `src/ui/orchestrator/tests/declared_keys.rs::a_field_that_went_is_not_typed_into_when_it_is_back`
 > `src/ui/orchestrator/tests/declared_keys.rs::a_paste_goes_where_a_letter_does`
 > `src/ui/orchestrator/tests/declared_keys.rs::a_drawer_typed_into_is_drawn_by_a_heavy_edge`
 > `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_field_takes_what_is_typed_only_while_it_is_typed_into`
+
+### What is drawn on top is what answers
+
+The client's layers are one list: a frame is drawn by it and the last one
+standing is the front. A key and the pointer are for the front alone, and a
+press that misses its targets reaches nothing under it. A question under
+another waits for it, and while one stands nothing else opens.
+
+> `src/ui/orchestrator/tests/layers.rs::the_layers_are_drawn_in_the_order_decided`
+> `src/ui/orchestrator/tests/layers.rs::the_layer_on_top_on_the_screen_is_the_one_that_answers`
+> `src/ui/orchestrator/tests/layers.rs::the_answers_shown_are_the_ones_pressed`
+> `src/ui/orchestrator/tests/layers.rs::the_question_under_another_is_answered_after_it`
+> `src/ui/orchestrator/tests/layers.rs::nothing_opens_while_a_question_stands`
+> `src/ui/orchestrator/tests/layers.rs::nothing_the_pointer_does_on_the_overview_reaches_the_pane`
+> `src/ui/orchestrator/tests/declared_walks.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
 
 ### In a drawer, no control means no key
 
