@@ -382,7 +382,7 @@ fn references(prefix: &str, fields: &Value, text: &str) -> Vec<Value> {
         items.push(item(
             "ui.",
             KIND_VARIABLE,
-            "A value the host holds for a `Tabs`, `Toggle` or `List` with an `id`.",
+            "A value the host holds for a `Tabs`, `Select`, `Field`, `Toggle`, `List` or `Table` with an `id`.",
         ));
         items.extend(lookup_tables(text).into_iter().map(|table| {
             item(
@@ -494,6 +494,20 @@ mod tests {
             offset,
             fields,
         ))
+    }
+
+    #[test]
+    fn the_ui_scope_names_every_node_that_holds_a_value() {
+        let marked = "Text \"{\"";
+        let offered = completions(FileKind::View, marked, 7, &Value::Null);
+        let doc = offered
+            .iter()
+            .find(|item| item["label"] == "ui.")
+            .and_then(|item| item["documentation"].as_str())
+            .expect("the scope is offered");
+        for node in ["Tabs", "Select", "Field", "Toggle", "List", "Table"] {
+            assert!(doc.contains(&format!("`{node}`")), "{node}: {doc}");
+        }
     }
 
     #[test]

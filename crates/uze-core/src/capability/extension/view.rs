@@ -1192,7 +1192,8 @@ impl Compiler<'_, '_> {
                         "no node in this view declares `id=\"{id}\"`, so `ui.{id}` is never set"
                     ),
                     Some(
-                        "declare it on a `Tabs`, a `Select`, a `Field`, a `Toggle` or a `List`"
+                        "declare it on a `Tabs`, a `Select`, a `Field`, a `Toggle`, a `List` or a \
+                         `Table`"
                             .to_owned(),
                     ),
                 ),

@@ -507,11 +507,9 @@ Text "a" show="ui.tab=phases""#,
             .message
             .contains("does not compare")
     );
-    assert!(
-        the_one(r#"Text "a" show="ui.tab=phases""#)
-            .message
-            .contains("never set")
-    );
+    let undeclared = the_one(r#"Text "a" show="ui.tab=phases""#);
+    assert!(undeclared.message.contains("never set"));
+    assert!(undeclared.suggestion.unwrap().contains("`Table`"));
     let missing = the_one(
         r#"Tabs id="tab" { Tab "a" value="phases"; }
 Text "a" show="ui.tab=log""#,
