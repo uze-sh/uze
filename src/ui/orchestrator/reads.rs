@@ -514,7 +514,6 @@ pub(super) fn spawn_memory_proposals(home: &UzeHome, sender: mpsc::Sender<Propos
     });
 }
 
-/// Accepts or discards a proposed machine fact, off the frame.
 /// What came of one page a surface was pressed for.
 #[derive(Debug)]
 pub(super) struct PageResolution {
@@ -542,6 +541,7 @@ pub(super) fn spawn_page(home: &UzeHome, asked: PageAsked, sender: mpsc::Sender<
     });
 }
 
+/// Accepts or discards a proposed machine fact, off the frame.
 pub(super) fn spawn_proposal_answer(
     home: &UzeHome,
     name: String,

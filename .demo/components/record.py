@@ -389,7 +389,7 @@ SURFACES = [
     Scene("surface-overlay", nothing_open, open_overlay),
 ]
 
-# Docked on the right, which takes more columns than the sidebar leaves.
+
 def press_link(screen: Screen) -> None:
     row, column = screen.find("Agents", nth=-1)
     screen.mouse(row, column + 1, 35)
@@ -413,6 +413,7 @@ LINKS = [
     Scene("open-url", headed_by("links", "Press a name"), press_read),
 ]
 
+# Docked on the right, which takes more columns than the sidebar leaves.
 HEADERS = [
     Scene("surface-header", open_header, use_header),
     Scene("surface-header-narrow", open_header, narrow_header),
