@@ -261,6 +261,9 @@ actions! {
     PauseAgentWrites => "pause-agent-writes", false,
         "Pause extensions",
         "Hold every prompt an extension would type into an agent, until pressed again";
+    CopyAddress => "copy-address", false,
+        "Copy address",
+        "Copy the whole address of the page a link opens, without opening it";
     SwitchHarness => "switch-harness", false,
         "Restart in",
         "Restart this agent with other launch overrides, or on another \

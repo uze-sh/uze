@@ -389,6 +389,9 @@ fn default_bindings() -> Vec<Binding> {
         // every surface, and is pressed when an extension is typing where
         // it should not.
         bind(Scope::Surfaces, "f8", Action::PauseAgentWrites),
+        // Live only while a page is named, over whatever has the keys: a
+        // field of the extension's may, so it is no letter.
+        bind(Scope::Link, "ctrl+y", Action::CopyAddress),
         // The sidebar is vertical and holds spaces; the strip is
         // horizontal and holds tabs. Ctrl walks the container, Alt walks
         // what is inside it.

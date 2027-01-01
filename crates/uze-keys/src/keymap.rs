@@ -94,11 +94,12 @@ struct Bound {
 /// The stack a declared surface's action lives in, outermost first, as the
 /// workspace builds it: a suggestion is bound only where this answers
 /// [`Resolution::Fallthrough`].
-const DECLARED_STACK: [Scope; 4] = [
+const DECLARED_STACK: [Scope; 5] = [
     Scope::Global,
     Scope::Workspace,
     Scope::Declared,
     Scope::Surfaces,
+    Scope::Link,
 ];
 
 impl Keymap {
