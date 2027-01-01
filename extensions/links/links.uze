@@ -1,0 +1,20 @@
+<view>
+Stack gap=1 {
+    Stack {
+        Text "Press a name" strong=#true
+        List each="pages" {
+            Row gap=2 {
+                Text "{title}" href="https://uze.sh/docs/{path}" grow=#true
+                Text "{section}" role="muted"
+            }
+        }
+    }
+    Stack {
+        Text "Press a button" strong=#true
+        Row each="picks" gap=2 {
+            Text "{title}" grow=#true
+            Button "Read" action="read" item="{.}"
+        }
+    }
+}
+</view>

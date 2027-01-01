@@ -1,0 +1,11 @@
+{
+  "pages": [
+    { "title": "Extensions", "section": "Workspace", "path": "workspace/extensions" },
+    { "title": "Agents", "section": "Workspace", "path": "workspace/agents" },
+    { "title": "Quickstart", "section": "Start here", "path": "quickstart" }
+  ],
+  "picks": [
+    { "title": "Keys", "path": "workspace/keys" },
+    { "title": "Appearance", "path": "workspace/appearance" }
+  ]
+}

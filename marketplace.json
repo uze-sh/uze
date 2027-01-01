@@ -41,6 +41,11 @@
       "name": "surfaces",
       "source": "./extensions/surfaces",
       "category": "example"
+    },
+    {
+      "name": "links",
+      "source": "./extensions/links",
+      "category": "example"
     }
   ]
 }

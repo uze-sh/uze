@@ -1,0 +1,27 @@
+test "a name opens the page it names" {
+    surface "links"
+    size 46 30
+    snapshot "links"
+    click "Agents"
+    expect-action "open-url" opens="https://uze.sh/docs/workspace/agents"
+}
+
+test "a name is opened from the keyboard" {
+    surface "links"
+    press "tab"
+    press "tab"
+    press "enter"
+    expect-action "open-url" opens="https://uze.sh/docs/workspace/agents"
+}
+
+test "a button opens the page of its row" {
+    surface "links"
+    click "Read"
+    expect-action "read" opens="https://uze.sh/docs/workspace/keys"
+}
+
+test "a short drawer" {
+    surface "links"
+    size 46 8
+    snapshot "links-short"
+}
