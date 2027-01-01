@@ -2380,6 +2380,10 @@ fn the_discard_question_moves_between_its_answers_and_enter_gives_one() {
     assert!(!on_confirm(&view));
     handle_command(&mut view, Command::Expand, SPACE);
     assert!(on_confirm(&view));
+    handle_command(&mut view, Command::FocusPrevious, SPACE);
+    assert!(!on_confirm(&view));
+    handle_command(&mut view, Command::FocusPrevious, SPACE);
+    assert!(on_confirm(&view));
     handle_command(&mut view, Command::Activate, SPACE);
     assert!(view.discarding.is_none(), "answered");
     assert_eq!(
@@ -3198,4 +3202,18 @@ fn a_comment_on_every_line_of_a_diff_is_found() {
     let cells = diff_of(&path, TESTS).cells;
     let rows: Vec<Row> = cells.iter().map(surface::row_of).collect();
     assert_eq!(surface::locate(&rows, &cells), Some(cells.len() - 1));
+}
+
+/// Two parts, so the one before is the other one.
+#[test]
+fn going_back_a_part_is_going_to_the_other() {
+    let mut view = reviewing();
+    let opened = view.focus;
+    handle_command(&mut view, Command::FocusNext, SPACE);
+    let other = view.focus;
+    assert_ne!(other, opened);
+    for part in [opened, other] {
+        handle_command(&mut view, Command::FocusPrevious, SPACE);
+        assert_eq!(view.focus, part);
+    }
 }

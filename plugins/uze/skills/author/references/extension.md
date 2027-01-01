@@ -177,12 +177,29 @@ Form action="comment" submit="Comment" item="{.}" {
   steps on when they do not fit. `show="ui.sort=old"` names a `value` it
   declares.
 - `Field` is a line of text held as `ui.<id>`: a click (or Enter on it)
-  types into it, Esc stops typing, Tab moves to the next input. Choosing a
-  row of a list takes the keyboard back from the input. A list's
+  types into it, Esc stops typing, Tab moves to the next control and Shift+Tab
+  to the one before. Choosing a row of a list takes the keyboard back. In a
+  drawer it takes letters only while it is typed into, and that ends when the
+  keyboard goes back to the agent or the field leaves the screen. An answer
+  that takes the field away, or changes its form's `action` or `item`, ends the typing
+  and what is typed on reaches nothing until the person does something else:
+  keep a field in the view while its data refreshes. A list's
   `filter="ui.<id>"` keeps the rows whose fields hold what was typed.
 - `Form` draws its fields and a button; Enter in one of its fields or a
   click on the button runs `action` with `form.<id>` of each field, cleaned
-  like any item. ←→ move focus between a view's inputs.
+  like any item. Give its `item` an `id`: what is typed is kept while the
+  item is the same one by it, and without one any change to the item ends the
+  typing, which the check warns about.
+- In a view and an overlay, → and ← move focus over the `Button`s,
+  `Toggle`s, `Select`s, `Field`s and `Form`s in the order drawn, from the
+  chosen row when a list has one, and Enter or Space does what a click does.
+  Give each repeated item an `id`: focus follows the item by it when the
+  data changes, and without one it ends as soon as any of its fields does.
+  Tab and Shift+Tab move it too where the view has no `Tabs`; in a drawer
+  they and Enter are all it has, and a button in its `header` is never
+  stopped at, having a key. A `bar`, `section`, `band` or `status` has
+  no focus: what they offer needs an action's `key` to be had without a
+  mouse.
 - An action reads what it names in `with`, and nothing else:
   `with "ui.sort" "form.*"` (or `"form.comment"`) puts `ui` and `form` in a
   script's `input` and a program's stdin, and `{form.comment}` in its

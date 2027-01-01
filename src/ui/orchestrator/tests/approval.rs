@@ -106,7 +106,7 @@ fn only_the_operators_yes_approves_a_projects_commands() {
     assert!(driven.attach.model.remembered.commands_awaiting.is_empty());
 }
 
-fn proposed(home: &UzeHome, name: &str) -> uze_application::application::memory::Entry {
+pub(super) fn proposed(home: &UzeHome, name: &str) -> uze_application::application::memory::Entry {
     let project = home.root().parent().unwrap().join("repo");
     std::fs::create_dir_all(&project).unwrap();
     let app = uze_application::UzeApplication::new(home.clone(), Vec::new());

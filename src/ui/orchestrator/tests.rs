@@ -29,9 +29,11 @@ mod declared;
 mod declared_actions;
 #[cfg(test)]
 mod declared_anywhere;
+mod declared_cut_short;
 mod declared_events;
 #[cfg(test)]
 mod declared_gestures;
+mod declared_keys;
 mod declared_media;
 #[cfg(test)]
 mod declared_motion;
@@ -39,6 +41,7 @@ mod declared_motion;
 mod declared_notify;
 #[cfg(test)]
 mod declared_resident;
+mod declared_walks;
 // The server is a POSIX `sh` stand-in.
 #[cfg(unix)]
 mod declared_servers;
@@ -57,6 +60,8 @@ mod focus;
 mod foot;
 #[cfg(test)]
 mod header;
+#[cfg(test)]
+mod layers;
 #[cfg(test)]
 mod modal;
 #[cfg(test)]

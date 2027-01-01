@@ -19,6 +19,7 @@ impl Attach<'_> {
         }) else {
             return;
         };
+        self.model.leaves_the_tab();
         let _ = send_request(
             &mut self.stream,
             &ClientRequest::CreateSpace {
@@ -36,7 +37,7 @@ impl Attach<'_> {
     /// the one surface put away first: it is how the modal is most often
     /// reached, and a list of everything you can do has no business
     /// staying open under a surface that seals it.
-    pub(super) fn open_manage(&mut self) {
+    pub(in crate::ui::orchestrator) fn open_manage(&mut self) {
         if self.model.manage.is_some() {
             return;
         }

@@ -2293,6 +2293,23 @@ fn tool(driven: &Driven<'_>, wanted: &super::InspectorTool) -> usize {
         .unwrap_or_else(|| panic!("{wanted:?} is not offered"))
 }
 
+/// The inspector's chosen tool is used by either key that presses what is
+/// chosen anywhere else.
+#[test]
+fn enter_and_space_use_the_inspectors_chosen_tool() {
+    for key in ["enter", "space"] {
+        let (mut driven, root, ..) = inspecting_the_linked_band(&format!("declared-tool-{key}"));
+        driven.press_key(key_event(uze_keys::Chord::parse(key).unwrap()));
+        let edited = driven.attach.model.inspector.edit.as_ref();
+        assert_eq!(
+            edited.map(|(source, _)| source.as_str()),
+            Some("state"),
+            "{key}"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
 /// The inspector of a linked extension lists its runs, events, grants
 /// and cost, and its author reruns a source with edited input: the rerun
 /// goes through the runner like any question, and is listed with the

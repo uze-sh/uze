@@ -1618,9 +1618,13 @@ fn a_link_is_picked_from_what_the_repository_ignores() {
         row_of(&open, "Target branch"),
         "opening the list moved the form:\n{screen}"
     );
+    // What is typed narrows the list from its first again.
+    key(&mut driven, crossterm::event::KeyCode::Down);
     for typed in ['.', 'e'] {
         key(&mut driven, crossterm::event::KeyCode::Char(typed));
     }
+    let field = overview_of(&driven).edit.field.as_ref();
+    assert_eq!(field.map(|field| field.picked), Some(0));
     let screen = frame_rows_at(&mut driven.attach.model, Rect::new(0, 0, 120, 40)).join("\n");
     assert!(
         !screen.contains("node_modules"),

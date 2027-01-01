@@ -174,17 +174,25 @@ def scrolled(door: str, rows: int, shows: str) -> Callable[[Screen], None]:
 
 
 def press_deploy(screen: Screen) -> None:
-    screen.click("deploy", nth=1)
+    for key in ("Down", "Down", "Right", "Right"):
+        screen.send(key)
+        time.sleep(0.5)
+    time.sleep(0.5)
+    screen.send("Enter")
     screen.expect(r"Deploy billing\?")
-    time.sleep(1.2)
-    screen.click("Deploy", nth=-1)
+    time.sleep(1)
+    screen.send("Right")
+    time.sleep(0.8)
+    screen.send("Enter")
     screen.expect("The press arrived")
     time.sleep(1.2)
 
 
 def flip_toggle(screen: Screen) -> None:
+    screen.send("Right")
+    time.sleep(0.8)
     for _ in range(2):
-        screen.click("regions")
+        screen.send("Space")
         time.sleep(1.2)
 
 

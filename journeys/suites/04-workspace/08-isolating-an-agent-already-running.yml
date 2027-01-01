@@ -69,7 +69,9 @@ scenes:
       - click: "To worktree"
         in: sidebar
         say: give it a tree of its own, carrying the operator's changes across
-        expect: Claude Code v
+        # The directory it is started in, not the harness's banner: the
+        # banner is on screen from before the move.
+        expect: 'cwd .*[\\/]\.worktrees[\\/]'
         expect_timeout: 90
         pause: 3.0
     then:

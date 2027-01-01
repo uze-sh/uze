@@ -1,6 +1,7 @@
 //! What reaches a pane: its keys, encoded for the program in it, and pastes.
 
 use super::*;
+use crate::ui::orchestrator::front::Typed;
 
 impl Attach<'_> {
     /// Nothing of uze's is open, so the key belongs to the pane: encode
@@ -45,39 +46,16 @@ impl Attach<'_> {
         }
     }
 
-    /// Bracketed paste. Only three surfaces take one: the new agent's directory step, a
-    /// rename buffer, and — with nothing open — the focused pane.
+    /// Bracketed paste: to whatever a letter would be typed into
+    /// ([`WorkspaceModel::takes_text`]), and with nothing open to the
+    /// focused pane. Under anything else it goes nowhere.
     pub(super) fn paste(&mut self, text: String) -> Flow {
         match text {
-            _ if self.model.directory_step.is_some() => {
-                if let Some(step) = self.model.directory_step.as_mut() {
-                    let text = text.trim_end_matches(['\r', '\n']);
-                    if step.overrides.is_some() {
-                        text.chars()
-                            .for_each(|character| step.type_override(character));
-                    } else {
-                        step.picker.pasted(text);
-                    }
-                }
-                self.model.dirty = true;
-            }
-            _ if self.model.renaming.is_some() => {
-                if let Some((_, buffer)) = self.model.renaming.as_mut() {
-                    buffer.insert_str(text.trim_end_matches(['\r', '\n']));
-                }
-                self.model.dirty = true;
-            }
-            _ if self.model.inspector.edit.is_some() => {
-                if let Some((_, buffer)) = self.model.inspector.edit.as_mut() {
-                    buffer.insert_str(text.trim_end_matches(['\r', '\n']));
-                }
-                self.model.dirty = true;
-            }
-            _ if self.model.open_typing() => {
+            _ if self.model.takes_text().is_some() => {
                 let space = self.surface_space();
-                self.model.paste_into_open(&text, space);
+                self.model.type_text(Typed::Pasted(&text), space);
             }
-            _ if self.model.no_modal_open() => {
+            _ if self.model.pane_answers() => {
                 let pane = self.model.focused_pane();
                 self.model
                     .remembered

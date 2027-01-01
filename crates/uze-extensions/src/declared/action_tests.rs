@@ -170,6 +170,9 @@ fn a_confirmed_action_asks_with_its_arguments_attributed_and_runs_only_once_acce
     press(&mut engine, 0);
     engine.command(VIEW, Command::FocusNext, SPACE);
     assert!(engine.asking(VIEW).expect("asking").on_confirm);
+    engine.command(VIEW, Command::FocusPrevious, SPACE);
+    assert!(!engine.asking(VIEW).expect("asking").on_confirm, "and back");
+    engine.command(VIEW, Command::FocusPrevious, SPACE);
     let outcome = engine.command(VIEW, Command::Activate, SPACE);
     assert!(matches!(&outcome, Outcome::Notice(span) if span.text == "Archive…"));
     let (asked, _) = ask_all(&mut engine, answered(Value::Null));

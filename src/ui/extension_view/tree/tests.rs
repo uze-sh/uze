@@ -1,5 +1,5 @@
 use ratatui::{Terminal, backend::TestBackend, buffer::Buffer};
-use uze_extensions::view::{Section, Span};
+use uze_extensions::view::{Section, Sight, Sought, Span};
 
 use super::*;
 use crate::ui::extension_view::{SectionState, render_section};
@@ -698,6 +698,7 @@ fn rows_with_buttons() -> Node {
             NodeKind::Button {
                 label: "go".to_owned(),
                 primary: false,
+                focused: false,
             },
         )
     };
@@ -855,6 +856,7 @@ fn runs(choosable: bool, selected: Option<usize>) -> Node {
     let button = NodeKind::Button {
         label: "go".to_owned(),
         primary: false,
+        focused: false,
     };
     let kind = NodeKind::Table {
         columns: vec!["branch".into(), "state".into()],
@@ -1106,6 +1108,7 @@ fn a_toggle_says_its_state_and_its_whole_width_flips_it() {
             NodeKind::Toggle {
                 label: "auto".into(),
                 on: true,
+                focused: false,
             },
         );
         let drawn = draw(&on, 20, 1, 0, at(0));
@@ -1125,6 +1128,7 @@ fn a_toggle_says_its_state_and_its_whole_width_flips_it() {
             NodeKind::Toggle {
                 label: "auto".into(),
                 on: false,
+                focused: false,
             },
         );
         let mark = theme::glyph(Symbol::MarkToggleOff);
@@ -1144,6 +1148,7 @@ fn a_button_is_the_house_button_and_a_click_anywhere_on_it_presses_it() {
             NodeKind::Button {
                 label: "next".into(),
                 primary: false,
+                focused: false,
             },
         );
         let drawn = draw(&button, 20, 1, 0, at(0));
@@ -1164,6 +1169,63 @@ fn a_button_is_the_house_button_and_a_click_anywhere_on_it_presses_it() {
     });
 }
 
+/// A button or a toggle with focus reads as such beside one at rest, one
+/// under the pointer and the primary one, and takes no more room for it.
+#[test]
+fn a_focused_button_and_toggle_are_told_from_every_other() {
+    in_both(|theme| {
+        let button = |primary, focused| {
+            node(
+                6,
+                NodeKind::Button {
+                    label: "next".into(),
+                    primary,
+                    focused,
+                },
+            )
+        };
+        let toggle = |focused| {
+            node(
+                6,
+                NodeKind::Toggle {
+                    label: "auto".into(),
+                    on: false,
+                    focused,
+                },
+            )
+        };
+        let pointed = |act| TreeFrame {
+            hovered: Some(ViewHit::Node { node: 6, act }),
+            ..at(0)
+        };
+        let look = |node: &Node, held| {
+            let drawn = draw(node, 20, 1, 0, held);
+            (drawn.rows(), drawn.fg(2, 0), drawn.bg(2, 0))
+        };
+        let focused = look(&button(false, true), at(0));
+        assert_eq!(focused.2, theme::color(Token::Accent), "{theme}");
+        assert_eq!(look(&button(true, true), at(0)), focused, "{theme}");
+        for other in [
+            look(&button(false, false), at(0)),
+            look(&button(true, false), at(0)),
+            look(&button(false, false), pointed(NodeAct::Press)),
+        ] {
+            assert_eq!(other.0, focused.0, "{theme}");
+            assert_ne!(other.2, focused.2, "{theme}");
+        }
+        let focused = look(&toggle(true), at(0));
+        assert_eq!(focused.1, theme::color(Token::TextBright), "{theme}");
+        assert_eq!(focused.2, theme::color(Token::SurfaceSelected), "{theme}");
+        for other in [
+            look(&toggle(false), at(0)),
+            look(&toggle(false), pointed(NodeAct::Toggle)),
+        ] {
+            assert_eq!(other.0, focused.0, "{theme}");
+            assert_ne!(other.2, focused.2, "{theme}");
+        }
+    });
+}
+
 #[test]
 fn a_button_under_the_pointer_fills_the_way_a_hovered_offer_does() {
     let button = node(
@@ -1171,6 +1233,7 @@ fn a_button_under_the_pointer_fills_the_way_a_hovered_offer_does() {
         NodeKind::Button {
             label: "next".into(),
             primary: false,
+            focused: false,
         },
     );
     let held = TreeFrame {
@@ -1471,6 +1534,7 @@ fn nothing_is_drawn_outside_the_area_it_was_given() {
                 NodeKind::Button {
                     label: "a wide button".into(),
                     primary: false,
+                    focused: false,
                 },
             ),
             words(3, "below", Role::Default),
@@ -1730,6 +1794,7 @@ fn a_gsd_band_board_draws_every_part_and_answers_every_control() {
                         NodeKind::Button {
                             label: "next".into(),
                             primary: false,
+                            focused: false,
                         },
                     ),
                     node(
@@ -1737,6 +1802,7 @@ fn a_gsd_band_board_draws_every_part_and_answers_every_control() {
                         NodeKind::Toggle {
                             label: "auto".into(),
                             on: false,
+                            focused: false,
                         },
                     ),
                 ],
@@ -1858,7 +1924,10 @@ fn seeking(
                     heading: "",
                     scroll,
                     head: 0,
-                    sight: Some(Sight { list: 2, bring }),
+                    sight: Some(Sight {
+                        of: Sought::ChosenRow(2),
+                        bring,
+                    }),
                     root: &root,
                 },
                 &[],
@@ -1975,6 +2044,7 @@ fn a_text_a_row_squeezes_to_nothing_takes_no_rows_and_folds_nothing_away() {
                 NodeKind::Button {
                     label: "clear".into(),
                     primary: false,
+                    focused: false,
                 },
             ),
             node(
@@ -1982,6 +2052,7 @@ fn a_text_a_row_squeezes_to_nothing_takes_no_rows_and_folds_nothing_away() {
                 NodeKind::Button {
                     label: "▶ run phase 12".into(),
                     primary: false,
+                    focused: false,
                 },
             ),
         ],
@@ -2332,9 +2403,9 @@ fn a_form_draws_its_fields_then_a_button_that_sends_it() {
             vec![field(10, "ok", false, false)],
         );
         assert_eq!(
-            draw(&focused, 30, 4, 0, at(0)).fg(2, 2),
+            draw(&focused, 30, 4, 0, at(0)).bg(2, 2),
             theme::color(Token::Accent),
-            "{theme}: focused, the button is the accent"
+            "{theme}: focused, the button is filled as any other is"
         );
     });
 }
@@ -2776,7 +2847,10 @@ fn content(root: &Node, rows: u16, asked: Asked, held: TreeFrame) -> Drawn {
                 heading: "",
                 scroll: asked.scroll,
                 head: asked.head,
-                sight: asked.bring.map(|list| Sight { list, bring: true }),
+                sight: asked.bring.map(|list| Sight {
+                    of: Sought::ChosenRow(list),
+                    bring: true,
+                }),
                 root,
             };
             tree = render_tree_content(frame, area, asked, &[], 0, held, &mut hits);
@@ -2965,7 +3039,10 @@ fn a_chosen_row_is_brought_under_the_head_and_never_behind_it() {
 
     let hidden = |scroll| {
         let mut root = headed(2, 40, Some(9));
-        let asked = |list, bring| Sight { list, bring };
+        let asked = |list, bring| Sight {
+            of: Sought::ChosenRow(list),
+            bring,
+        };
         let mut terminal = Terminal::new(TestBackend::new(21, 11)).unwrap();
         let mut both = [false; 2];
         // The same choice in a list that stands in the head.
@@ -3206,4 +3283,239 @@ fn a_choosable_tables_last_row_is_reached_where_its_cells_wrap() {
     let rows = said(&drawn);
     assert_eq!(rows[8..], ["row 29 wraps", "on"], "{rows:#?}");
     assert_eq!(drawn.hit_at(3, 9), Some(on_row(UNDER, 29)));
+}
+
+fn a_button(id: usize, label: &str) -> Node {
+    node(
+        id,
+        NodeKind::Button {
+            label: label.to_owned(),
+            primary: false,
+            focused: false,
+        },
+    )
+}
+
+fn at_least(min_width: u16, mut node: Node) -> Node {
+    node.min_width = min_width;
+    node
+}
+
+/// Every kind of control, in rows that run out of columns one after the
+/// other as the tree narrows.
+fn every_control() -> Node {
+    let choice = node(
+        4,
+        NodeKind::Select {
+            label: "Sort".to_owned(),
+            options: vec!["newest".to_owned(), "oldest".to_owned()],
+            chosen: 0,
+            focused: false,
+        },
+    );
+    let toggle = node(
+        7,
+        NodeKind::Toggle {
+            label: "regions".to_owned(),
+            on: false,
+            focused: false,
+        },
+    );
+    let mut labelled = field(6, "", false, false);
+    if let NodeKind::Field { label, .. } = &mut labelled.kind {
+        "a long label".clone_into(label);
+    }
+    let form = node(
+        10,
+        NodeKind::Form {
+            submit: "send".to_owned(),
+            focused: false,
+        },
+    );
+    stack(
+        0,
+        0,
+        vec![
+            row(
+                1,
+                1,
+                Align::Start,
+                vec![
+                    at_least(14, words(2, "a name", Role::Default)),
+                    a_button(3, "keep"),
+                    a_button(5, "delete forever"),
+                ],
+            ),
+            row(
+                8,
+                1,
+                Align::Start,
+                vec![at_least(20, words(9, "other", Role::Default)), toggle],
+            ),
+            choice,
+            labelled,
+            holding(form, vec![field(11, "", false, false)]),
+        ],
+    )
+}
+
+/// The frame of `root` in `width` by `height` cells, from row `scroll`.
+fn framed(root: &Node, (width, height): (u16, u16), scroll: usize) -> (TreeDrawn, Vec<ViewHit>) {
+    let mut terminal = Terminal::new(TestBackend::new(width + 1, height)).unwrap();
+    let mut hits = Vec::new();
+    let mut drawn = TreeDrawn::default();
+    terminal
+        .draw(|frame| {
+            let tree = TreeContent {
+                heading: "",
+                scroll,
+                head: 0,
+                sight: None,
+                root,
+            };
+            let area = Rect::new(0, 0, width, height);
+            drawn = render_tree_content(frame, area, tree, &[], 0, at(0), &mut hits);
+        })
+        .unwrap();
+    (drawn, hits.into_iter().map(|(_, hit)| hit).collect())
+}
+
+/// Where the keys may go and where a press lands are one answer: a control
+/// is told of exactly when some scroll puts a target for it on screen, and
+/// as in sight exactly when this one does.
+#[test]
+fn the_controls_told_of_are_the_ones_a_press_reaches() {
+    let root = every_control();
+    let mut counts = std::collections::BTreeSet::new();
+    for width in 1..60 {
+        let mut reached = std::collections::BTreeSet::new();
+        let mut told = None;
+        for scroll in 0..12 {
+            let (drawn, hits) = framed(&root, (width, 4), scroll);
+            let on_screen: std::collections::BTreeSet<usize> = hits
+                .iter()
+                .filter_map(|hit| match hit {
+                    ViewHit::Node {
+                        act: NodeAct::Read, ..
+                    } => None,
+                    ViewHit::Node { node, .. } => Some(*node),
+                    _ => None,
+                })
+                .collect();
+            let all: Vec<usize> = drawn.controls.iter().map(|drawn| drawn.node).collect();
+            for control in &drawn.controls {
+                // A field's second row is air under it, a target with no
+                // caret on it.
+                let has_air = [6, 11].contains(&control.node);
+                let seen = on_screen.contains(&control.node);
+                assert!(seen || !control.in_sight, "{width} {scroll} {control:?}");
+                assert!(!seen || control.in_sight || has_air, "{width} {scroll}");
+            }
+            reached.extend(on_screen);
+            assert_eq!(*told.get_or_insert(all.clone()), all, "whatever the scroll");
+        }
+        let told: std::collections::BTreeSet<usize> = told.unwrap().into_iter().collect();
+        assert_eq!(told, reached, "{width}");
+        counts.insert(told.len());
+    }
+    assert!(counts.contains(&7) && counts.len() > 3, "{counts:?}");
+}
+
+/// A field's box and the row of air under it are its target; its caret is
+/// on the first.
+#[test]
+fn a_field_is_in_sight_while_the_row_of_its_caret_is() {
+    let mut children: Vec<Node> = (1..9)
+        .map(|id| words(id, &format!("line {id}"), Role::Default))
+        .collect();
+    children.insert(4, field(20, "", true, true));
+    let root = stack(0, 0, children);
+    let in_sight = |scroll| framed(&root, (20, 4), scroll).0.controls[0].in_sight;
+    let seen: Vec<bool> = (0..7).map(in_sight).collect();
+    // Rows 4 and 5 of ten, one of the four rows drawn being the tree's foot.
+    assert_eq!(seen, [false, false, true, true, true, false, false]);
+
+    let whole = |scroll| {
+        let mut terminal = Terminal::new(TestBackend::new(21, 4)).unwrap();
+        let mut drawn = TreeDrawn::default();
+        terminal
+            .draw(|frame| {
+                let tree = TreeContent {
+                    heading: "",
+                    scroll,
+                    head: 0,
+                    sight: Some(Sight {
+                        of: Sought::Control(20),
+                        bring: false,
+                    }),
+                    root: &root,
+                };
+                let area = Rect::new(0, 0, 20, 4);
+                drawn = render_tree_content(frame, area, tree, &[], 0, at(0), &mut Vec::new());
+            })
+            .unwrap();
+        !drawn.chosen_hidden
+    };
+    let wholes: Vec<bool> = (0..7).map(whole).collect();
+    assert_eq!(wholes, [false, false, false, true, true, false, false]);
+}
+
+/// What is typed is read at its end, where the caret is.
+#[test]
+fn a_value_longer_than_its_box_shows_its_end_and_the_caret() {
+    let long = "the start of it and then the end";
+    let mut typed = field(1, long, true, true);
+    if let NodeKind::Field { label, .. } = &mut typed.kind {
+        label.clear();
+    }
+    let drawn = draw(&typed, 12, 2, 0, at(0));
+    let caret = crate::ui::theme::glyph(Symbol::CursorText);
+    let row = drawn.rows()[0].trim_end().to_owned();
+    assert_eq!(row, format!(" {}{caret}", &long[long.len() - 10..]));
+}
+
+/// A box too narrow for its caret would take letters and show none.
+#[test]
+fn a_field_is_a_stop_only_where_its_caret_has_room() {
+    let caret = crate::ui::theme::glyph(Symbol::CursorText);
+    let mut stops = Vec::new();
+    for width in 1..24 {
+        let drawn = draw(&field(1, "typed", true, true), width, 2, 0, at(0));
+        let shows = drawn.rows()[0].contains(caret.as_str());
+        let answers = drawn.hits.iter().any(|(_, hit)| {
+            matches!(
+                hit,
+                ViewHit::Node {
+                    act: NodeAct::Edit,
+                    ..
+                }
+            )
+        });
+        assert_eq!(answers, shows, "{width}: {:?}", drawn.rows());
+        stops.push(shows);
+    }
+    assert!(stops.contains(&true) && stops.contains(&false));
+}
+
+/// A control behind the head is out of sight, and one the head holds never
+/// is.
+#[test]
+fn a_control_behind_the_head_is_out_of_sight() {
+    let mut root = headed(1, 0, None);
+    let item = |nth: usize| a_button(200 + nth, &format!("press {nth}"));
+    root.children.insert(1, sticky(a_button(100, "kept")));
+    root.children.truncate(2);
+    root.children.extend((0..30).map(item));
+    let drawn = content(&root, 10, from(6), at(0));
+    assert_eq!(drawn.tree.head.rows, 2, "{:?}", said(&drawn));
+    let pressed = |id: usize| {
+        drawn
+            .hits
+            .iter()
+            .any(|(_, hit)| matches!(hit, ViewHit::Node { node, .. } if *node == id))
+    };
+    for control in &drawn.tree.controls {
+        assert_eq!(control.in_sight, pressed(control.node), "{control:?}");
+    }
+    assert!(pressed(100) && !pressed(200));
 }

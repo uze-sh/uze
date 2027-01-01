@@ -54,6 +54,23 @@ test "a toggle shows what is bound to it" {
     expect-text "eu-west"
 }
 
+test "a button is pressed with the keyboard" {
+    surface "input"
+    press "right"
+    press "right"
+    press "left"
+    press "enter"
+    expect-action "press" name="gateway"
+}
+
+test "a toggle is flipped with the keyboard" {
+    surface "input"
+    click "Toggle"
+    press "right"
+    press "space"
+    expect-text "eu-west"
+}
+
 test "a select shows one of its choices" {
     surface "input"
     click "Select"

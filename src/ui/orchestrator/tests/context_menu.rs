@@ -3,7 +3,8 @@
 use super::WorkspaceHit;
 use super::support::*;
 use super::{AgentView, WorkStateView, WorkspaceModel};
-use crossterm::event::{MouseButton, MouseEventKind};
+use crossterm::event::{Event, MouseButton, MouseEventKind};
+use ratatui::layout::Rect;
 use std::path::{Path, PathBuf};
 use uze_core::UzeHome;
 use uze_terminal::{ClientRequest, TabId};
@@ -63,6 +64,59 @@ fn the_context_menu_is_driven_by_the_keyboard() {
             .any(|request| matches!(request, ClientRequest::CloseSpace { .. })),
         "Enter acted on the highlighted item, delete"
     );
+}
+
+/// A menu is asked for, so its items answer from the frame that first shows
+/// them: a click that follows the right-click with no time between is taken,
+/// whether it comes in the same burst or the next.
+#[test]
+fn a_click_right_behind_the_right_click_is_answered() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("orchestrator-menu-hurried"));
+    for one_burst in [true, false] {
+        let mut driven = driven(model_of(session("/repo")), &home);
+        driven.frame();
+        let row = driven.hit(|hit| matches!(hit, WorkspaceHit::SelectSpace(_)));
+        let gesture = |at: Rect, button| {
+            [MouseEventKind::Down(button), MouseEventKind::Up(button)]
+                .map(|kind| Event::Mouse(mouse_at(at.x + 1, at.y, kind)))
+        };
+        let open = gesture(row, MouseButton::Right);
+        let _ = driven.burst(open.to_vec());
+        driven.frame();
+        let close = driven
+            .attach
+            .model
+            .context_menu
+            .as_ref()
+            .and_then(|menu| {
+                menu.items
+                    .iter()
+                    .position(|item| *item == uze_keys::Action::CloseTab)
+            })
+            .expect("the row's menu closes the space");
+        let item = driven.hit(|hit| *hit == WorkspaceHit::ContextMenuAction(close));
+        driven.attach.model.context_menu = None;
+        driven.frame();
+        driven.attach.model.look_at_the_front();
+        let _ = driven.sent();
+
+        driven.hurried = true;
+        let pick = gesture(item, MouseButton::Left);
+        if one_burst {
+            let _ = driven.burst([open, pick].concat());
+        } else {
+            let _ = driven.burst(open.to_vec());
+            driven.frame();
+            let _ = driven.burst(pick.to_vec());
+        }
+        assert!(
+            driven
+                .sent()
+                .iter()
+                .any(|request| matches!(request, ClientRequest::CloseSpace { .. })),
+            "the item was taken, in one burst: {one_burst}"
+        );
+    }
 }
 
 /// `Isolate` is offered on an agent's row only where it can be

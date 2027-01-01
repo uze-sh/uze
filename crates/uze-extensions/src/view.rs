@@ -366,8 +366,8 @@ pub struct Navigator {
 /// agreeing does, and the word agreeing is said in — "Discard", not "OK".
 /// The answer comes back as [`ViewHit::Answer`], or as the commands an
 /// open question answers: `Activate` for the one the keyboard is on,
-/// `Close` for no, and `FocusNext`, `Collapse` and `Expand` to move
-/// between the two.
+/// `Close` for no, and `FocusNext`, `FocusPrevious`, `Collapse` and
+/// `Expand` to move between the two.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Confirm {
     pub title: String,
@@ -656,15 +656,23 @@ pub enum Heading {
     Hidden,
 }
 
-/// The `List` or `Table` of a tree whose chosen row the host looks for as it
-/// draws, since only the drawing knows where a row stands.
+/// What the keys act on in a tree, which the host looks for as it draws,
+/// since only the drawing knows where anything stands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Sight {
-    /// The list, by node id.
-    pub list: usize,
-    /// Whether to show from the row nearest `scroll` that has the chosen one
-    /// on screen, rather than only to say whether it is.
+    pub of: Sought,
+    /// Whether to show from the row nearest `scroll` that has it on screen,
+    /// rather than only to say whether it is.
     pub bring: bool,
+}
+
+/// One thing of a tree the keys act on, by node id.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Sought {
+    /// The chosen row of a `List` or a `Table`.
+    ChosenRow(usize),
+    /// The control that has focus.
+    Control(usize),
 }
 
 /// One node of a [`Content::Tree`].
@@ -773,12 +781,14 @@ pub enum NodeKind {
     Toggle {
         label: String,
         on: bool,
+        focused: bool,
     },
     Button {
         label: String,
         /// The one button a surface means to be pressed next, drawn in
         /// the accent rather than the neutral of every other button.
         primary: bool,
+        focused: bool,
     },
     /// A mark the host animates while `busy`, on its own clock.
     Activity {
@@ -1366,8 +1376,8 @@ pub struct ContentRows {
     pub first: usize,
     pub visible: usize,
     pub total: usize,
-    /// Whether the chosen row of the list the keys act on is out of sight,
-    /// or cut at an edge.
+    /// Whether what the keys act on, the chosen row of a list or the
+    /// control that has focus, is out of sight or cut at an edge.
     pub chosen_hidden: bool,
     /// The rows of the head kept over the ones that scroll, none of them
     /// counted above.
@@ -1376,6 +1386,15 @@ pub struct ContentRows {
     /// head it kept outgrew the room, and what was pressed there would have
     /// left the screen with it.
     pub from_top: bool,
+}
+
+/// A control of a tree the frame drew a target for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ControlDrawn {
+    pub node: usize,
+    /// Whether its line is on screen, rather than scrolled past an edge. A
+    /// field's is the one its caret is on.
+    pub in_sight: bool,
 }
 
 impl ContentRows {
@@ -1470,6 +1489,9 @@ pub enum Command {
     Close,
     /// Move to the next part of it.
     FocusNext,
+    /// Move to the part before. Where a surface has only two it is the
+    /// other one, as [`Command::FocusNext`] is.
+    FocusPrevious,
     SelectNext,
     SelectPrevious,
     /// Fold the selection away.

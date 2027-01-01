@@ -188,6 +188,7 @@ pub(crate) fn drawer(record: &ReviewRecord, agent: bool, notice: Option<&Span>) 
             true => root.children.push(Node::new(
                 SEND,
                 NodeKind::Button {
+                    focused: false,
                     label: match drafts {
                         1 => "send 1 draft to the agent".to_owned(),
                         many => format!("send {many} drafts to the agent"),

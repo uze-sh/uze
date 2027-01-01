@@ -22,7 +22,7 @@
 
 
 
-esc close  ·  ctrl+r refresh  ·  i inspector
+esc close  ·  ctrl+r refresh  ·  i inspector  ·  ←→ controls
 ---
  aaaaaaaaa
 
@@ -47,7 +47,7 @@ esc close  ·  ctrl+r refresh  ·  i inspector
 
 
 
-hhh aaaaa  f  hhhhhh aaaaaaa  f  h aaaaaaaaa
+hhh aaaaa  f  hhhhhh aaaaaaa  f  h aaaaaaaaa  f  hh aaaaaaaa
 ---
 a text.muted
 b text.bright

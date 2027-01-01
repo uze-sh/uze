@@ -73,6 +73,7 @@ fn shaped(shape: &str) -> Node {
                             NodeKind::Button {
                                 label: "copy".to_owned(),
                                 primary: false,
+                                focused: false,
                             },
                         ),
                     ],
@@ -128,6 +129,7 @@ impl Extension for Probe {
                 NodeKind::Button {
                     label: "Copy the note".to_owned(),
                     primary: false,
+                    focused: false,
                 },
             ));
         }

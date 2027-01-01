@@ -107,12 +107,34 @@ fn a_burst_of_input_waits_for_the_frame_only_where_geometry_matters() {
         row: 4,
         modifiers: KeyModifiers::NONE,
     });
-    assert_eq!(super::burst_admits(1, &paste, true), super::Admit::Handle);
-    assert_eq!(super::burst_admits(0, &click, true), super::Admit::Handle);
-    assert_eq!(super::burst_admits(1, &click, false), super::Admit::Handle);
-    assert_eq!(super::burst_admits(1, &click, true), super::Admit::Hold);
     assert_eq!(
-        super::burst_admits(1, &Event::Resize(80, 24), false),
+        super::burst_admits(1, &paste, true, false),
+        super::Admit::Handle
+    );
+    assert_eq!(
+        super::burst_admits(0, &click, true, false),
+        super::Admit::Handle
+    );
+    assert_eq!(
+        super::burst_admits(1, &click, false, false),
+        super::Admit::Handle
+    );
+    assert_eq!(
+        super::burst_admits(1, &click, true, false),
+        super::Admit::Hold
+    );
+    for typed in [
+        &paste,
+        &Event::Key(key_event(uze_keys::Chord::parse("enter").unwrap())),
+    ] {
+        let admits = |handled, dirty, moved| super::burst_admits(handled, typed, dirty, moved);
+        assert_eq!(admits(1, true, true), super::Admit::Hold, "the keys moved");
+        assert_eq!(admits(0, true, true), super::Admit::Handle, "drawn since");
+        assert_eq!(admits(1, false, true), super::Admit::Handle);
+        assert_eq!(admits(1, true, false), super::Admit::Handle);
+    }
+    assert_eq!(
+        super::burst_admits(1, &Event::Resize(80, 24), false, false),
         super::Admit::HandleAndDraw
     );
 }
