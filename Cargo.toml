@@ -29,6 +29,7 @@ members = [
   "crates/uze-platform",
   "crates/uze-keys",
   "crates/uze-script",
+  "crates/uze-dots",
 ]
 default-members = ["."]
 resolver = "3"

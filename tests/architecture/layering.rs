@@ -1766,6 +1766,38 @@ fn an_extension_depends_on_the_contract_alone() {
     );
 }
 
+/// A solution is made, brought and listed with no workspace running, so
+/// `uze-dots` is built on the package manager alone, and only
+/// `uze-application` is built on it: the workspace is handed what a
+/// solution declares and never reads it (ADR-063).
+#[test]
+fn a_solution_is_built_on_the_package_manager_and_reached_through_the_application() {
+    let root = repository_root();
+    let manifest = |path: &std::path::Path| fs::read_to_string(path.join("Cargo.toml")).unwrap();
+    let outside: Vec<_> = workspace_dependencies(&manifest(&root.join("crates/uze-dots")))
+        .into_iter()
+        .filter(|name| !["uze-core", "uze-document", "uze-git"].contains(&name.as_str()))
+        .collect();
+    assert!(
+        outside.is_empty(),
+        "uze-dots may depend on uze-core, uze-document and uze-git only, found {outside:?}"
+    );
+
+    let reaching: Vec<_> = fs::read_dir(root.join("crates"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.join("Cargo.toml").exists())
+        .chain([root.clone()])
+        .filter(|path| !path.ends_with("uze-application"))
+        .filter(|path| workspace_dependencies(&manifest(path)).contains(&"uze-dots".to_owned()))
+        .collect();
+    assert!(
+        reaching.is_empty(),
+        "only uze-application may depend on uze-dots; take a read model from it: {reaching:?}"
+    );
+}
+
 /// Every key of a dependency table in `manifest`, dev and target tables
 /// included.
 fn dependency_names(manifest: &str) -> Vec<String> {
