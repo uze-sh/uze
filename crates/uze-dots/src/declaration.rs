@@ -13,7 +13,7 @@ use uze_core::{
     authored::control_character,
     manifest::{BUILT_IN_MARKETPLACE, BUNDLED_PLUGINS, DeclaredMarketplace},
     path::is_anchored,
-    store::{is_valid_package_name, name_rule},
+    store::{PackageId, is_valid_package_name, name_rule},
 };
 
 use crate::{
@@ -42,6 +42,11 @@ impl Declaration {
         self.projects
             .iter()
             .find(|(_, remote)| clone.is_of(remote).unwrap_or(false))
+    }
+
+    /// Whether it names `plugin`, under that plugin's marketplace.
+    pub(crate) fn declares(&self, plugin: &PackageId) -> bool {
+        self.marketplace_of(plugin.plugin_name()) == Some(plugin.marketplace())
     }
 
     /// The marketplace `plugin` is declared under.

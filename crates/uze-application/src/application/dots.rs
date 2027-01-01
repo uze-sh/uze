@@ -13,6 +13,7 @@ use uze_core::{
     manifest::{DeclaredMarketplace, ProjectManifest},
     naming::NameCollisionAuthority,
     project_root,
+    store::UzeStore,
     trust::TrustAuthority,
 };
 use uze_dots::{ClonesRecord, Declaration, Dots, DotsError, MainClone, Name, Remote};
@@ -48,7 +49,12 @@ impl UzeApplication {
 
 /// The record of this machine's dots and their projects.
 pub(crate) fn clones_record(home: &UzeHome) -> ClonesRecord {
-    ClonesRecord::new(home.clones_path(), home.clones_lock_path(), home.dots_dir())
+    ClonesRecord::new(
+        home.clones_path(),
+        home.clones_lock_path(),
+        home.dots_dir(),
+        UzeStore::new(home.clone()),
+    )
 }
 
 /// What the crate refused, as the error every command answers with.
