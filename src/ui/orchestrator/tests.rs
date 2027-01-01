@@ -41,6 +41,7 @@ mod declared_motion;
 mod declared_notify;
 #[cfg(test)]
 mod declared_resident;
+mod declared_walks;
 // The server is a POSIX `sh` stand-in.
 #[cfg(unix)]
 mod declared_servers;

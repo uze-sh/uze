@@ -262,6 +262,12 @@ pub(super) fn full_frame(model: &mut WorkspaceModel) -> WorkspaceLayout {
 }
 
 pub(super) fn full_frame_at(model: &mut WorkspaceModel, area: Rect) -> WorkspaceLayout {
+    drawn_frame_at(model, area);
+    compute_layout(area, model.sidebar_width, model.reserved())
+}
+
+/// Draws a frame, keeps what the loop keeps of one, and answers its cells.
+fn drawn_frame_at(model: &mut WorkspaceModel, area: Rect) -> ratatui::buffer::Buffer {
     let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
     let mut hits = Vec::new();
     let mut metrics = render::FrameMetrics::default();
@@ -282,7 +288,7 @@ pub(super) fn full_frame_at(model: &mut WorkspaceModel, area: Rect) -> Workspace
     }
     model.absorb_manage_frame(metrics.manage);
     model.absorb_overview_frame(metrics.overview);
-    compute_layout(area, model.sidebar_width, model.reserved())
+    terminal.backend().buffer().clone()
 }
 
 /// The whole frame as text, row by row — for asserting not just that
@@ -806,6 +812,9 @@ pub(super) fn identities() -> Vec<AgentIdentity> {
 pub(super) struct Driven<'a> {
     pub(super) attach: Attach<'a>,
     burst: super::Burst,
+    /// The last frame [`Self::frame`] drew, as the person sees it until the
+    /// next: what every event since was handled against.
+    pub(super) drawn: ratatui::buffer::Buffer,
     server: uze_terminal::Stream,
     events: std::sync::mpsc::Receiver<ClientEvent>,
     /// The reader thread's end, held so the channel stays connected.
@@ -836,7 +845,7 @@ impl Driven<'_> {
         // A frame is drawn again when it said the keys are not as it drew
         // them, and the one after that is as it says.
         for _ in 0..2 {
-            full_frame_at(&mut self.attach.model, self.area);
+            self.drawn = drawn_frame_at(&mut self.attach.model, self.area);
             self.attach.model.frame_drawn();
             self.burst.frame_is_due();
             if !self.attach.model.dirty {
@@ -1073,6 +1082,7 @@ pub(super) fn driven(model: WorkspaceModel, home: &UzeHome) -> Driven<'_> {
             asker: uze_application::Asker::Operator,
         },
         burst: super::Burst::default(),
+        drawn: ratatui::buffer::Buffer::default(),
         server,
         events: events_rx,
         events_sender: Some(events),

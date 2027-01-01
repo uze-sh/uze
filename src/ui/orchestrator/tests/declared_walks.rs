@@ -1,0 +1,871 @@
+//! Whatever is clicked, typed, pasted, answered, scrolled, opened, covered
+//! or resized over a plugin's surface, in any order: what is typed goes
+//! where the person sees it going. What they see is read off the frames and
+//! what they did is known by the walk; where the engine believes the keys
+//! are is never asked.
+
+use super::declared_gestures::*;
+use super::declared_keys::*;
+use super::support::*;
+use super::{RenameBuffer, RenameTarget, WorkspaceHit, WorkspaceModel};
+use crossterm::event::MouseEventKind;
+use ratatui::layout::Rect;
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+use uze_extensions::ExtensionHit;
+use uze_extensions::view::{NodeAct, ViewHit};
+
+/// Every kind of control, some of them there only while the data says so,
+/// some in a row that may have no column for them.
+const ANYTHING: &str = r#"<view>
+Stack {
+    Text "the top"
+    Row gap=1 {
+        Text "only these" min-width=12
+        Field "Filter" id="who" when="filtered"
+    }
+    Button "Once" action="archive" item="{once}"
+    List id="mail" each="mail" action="read" {
+        Row gap=1 {
+            Text "{subject}" min-width=14
+            Button "Keep {subject}" action="archive" item="{.}" when="open"
+            Button "Drop {subject}" action="archive" item="{.}"
+        }
+    }
+    Stack each="asked" {
+        Text "{note}"
+        Field "Subject" id="what"
+    }
+    Form action="say" submit="Comment" { Field "Text" id="body"; }
+}
+</view>
+"#;
+
+/// The fields of [`ANYTHING`], by the label drawn beside each.
+const FIELDS: [(&str, &str); 3] = [("Filter", "who"), ("Subject", "what"), ("Text", "body")];
+
+/// The key of an action on the chosen row and of one on nothing. `x` is of
+/// none.
+const LETTERS: [&str; 2] = ["z", "q"];
+
+/// [`ANYTHING`] over `data`, as a source that answers its view composes it.
+fn composed(data: &Value) -> Value {
+    let text = |said: &str| json!({ "type": "Text", "args": [said] });
+    let field =
+        |label: &str, id: &str| json!({ "type": "Field", "args": [label], "props": { "id": id } });
+    let button = |label: &str, item: &Value| json!({ "type": "Button", "args": [label], "props": { "action": "archive", "item": item } });
+    let mut nodes = vec![text("the top")];
+    if data["filtered"] == json!(true) {
+        nodes.push(field("Filter", "who"));
+    }
+    nodes.push(button("Once", &data["once"]));
+    for row in data["mail"].as_array().into_iter().flatten() {
+        let subject = row["subject"].as_str().unwrap_or_default();
+        let children = [
+            text(subject),
+            button(&format!("Keep {subject}"), row),
+            button(&format!("Drop {subject}"), row),
+        ];
+        nodes.push(json!({ "type": "Row", "props": { "gap": 1 }, "children": children }));
+    }
+    for asked in data["asked"].as_array().into_iter().flatten() {
+        nodes.push(text(asked["note"].as_str().unwrap_or_default()));
+        nodes.push(field("Subject", "what"));
+    }
+    nodes.push(json!({
+        "type": "Form",
+        "props": { "action": data["sends"], "submit": "Comment" },
+        "children": [field("Text", "body")],
+    }));
+    json!({ "type": "Stack", "children": nodes })
+}
+
+/// Numbers of a seed, the same on every machine.
+struct Chance(u64);
+
+impl Chance {
+    fn below(&mut self, most: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut mixed = self.0;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((mixed ^ (mixed >> 31)) % most as u64) as usize
+    }
+
+    fn one_in(&mut self, of: usize) -> bool {
+        self.below(of) == 0
+    }
+
+    fn of<T: Copy>(&mut self, these: &[T]) -> T {
+        these[self.below(these.len())]
+    }
+
+    /// Some of the rows, in any order, with an `id` or none, and now and
+    /// then the same one twice.
+    fn rows(&mut self) -> Vec<Value> {
+        let most = self.of(&[1, 3, 20]);
+        let named = self.one_in(2);
+        let mut rows = Vec::new();
+        for _ in 0..self.below(most + 1) {
+            let nth = self.below(20);
+            let mut row = json!({ "subject": format!("Row {nth}"), "open": self.one_in(2) });
+            if named {
+                row["id"] = json!(format!("m{nth}"));
+            }
+            rows.push(row);
+        }
+        rows
+    }
+
+    /// What a source might answer after `data`: another answer, or the same
+    /// with one thing about it changed.
+    fn after(&mut self, data: &Value) -> Value {
+        let mut data = data.clone();
+        match self.below(6) {
+            0 => data["filtered"] = json!(data["filtered"] != json!(true)),
+            1 => {
+                data["sends"] = json!(if data["sends"] == "say" {
+                    "shout"
+                } else {
+                    "say"
+                })
+            }
+            2 => {
+                let note = format!("note {}", self.below(9));
+                data["asked"] = json!(vec![json!({ "note": note }); self.below(2)]);
+            }
+            3 => {
+                let note = json!(format!("note {}", self.below(9)));
+                for asked in data["asked"].as_array_mut().into_iter().flatten() {
+                    asked["note"] = note.clone();
+                }
+            }
+            _ => data["mail"] = json!(self.rows()),
+        }
+        data
+    }
+}
+
+/// Where a surface is walked over.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    slot: &'static str,
+    floats: bool,
+    composed: bool,
+}
+
+const PLACES: [Place; 5] = [
+    Place {
+        slot: "drawer",
+        floats: false,
+        composed: false,
+    },
+    Place {
+        slot: "drawer",
+        floats: true,
+        composed: false,
+    },
+    Place {
+        slot: "view",
+        floats: false,
+        composed: false,
+    },
+    Place {
+        slot: "overlay",
+        floats: false,
+        composed: false,
+    },
+    Place {
+        slot: "view",
+        floats: false,
+        composed: true,
+    },
+];
+
+impl Place {
+    fn is_a_drawer(self) -> bool {
+        self.slot == "drawer"
+    }
+
+    fn manifest(self) -> String {
+        let mut slot = format!("slot=\"{}\"", self.slot);
+        if self.floats {
+            slot.push_str(" float=#true");
+        }
+        let mut manifest = MANIFEST
+            .replace("slot=\"drawer\"", &slot)
+            .replace("label=\"Archive\"", "label=\"Archive\" key=\"z\"")
+            + "action \"shout\" label=\"Shout\" on=\"inbox\" { clipboard \"{form.body}\"; with \"form.body\"; }\n"
+            + "action \"sweep\" label=\"Sweep\" on=\"inbox\" key=\"q\" { clipboard \"swept\"; }\n";
+        if self.composed {
+            let fixture = "fixture \"fixtures/mail.json\";";
+            manifest = manifest.replace(fixture, &format!("{fixture} output \"view\";"));
+        }
+        manifest
+    }
+
+    fn answer(self, data: &Value) -> Value {
+        match self.composed {
+            true => composed(data),
+            false => data.clone(),
+        }
+    }
+}
+
+/// What the person has reason to believe of what they type next.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hand {
+    /// They type into nothing of the surface's.
+    Free,
+    /// They type into this field, and see its caret.
+    Into(&'static str),
+    /// They scrolled a view's field away, and type into it still.
+    Hidden(&'static str),
+    /// They typed into it and no longer see it, for no gesture of theirs:
+    /// it may have gone or be out of sight.
+    Lost(&'static str),
+    /// It went, for no gesture of theirs.
+    Cut,
+    /// A gesture after [`Self::Lost`]: they know as little as the walk.
+    Unsure,
+}
+
+/// What a step was to the typing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Did {
+    /// What may open a field, or end the typing in one.
+    Gestured,
+    Scrolled,
+    /// An arrow, which ends no typing.
+    Moved,
+    Typed,
+    /// Nothing of the person's.
+    Nothing,
+    Waited,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    Key(&'static str),
+    Letter,
+    Paste(&'static str),
+    Click {
+        a_field: bool,
+    },
+    Wheel,
+    Data {
+        drawn: bool,
+    },
+    /// An answer without the field typed into.
+    Gone {
+        drawn: bool,
+    },
+    Width,
+    Height,
+    Cover,
+    Opens,
+    OtherTab,
+    Wait,
+}
+
+/// What a person sees in the last frame: the field its caret is in, and the
+/// button drawn as the one Enter presses.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Seen {
+    caret: Option<&'static str>,
+    lit: Option<String>,
+}
+
+#[derive(Debug, Default)]
+struct Met {
+    carets: usize,
+    lit: usize,
+    ran: usize,
+    cut: usize,
+}
+
+struct Walk<'a> {
+    desk: Desk<'a>,
+    place: Place,
+    chance: Chance,
+    data: Value,
+    clock: Instant,
+    hand: Hand,
+    /// What the form sent to when the field of it was opened.
+    sends: Value,
+    next: VecDeque<Step>,
+    met: Met,
+    told: Vec<String>,
+}
+
+impl Walk<'_> {
+    fn model(&mut self) -> &mut WorkspaceModel {
+        &mut self.desk.driven.attach.model
+    }
+
+    fn says(&self) -> String {
+        let from = self.told.len().saturating_sub(24);
+        let last = self.told[from..].join("\n");
+        format!("{:?} of {}:\n{last}", self.place, self.told[0])
+    }
+
+    /// The last frame as the person saw it: what anything done since was
+    /// done to.
+    fn seen(&self) -> Seen {
+        let slot = self.desk.slot;
+        let (buffer, hits) = (&self.desk.driven.drawn, &self.desk.driven.attach.model.hits);
+        let caret = crate::ui::theme::glyph(uze_theme::Symbol::CursorText);
+        let row_of = |rect: &Rect| -> String {
+            (rect.left().saturating_sub(12)..rect.right())
+                .map(|x| buffer[(x, rect.y)].symbol())
+                .collect()
+        };
+        let caret = hits
+            .iter()
+            .filter(|(_, hit)| {
+                matches!(hit, WorkspaceHit::Extension(ExtensionHit {
+                    slot: of,
+                    hit: ViewHit::Node { act: NodeAct::Edit, .. },
+                }) if *of == slot)
+            })
+            .map(|(rect, _)| row_of(rect))
+            .find(|row| row.contains(&caret))
+            .and_then(|row| FIELDS.iter().find(|(label, _)| row.contains(label)))
+            .map(|(_, id)| *id);
+        Seen {
+            caret,
+            lit: lit_in(buffer, hits, slot),
+        }
+    }
+
+    /// Whether the data has `id`'s field, in the form it was opened in.
+    fn stands(&self, id: &str) -> bool {
+        match id {
+            "who" => self.data["filtered"] == json!(true),
+            "what" => self.data["asked"]
+                .as_array()
+                .is_some_and(|asked| !asked.is_empty()),
+            _ => !self.place.composed || self.data["sends"] == self.sends,
+        }
+    }
+
+    /// What the person believes once `did` is done and, when `drawn`, seen.
+    fn believes(&mut self, did: Did, drawn: bool) {
+        let caret = self.seen().caret.filter(|_| drawn);
+        let opened = matches!(did, Did::Gestured) || self.hand == Hand::Unsure;
+        self.hand = match (self.hand, caret) {
+            (hand, Some(id)) => {
+                let on = [Hand::Into(id), Hand::Hidden(id), Hand::Lost(id)].contains(&hand);
+                assert!(on || opened, "nobody opened {id}: {}", self.says());
+                if !on || did == Did::Gestured {
+                    self.sends = self.data["sends"].clone();
+                }
+                assert!(self.stands(id), "{id} is not that field: {}", self.says());
+                Hand::Into(id)
+            }
+            (Hand::Into(id) | Hand::Hidden(id) | Hand::Lost(id), None) => {
+                let (hidden, lost) = (self.hand == Hand::Hidden(id), self.hand == Hand::Lost(id));
+                match did {
+                    Did::Gestured => Hand::Free,
+                    Did::Scrolled | Did::Moved | Did::Waited if lost => Hand::Unsure,
+                    Did::Scrolled if self.place.is_a_drawer() => Hand::Free,
+                    Did::Scrolled => Hand::Hidden(id),
+                    Did::Moved | Did::Waited | Did::Typed if hidden => self.hand,
+                    _ if !self.stands(id) => Hand::Cut,
+                    Did::Nothing if drawn && self.place.is_a_drawer() => Hand::Cut,
+                    _ => Hand::Lost(id),
+                }
+            }
+            (Hand::Cut, None) => match did {
+                Did::Typed | Did::Nothing => Hand::Cut,
+                _ => Hand::Free,
+            },
+            (hand, None) => hand,
+        };
+        self.told
+            .push(format!("        {:?}, {:?}", self.hand, self.seen()));
+    }
+
+    fn fields(&mut self) -> Vec<(&'static str, String)> {
+        FIELDS.map(|(_, id)| (id, self.desk.held(id))).to_vec()
+    }
+
+    /// What ran since `before`, by action and subject.
+    fn ran_since(&mut self, before: usize) -> Vec<(String, Option<String>)> {
+        let ran = self.desk.engine().recorded()[before..].iter();
+        ran.map(|ran| {
+            (
+                ran.action.clone(),
+                ran.item["subject"].as_str().map(str::to_owned),
+            )
+        })
+        .collect()
+    }
+
+    /// Whether the program in the pane is what hears a key of nobody's.
+    fn pane_in_front(&mut self) -> bool {
+        let model = self.model();
+        model.pane_takes_keys()
+    }
+
+    /// A character or a paste: one place at most has it, and which is what
+    /// the person believes.
+    fn types(&mut self, pasted: Option<&'static str>) {
+        // An action's key where one must not run, and seldom where it does:
+        // the engine keeps no more than so many of those.
+        let letter = match self.hand == Hand::Free && !self.chance.one_in(6) {
+            true => "x",
+            false => self.chance.of(&LETTERS),
+        };
+        let text = pasted.unwrap_or(letter);
+        let line = text.split('\r').next().unwrap();
+        self.told.push(format!("    {text:?}"));
+        let (before, ran) = (self.fields(), self.desk.engine().recorded().len());
+        let pane_in_front = self.pane_in_front();
+        match pasted {
+            Some(text) => self.desk.driven.paste(text),
+            None => self.desk.key_before_the_frame(letter),
+        }
+        let (pane, after, ran) = (self.desk.typed(), self.fields(), self.ran_since(ran));
+        let into: Vec<_> = before
+            .iter()
+            .zip(&after)
+            .filter(|(was, is)| was != is)
+            .collect();
+        let places = into.len() + usize::from(!pane.is_empty()) + ran.len();
+        assert!(places <= 1, "{pane:?} {into:?} {ran:?} {}", self.says());
+        if let [((id, was), (_, is))] = into[..] {
+            assert_eq!(is, &format!("{was}{line}"), "{}", self.says());
+            let theirs = match self.hand {
+                Hand::Into(of) | Hand::Hidden(of) | Hand::Lost(of) => of == *id,
+                Hand::Unsure => true,
+                Hand::Free | Hand::Cut => false,
+            };
+            assert!(theirs, "{id} took it: {}", self.says());
+            return;
+        }
+        match self.hand {
+            Hand::Into(_) | Hand::Hidden(_) => panic!("it went nowhere: {}", self.says()),
+            Hand::Lost(_) | Hand::Cut => {
+                assert_eq!(places, 0, "{pane:?} {ran:?} {}", self.says());
+                self.hand = Hand::Cut;
+                self.met.cut += 1;
+            }
+            Hand::Free if pane_in_front => assert_eq!(pane, text, "{}", self.says()),
+            Hand::Free | Hand::Unsure => {
+                assert!(pane.is_empty() || pane_in_front, "{}", self.says());
+                assert!(pasted.is_none() || ran.is_empty(), "{}", self.says());
+            }
+        }
+    }
+
+    /// A key that is no character: what it runs is what the last frame drew
+    /// focused, or the chosen row when it drew nothing so.
+    fn presses(&mut self, key: &'static str) {
+        self.told.push(format!("    {key}"));
+        let (before, ran) = (self.fields(), self.desk.engine().recorded().len());
+        let pane_in_front = self.pane_in_front();
+        let open = self.is_open();
+        self.desk.key_before_the_frame(key);
+        let (pane, ran, seen) = (self.desk.typed(), self.ran_since(ran), self.seen());
+        assert!(ran.len() < 2, "{}", self.says());
+        assert!(
+            pane.is_empty() || (pane_in_front && ran.is_empty()),
+            "{pane:?} {}",
+            self.says()
+        );
+        let text = ["enter", "space", "backspace", "esc"].contains(&key);
+        let held = match self.hand {
+            Hand::Into(_) | Hand::Hidden(_) => true,
+            Hand::Lost(_) | Hand::Cut => text,
+            Hand::Free | Hand::Unsure => false,
+        };
+        assert!(!held || pane.is_empty(), "{pane:?} {}", self.says());
+        if self.hand == Hand::Cut {
+            assert!(ran.is_empty(), "{ran:?} {}", self.says());
+            assert_eq!(self.fields(), before, "{}", self.says());
+            assert!(
+                key != "esc" || !open || self.is_open(),
+                "it closed: {}",
+                self.says()
+            );
+        }
+        for (action, subject) in &ran {
+            assert!(["enter", "space"].contains(&key), "{}", self.says());
+            let subject = subject.as_deref().unwrap_or_default().to_lowercase();
+            let drawn = match action.as_str() {
+                "archive" if subject == "once" => vec!["once".to_owned()],
+                "archive" => vec![format!("keep {subject}"), format!("drop {subject}")],
+                "say" | "shout" => {
+                    assert!(
+                        !self.place.composed || self.data["sends"] == json!(action),
+                        "{}",
+                        self.says()
+                    );
+                    vec!["comment".to_owned()]
+                }
+                _ => {
+                    assert_eq!(seen.lit, None, "{}", self.says());
+                    continue;
+                }
+            };
+            let sent = seen.caret == Some("body") && key == "enter" && drawn[0] == "comment";
+            // A narrow row cuts what its last button says.
+            let lit = (seen.lit.as_ref())
+                .is_some_and(|lit| drawn.iter().any(|label| label.starts_with(lit)));
+            assert!(lit || sent, "{ran:?} {}", self.says());
+        }
+    }
+
+    fn is_open(&mut self) -> bool {
+        let (place, slot) = (self.place, self.desk.slot);
+        let model = self.model();
+        match place.slot {
+            "view" => model.open_slot == Some(slot),
+            "overlay" => model.open_overlay == Some(slot),
+            _ => model.open_drawer() == Some(slot),
+        }
+    }
+
+    /// Presses a target of the surface's, when it has one.
+    fn clicks(&mut self, a_field: bool) -> Did {
+        let (slot, place) = (self.desk.slot, self.place);
+        let targets: Vec<(Rect, Did)> = self
+            .model()
+            .hits
+            .iter()
+            .filter_map(|(rect, hit)| match hit {
+                WorkspaceHit::Extension(ExtensionHit { slot: of, hit }) if *of == slot => {
+                    let field = matches!(hit, ViewHit::Node { act, .. } if *act == NodeAct::Edit);
+                    let did = match hit {
+                        // An overlay's bar only shows where it is.
+                        ViewHit::DragContentScrollbar if place.slot != "overlay" => Did::Scrolled,
+                        _ => Did::Gestured,
+                    };
+                    (field || !a_field).then_some((*rect, did))
+                }
+                _ => None,
+            })
+            .collect();
+        if targets.is_empty() {
+            return Did::Nothing;
+        }
+        let (at, did) = self.chance.of(&targets);
+        self.told.push(format!("    at {} {}", at.x, at.y));
+        self.desk.driven.press(at.x, at.y);
+        did
+    }
+
+    fn opens(&mut self) {
+        let slot = self.desk.slot;
+        let (place, open) = (self.place, self.is_open());
+        let model = self.model();
+        match (place.slot, open) {
+            ("view", true) => model.close_surface(),
+            ("view", false) => super::open_surface(model, slot),
+            ("overlay", true) => model.close_overlay(),
+            ("overlay", false) => model.open_overlay(slot),
+            _ => model.toggle_drawer(slot, Rect::new(0, 0, 200, 60)),
+        }
+        model.dirty = true;
+    }
+
+    /// Something of uze's comes over the surface, or what was over it goes.
+    /// What it covers is typed into no more, and nothing is owed to it.
+    fn covers(&mut self) {
+        let which = self.chance.below(5);
+        let cut = self.hand == Hand::Cut;
+        let attach = &mut self.desk.driven.attach;
+        let model = &mut attach.model;
+        let up = is_covered(model);
+        model.dirty = true;
+        if up {
+            model.action_index = None;
+            model.release_notes = None;
+            model.status_catalog = None;
+            model.renaming = None;
+            model.space_overview = None;
+            return;
+        }
+        match which {
+            0 => {
+                model.action_index = Some(super::ActionIndexOverlay {
+                    scopes: vec![uze_keys::Scope::Global],
+                    offered: Vec::new(),
+                    filter: String::new(),
+                    selected: 0,
+                    grabbed: false,
+                });
+            }
+            1 => {
+                let notes = crate::ui::release_notes::ReleaseNotesModal::opening("1.0.0");
+                model.release_notes = Some(notes);
+            }
+            2 => model.status_catalog = Some(Rect::new(4, 4, 30, 8)),
+            3 if self.place.slot != "overlay" => {
+                let tab = model.selected_tab().unwrap();
+                model.renaming = Some((RenameTarget::Tab(tab), RenameBuffer::default()));
+            }
+            _ if self.place.is_a_drawer() => {
+                attach.toggle_space_overview();
+                attach.model.set_space_issues(true);
+            }
+            _ => return,
+        }
+        if !cut {
+            self.hand = Hand::Free;
+        }
+    }
+
+    fn step(&mut self) {
+        const KEYS: [&str; 12] = [
+            "tab",
+            "tab",
+            "tab",
+            "shift+tab",
+            "enter",
+            "enter",
+            "enter",
+            "space",
+            "down",
+            "up",
+            "backspace",
+            "esc",
+        ];
+        // Most of a walk is over a surface in sight.
+        if self.next.is_empty() && self.chance.one_in(2) {
+            if is_covered(self.model()) {
+                self.next.push_back(Step::Cover);
+            } else if !self.is_open() {
+                self.next.push_back(Step::Opens);
+            }
+        }
+        let step = self
+            .next
+            .pop_front()
+            .unwrap_or_else(|| match self.chance.below(36) {
+                0..=10 => Step::Key(self.chance.of(&KEYS)),
+                11..=15 => Step::Letter,
+                16 => Step::Paste("pq"),
+                17 => Step::Paste("pq\rr\u{1b}[31ms"),
+                18..=23 => Step::Click { a_field: true },
+                24..=26 => Step::Click { a_field: false },
+                27 | 28 => Step::Data { drawn: true },
+                29 => Step::Wheel,
+                30 => Step::Width,
+                31 => Step::Height,
+                32 => Step::Opens,
+                33 => Step::OtherTab,
+                34 => Step::Wait,
+                _ => Step::Cover,
+            });
+        self.told.push(format!("{step:?}"));
+        let mut drawn = true;
+        let did = match step {
+            Step::Key(key) => {
+                // It would run whatever the index, or the overview, lists.
+                let model = self.model();
+                let listed = model.action_index.is_some() || model.space_overview.is_some();
+                let key = if listed && key == "enter" { "esc" } else { key };
+                self.presses(key);
+                match key {
+                    "down" | "up" => Did::Moved,
+                    "enter" if matches!(self.hand, Hand::Lost(_)) => Did::Moved,
+                    "space" if self.hand == Hand::Free => Did::Gestured,
+                    "space" | "backspace" => Did::Typed,
+                    "enter" if self.hand == Hand::Cut => Did::Typed,
+                    _ => Did::Gestured,
+                }
+            }
+            Step::Letter => {
+                self.types(None);
+                Did::Typed
+            }
+            Step::Paste(text) => {
+                self.types(Some(text));
+                Did::Typed
+            }
+            Step::Click { a_field } => self.clicks(a_field),
+            Step::Wheel => {
+                let way = self
+                    .chance
+                    .of(&[MouseEventKind::ScrollDown, MouseEventKind::ScrollUp]);
+                let notches = self.chance.of(&[1, 3, 12]);
+                self.desk.wheel(way, notches);
+                Did::Scrolled
+            }
+            Step::Data { drawn: shown } | Step::Gone { drawn: shown } => {
+                match (step, self.hand) {
+                    (Step::Gone { .. }, Hand::Into("who")) => self.data["filtered"] = json!(false),
+                    (Step::Gone { .. }, Hand::Into("what")) => self.data["asked"] = json!([]),
+                    (Step::Gone { .. }, Hand::Into(_)) if self.place.composed => {
+                        let other = if self.sends == "say" { "shout" } else { "say" };
+                        self.data["sends"] = json!(other);
+                    }
+                    _ => self.data = self.chance.after(&self.data),
+                }
+                self.told.push(format!("    {}", self.data));
+                self.desk.told(self.place.answer(&self.data));
+                drawn = shown;
+                Did::Nothing
+            }
+            Step::Width => {
+                let dock = self.chance.of(&[24, 30, 40, 80]);
+                self.desk.driven.area.width = match self.place.is_a_drawer() {
+                    true => 120,
+                    false => self.chance.of(&[20, 33, 80, 120]),
+                };
+                self.model().dock_width = Some(dock);
+                self.model().dirty = true;
+                Did::Nothing
+            }
+            Step::Height => {
+                self.desk.driven.area.height = self.chance.of(&[10, 14, 24, 40]);
+                self.model().dirty = true;
+                Did::Nothing
+            }
+            Step::Cover => {
+                self.covers();
+                Did::Nothing
+            }
+            Step::Opens => {
+                self.opens();
+                Did::Nothing
+            }
+            Step::OtherTab => {
+                let (first, other) = (
+                    tab_called(&self.desk, "Agent one"),
+                    tab_called(&self.desk, "Agent two"),
+                );
+                let model = self.model();
+                let tab = if model.selected_tab() == Some(first) {
+                    other
+                } else {
+                    first
+                };
+                select_tab(model, tab);
+                model.dirty = true;
+                Did::Nothing
+            }
+            Step::Wait => {
+                for _ in 0..2 {
+                    self.clock += Duration::from_secs(1);
+                    let clock = self.clock;
+                    self.model().pass_engines(clock);
+                }
+                self.model().dirty = true;
+                Did::Waited
+            }
+        };
+        // What an action said would be drawn over the caret.
+        self.model().remembered.toasts.clear();
+        if drawn {
+            self.desk.driven.frame();
+        }
+        self.believes(did, drawn);
+        // What the person types into is taken from them, and they type on.
+        if matches!(self.hand, Hand::Into(_)) && self.next.is_empty() && self.chance.one_in(2) {
+            let upset = self.chance.of(&[
+                Step::Data { drawn: true },
+                Step::Data { drawn: false },
+                Step::Gone { drawn: true },
+                Step::Gone { drawn: false },
+                Step::Wheel,
+                Step::Width,
+                Step::Height,
+                Step::Cover,
+            ]);
+            let typed = self.chance.of(&[
+                Step::Letter,
+                Step::Letter,
+                Step::Key("enter"),
+                Step::Paste("pq"),
+            ]);
+            self.next.extend([Step::Letter, upset, typed, Step::Letter]);
+        }
+    }
+}
+
+fn is_covered(model: &WorkspaceModel) -> bool {
+    model.action_index.is_some()
+        || model.release_notes.is_some()
+        || model.status_catalog.is_some()
+        || model.renaming.is_some()
+        || model.space_overview.is_some()
+}
+
+fn walk(place: Place, seed: u64, steps: usize) -> Met {
+    let scratch = Scratch::new(&format!(
+        "walk-{}-{}-{}-{seed}",
+        place.slot, place.floats, place.composed
+    ));
+    let (root, home) = scratch.at();
+    let mut chance = Chance(seed);
+    let data = json!({
+        "mail": chance.rows(),
+        "asked": [{ "note": "note" }],
+        "filtered": true,
+        "sends": "say",
+        "once": { "subject": "once" },
+    });
+    let views = [("inbox.uze", ANYTHING)];
+    let model = hosting_declared(root, home, &place.manifest(), &views, &place.answer(&data));
+    let mut desk = desk_of(place.slot, model, home);
+    desk.driven.area = Rect::new(0, 0, 120, 24);
+    desk.driven.frame();
+    let mut walk = Walk {
+        desk,
+        place,
+        chance,
+        sends: data["sends"].clone(),
+        data,
+        clock: Instant::now(),
+        hand: Hand::Free,
+        next: VecDeque::new(),
+        met: Met::default(),
+        told: vec![format!("seed {seed}")],
+    };
+    for _ in 0..steps {
+        // The engine keeps the last of them, and a walk counts them.
+        if walk.desk.engine().recorded().len() + 1 == uze_extensions::declared::RECORDED_MAX {
+            break;
+        }
+        walk.step();
+        let seen = walk.seen();
+        walk.met.carets += usize::from(seen.caret.is_some());
+        walk.met.lit += usize::from(seen.lit.is_some());
+    }
+    walk.met.ran = walk.desk.engine().recorded().len();
+    walk.met
+}
+
+#[test]
+fn what_is_typed_goes_where_the_frame_says_in_any_order() {
+    walks(3, 110);
+}
+
+#[test]
+#[ignore = "the same over far more walks, run by hand"]
+fn what_is_typed_goes_where_the_frame_says_in_far_more_orders() {
+    walks(100, 150);
+}
+
+fn walks(seeds: u64, steps: usize) {
+    std::thread::scope(|threads| {
+        for place in PLACES {
+            threads.spawn(move || {
+                let mut met = Met::default();
+                for seed in 0..seeds {
+                    let walked = walk(place, seed, steps);
+                    met.carets += walked.carets;
+                    met.lit += walked.lit;
+                    met.ran += walked.ran;
+                    met.cut += walked.cut;
+                }
+                let least = met.carets.min(met.lit).min(met.ran).min(met.cut);
+                assert!(least > seeds as usize, "{place:?} met {met:?}");
+            });
+        }
+    });
+}
