@@ -77,6 +77,10 @@
     {
       "name": "rules-plugin",
       "source": "./plugins/rules-plugin"
+    },
+    {
+      "name": "rules-personal",
+      "source": "./plugins/rules-personal"
     }
   ]
 }

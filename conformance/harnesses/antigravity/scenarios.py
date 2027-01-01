@@ -759,6 +759,45 @@ def phase_signed_out_instructions(cfg, prov_ip):
     )
 
 
+def phase_vendor_glob_rule(cfg):
+    """What Antigravity does with a `trigger: glob` rule by itself, with no
+    UZE in the turn: nothing since 1.4.7 renamed its file tools
+    (google-antigravity/antigravity-cli#1349), which is why a launch of
+    UZE's carries the project's own. The check fails the day the vendor
+    attaches one again: the launch would then give it twice, and the
+    project's part of it goes.
+    """
+    from contract import rules
+    from harnesses.antigravity.bindings import AntigravityBindings
+    from shared import vocabulary
+    from shared.markers import RULES, RULES_TURNS
+
+    bindings = AntigravityBindings()
+    expected = vocabulary.load_expectation(bindings.harness)
+    calls = [rules.write_call(bindings, expected, rules.MATCHING)]
+    mode, env = bindings.sequence(calls, RULES_TURNS[0])
+    provider = common.start_provider(cfg, mode, env)
+    project = bindings.hook_project
+    bindings.project_turn(
+        cfg,
+        provider,
+        rules.prelude(project),
+        f"{RULES_TURNS[0]} make the edit",
+        project,
+    )
+    requests = rules.model_requests(provider_struct(cfg))
+    written = [r for r in requests if rules.results(r) >= 1]
+    common.check_absence(
+        "rules-vendor-attaches-no-glob-rule",
+        not any(rules.carries(r, RULES["glob"]) for r in written),
+        bool(written),
+        proof=any(rules.carries(r, RULES["always"]) for r in requests),
+        detail="a plain session never gives the model a matching glob rule; if it "
+        "does (google-antigravity/antigravity-cli#1349 fixed), take the project's "
+        "own glob rules out of the launch",
+    )
+
+
 def run(cfg, prov_ip):
     with describe("tui"):
         phase_tui(cfg, prov_ip)
@@ -775,3 +814,5 @@ def run(cfg, prov_ip):
     with describe("instructions"):
         with describe("signed-out"):
             phase_signed_out_instructions(cfg, prov_ip)
+    with describe("rules"):
+        phase_vendor_glob_rule(cfg)

@@ -1,0 +1,5 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "rules-personal",
+  "description": "Conformance plugin rules: the plugin a person installed for themselves, whose one glob rule the dots contract asserts in a checkout of no dots and never in one a dots holds."
+}

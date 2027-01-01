@@ -21,6 +21,7 @@ conversation and the earlier turn would be absent.
 """
 
 import hashlib
+import json
 
 from shared.common import check, describe, provider_struct
 
@@ -128,6 +129,33 @@ cat > {records}/tasks.json <<'UZE_EOF'
 }}
 UZE_EOF
 ln -sf "$(command -v uze)" {UZE_HOME}/shims/{harness}
+"""
+
+
+def in_place(root, harness):
+    """The shell that records the scene's agent in `root` itself, with no
+    checkout of its own, and lays UZE's launcher down."""
+    records = f"{UZE_HOME}/state/projects/{project_id(root)}"
+    record = {
+        "schema_version": 4,
+        "agents": [
+            {
+                "id": SLOT_NAME,
+                "harness": harness,
+                "label": "in place",
+                "created_at_unix": 1,
+                "ended_at_unix": None,
+                "state": {"state": "running"},
+                "launch_key": LAUNCH_KEY_DIGEST,
+                "isolation": None,
+            }
+        ],
+    }
+    return f"""
+mkdir -p {records} {UZE_HOME}/shims
+printf '%s' '{json.dumps({"root": root})}' > {records}/project.json
+printf '%s' '{json.dumps(record)}' > {records}/tasks.json
+ln -sf "$(command -v uze)" {launcher(harness)}
 """
 
 

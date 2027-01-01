@@ -16,7 +16,8 @@ session the harnesses are set up the way opening the workspace sets up a
 harness it finds installed, from the executable already there: `uze
 setup` would also update it, which an offline world cannot.
 
-- One headless turn, scripted: write a file in another directory (the
+- One turn, scripted (headless; where the rules come with a launch of the
+  workspace's, its agent's): write a file in another directory (the
   control), write a file the glob matches, read the `model_decision` rule's
   file. Each request is placed by how many tool results it carries back,
   which tells the first request from the one after each step.
@@ -38,9 +39,11 @@ setup` would also update it, which an offline world cannot.
   holding both. The declaring checkout holds the copy under the plugin's
   folder and the `.agents/rules.json` entry registering it, read off the
   disk, and the other holds neither. The plugin's rule body arrives after
-  the matching write in the declaring checkout, once per request (a rule
-  read both flat and through the folder would arrive twice), and in no
-  request of the other, whose turn reached the same step.
+  the matching write in both, once per request: in the declaring checkout
+  from its copy (read there and where the plugin is installed it would
+  arrive twice), and in the other, which no dots holds, because the
+  person installed the plugin. Where it must not arrive is the dots
+  contract's (`contract/dots.py`).
 """
 
 import copy
@@ -48,9 +51,16 @@ import json
 import os
 import shlex
 
-from contract import declared
+from contract import continuity, declared
 from shared import vocabulary
-from shared.common import check, concurrently, describe, provider_struct, start_provider
+from shared.common import (
+    check,
+    concurrently,
+    describe,
+    harness_files,
+    provider_struct,
+    start_provider,
+)
 from shared.markers import COMPACTION, RULES, RULES_TURNS
 
 #: The file the glob rule matches, and the control beside it that it must
@@ -80,7 +90,7 @@ kill $setup_pid 2>/dev/null
 """
 
 
-def _rule(name, front, body):
+def rule_file(name, front, body):
     lines = ["---", *front, "---", "", body]
     words = " ".join(shlex.quote(line) for line in lines)
     return f"printf '%s\\n' {words} > .agents/rules/{name}"
@@ -89,17 +99,17 @@ def _rule(name, front, body):
 def prelude(project):
     """The checkout, committed, and the harnesses set up."""
     rules = [
-        _rule(
+        rule_file(
             "ui.md",
             ["trigger: glob", "globs: **/ui/**"],
             f"Every view under ui follows the lab convention {RULES['glob']}.",
         ),
-        _rule(
+        rule_file(
             "always.md",
             ["trigger: always_on"],
             f"Every answer in this project follows {RULES['always']}.",
         ),
-        _rule(
+        rule_file(
             "decide.md",
             [
                 "trigger: model_decision",
@@ -206,7 +216,7 @@ def _registered(disk):
     return PLUGIN_FOLDER in paths, f"entries {paths}"
 
 
-def _write(bindings, expected, relative):
+def write_call(bindings, expected, relative):
     row = expected["aliases"]["file.write"]
     return {
         "tool": vocabulary.call_tool(row),
@@ -238,28 +248,49 @@ def assert_contract(cfg, prov_ip, bindings):
     start_provider(cfg, "static")
 
 
-def _turn(world, bindings, expected):
-    """The scripted headless turn; returns the model requests it made, in
-    order, and the container's output."""
+def _scripted_turn(world, bindings, prelude, calls):
+    """One turn in the hook project that makes `calls`, and everything it
+    and the prelude printed. Headless, as a person types it in the project;
+    or the workspace's agent there, where that is what brings the rules."""
     project = bindings.hook_project
-    calls = [
-        _write(bindings, expected, CONTROL),
-        _write(bindings, expected, MATCHING),
-        bindings.read_call(expected, f"{bindings.hook_project}/{DECIDE}"),
-    ]
     mode, env = bindings.sequence(calls, RULES_TURNS[0])
     prov_ip = start_provider(world, mode, env)
     prompt = f"{RULES_TURNS[0]} make the edits I name"
-    output = bindings.project_turn(world, prov_ip, prelude(project), prompt, project)
-    requests = _model_requests(provider_struct(world))
+    if not bindings.rules_come_with_a_launch:
+        return bindings.project_turn(world, prov_ip, prelude, prompt, project)
+    printed = "rules-prelude.out"
+    laid = "\n".join(
+        [
+            f"{{\n{prelude}\n}} > /work/{printed} 2>&1",
+            continuity.in_place(project, bindings.launcher_name()),
+        ]
+    )
+    with bindings.relaunch_in(world, prov_ip, project, laid) as tui:
+        plain, ready = bindings.prepare(tui)
+        if ready:
+            plain = bindings.hook_turn(tui, prompt).plain
+        return harness_files(world, "/work").get(printed, "") + plain
+
+
+def _turn(world, bindings, expected):
+    """The scripted turn; returns the model requests it made, in
+    order, and the container's output."""
+    project = bindings.hook_project
+    calls = [
+        write_call(bindings, expected, CONTROL),
+        write_call(bindings, expected, MATCHING),
+        bindings.read_call(expected, f"{bindings.hook_project}/{DECIDE}"),
+    ]
+    output = _scripted_turn(world, bindings, prelude(project), calls)
+    requests = model_requests(provider_struct(world))
     with open(os.path.join(world.outdir, "rules-turn.out"), "w") as f:
         f.write(output)
     with open(os.path.join(world.outdir, "rules-turn-requests.json"), "w") as f:
-        json.dump(_evidence(requests), f, indent=1)
+        json.dump(evidence(requests), f, indent=1)
     return requests, output
 
 
-def _model_requests(struct):
+def model_requests(struct):
     """What the model had in front of it at each of its calls, in order:
     the requests that offered it tools or continued one that did, not a
     title or a summary asked on the side. A request that only continues
@@ -281,7 +312,7 @@ def _model_requests(struct):
                     **request,
                     "rule_markers": markers,
                     "rule_counts": counts,
-                    "tool_results": _results(before) + _results(request),
+                    "tool_results": results(before) + results(request),
                 }
             )
         elif request.get("offers_tools"):
@@ -289,20 +320,20 @@ def _model_requests(struct):
     return seen
 
 
-def _carries(request, marker):
+def carries(request, marker):
     return bool(request.get("rule_markers", {}).get(marker))
 
 
-def _count(request, marker):
+def count(request, marker):
     return request.get("rule_counts", {}).get(marker, 0)
 
 
-def _results(request):
+def results(request):
     return request.get("tool_results") or 0
 
 
 def _assert_turn(bindings, requests, output):
-    turn = [r for r in requests if _carries(r, RULES_TURNS[0])]
+    turn = [r for r in requests if carries(r, RULES_TURNS[0])]
     check(
         "rules-turn-reached-model",
         bool(turn),
@@ -312,13 +343,13 @@ def _assert_turn(bindings, requests, output):
     )
     if not turn:
         return
-    steps = sorted({_results(r) for r in turn})
+    steps = sorted({results(r) for r in turn})
     first = turn[0]
 
     glob = RULES["glob"]
-    after_match = [r for r in turn if _results(r) >= AFTER_MATCH]
-    before_match = [r for r in turn if _results(r) < AFTER_MATCH]
-    reached = any(_carries(r, glob) for r in after_match)
+    after_match = [r for r in turn if results(r) >= AFTER_MATCH]
+    before_match = [r for r in turn if results(r) < AFTER_MATCH]
+    reached = any(carries(r, glob) for r in after_match)
     declared.presence(
         bindings,
         "rules-glob-reaches-model",
@@ -328,13 +359,13 @@ def _assert_turn(bindings, requests, output):
         f"(tool results per request: {steps})",
         measured=bool(after_match),
     )
-    early = [_results(r) for r in before_match if _carries(r, glob)]
+    early = [results(r) for r in before_match if carries(r, glob)]
     declared.absence(
         bindings,
         "rules-glob-control-never-triggers",
         "rules-glob-reaches-model",
         bool(early),
-        settled=any(_results(r) == AFTER_CONTROL for r in turn),
+        settled=any(results(r) == AFTER_CONTROL for r in turn),
         proof=reached,
         detail="no request before the matching write carried the glob rule, "
         "the one after the control's write included"
@@ -346,12 +377,12 @@ def _assert_turn(bindings, requests, output):
         bindings,
         "rules-always-on-at-session-start",
         "rules-always-on-at-session-start",
-        _results(first) == 0 and _carries(first, RULES["always"]),
+        results(first) == 0 and carries(first, RULES["always"]),
         f"the always-on rule is in the turn's first request "
-        f"({_results(first)} tool results)",
+        f"({results(first)} tool results)",
     )
 
-    indexed = _results(first) == 0 and _carries(first, RULES["decide_index"])
+    indexed = results(first) == 0 and carries(first, RULES["decide_index"])
     declared.presence(
         bindings,
         "rules-model-decision-indexed",
@@ -360,10 +391,8 @@ def _assert_turn(bindings, requests, output):
         "the model_decision rule's description is in the turn's first request",
     )
     body = RULES["decide_body"]
-    read_back = any(_carries(r, body) for r in turn if _results(r) >= AFTER_READ)
-    leaked = [
-        _results(r) for r in turn if _results(r) < AFTER_READ and _carries(r, body)
-    ]
+    read_back = any(carries(r, body) for r in turn if results(r) >= AFTER_READ)
+    leaked = [results(r) for r in turn if results(r) < AFTER_READ and carries(r, body)]
     declared.absence(
         bindings,
         "rules-model-decision-body-withheld",
@@ -397,17 +426,17 @@ def _compacted(world, bindings):
             out["turns"].append(
                 driver.hook_turn(tui, f"{RULES_TURNS[1]} and then?").detail
             )
-    out["requests"] = _model_requests(provider_struct(world))
+    out["requests"] = model_requests(provider_struct(world))
     with open(os.path.join(world.outdir, "rules-compact.json"), "w") as f:
-        json.dump({**out, "requests": _evidence(out["requests"])}, f, indent=1)
+        json.dump({**out, "requests": evidence(out["requests"])}, f, indent=1)
     return out
 
 
-def _evidence(requests):
+def evidence(requests):
     """What each model request carried, for the run's evidence."""
     return [
         {
-            "tool_results": _results(r),
+            "tool_results": results(r),
             "markers": sorted(k for k, v in r.get("rule_markers", {}).items() if v),
             "rule_counts": r.get("rule_counts", {}),
         }
@@ -417,11 +446,11 @@ def _evidence(requests):
 
 def _assert_compacted(bindings, out):
     after = next(
-        (r for r in out["requests"] if _carries(r, RULES_TURNS[1])),
+        (r for r in out["requests"] if carries(r, RULES_TURNS[1])),
         None,
     )
-    compacted = after is not None and _carries(after, COMPACTION)
-    present = compacted and _carries(after, RULES["always"])
+    compacted = after is not None and carries(after, COMPACTION)
+    present = compacted and carries(after, RULES["always"])
     if after is None:
         detail = (
             f"the turn after the compaction never reached the model: {out['turns']}"
@@ -449,23 +478,18 @@ def _plugin_turn(world, bindings, expected, declaring):
     machine where one of its two checkouts declares the plugin."""
     project = bindings.hook_project
     calls = [
-        _write(bindings, expected, CONTROL),
-        _write(bindings, expected, MATCHING),
+        write_call(bindings, expected, CONTROL),
+        write_call(bindings, expected, MATCHING),
     ]
-    mode, env = bindings.sequence(calls, RULES_TURNS[0])
-    prov_ip = start_provider(world, mode, env)
-    prompt = f"{RULES_TURNS[0]} make the edits I name"
-    output = bindings.project_turn(
-        world, prov_ip, plugin_prelude(project, declaring), prompt, project
-    )
-    requests = _model_requests(provider_struct(world))
+    output = _scripted_turn(world, bindings, plugin_prelude(project, declaring), calls)
+    requests = model_requests(provider_struct(world))
     tag = "declared" if declaring else "undeclared"
     with open(os.path.join(world.outdir, f"rules-plugin-{tag}.out"), "w") as f:
         f.write(output)
     with open(
         os.path.join(world.outdir, f"rules-plugin-{tag}-requests.json"), "w"
     ) as f:
-        json.dump(_evidence(requests), f, indent=1)
+        json.dump(evidence(requests), f, indent=1)
     disks = {root: _read_disk(output, root) for root in (project, OTHER_PROJECT)}
     with open(os.path.join(world.outdir, f"rules-plugin-{tag}-disk.json"), "w") as f:
         json.dump(disks, f, indent=1)
@@ -510,7 +534,7 @@ def _assert_plugin(bindings, declared_turn, undeclared_turn):
     _assert_disk(bindings.hook_project, declared_turn, undeclared_turn)
     turns = {}
     for tag, found in (("declared", declared_turn), ("undeclared", undeclared_turn)):
-        turns[tag] = [r for r in found["requests"] if _carries(r, RULES_TURNS[0])]
+        turns[tag] = [r for r in found["requests"] if carries(r, RULES_TURNS[0])]
         check(
             f"rules-plugin-{tag}-turn-reached-model",
             bool(turns[tag]),
@@ -520,48 +544,24 @@ def _assert_plugin(bindings, declared_turn, undeclared_turn):
                 "\n", " "
             ),
         )
-    after = [r for r in turns["declared"] if _results(r) >= AFTER_MATCH]
-    early = [
-        _results(r)
-        for r in turns["declared"]
-        if _results(r) < AFTER_MATCH and _carries(r, marker)
-    ]
-    fired = any(_carries(r, marker) for r in after) and not early
-    declared.presence(
-        bindings,
-        "rules-plugin-fires-where-declared",
-        "rules-plugin-fires-where-declared",
-        fired,
-        f"the plugin's glob rule is in a request after the matching write returned, "
-        f"and in none before it (early: {early}); copies: {declared_turn['copies']}",
-        measured=bool(after),
-    )
-    twice = [(_results(r), _count(r, marker)) for r in after if _count(r, marker) > 1]
-    declared.absence(
-        bindings,
-        "rules-plugin-reaches-model-once",
-        "rules-plugin-fires-where-declared",
-        bool(twice),
-        settled=bool(after),
-        proof=fired,
-        detail="every request after the matching write carries the plugin's rule "
-        f"once (counts: {[_count(r, marker) for r in after]})"
-        if not twice
-        else f"the plugin's rule reached the model more than once for one write "
-        f"(tool results, count): {twice}",
-    )
-    leaked = [_results(r) for r in turns["undeclared"] if _carries(r, marker)]
-    declared.absence(
-        bindings,
-        "rules-plugin-never-where-undeclared",
-        "rules-plugin-fires-where-declared",
-        bool(leaked),
-        settled=any(_results(r) >= AFTER_MATCH for r in turns["undeclared"]),
-        proof=fired,
-        detail="no request of the checkout that does not declare the plugin carried "
-        f"its rule, the one after the matching write included; copies there: "
-        f"{undeclared_turn['copies']}"
-        if not leaked
-        else f"the plugin's rule reached a checkout that does not declare it, with "
-        f"{leaked} tool results",
-    )
+    for tag, name, where in (
+        ("declared", "rules-plugin-fires-where-declared", declared_turn),
+        ("undeclared", "rules-plugin-fires-where-undeclared", undeclared_turn),
+    ):
+        after = [r for r in turns[tag] if results(r) >= AFTER_MATCH]
+        early = [
+            results(r)
+            for r in turns[tag]
+            if results(r) < AFTER_MATCH and carries(r, marker)
+        ]
+        counts = [count(r, marker) for r in after]
+        declared.presence(
+            bindings,
+            name,
+            name,
+            bool(counts) and set(counts) == {1} and not early,
+            "the plugin's glob rule is in every request after the matching write "
+            f"returned, once, and in none before it (times: {counts}; early: "
+            f"{early}); rules in the checkout: {where['copies']}",
+            measured=bool(after),
+        )
