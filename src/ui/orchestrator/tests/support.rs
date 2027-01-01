@@ -278,7 +278,9 @@ fn drawn_frame_at(model: &mut WorkspaceModel, area: Rect) -> ratatui::buffer::Bu
     }
     model.absorb_manage_frame(metrics.manage);
     model.absorb_overview_frame(metrics.overview);
-    terminal.backend().buffer().clone()
+    let mut drawn = terminal.backend().buffer().clone();
+    crate::ui::hyperlink::leave_out(&mut drawn);
+    drawn
 }
 
 /// The whole frame as text, row by row — for asserting not just that
@@ -316,7 +318,9 @@ pub(super) fn frame_and_hits_at(
     terminal
         .draw(|frame| render::render(frame, model, &identities_fixture(), &mut hits, &mut metrics))
         .unwrap();
-    (terminal.backend().buffer().clone(), hits, metrics.marquee)
+    let mut drawn = terminal.backend().buffer().clone();
+    crate::ui::hyperlink::leave_out(&mut drawn);
+    (drawn, hits, metrics.marquee)
 }
 
 pub(super) fn label_every_tab(model: &mut WorkspaceModel, label: &str) {

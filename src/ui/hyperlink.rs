@@ -107,6 +107,22 @@ pub(crate) fn stamp(
     STAMPED.with_borrow_mut(|stamped| stamped.push(Stamped { opening, cells }));
 }
 
+/// Takes every stamp out of `buffer` with no sequence in its place: for a
+/// frame that is read and never written to a terminal.
+pub(crate) fn leave_out(buffer: &mut Buffer) {
+    for link in STAMPED.take() {
+        for stamped in link.cells {
+            let Some(cell) = buffer.cell_mut(stamped.at) else {
+                continue;
+            };
+            let glyph = cell.symbol().strip_suffix(STAMP).map(str::to_owned);
+            if let Some(glyph) = glyph {
+                cell.set_symbol(&glyph);
+            }
+        }
+    }
+}
+
 /// Gives each stamped cell nothing was drawn over its link's sequence, and
 /// takes every stamp out of `buffer`. Runs after everything that reads or
 /// writes the frame, the pass that takes controls out of it included.

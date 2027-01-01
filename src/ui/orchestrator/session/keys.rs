@@ -664,6 +664,10 @@ impl Attach<'_> {
                 match self.model.hit_at(mouse.column, mouse.row) {
                     // Sizing the drawer is not using it.
                     Some(WorkspaceHit::ResizeDock) => self.model.drawer_focused(),
+                    // Nor is copying the address said on its edge.
+                    Some(WorkspaceHit::HintAction(Action::CopyAddress)) => {
+                        self.model.drawer_focused()
+                    }
                     over => self.on_drawer(over),
                 }
             }
@@ -671,6 +675,7 @@ impl Attach<'_> {
                 self.model.drawer_focused()
                     && crate::ui::keys::chord_of(*key).is_none_or(|chord| {
                         self.model.drawer_action(chord).is_some()
+                            || copies_an_address(chord)
                             || (self.model.drawer_typing() && field_answers(chord).is_some())
                             || drawer_meaning(chord).is_some_and(|action| {
                                 action == Action::OpenActionIndex || self.model.drawer_takes(action)

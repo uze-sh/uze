@@ -637,11 +637,9 @@ impl Stage {
                 .expect("a test backend draws");
             self.engine.measured(&self.surface, rows);
             self.engine.controls_drawn(&self.surface, &controls);
-            Drawn {
-                buffer: terminal.backend().buffer().clone(),
-                hits,
-                head,
-            }
+            let mut buffer = terminal.backend().buffer().clone();
+            crate::ui::hyperlink::leave_out(&mut buffer);
+            Drawn { buffer, hits, head }
         });
         self.drawn = Some(drawn);
     }

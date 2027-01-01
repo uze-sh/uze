@@ -1,0 +1,541 @@
+//! Pages opened from a plugin's surface, through the real client: an
+//! installed extension the operator accepted, its links pressed by either
+//! hand, and what the workspace says before, after and instead.
+
+use super::declared_gestures::{MANIFEST, hosting_declared, on_screen};
+use super::declared_keys::*;
+use super::support::*;
+use crossterm::event::{Event, KeyEventKind, MouseButton, MouseEventKind};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+use uze_application::{Asker, UzeApplication, UzeHome};
+use uze_platform::desktop::WebPage;
+
+const PLACES: [&str; 3] = ["drawer", "view", "overlay"];
+
+/// A link in each row of a list whose rows have an action of their own.
+const LINKS: &str = r#"<view>
+Stack {
+    Text "the top"
+    List id="mail" each="mail" action="read" {
+        Row gap=1 {
+            Text "{subject}"
+            Text "!{id}" href="{url}"
+        }
+    }
+}
+</view>
+"#;
+
+fn mail(urls: &[&str]) -> Value {
+    let row = |(nth, url): (usize, &&str)| json!({ "id": format!("{nth}"), "subject": format!("row {nth}"), "url": url });
+    json!({ "mail": urls.iter().enumerate().map(row).collect::<Vec<_>>() })
+}
+
+const ONE: &str = "https://gitlab.com/group/project/-/merge_requests/1887";
+const TWO: &str = "https://gitlab.com/group/project/-/issues/2";
+
+fn manifest(slot: &str) -> String {
+    MANIFEST
+        .replace("slot=\"drawer\"", &format!("slot=\"{slot}\""))
+        .replace(
+            "wants \"clipboard\"",
+            "wants \"clipboard\" \"open-url:gitlab.com\"",
+        )
+        + "action \"go\" label=\"Go\" on=\"inbox\" key=\"o\" { open-url \"{url}\"; }\n"
+        + "action \"sure\" label=\"Sure\" on=\"inbox\" confirm=\"Open it?\" { open-url \"{url}\"; }\n"
+        + "action \"find\" label=\"Find\" on=\"inbox\" { open-url \"https://gitlab.com/search?q={form.words}\"; with \"form.words\"; }\n"
+}
+
+/// A surface the operator accepted and enabled where the agent works, seen
+/// for as long as it takes, on a clock of the test's own.
+struct Linked<'a> {
+    desk: Desk<'a>,
+    clock: Instant,
+}
+
+/// The extension accepted in `home` and enabled where the agent stands.
+fn accepted(home: &UzeHome, identity: &uze_application::ExtensionIdentity, place: &str) {
+    let app = UzeApplication::new(home.clone(), Vec::new());
+    let extensions = app.extensions();
+    let shown = extensions.digest(identity).unwrap();
+    extensions
+        .consent(identity, &shown, Asker::Operator)
+        .unwrap();
+    extensions
+        .enable(identity, std::path::Path::new(place), Asker::Operator)
+        .unwrap();
+}
+
+fn linked<'a>(slot: &str, scratch: &'a Scratch, view: &str, data: &Value) -> Linked<'a> {
+    let (root, home) = scratch.at();
+    let mut model = hosting_declared(root, home, &manifest(slot), &[("inbox.uze", view)], data);
+    let identity = model
+        .remembered
+        .declared
+        .extensions
+        .keys()
+        .next()
+        .expect("it is hosted")
+        .clone();
+    accepted(home, &identity, "/repo");
+    let known = model.remembered.declared.known();
+    answered(&mut model, home, super::ExtensionJob::Discover(known));
+    let mut linked = Linked {
+        desk: desk_of(slot, model, home),
+        clock: Instant::now(),
+    };
+    linked.desk.driven.hurried = true;
+    linked.waits(0);
+    linked.waits(0);
+    linked.waits(301);
+    linked
+}
+
+impl Linked<'_> {
+    /// A frame, and a turn of the loop `after` milliseconds on.
+    fn waits(&mut self, after: u64) {
+        self.clock += Duration::from_millis(after);
+        let clock = self.clock;
+        self.desk.driven.attach.model.pass_engines(clock);
+        self.desk.driven.frame();
+    }
+
+    fn points_at(&mut self, text: &str) {
+        let at = on_screen(&mut self.desk.driven, text);
+        let (x, y) = at.unwrap_or_else(|| panic!("no {text} in\n{}", self.screen()));
+        self.desk.driven.mouse(x, y, MouseEventKind::Moved);
+        self.desk.driven.frame();
+    }
+
+    /// The addresses handed to be opened since last asked.
+    fn asked(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.desk.driven.attach.model.pages.asked)
+    }
+
+    /// What was opened, once the thread that reads the record has answered.
+    fn opened(&mut self) -> Vec<String> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while self.desk.driven.attach.model.pages.is_out() {
+            assert!(Instant::now() < deadline, "the opening never answered");
+            self.desk.driven.attach.absorb_pages();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        crate::ui::worker::opened::pages()
+    }
+
+    fn screen(&mut self) -> String {
+        self.desk.driven.frame();
+        let drawn = &self.desk.driven.drawn;
+        (0..drawn.area.height)
+            .map(|y| {
+                (0..drawn.area.width)
+                    .map(|x| drawn[(x, y)].symbol())
+                    .collect::<String>()
+                    + "\n"
+            })
+            .collect()
+    }
+
+    fn clipboard(&mut self) -> Option<String> {
+        self.desk.driven.attach.model.clipboard.take()
+    }
+
+    /// Gives the keys to the surface and stands them on its first link.
+    fn focuses_the_link(&mut self) {
+        self.desk.click("the top");
+        let first = |linked: &mut Self| {
+            let (_, hit) = linked.desk.driven.attach.model.pages.first()?;
+            let engine = linked.desk.engine();
+            (engine.page_of_enter("inbox")?.hit == hit).then_some(())
+        };
+        for _ in 0..8 {
+            self.desk.key("tab");
+            if first(self).is_some() {
+                self.waits(0);
+                self.waits(301);
+                return;
+            }
+        }
+        panic!("the keys never stood on it: {}", self.screen());
+    }
+
+    fn toasts(&self) -> Vec<(String, String)> {
+        let toasts = &self.desk.driven.attach.model.remembered.toasts;
+        toasts
+            .iter()
+            .map(|toast| (toast.text.clone(), toast.detail.clone()))
+            .collect()
+    }
+}
+
+#[test]
+fn a_link_opens_by_click_and_by_key_alike() {
+    for slot in PLACES {
+        let scratch = Scratch::new("link-opens");
+        let mut linked = linked(slot, &scratch, LINKS, &mail(&[ONE, TWO]));
+        linked.desk.click("!0");
+        assert_eq!(linked.opened(), [ONE], "{slot}: by a click");
+        assert_eq!(
+            linked.desk.engine().recorded().len(),
+            1,
+            "{slot}: its row was not pressed with it"
+        );
+        linked.waits(1001);
+        linked.asked();
+
+        linked.focuses_the_link();
+        linked.desk.key("enter");
+        assert_eq!(linked.opened(), [ONE], "{slot}: by Enter");
+        linked.waits(1001);
+
+        linked.desk.click("!1");
+        assert_eq!(linked.opened(), [TWO], "{slot}: each its own");
+    }
+}
+
+#[test]
+fn an_action_opens_by_its_key_and_by_its_control() {
+    let view = r#"<view>
+Stack {
+    Text "the top"
+    List id="mail" each="mail" { Text "{subject}"; }
+    Button "Visit" action="go" item="{one}"
+}
+</view>
+"#;
+    let scratch = Scratch::new("link-action");
+    let mut data = mail(&[ONE, TWO]);
+    data["one"] = json!({ "url": ONE });
+    let mut linked = linked("view", &scratch, view, &data);
+    linked.desk.click("visit");
+    assert_eq!(linked.opened(), [ONE]);
+    linked.desk.click("row 1");
+    linked.desk.key("o");
+    assert_eq!(linked.opened(), [TWO], "the chosen row's");
+}
+
+#[test]
+fn a_held_key_opens_one_page() {
+    let scratch = Scratch::new("link-held");
+    let mut linked = linked("view", &scratch, LINKS, &mail(&[ONE, TWO]));
+    linked.focuses_the_link();
+    // A terminal that reports no repeats sends a run of presses.
+    for _ in 0..40 {
+        linked.desk.key("enter");
+        linked.opened();
+        linked.waits(400);
+    }
+    assert_eq!(linked.asked(), [ONE]);
+    linked.desk.click("!1");
+    assert_eq!(
+        linked.asked(),
+        [TWO],
+        "another address is another intention"
+    );
+    linked.opened();
+    linked.waits(999);
+    linked.desk.click("!1");
+    linked.waits(999);
+    linked.desk.click("!1");
+    assert!(
+        linked.asked().is_empty(),
+        "each press begins the second again"
+    );
+    linked.waits(1000);
+    linked.desk.click("!1");
+    assert_eq!(linked.asked(), [TWO], "a press after it is a new one");
+
+    let mut repeat = key_event(uze_keys::Chord::parse("enter").unwrap());
+    repeat.kind = KeyEventKind::Repeat;
+    linked.focuses_the_link();
+    linked.waits(2000);
+    linked.desk.driven.burst(vec![Event::Key(repeat)]);
+    assert!(linked.asked().is_empty(), "a repeat is no press");
+}
+
+#[test]
+fn what_is_pressed_is_what_was_named() {
+    for by_key in [false, true] {
+        let scratch = Scratch::new("link-named");
+        let mut linked = linked("view", &scratch, LINKS, &mail(&[ONE]));
+        if by_key {
+            linked.focuses_the_link();
+        }
+        let press = |linked: &mut Linked<'_>| {
+            match by_key {
+                // The focus goes with a link whose address moved: the key
+                // stands on it again only by a gesture.
+                true => linked.desk.key_before_the_frame("enter"),
+                false => {
+                    let (x, y) = on_screen(&mut linked.desk.driven, "!0").unwrap();
+                    linked.desk.driven.press(x, y);
+                }
+            }
+            linked.asked()
+        };
+        linked.desk.told(mail(&[TWO]));
+        assert!(
+            press(&mut linked).is_empty(),
+            "{by_key}: no frame showed it"
+        );
+        linked.desk.driven.frame();
+        if by_key {
+            continue;
+        }
+        linked.waits(0);
+        linked.waits(299);
+        assert!(press(&mut linked).is_empty(), "too new to have been read");
+        linked.waits(2);
+        assert_eq!(press(&mut linked), [TWO]);
+    }
+}
+
+#[test]
+fn an_actions_key_opens_what_was_drawn_for_long_enough() {
+    let view = r#"<view>
+Stack { Text "the top"; List id="mail" each="mail" action="go" { Text "{subject}"; } }
+</view>
+"#;
+    let scratch = Scratch::new("link-action-key");
+    let mut linked = linked("view", &scratch, view, &mail(&[ONE]));
+    linked.desk.click("the top");
+    linked.desk.key("down");
+    linked.desk.told(mail(&[TWO]));
+    linked.desk.key_before_the_frame("o");
+    assert!(linked.asked().is_empty(), "the row still shows the other");
+    linked.desk.driven.frame();
+    linked.waits(0);
+    linked.waits(299);
+    linked.desk.key_before_the_frame("o");
+    assert!(linked.asked().is_empty(), "too new to have been read");
+    linked.waits(2);
+    linked.desk.key_before_the_frame("o");
+    assert_eq!(linked.asked(), [TWO]);
+}
+
+/// What the person types is theirs, and waits for no second look.
+#[test]
+fn a_page_named_by_a_form_opens_as_soon_as_it_is_typed() {
+    let view = r#"<view>
+Stack {
+    Text "the top"
+    Form action="find" submit="Search" { Field "Words" id="words"; }
+}
+</view>
+"#;
+    let scratch = Scratch::new("link-form");
+    let mut linked = linked("view", &scratch, view, &json!({}));
+    linked.desk.click("the top");
+    linked.desk.key("tab");
+    linked.desk.key("enter");
+    linked.desk.key("a");
+    linked.desk.key("b");
+    linked.desk.key("enter");
+    assert_eq!(linked.asked(), ["https://gitlab.com/search?q=ab"]);
+}
+
+#[test]
+fn a_question_opens_the_whole_address_it_showed() {
+    let view = r#"<view>
+Stack { Text "the top"; Button "Visit" action="sure" item="{one}"; }
+</view>
+"#;
+    let scratch = Scratch::new("link-question");
+    let mut linked = linked("view", &scratch, view, &json!({ "one": { "url": ONE } }));
+    linked.desk.click("visit");
+    assert!(linked.asked().is_empty(), "it asks first");
+    let said: String = linked.screen().split(['│', ' ', '\n']).collect();
+    assert!(said.contains(ONE), "{}", linked.screen());
+    linked.waits(0);
+    linked.waits(301);
+    linked.desk.key("tab");
+    linked.desk.key("enter");
+    assert_eq!(linked.asked(), [ONE]);
+}
+
+#[test]
+fn a_pointer_that_passes_opens_nothing() {
+    for slot in PLACES {
+        let scratch = Scratch::new("link-passed");
+        let mut linked = linked(slot, &scratch, LINKS, &mail(&[ONE]));
+        let (x, y) = on_screen(&mut linked.desk.driven, "!0").unwrap();
+        for kind in [
+            MouseEventKind::Moved,
+            MouseEventKind::Drag(MouseButton::Left),
+            MouseEventKind::Up(MouseButton::Left),
+            MouseEventKind::ScrollDown,
+            MouseEventKind::ScrollUp,
+            MouseEventKind::Down(MouseButton::Right),
+            MouseEventKind::Up(MouseButton::Right),
+            MouseEventKind::Down(MouseButton::Middle),
+        ] {
+            linked.desk.driven.mouse(x, y, kind);
+            linked.desk.driven.frame();
+            assert!(linked.asked().is_empty(), "{slot}: {kind:?}");
+            assert!(
+                linked.desk.driven.attach.model.gesture.is_none(),
+                "nothing is left of an event once it is handled"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_site_is_named_while_a_link_is_pointed_at_or_focused() {
+    const NAMED: &str = "opens gitlab.com/group/";
+    for slot in PLACES {
+        let scratch = Scratch::new("link-site");
+        let mut linked = linked(slot, &scratch, LINKS, &mail(&[ONE]));
+        assert!(!linked.screen().contains("opens "), "{slot}: at rest");
+        linked.points_at("!0");
+        assert!(
+            linked.screen().contains(NAMED),
+            "{slot}\n{}",
+            linked.screen()
+        );
+        assert!(linked.screen().contains("ctrl+y copy"), "{slot}");
+        linked.points_at("row 0");
+        assert!(!linked.screen().contains("opens "), "{slot}: left");
+        linked.points_at("the top");
+        linked.focuses_the_link();
+        assert!(linked.screen().contains(NAMED), "{slot}: focused");
+        linked.desk.key("down");
+        assert!(!linked.screen().contains("opens "), "{slot}: no longer");
+
+        linked.points_at("!0");
+        let said = Some(uze_extensions::view::Span::new(
+            "just done",
+            uze_extensions::view::Role::Muted,
+        ));
+        let model = &mut linked.desk.driven.attach.model;
+        match slot {
+            "drawer" => model.dock_notice = said,
+            "view" => model.open_notice = said,
+            _ => model.overlay_notice = said,
+        }
+        assert!(linked.screen().contains("just done"), "{slot}");
+        assert!(!linked.screen().contains("opens "), "{slot}: it gives way");
+    }
+}
+
+#[test]
+fn an_opening_says_the_address_and_a_failure_says_why() {
+    let scratch = Scratch::new("link-said");
+    let mut linked = linked("view", &scratch, LINKS, &mail(&[ONE]));
+    for (answer, said) in [
+        (
+            WebPage::Opened("a test".to_owned()),
+            "opening in your browser",
+        ),
+        (WebPage::NoBrowser, "no browser here to open it with"),
+        (WebPage::Remote, "this session is remote, nothing opened"),
+    ] {
+        crate::ui::worker::opened::answer_pages(answer.clone());
+        linked.desk.click("!0");
+        linked.opened();
+        let (title, detail) = linked.toasts().pop().unwrap();
+        assert_eq!(title, said);
+        assert!(detail.starts_with("gitlab.com/"), "{detail}");
+        assert!(detail.contains("@studio/inbox"), "{detail}");
+        let stays = linked.desk.driven.attach.model.remembered.toasts[0].stays;
+        assert_eq!(stays, !matches!(answer, WebPage::Opened(_)), "{said}");
+        linked.desk.driven.frame();
+        linked.desk.click("Copy");
+        assert_eq!(linked.clipboard().as_deref(), Some(ONE), "{said}");
+        linked.desk.driven.attach.model.remembered.toasts.clear();
+        linked.waits(2000);
+    }
+
+    let (_, home) = scratch.at();
+    let app = UzeApplication::new(home.clone(), Vec::new());
+    let model = &linked.desk.driven.attach.model;
+    let identity = model.remembered.declared.extensions.keys().next().unwrap();
+    app.extensions()
+        .disable(identity, std::path::Path::new("/repo"))
+        .unwrap();
+    linked.desk.click("!0");
+    assert!(linked.opened().is_empty(), "its record is read as it opens");
+    let (title, detail) = linked.toasts().pop().unwrap();
+    assert_eq!(title, "the page did not open");
+    assert!(detail.ends_with(": not enabled here"), "{detail}");
+}
+
+#[test]
+fn a_link_is_text_until_its_site_is_accepted_where_the_agent_stands() {
+    let scratch = Scratch::new("link-accepted");
+    let mut linked = linked("view", &scratch, LINKS, &mail(&[ONE]));
+    let named = |linked: &mut Linked<'_>| {
+        linked.waits(0);
+        linked.points_at("row 0");
+        linked.points_at("!0");
+        linked.screen().contains("opens gitlab.com")
+    };
+    assert!(named(&mut linked));
+    let accepted = |linked: &mut Linked<'_>| {
+        let extensions = &mut linked
+            .desk
+            .driven
+            .attach
+            .model
+            .remembered
+            .declared
+            .extensions;
+        let hosted = extensions.values_mut().next().unwrap();
+        hosted.record.clone().unwrap().unwrap()
+    };
+    let puts = |linked: &mut Linked<'_>, record| {
+        let extensions = &mut linked
+            .desk
+            .driven
+            .attach
+            .model
+            .remembered
+            .declared
+            .extensions;
+        extensions.values_mut().next().unwrap().record = Some(record);
+    };
+    let whole = accepted(&mut linked);
+    puts(&mut linked, None);
+    assert!(!named(&mut linked), "nothing accepted");
+    let mut less = whole.clone();
+    less.accepted_grants.remove("open-url:gitlab.com");
+    puts(&mut linked, Some(less));
+    assert!(!named(&mut linked), "another site is what was accepted");
+    let mut elsewhere = whole.clone();
+    elsewhere.enabled_in = ["/other".into()].into();
+    puts(&mut linked, Some(elsewhere));
+    assert!(!named(&mut linked), "enabled elsewhere");
+    puts(&mut linked, Some(whole));
+    assert!(named(&mut linked));
+}
+
+#[test]
+fn each_hint_of_a_link_does_what_its_key_does() {
+    let long = format!("https://gitlab.com/{}", "a/".repeat(990));
+    for slot in PLACES {
+        let scratch = Scratch::new("link-hints");
+        let mut linked = linked(slot, &scratch, LINKS, &mail(&[&long]));
+        linked.points_at("!0");
+        linked.desk.key("ctrl+y");
+        assert_eq!(linked.clipboard(), Some(long.clone()), "{slot}: pointed at");
+        linked.points_at("the top");
+        linked.desk.key("ctrl+y");
+        assert_eq!(linked.clipboard(), None, "{slot}: no page is named");
+        linked.desk.typed();
+        linked.focuses_the_link();
+        linked.desk.key("ctrl+y");
+        assert_eq!(linked.clipboard(), Some(long.clone()), "{slot}: focused");
+        linked.desk.driven.attach.model.remembered.toasts.clear();
+        linked.desk.driven.frame();
+        linked.desk.click("ctrl+y copy");
+        assert_eq!(linked.clipboard(), Some(long.clone()), "{slot}: by a click");
+        assert!(linked.asked().is_empty(), "{slot}: copying opens nothing");
+        if slot != "drawer" {
+            linked.desk.driven.attach.model.remembered.toasts.clear();
+            linked.desk.driven.frame();
+            linked.desk.click("enter press");
+            assert_eq!(linked.asked(), [long.clone()], "{slot}: the key's own hint");
+        }
+    }
+}

@@ -822,12 +822,16 @@ impl Attach<'_> {
         }
     }
 
-    pub(super) fn absorb_surface_answers(&mut self) {
-        self.absorb_space_overview_answers();
-        self.absorb_path_checks();
+    pub(in crate::ui::orchestrator) fn absorb_pages(&mut self) {
         while let Ok(resolution) = self.channels.pages.receiver.try_recv() {
             self.model.absorb_page(resolution);
         }
+    }
+
+    pub(super) fn absorb_surface_answers(&mut self) {
+        self.absorb_space_overview_answers();
+        self.absorb_path_checks();
+        self.absorb_pages();
         while let Ok(resolution) = self.channels.release_notes.receiver.try_recv() {
             if let Some(modal) = &mut self.model.release_notes {
                 self.model.dirty |= modal.absorb(&resolution.version, resolution.notes);

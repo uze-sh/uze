@@ -36,6 +36,9 @@ pub(in crate::ui::orchestrator) struct Pages {
     /// What a toast's `Copy` copies, by the number its hit carries.
     offered: VecDeque<(u64, String)>,
     last_offer: u64,
+    /// Every address handed to be opened, for a test to read.
+    #[cfg(test)]
+    pub(in crate::ui::orchestrator) asked: Vec<String>,
 }
 
 /// A target the last frame drew that opens a page.
@@ -115,6 +118,18 @@ impl Pages {
         for drawn in &mut self.drawn {
             drawn.since = now.checked_sub(RELAYOUT_GUARD);
         }
+    }
+
+    /// Whether an opening has yet to answer.
+    #[cfg(test)]
+    pub(in crate::ui::orchestrator) fn is_out(&self) -> bool {
+        self.opening.as_ref().is_some_and(|opening| opening.out)
+    }
+
+    /// The first thing drawn that opens a page.
+    #[cfg(test)]
+    pub(in crate::ui::orchestrator) fn first(&self) -> Option<(SlotId, ViewHit)> {
+        self.drawn.first().map(|drawn| (drawn.slot, drawn.page.hit))
     }
 
     fn drawn_at(&self, slot: SlotId, hit: ViewHit) -> impl Iterator<Item = &Drawn> {
@@ -364,6 +379,8 @@ impl WorkspaceModel {
             last: now,
             out: true,
         });
+        #[cfg(test)]
+        self.pages.asked.push(opening.address().as_str().to_owned());
         self.pages_asked.push(PageAsked {
             identity,
             place,
