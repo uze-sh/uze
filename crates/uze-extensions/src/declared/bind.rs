@@ -16,7 +16,7 @@ use uze_contract::binding::is_present;
 use uze_contract::compiled::Node as Compiled;
 use uze_contract::{
     Binding, Clean, CompiledView, Condition, EXPANSION_MAX, Fill, Item, NodeName, Path, Region,
-    Scope, TextPart,
+    Scope, TextPart, WebAddress,
 };
 
 use super::media::{Held, Lookup, MediaKey, Playing};
@@ -37,6 +37,9 @@ pub const NODE_CAP: usize = 2_000;
 const CELLS_ROWS_MAX: usize = 200;
 const CELLS_COLUMNS_MAX: usize = 400;
 const REGIONS_MAX: usize = 1_000;
+
+/// The property that makes a `Text` a link.
+const HREF: &str = "href";
 
 /// The rows an `Image` takes when it names no `height`, and the most a
 /// picture or a sprite is given.
@@ -758,9 +761,27 @@ impl<'a> Builder<'a> {
         }
         node.args
             .iter()
-            .chain(node.props.values())
+            .chain(
+                node.props
+                    .iter()
+                    .filter(|(prop, _)| *prop != HREF)
+                    .map(|(_, binding)| binding),
+            )
             .find_map(|binding| self.env.missing(scopes, binding))
             .map(|field| Absence::Missing { field })
+    }
+
+    /// Why `node`'s `href` makes no link of it, when it has one that does
+    /// not: its text is drawn all the same.
+    fn not_a_link(&self, node: &Compiled, scopes: &[&'a Value]) -> Option<Absence> {
+        let binding = node.props.get(HREF)?;
+        if let Some(field) = self.env.missing(scopes, binding) {
+            return Some(Absence::Missing { field });
+        }
+        let address = scalar_text(self.env.bind(scopes, binding)?.as_ref());
+        WebAddress::read(&address, self.lookup.sites)
+            .err()
+            .map(|why| Absence::NotALink { why })
     }
 
     fn unmet(&self, condition: &Condition, scopes: &[&'a Value]) -> Option<Absence> {
@@ -1105,6 +1126,9 @@ fn make_node<'a>(
     ) {
         trace.absent(Absence::Misplaced);
         return None;
+    }
+    if let Some(why) = builder.not_a_link(node, scopes) {
+        trace.absent(why);
     }
     let id = builder.id();
     let mut children = Vec::new();

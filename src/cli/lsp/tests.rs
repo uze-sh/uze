@@ -342,3 +342,90 @@ fn a_uri_and_a_path_go_back_and_forth() {
         Some(PathBuf::from("C:/x/y.uze"))
     );
 }
+
+#[test]
+fn an_address_is_completed_from_the_hosts_wanted() {
+    let root = uze_testkit::temp::scratch("lsp-addresses");
+    let (client, thread, extension) = served(&root);
+    request(&client, 1, "initialize", json!({ "capabilities": {} }));
+    notify(&client, "initialized", json!({}));
+    let manifest = MANIFEST.to_owned()
+        + "wants \"net:api.gitlab.com\" \"open-url:gitlab.com\" \"open-url:github.com\"\n\
+           action \"page\" label=\"Page\" on=\"board\" { open-url \"https://\"; }\n";
+    let manifest_uri = uri_of(&extension.join("extension.kdl"));
+    let uri = uri_of(&extension.join("board.uze"));
+    let open = |uri: &str, text: &str| {
+        notify(
+            &client,
+            "textDocument/didOpen",
+            json!({ "textDocument": { "uri": uri, "languageId": "uze", "version": 1, "text": text } }),
+        );
+        diagnostics_for(&client, uri)
+    };
+    let mut asked = 1;
+    let mut offered = |uri: &str, text: &str, after: &str| -> Vec<String> {
+        let at = text.find(after).expect(after) + after.len();
+        let line = text[..at].matches('\n').count();
+        let character = at - text[..at].rfind('\n').map_or(0, |end| end + 1);
+        asked += 1;
+        request(
+            &client,
+            asked,
+            "textDocument/completion",
+            json!({ "textDocument": { "uri": uri }, "position": { "line": line, "character": character } }),
+        )
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| item["label"].as_str().unwrap().to_owned())
+        .collect()
+    };
+    let hosts = ["github.com", "gitlab.com"];
+    let said = open(&manifest_uri, &manifest);
+    assert!(said.iter().any(|told| told["severity"] == 1), "{said:#?}");
+    assert_eq!(
+        offered(&manifest_uri, &manifest, "open-url \"https://"),
+        hosts
+    );
+
+    let text = "<view>\nText \"a\" href=\"https://\"\nText \"b\" \nBadge \"c\" \n</view>\n";
+    open(&uri, text);
+    assert_eq!(offered(&uri, text, "href=\"https://"), hosts);
+    assert_eq!(offered(&uri, text, "href=\"http"), Vec::<String>::new());
+    assert!(offered(&uri, text, "Text \"b\" ").contains(&"href".to_owned()));
+    assert!(!offered(&uri, text, "Badge \"c\" ").contains(&"href".to_owned()));
+
+    open(
+        &manifest_uri,
+        &manifest.replace("open-url \"https://\"", "open-url \"https://gitlab.com/a\""),
+    );
+    let said = open(
+        &uri,
+        "<view>\nText \"{title}\" href=\"{current.name}\"\n</view>\n",
+    );
+    assert!(
+        said.iter().any(|told| told["severity"] == 2
+            && told["range"]["start"]["line"] == 1
+            && told["message"]
+                .as_str()
+                .unwrap()
+                .contains("gives this address whole")),
+        "{said:#?}"
+    );
+    let said = open(
+        &uri,
+        "<view>\nText \"{title}\" href=\"https://x.io/a\"\n</view>\n",
+    );
+    assert!(
+        said.iter().any(|told| told["severity"] == 1
+            && told["message"]
+                .as_str()
+                .unwrap()
+                .contains("needs `open-url:x.io`")),
+        "{said:#?}"
+    );
+    request(&client, 90, "shutdown", Value::Null);
+    notify(&client, "exit", Value::Null);
+    thread.join().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}

@@ -1578,3 +1578,117 @@ fn a_separator_is_one_mark_and_only_for_lines() {
         );
     }
 }
+
+/// A manifest whose one action opens `template`, wanting `wants`.
+fn opening(template: &str, wants: &str) -> String {
+    running(
+        r#"fixture "fixtures/board.json""#,
+        wants,
+        &format!("action \"page\" label=\"Page\" on=\"board\" {{ open-url \"{template}\"; }}"),
+    )
+}
+
+#[test]
+fn an_open_url_names_a_granted_host() {
+    const GITLAB: &str = r#"wants "open-url:gitlab.com""#;
+    for template in [
+        "https://gitlab.com/{path}",
+        "https://GitLab.com/a",
+        "https://{host}/a",
+        "{url}",
+    ] {
+        let manifest = decoded(&opening(template, GITLAB));
+        let does = &manifest.action("page").unwrap().does;
+        assert_eq!(*does, uze_contract::Does::OpenUrl(template.to_owned()));
+    }
+    let needs = "the action `page` needs `open-url:gitlab.com`, which the manifest does not want";
+    let none = "the action `page` opens a page, and the manifest wants no `open-url:<host>`";
+    for (template, wants, said, write) in [
+        ("https://gitlab.com/a", "", needs, "\"open-url:gitlab.com\""),
+        (
+            "https://gitlab.com/a",
+            r#"wants "open-url:github.com""#,
+            needs,
+            "\"open-url:gitlab.com\"",
+        ),
+        (
+            "https://gitlab.com/a",
+            r#"wants "net:gitlab.com""#,
+            needs,
+            "\"open-url:gitlab.com\"",
+        ),
+        ("{url}", "", none, "open-url:gitlab.com"),
+        ("https://{host}/a", "", none, "open-url:gitlab.com"),
+        (
+            "{scheme}://gitlab.com/",
+            GITLAB,
+            "is not an address",
+            "{url}",
+        ),
+        ("{base}/x", GITLAB, "is not an address", "{url}"),
+        ("{url} ", GITLAB, "is not an address", "{url}"),
+    ] {
+        let source = opening(template, wants);
+        let found = refusals(&source);
+        assert_eq!(found.len(), 1, "{template}: {found:?}");
+        let line = 1 + source
+            .lines()
+            .position(|l| l.contains("open-url \""))
+            .unwrap();
+        assert_eq!(found[0].line, line, "{found:?}");
+        assert!(found[0].column > 1, "{found:?}");
+        assert!(found[0].message.contains(said), "{template}: {found:?}");
+        let suggested = found[0].suggestion.as_deref().unwrap_or_default();
+        assert!(suggested.contains(write), "{template}: {found:?}");
+    }
+    for refused in [
+        "http://gitlab.com/a",
+        "https://gitlab.com:8443/a",
+        "https://me@gitlab.com/a",
+    ] {
+        assert_eq!(refusals(&opening(refused, GITLAB)).len(), 1, "{refused}");
+    }
+}
+
+#[test]
+fn open_url_as_a_second_step_is_refused() {
+    let source = running(
+        r#"fixture "fixtures/board.json""#,
+        r#"wants "open-url:gitlab.com""#,
+        r#"action "page" label="Page" on="board" {
+    run "./bin/next.sh"
+    then { open-url "https://gitlab.com/{answer.id}"; }
+}"#,
+    );
+    assert!(
+        first_message(&source).contains("open-url"),
+        "{:?}",
+        refusals(&source)
+    );
+}
+
+#[test]
+fn a_wrong_spelling_of_the_grant_to_open_is_told_apart() {
+    let suggestion = |grant: &str| {
+        let found = refusals(&running(
+            r#"fixture "fixtures/board.json""#,
+            &format!("wants \"{grant}\""),
+            "",
+        ));
+        assert_eq!(found.len(), 1, "{grant}: {found:?}");
+        (
+            found[0].message.clone(),
+            found[0].suggestion.clone().unwrap_or_default(),
+        )
+    };
+    let (said, write) = suggestion("open-url");
+    assert_eq!(said, "`open-url` names the site it grants");
+    assert!(write.contains("open-url:<host>"), "{write}");
+    for host in ["https://gitlab.com", "*.x.io", "intranet", "127.0.0.1", ""] {
+        let (said, write) = suggestion(&format!("open-url:{host}"));
+        assert_eq!(said, format!("`{host}` is not a site's full name"));
+        assert!(write.contains("such as `open-url:gitlab.com`"), "{write}");
+    }
+    let (_, offered) = suggestion("nothing-like-it");
+    assert!(offered.contains("`open-url:<host>`"), "{offered}");
+}

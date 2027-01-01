@@ -394,6 +394,7 @@ fn absence_text(absence: &Absence) -> String {
         Absence::CapReached => format!("the view reached {NODE_CAP} nodes"),
         Absence::UnknownTemplate => "no template of that name".to_owned(),
         Absence::UnknownIcon { name } => format!("there is no icon `{name}`"),
+        Absence::NotALink { why } => format!("a link: {why}"),
         Absence::Misplaced => "it only means something inside another node".to_owned(),
         Absence::NoRoom => NO_ROOM.to_owned(),
     };

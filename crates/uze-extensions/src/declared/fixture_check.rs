@@ -1,14 +1,18 @@
-//! What a view asks of its fixture and does not get, a field it lacks or an
-//! icon it names that there is none of, an `id` its form's item should have,
-//! found by binding it the way the
-//! workspace does: once for every choice of every `Tabs` it declares, since
-//! a field under a second tab is never reached while the first one shows.
+//! What a view asks of its fixture and does not get, a field it lacks, an
+//! icon it names that there is none of, an `id` its form's item should have
+//! or an address it may not open, found by binding it the way the workspace
+//! does: once for every choice of every `Tabs` it declares, since a field
+//! under a second tab is never reached while the first one shows.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
-use uze_contract::{Binding, CompiledExtension, CompiledView, Item, NodeName, Span};
+use uze_contract::{
+    AddressRefused, Binding, CompiledExtension, CompiledView, Does, Item, NodeName, Span,
+    WebAddress,
+};
 
+use super::bind::Act;
 use super::{Absence, DeclaredExtension, TraceNode};
 
 /// Past this many combinations of tab choices, each tab is bound once with
@@ -25,6 +29,11 @@ pub enum Gap {
     /// The `id` of the item a `Form` is for: what is typed in the form ends
     /// when any of the item changes.
     FormItemId,
+    /// A link: the fixture gives an address the extension may not open.
+    Link(AddressRefused),
+    /// A page: the fixture gives an `open-url` action one it may not open.
+    /// Said of the manifest, where the action is declared.
+    Page { action: String, why: AddressRefused },
 }
 
 /// A [`Gap`], and the node and the fixture it is between.
@@ -76,6 +85,12 @@ pub fn fixture_gaps(
             for nodes in trace.lists() {
                 collect(nodes, &mut missing);
             }
+            missing.extend(
+                engine
+                    .pages_refused(&surface.id)
+                    .into_iter()
+                    .map(|(action, why)| (Span::default(), Gap::Page { action, why })),
+            );
             for (span, gap) in missing {
                 // Two surfaces drawing one view over one source, or two
                 // choices of a tab drawing one node, find the same field
@@ -96,6 +111,57 @@ pub fn fixture_gaps(
     found
 }
 
+impl DeclaredExtension {
+    /// Each `open-url` action a control of `surface` runs on an item whose
+    /// address it may not open. An item giving no address at all is one the
+    /// action is not for.
+    fn pages_refused(&self, surface: &str) -> Vec<(String, AddressRefused)> {
+        let handed = self
+            .with_built(surface, self.last_space(surface), |built| {
+                built.acts.values().flat_map(handed_over).collect()
+            })
+            .unwrap_or_else(Vec::new);
+        let sites = self.compiled.manifest.sites();
+        handed
+            .into_iter()
+            .filter_map(|(action, item)| {
+                let declared = self.compiled.manifest.action(&action)?;
+                let Does::OpenUrl(template) = &declared.does else {
+                    return None;
+                };
+                let scope = self.reading_scope(surface, declared, &item, &Value::Null);
+                let address = self.resolve_scoped(surface, template, &scope);
+                let why = WebAddress::read(&address, &sites).err()?;
+                (!address.is_empty()).then_some((action, why))
+            })
+            .collect()
+    }
+}
+
+/// The action a control runs and each item it may hand over.
+fn handed_over(act: &Act) -> Vec<(String, Value)> {
+    match act {
+        Act::Button { action, item } | Act::Form { action, item, .. } => {
+            vec![(action.clone(), item.clone())]
+        }
+        Act::Cells { regions } => regions.clone(),
+        Act::Rows {
+            action: Some(action),
+            items,
+            ..
+        } => items
+            .iter()
+            .map(|item| (action.clone(), item.clone()))
+            .collect(),
+        Act::Rows { action: None, .. }
+        | Act::OnChosen { .. }
+        | Act::Tabs { .. }
+        | Act::Toggle { .. }
+        | Act::Select { .. }
+        | Act::Field { .. } => Vec::new(),
+    }
+}
+
 /// Every field a node was not drawn for because the data lacks it, and
 /// every name it gave that no icon has, and every form for an item with no
 /// `id`. A `when`
@@ -113,6 +179,7 @@ fn collect(nodes: &[TraceNode], into: &mut Vec<(Span, Gap)>) {
                     Gap::Field(field.clone())
                 }
                 Absence::UnknownIcon { name } => Gap::Icon(name.clone()),
+                Absence::NotALink { why } => Gap::Link(why.clone()),
                 Absence::When {
                     field,
                     missing: true,

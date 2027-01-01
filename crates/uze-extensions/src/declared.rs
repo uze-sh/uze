@@ -1149,7 +1149,11 @@ impl DeclaredExtension {
             locale: &self.locale,
             preferences: &self.preferences,
         };
+        // What the manifest wants, which is not yet what was allowed: it
+        // says what would be a link, and makes none.
+        let sites = self.compiled.manifest.sites();
         let lookup = media::Lookup {
+            sites: &sites,
             shelf: &self.media,
             sprites: &self.compiled.manifest.sprites,
             icons: &self.compiled.manifest.icons,

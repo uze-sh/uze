@@ -248,6 +248,9 @@ fn check_one(
                 .warnings
                 .extend(scripts_nothing_reaches(&compiled, &text_of));
             checked
+                .warnings
+                .extend(extension::address_notes(&compiled, dir, overlay));
+            checked
                 .errors
                 .extend(no_harness_is_granted(&compiled, harnesses));
             checked.compiled = Some(compiled);

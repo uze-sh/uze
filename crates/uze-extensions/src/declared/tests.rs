@@ -3022,3 +3022,71 @@ fn a_preference_decides_what_a_region_draws() {
     extension.configure(&json!({ "totals": false, "label": "mine" }));
     assert_eq!(drawn(&extension), ["mine"]);
 }
+
+#[test]
+fn a_fixtures_addresses_are_judged() {
+    let link = n(NodeName::Text)
+        .arg("{title}")
+        .prop("href", "{url}")
+        .item();
+    let row = n(NodeName::List)
+        .each("rows")
+        .literal("action", json!("open"))
+        .child(n(NodeName::Text).arg("{title}"))
+        .item();
+    let gaps = |url: &str| -> Vec<super::Gap> {
+        let data = json!({"title": "On", "url": url, "rows": [
+            {"title": "a", "url": url}, {"title": "no address"},
+        ]});
+        let mut compiled = extension(compiled_view(
+            vec![link.clone(), row.clone()],
+            Vec::new(),
+            Vec::new(),
+        ));
+        compiled.manifest.wants = vec![uze_contract::Grant::OpenUrl("gitlab.com".to_owned())];
+        compiled.manifest.actions = vec![uze_contract::ActionDecl {
+            id: "open".to_owned(),
+            label: "Open".to_owned(),
+            on: VIEW.to_owned(),
+            key: None,
+            confirm: None,
+            does: uze_contract::Does::OpenUrl("{url}".to_owned()),
+            with: Vec::new(),
+            then: None,
+        }];
+        let fixtures = BTreeMap::from([(SOURCE.to_owned(), data)]);
+        super::fixture_gaps(&compiled, &fixtures, "en")
+            .into_iter()
+            .map(|found| found.gap)
+            .collect()
+    };
+    assert_eq!(gaps("https://gitlab.com/a"), []);
+    for (url, why) in [
+        (
+            "http://gitlab.com/a",
+            uze_contract::AddressRefused::NotHttps,
+        ),
+        (
+            "https://github.com/a",
+            uze_contract::AddressRefused::NotAllowed("github.com".to_owned()),
+        ),
+    ] {
+        let found = gaps(url);
+        assert!(found.contains(&super::Gap::Link(why.clone())), "{found:?}");
+        let page = super::Gap::Page {
+            action: "open".to_owned(),
+            why,
+        };
+        assert!(found.contains(&page), "{found:?}");
+        assert_eq!(found.len(), 2, "each once: {found:?}");
+    }
+}
+
+#[test]
+fn a_text_whose_address_is_refused_or_missing_is_drawn_as_text() {
+    let items =
+        ["{url}", "{none}"].map(|href| n(NodeName::Text).arg("{title}").prop("href", href).item());
+    let data = json!({"title": "On", "url": "http://gitlab.com/a"});
+    let engine = hosted(items.to_vec(), data);
+    assert_eq!(tree(&engine).children.len(), 2);
+}

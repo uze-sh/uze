@@ -31,7 +31,7 @@ Owner: `crates/uze-contract` (`src/docs.rs`). A change to the contract changes t
 | `header title` | `drawer` | a literal text; `#false` for nothing; `Tabs` | the surface's title, from the manifest | The start of the header's row: a text in place of the manifest's title, one `Tabs`, or `#false` for nothing. |
 | `header trailing` | `drawer` | `Text`, `Badge`, `Icon`, `Pips`, `Elapsed`, `Activity`, `Tabs`, `Button` | nothing | The end of the header's row: compact nodes, laid out and cut by the host. |
 
-A surface is its body, the nodes at the top level of its view, and these regions, which a view writes at its top: `header { title "…"; trailing { … } }`. The host lays them out: a node there takes none of `each`, `grow`, `sticky`, `truncate`, `marquee`, `primary`, a `Text` or a `Badge` is at most 24 cells, a header has one `Tabs` and at most 8 nodes at its end, and a `Button` names an action with a `key` a drawer answers (a function key, or a character with ctrl or alt and no symbol with both, that UZE does not bind) and takes no `item`, since it is handed the row chosen in the surface. With `title #false` and no `trailing` there is no row.
+A surface is its body, the nodes at the top level of its view, and these regions, which a view writes at its top: `header { title "…"; trailing { … } }`. The host lays them out: a node there takes none of `each`, `grow`, `sticky`, `truncate`, `marquee`, `primary`, `href`, a `Text` or a `Badge` is at most 24 cells, a header has one `Tabs` and at most 8 nodes at its end, and a `Button` names an action with a `key` a drawer answers (a function key, or a character with ctrl or alt and no symbol with both, that UZE does not bind) and takes no `item`, since it is handed the row chosen in the surface. With `title #false` and no `trailing` there is no row.
 
 ## Sources
 
@@ -80,6 +80,7 @@ An extension runs wherever an agent stands, a checkout or not. A script's `conte
 | `resident` | A `resident` source: its script kept running while shown, `timer`, and raw keys and pointer while focused. |
 | `exec:<program>` | Running that program, resolved once on the search path, pinned and confined; needs a checkout. |
 | `net:<host>` | `fetch` to that one host, over HTTPS, and `secret` preferences sent to it. |
+| `open-url:<host>` | An `open-url` action and a `Text` with `href`, for the pages of that one site. Nothing but the person's press opens one. |
 | `mcp:<server>/<tool>` | `mcp(server, tool, args)` for that one tool of the MCP server an `mcp` node names the plugin of; the server runs as a harness runs it. |
 
 An MCP server an extension calls is started on its first call, unconfined, with the environment the workspace was opened with, whole, and no terminal to ask on. That environment is fixed when the workspace opens. Each project, and each checkout of it, has a server of its own, kept between calls and ended after five idle minutes, when a call times out, when the plugin it comes from changes or is removed, when the extension is disabled or loses the grant, and when the workspace closes. The next allowed call starts another, which reads its files anew and sees the same environment: a variable changed since reaches it once the workspace is closed and opened from a shell that has it.
@@ -108,6 +109,7 @@ To use a CLI that is signed in (`gh`, `glab`), call it from a tool of the plugin
 | `refresh` | `refresh "<source>"…` | Asks these sources again. |
 | `clipboard` | `clipboard "<template>"` | Copies the text to the clipboard; under `clipboard`. |
 | `open-path` | `open-path "<template>"` | Opens a file inside the checkout; under `open-path`. |
+| `open-url` | `open-url "https://<host>/<template>"` or `open-url "{url}"` | Shows a page in the person's browser; under `open-url:<host>`. A value is filled as it is, and the finished address is opened only as it stands: `https`, the granted site's full name, no port and no user name. |
 | `open` | `open "<surface>"` | Opens another surface of the extension; an overlay's `open` key must be a function key or carry ctrl or alt. |
 | `run` | `run "<program>" "<arg>"…` | Runs a program, confined where the machine can, and applies the envelope it answers. |
 | `agent-prompt` | `agent-prompt "<text>" target="self"` or `skill="<plugin>:<skill>"` | Types a prompt into an agent, shown first and never queued; under `agent:prompt`, or `agent:prompt:auto` with `when=`. |
@@ -280,6 +282,7 @@ Text in a role, `strong` for emphasis; with `truncate` one line cut with an elli
 | `strong` | flag | Emphasis. |
 | `truncate` | flag | One line, cut with an ellipsis, instead of a paragraph that wraps. |
 | `marquee` | flag | A cut line slides sideways under the pointer to show all of itself, unless it stands in something the pointer presses (a list's row), which keeps the pointer; `marquee=#false` keeps it cut. |
+| `href` | `https://…` or `{field}` | The page this text is a link to: `https://<host>/…` of a site wanted as `open-url:<host>`, or one reference to a whole address. |
 
 ### `Badge`
 

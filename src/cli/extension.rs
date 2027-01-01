@@ -151,6 +151,17 @@ pub(crate) fn bind_fixtures(checked: &mut CheckedExtension) {
                 "this form's item has no `id` in the fixture {fixture}: what is typed in it \
                  ends when any of the item changes"
             ),
+            Gap::Link(why) => {
+                format!("the fixture {fixture} gives no link here: {why}")
+            }
+            Gap::Page { action, why } => {
+                checked.warnings.push(ExtensionDiagnostic::whole(
+                    "extension.kdl",
+                    format!("the fixture {fixture} gives `{action}` no page to open: {why}"),
+                    None,
+                ));
+                continue;
+            }
         };
         checked.warn_at(&found.view, found.span.offset, said);
     }

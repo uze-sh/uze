@@ -2322,3 +2322,118 @@ fn what_a_template_places_in_a_header_is_judged_where_it_is_used() {
         "key=",
     );
 }
+
+/// [`DRAWER`] in `slot`, wanting `open-url:gitlab.com`.
+fn linking(slot: &str) -> String {
+    format!(
+        r#"protocol 1
+id "gsd-band"
+name "GSD band"
+description "The milestone"
+wants "open-url:gitlab.com"
+surface "board" slot="{slot}" view="board.uze" source="board"
+source "board" {{ fixture "fixtures/board.json"; }}
+"#
+    )
+}
+
+#[test]
+fn an_href_names_a_granted_host() {
+    let inside = |href: &str| {
+        [
+            format!("Text \"a\" href=\"{href}\""),
+            format!("List {{\n    Text \"a\" each=\"rows\" href=\"{href}\"\n}}"),
+            format!(
+                "template \"row\" {{\n    Text \"a\" href=\"{href}\"\n}}\n\
+                 Stack {{\n    use \"row\"\n    use \"row\"\n}}"
+            ),
+        ]
+    };
+    for href in ["https://gitlab.com/{path}", "https://{host}/a", "{url}"] {
+        for source in inside(href) {
+            let found = view_in(&source, &linking("drawer"));
+            assert!(found.is_ok(), "{source}: {found:?}");
+        }
+    }
+    let wanted = linking("drawer");
+    let unwanted = wanted.replace("wants \"open-url:gitlab.com\"", "wants \"net:gitlab.com\"");
+    for (href, manifest, said) in [
+        (
+            "https://gitlab.com/a",
+            &unwanted,
+            "needs `open-url:gitlab.com`",
+        ),
+        (
+            "https://github.com/a",
+            &wanted,
+            "needs `open-url:github.com`",
+        ),
+        ("{url}", &unwanted, "wants no `open-url:<host>`"),
+        ("{scheme}://gitlab.com/", &wanted, "is not an address"),
+        ("{base}/x", &wanted, "is not an address"),
+        ("{url} ", &wanted, "is not an address"),
+        ("http://gitlab.com/a", &wanted, "is not an address"),
+        ("https://gitlab.com:8443/a", &wanted, "port"),
+    ] {
+        for source in inside(href) {
+            let found = view_in(&source, manifest).expect_err(&source);
+            assert_eq!(found.len(), 1, "{source}: {found:?}");
+            let line = 1 + source.lines().position(|l| l.contains("href")).unwrap();
+            assert_eq!(found[0].line, line, "{found:?}");
+            assert!(found[0].message.contains(said), "{href}: {found:?}");
+        }
+    }
+}
+
+#[test]
+fn an_href_stands_where_a_key_reaches_it() {
+    const LINK: &str = "Text \"a\" href=\"https://gitlab.com/a\"";
+    for slot in ["view", "drawer", "overlay"] {
+        let found = view_in(LINK, &linking(slot));
+        assert!(found.is_ok(), "{slot}: {found:?}");
+    }
+    for (slot, more) in [
+        ("section", " title=\"Board\""),
+        ("status", ""),
+        ("band", " rows=2"),
+        ("bar", ""),
+    ] {
+        let source = "source=\"board\"\n";
+        let manifest = linking(slot).replace(source, &format!("source=\"board\"{more}\n"));
+        let found = view_in(LINK, &manifest).expect_err(slot);
+        assert_eq!(found.len(), 1, "{slot}: {found:?}");
+        assert!(found[0].message.contains("has no link"), "{found:?}");
+        let write = found[0].suggestion.as_deref().unwrap();
+        assert!(write.contains("open-url"), "{write}");
+    }
+    let in_drawer = linking("drawer");
+    for (node, write) in [
+        ("Badge \"a\"", "a `Text`"),
+        ("Button \"a\" action=\"go\"", "`action`"),
+        ("List", "`action`"),
+        ("Row", "a `Text`"),
+        ("Icon \"merge\"", "a `Text`"),
+    ] {
+        let source = format!("{node} href=\"https://gitlab.com/a\"");
+        let found = view_in(&source, &in_drawer).expect_err(node);
+        let href = found
+            .iter()
+            .find(|said| said.message.contains("only a `Text` is a link"))
+            .unwrap_or_else(|| panic!("{node}: {found:?}"));
+        assert!(
+            href.suggestion.as_deref().unwrap().contains(write),
+            "{href:?}"
+        );
+    }
+    let header = format!("header {{\n    trailing {{\n        {LINK}\n    }}\n}}\nText \"b\"");
+    let found = view_in(&header, &in_drawer).expect_err("a header");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].line, 3);
+    assert!(
+        found[0]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("`open-url`")
+    );
+}

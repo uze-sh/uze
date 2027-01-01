@@ -66,8 +66,8 @@ that does it for `net:`. No scheme, port, path or wildcard, as there. Its words
 on the consent screen: "opens this site in your browser, when you press it; the
 address may carry what the extension reads".
 
-Its host passes `is_host_name`, as `net:`'s does, and three rules more, in
-`uze_contract::web::is_site_name`, used for the grant and for the address:
+Its host passes `is_host_name`, the one rule `net:`'s passes too. This change
+adds three parts to that rule:
 
 - **At least two labels.** A single label is completed by the machine's own
   search list, so the name a person allowed would be one machine on one network
@@ -79,8 +79,9 @@ Its host passes `is_host_name`, as `net:`'s does, and three rules more, in
 - **A last label that is not all digits and does not begin with `0x`.** The
   browser standard reads such a name as an IPv4 address.
 
-A company's own host with a full name is granted like any other. `net:` keeps
-its rule: this change does not alter what is already granted.
+A company's own host with a full name is granted like any other. `net:` asks for
+a full name by the same rule: an extension that wanted a host `net:` no longer
+takes is refused with what to write, and no record already accepted is altered.
 
 An `xn--` name is granted in that spelling, and the consent says beside it "a
 name in another script", without drawing it decoded. Two names that look alike

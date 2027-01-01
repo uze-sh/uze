@@ -374,6 +374,13 @@ pub fn grant_meaning(grant: &str) -> &'static str {
         Some(uze_contract::Grant::StoreGlobal) => "keeps state for this machine",
         Some(uze_contract::Grant::Exec(_)) => "runs this program on your machine",
         Some(uze_contract::Grant::Net(_)) => "HTTPS to this host, and no other",
+        Some(uze_contract::Grant::OpenUrl(host)) => {
+            if uze_contract::web::is_in_another_script(&host) {
+                "a name in another script; opens in your browser when you press, and may carry what it reads"
+            } else {
+                "opens in your browser when you press, and may carry what it reads"
+            }
+        }
         Some(uze_contract::Grant::Resident) => "stays running while open, reads your keys",
         Some(uze_contract::Grant::AgentObserve) => "sees the agents and what they do",
         Some(uze_contract::Grant::AgentPrompt) => "prompts an agent when you press it, shown first",
@@ -1035,11 +1042,22 @@ mod tests {
         assert!(said.iter().all(|text| !text.trim().is_empty()));
 
         let unknown = grant_meaning("not-a-grant");
-        for grant in ["read:checkout", "exec:sh", "store", "agent:observe"] {
+        for grant in [
+            "read:checkout",
+            "exec:sh",
+            "store",
+            "agent:observe",
+            "open-url:gitlab.com",
+        ] {
             let meaning = grant_meaning(grant);
             assert!(!meaning.trim().is_empty(), "{grant}");
             assert_ne!(meaning, unknown, "{grant}");
         }
+        let plain = grant_meaning("open-url:gitlab.com");
+        let other_script = grant_meaning("open-url:xn--80ak6aa92e.com");
+        assert!(!plain.contains("another script"), "{plain}");
+        assert_eq!(other_script, format!("a name in another script; {plain}"));
+        assert_ne!(plain, grant_meaning("net:gitlab.com"));
     }
 
     #[test]

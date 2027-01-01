@@ -25,6 +25,7 @@ use super::{
     declared_id, prop, referred_id, relative_file, required_prop, string_args, string_prop,
     template, text,
 };
+use crate::capability::extension::address;
 use crate::capability::extension::document::{Place, Report, entries, refuse_extra};
 
 const PROPS: &[&str] = &["label", "on", "key", "confirm"];
@@ -481,6 +482,16 @@ fn what(child: &KdlNode, report: &mut Report<'_>) -> Option<(Does, Vec<usize>)> 
                     Vec::new(),
                 )
             }),
+        "open-url" => {
+            let template = text(child, report)?;
+            match address::written(&template) {
+                Ok(_) => Some((Does::OpenUrl(template), Vec::new())),
+                Err((said, write)) => {
+                    report.at(at, said, write);
+                    None
+                }
+            }
+        }
         _ => {
             let parts = entries(child, report);
             refuse_extra(child, &parts, 1, &[], false, report);

@@ -2,12 +2,15 @@
 //! decoder checks against, so an editor offers exactly what the check
 //! accepts.
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 use uze_application::extension_locate::{At, Located, locate};
 use uze_contract::catalog::{CATALOG, COMMON_PROPS, PropKind, prop_doc};
 use uze_contract::testing::{STEPS, step_doc};
 use uze_contract::{
-    HEADER, HEADER_REFUSED_PROPS, NodeName, REGIONS, Region, RegionSpec, RoleName, Slot, held_in,
+    Grant, HEADER, HEADER_REFUSED_PROPS, NodeName, REGIONS, Region, RegionSpec, RoleName, Slot,
+    held_in,
 };
 
 /// Which file of an extension is being edited.
@@ -60,7 +63,7 @@ const MANIFEST_NODES: &[(&str, &str)] = &[
     ),
     (
         "wants",
-        "What the extension reaches beyond drawing: `read:checkout`, `clipboard`, `open-path`, `exec:<program>`, `store`, `store:global`, `notify`.",
+        "What the extension reaches beyond drawing: `read:checkout`, `clipboard`, `open-path`, `open-url:<host>`, `exec:<program>`, `store`, `store:global`, `notify`.",
     ),
     (
         "exec",
@@ -142,6 +145,10 @@ const ACTION_NODES: &[(&str, &str)] = &[
         "The text it copies, with `{field}` references.",
     ),
     ("open-path", "The file inside the checkout it opens."),
+    (
+        "open-url",
+        "The page it shows in the browser, when pressed: `open-url \"https://<host>/{field}\"`.",
+    ),
     ("open", "The surface of this extension it opens."),
     (
         "run",
@@ -207,13 +214,15 @@ fn item(label: &str, kind: u8, doc: &str) -> Value {
 
 /// What to offer at byte `offset` of `text`. `fields` are the keys of the
 /// data the view is bound to, at the top level, and `slots` where the
-/// surfaces drawing it stand, empty when none is known.
+/// surfaces drawing it stand, empty when none is known; `manifest` is the
+/// text of the extension's own, read for the sites it wants.
 pub(crate) fn completions(
     kind: FileKind,
     text: &str,
     offset: usize,
     fields: &Value,
     slots: &[Slot],
+    manifest: &str,
 ) -> Vec<Value> {
     let located = locate(text, offset);
     match (&located.at, kind) {
@@ -245,6 +254,17 @@ pub(crate) fn completions(
         },
         (At::NodeName { .. }, FileKind::View) => view_nodes(&located, slots),
         (At::PropName { .. }, _) => properties(kind, &located),
+        (At::Value { prop, prefix }, _)
+            if takes_an_address(kind, &located, prop.as_deref())
+                && prefix
+                    .strip_prefix("https://")
+                    .is_some_and(|host| !host.contains('/')) =>
+        {
+            sites_wanted(manifest)
+                .iter()
+                .map(|site| item(site, KIND_VALUE, "A site the manifest wants to open."))
+                .collect()
+        }
         (At::Value { prop, .. }, _) => values(kind, &located, prop.as_deref(), text),
         (At::Reference { prefix, .. }, _) => references(prefix, fields, text),
         (At::Nothing, _) => Vec::new(),
@@ -380,6 +400,27 @@ fn properties(kind: FileKind, located: &Located) -> Vec<Value> {
         },
         FileKind::Manifest => Vec::new(),
     }
+}
+
+/// Whether the cursor is in the address of an `open-url` or an `href`.
+fn takes_an_address(kind: FileKind, located: &Located, prop: Option<&str>) -> bool {
+    match (kind, located.node.as_deref(), prop) {
+        (FileKind::Manifest, Some("open-url"), None) => true,
+        (FileKind::View, Some(node), Some(prop)) => {
+            NodeName::parse(node).and_then(|name| name.prop(prop)) == Some(PropKind::Address)
+        }
+        _ => false,
+    }
+}
+
+/// The sites `manifest` wants to open, read off its strings: while one of
+/// its addresses is being typed, it does not compile.
+fn sites_wanted(manifest: &str) -> BTreeSet<String> {
+    manifest
+        .split('"')
+        .filter_map(Grant::parse)
+        .filter_map(|grant| grant.site().map(str::to_owned))
+        .collect()
 }
 
 fn values(kind: FileKind, located: &Located, prop: Option<&str>, text: &str) -> Vec<Value> {
@@ -554,6 +595,7 @@ fn kind_name(kind: PropKind) -> &'static str {
         PropKind::Identity => "literal",
         PropKind::Word(_) => "word",
         PropKind::Value => "value",
+        PropKind::Address => "address",
     }
 }
 
@@ -576,13 +618,14 @@ mod tests {
             offset,
             fields,
             &[],
+            "",
         ))
     }
 
     #[test]
     fn the_ui_scope_names_every_node_that_holds_a_value() {
         let marked = "Text \"{\"";
-        let offered = completions(FileKind::View, marked, 7, &Value::Null, &[]);
+        let offered = completions(FileKind::View, marked, 7, &Value::Null, &[], "");
         let doc = offered
             .iter()
             .find(|item| item["label"] == "ui.")
@@ -659,6 +702,7 @@ mod tests {
             marked.len(),
             &Value::Null,
             &[Slot::Band],
+            "",
         );
         assert!(labels(&on_a_band).is_empty(), "{on_a_band:?}");
     }

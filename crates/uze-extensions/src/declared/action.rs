@@ -173,6 +173,9 @@ impl DeclaredExtension {
                     project,
                 }
             }
+            Does::OpenUrl(_) => {
+                return Err(refused(&label, "this version opens no page yet"));
+            }
             Does::Open(target) => Run::Open(target.clone()),
             Does::AgentPrompt { prompt, target, .. } => {
                 let what = match prompt {
@@ -595,7 +598,7 @@ impl DeclaredExtension {
     /// What an action's templates read: its item's fields (and `item`),
     /// the form values it was sent, and the `ui.<id>` values its `with`
     /// names, as `form` and `ui`.
-    fn reading_scope(
+    pub(super) fn reading_scope(
         &self,
         surface: &str,
         declared: &ActionDecl,
@@ -700,7 +703,9 @@ pub(super) fn acts_on_a_row(declared: &ActionDecl) -> bool {
 /// runs on none.
 fn reads_the_item(declared: &ActionDecl) -> bool {
     let done: Vec<&String> = match &declared.does {
-        Does::Clipboard(template) | Does::OpenPath(template) => vec![template],
+        Does::Clipboard(template) | Does::OpenPath(template) | Does::OpenUrl(template) => {
+            vec![template]
+        }
         Does::Run(program) => program.argv.iter().skip(1).collect(),
         Does::AgentPrompt { prompt, target, .. } => {
             let mut read: Vec<&String> = match prompt {
