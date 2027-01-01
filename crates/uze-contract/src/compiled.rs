@@ -12,6 +12,7 @@ use crate::Identity;
 use crate::binding::{Binding, Condition, Path};
 use crate::catalog::NodeName;
 use crate::manifest::Manifest;
+use crate::region::{Fill, Region};
 
 /// Where something was written, in the source file: a byte offset and a
 /// length. Kept on every node so the inspector and a later diagnostic can
@@ -45,6 +46,10 @@ pub struct CompiledView {
     pub file: String,
     /// The top-level nodes, in order.
     pub items: Vec<Item>,
+    /// What the view puts in its surface's regions; one it says nothing of
+    /// keeps the host's default.
+    #[serde(default)]
+    pub regions: BTreeMap<Region, Fill>,
     pub templates: BTreeMap<String, Vec<Item>>,
     pub lookups: Vec<Lookup>,
 }
@@ -58,17 +63,52 @@ pub struct CompiledView {
 pub const EXPANSION_MAX: usize = 20_000;
 
 impl CompiledView {
+    /// The view's items by where they stand, in the order they are bound:
+    /// each region it fills, then its body (`None`).
+    pub fn parts(&self) -> impl Iterator<Item = (Option<Region>, &[Item])> {
+        self.regions
+            .iter()
+            .map(|(region, fill)| (Some(*region), fill.items()))
+            .chain(std::iter::once((None, self.items.as_slice())))
+    }
+
+    /// Whether the header has a row: one whose title is hidden and that
+    /// holds nothing else has none.
+    pub fn has_header_row(&self) -> bool {
+        self.regions.get(&Region::HeaderTitle) != Some(&Fill::Hidden)
+            || self.regions.contains_key(&Region::HeaderTrailing)
+    }
+
+    /// Where a header begins whose row could be left with nothing on it: no
+    /// title, and every node of it drawn only at times.
+    pub fn header_may_be_empty(&self) -> Option<Span> {
+        if self.regions.get(&Region::HeaderTitle) != Some(&Fill::Hidden) {
+            return None;
+        }
+        let trailing = self.regions.get(&Region::HeaderTrailing)?.items();
+        let stays = trailing
+            .iter()
+            .any(|item| always_stands(item, &self.templates, &mut Vec::new()));
+        let first = match trailing.first()? {
+            Item::Node(node) => node.span,
+            Item::Use { span, .. } => *span,
+        };
+        (!stays).then_some(first)
+    }
+
     /// The entries one bind walks when every `each` repeats once: each
     /// node and each `use` once per place it stands, through the templates.
     /// Saturates rather than overflows. A `use` naming no template counts
     /// one, and a cycle (which the check refuses) is cut where it closes.
     pub fn expansion(&self) -> usize {
         let mut sizes = BTreeMap::new();
-        expansion_of(&self.items, &self.templates, &mut sizes)
+        self.parts().fold(0, |total: usize, (_, items)| {
+            total.saturating_add(expansion_of(items, &self.templates, &mut sizes))
+        })
     }
 
     /// Every `sticky=#true` that could not keep its node in sight, in the
-    /// order they are written.
+    /// order they are written. The body's alone: a region never scrolls.
     pub fn misplaced_sticky(&self) -> Vec<MisplacedSticky> {
         let mut misplaced = Vec::new();
         let mut path = Vec::new();
@@ -184,6 +224,28 @@ fn is_sticky(item: &Item) -> bool {
             Some(Binding::Literal(serde_json::Value::Bool(true)))
         )
     )
+}
+
+/// Whether `item` puts a node where it stands whatever the data holds.
+fn always_stands<'a>(
+    item: &'a Item,
+    templates: &'a BTreeMap<String, Vec<Item>>,
+    through: &mut Vec<&'a str>,
+) -> bool {
+    match item {
+        Item::Node(node) => node.condition.is_none(),
+        Item::Use { template, .. } if through.contains(&template.as_str()) => false,
+        Item::Use { template, .. } => {
+            through.push(template);
+            let stands = templates
+                .get(template)
+                .into_iter()
+                .flatten()
+                .any(|item| always_stands(item, templates, through));
+            through.pop();
+            stands
+        }
+    }
 }
 
 fn expansion_of<'a>(
@@ -447,6 +509,71 @@ mod tests {
         view.templates.insert("t2".into(), uses("t1", 10));
         // 1 use of t2, 10 uses of t1, 100 uses of t0, 100 texts.
         assert_eq!(view.expansion(), 211);
+    }
+
+    #[test]
+    fn expansion_counts_what_the_header_holds() {
+        let mut view = CompiledView {
+            items: uses("row", 1),
+            ..CompiledView::default()
+        };
+        view.templates.insert("row".into(), vec![text(), text()]);
+        assert_eq!(view.expansion(), 3);
+        let mut trailing = uses("row", 2);
+        trailing.push(text());
+        view.regions
+            .insert(Region::HeaderTrailing, Fill::Nodes(trailing));
+        view.regions
+            .insert(Region::HeaderTitle, Fill::Text("Milestone".into()));
+        // The body's three, two uses of two texts, and a text.
+        assert_eq!(view.expansion(), 10);
+    }
+
+    #[test]
+    fn a_headers_tabs_take_no_place_from_a_sticky_head() {
+        use NodeName::{List, Tabs};
+        let view = CompiledView {
+            items: vec![
+                node(Tabs, true, false, Vec::new()),
+                node(List, false, true, Vec::new()),
+            ],
+            regions: BTreeMap::from([(
+                Region::HeaderTrailing,
+                Fill::Nodes(vec![node(Tabs, false, false, Vec::new())]),
+            )]),
+            ..CompiledView::default()
+        };
+        assert_eq!(view.misplaced_sticky(), []);
+    }
+
+    #[test]
+    fn a_view_compiled_without_regions_still_reads() {
+        let view = CompiledView {
+            file: "board.uze".into(),
+            items: vec![text()],
+            ..CompiledView::default()
+        };
+        let mut written = serde_json::to_value(&view).expect("it is written");
+        written
+            .as_object_mut()
+            .expect("an object")
+            .remove("regions")
+            .expect("it names its regions");
+        let read: CompiledView = serde_json::from_value(written).expect("it reads");
+        assert_eq!(read, view);
+    }
+
+    #[test]
+    fn a_header_has_no_row_only_when_nothing_was_written_to_stand_there() {
+        let view = |regions: Vec<(Region, Fill)>| CompiledView {
+            regions: regions.into_iter().collect(),
+            ..CompiledView::default()
+        };
+        let trailing = || (Region::HeaderTrailing, Fill::Nodes(vec![text()]));
+        assert!(view(vec![]).has_header_row());
+        assert!(view(vec![(Region::HeaderTitle, Fill::Text("GSD".into()))]).has_header_row());
+        assert!(!view(vec![(Region::HeaderTitle, Fill::Hidden)]).has_header_row());
+        assert!(view(vec![(Region::HeaderTitle, Fill::Hidden), trailing()]).has_header_row());
     }
 
     #[test]

@@ -5,9 +5,9 @@ red. FIXTURE, DOCS and LOOK are neither. -->
 
 ## 1. The contract
 
-- [ ] 1.1 RED `crates/uze-contract/src/region.rs::tests::a_region_says_which_surfaces_have_it_and_what_it_holds`. Add `Region`, `Fill`, `RegionSpec` and `REGIONS` (D4) with a one-line doc for each region
-- [ ] 1.2 RED `crates/uze-contract/src/compiled.rs::tests::expansion_counts_what_the_header_holds`, templates included. Add `CompiledView.regions` and the one iterator over regions and body; move `expansion` onto it, and leave the place rule of `sticky` on the body's items, with a `Tabs` in a header over a `sticky` head that stays well placed (GUARD, by walking regions there)
-- [ ] 1.3 GUARD `compiled.rs::tests::a_view_compiled_without_regions_still_reads`, by removing `#[serde(default)]`
+- [x] 1.1 RED `crates/uze-contract/src/region.rs::tests::a_region_says_which_surfaces_have_it_and_what_it_holds`. Add `Region`, `Fill`, `RegionSpec` and `REGIONS` (D4) with a one-line doc for each region
+- [x] 1.2 RED `crates/uze-contract/src/compiled.rs::tests::expansion_counts_what_the_header_holds`, templates included. Add `CompiledView.regions` and the one iterator over regions and body; move `expansion` onto it, and leave the place rule of `sticky` on the body's items, with a `Tabs` in a header over a `sticky` head that stays well placed (GUARD, by walking regions there)
+- [x] 1.3 GUARD `compiled.rs::tests::a_view_compiled_without_regions_still_reads`, by removing `#[serde(default)]`
 
 ## 2. The check
 

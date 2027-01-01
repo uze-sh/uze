@@ -17,6 +17,7 @@
 //! - [`compiled`]: a view after it was checked, ready to bind.
 //! - [`binding`]: how a compiled view refers to data and UI state.
 //! - [`catalog`]: the nodes a view may name, and what each accepts.
+//! - [`region`]: the places of a surface beside its body, and what each holds.
 //! - [`clean`]: the one way a string an extension supplied becomes drawable.
 //! - [`question`]: what an extension asks the host, and the answer.
 //! - [`testing`]: what an extension's test file declares.
@@ -35,6 +36,7 @@ pub mod docs;
 pub mod icons;
 pub mod manifest;
 pub mod question;
+pub mod region;
 pub mod testing;
 
 pub use binding::{Binding, Condition, Path, Scope, TextPart};
@@ -53,6 +55,9 @@ pub use manifest::{
     Then, is_host_name, is_mcp_name, is_program_name, is_secret_value,
 };
 pub use question::{Answer, Asking, Envelope, Notification, Question, ResidentCall, Sound};
+pub use region::{
+    Fill, HEADER, HEADER_NODE_MAX, HEADER_REFUSED_PROPS, REGIONS, Region, RegionSpec, region_of,
+};
 pub use testing::{Given, GivenData, Step, StepKind, TestDecl, TestFile, ThemeName, World};
 
 /// The extension protocol this build speaks. A manifest declaring another

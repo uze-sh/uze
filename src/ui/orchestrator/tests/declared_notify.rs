@@ -31,6 +31,7 @@ fn compiled(wants: Vec<uze_contract::Grant>) -> CompiledExtension {
     let view = uze_contract::CompiledView {
         file: "meter.uze".to_owned(),
         items: Vec::new(),
+        regions: BTreeMap::new(),
         templates: BTreeMap::new(),
         lookups: Vec::new(),
     };

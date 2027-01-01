@@ -523,6 +523,7 @@ fn hosting_a_band_for(path: Option<&str>) -> WorkspaceModel {
         uze_contract::CompiledView {
             file: "strip.kdl".to_owned(),
             items: Vec::new(),
+            regions: BTreeMap::new(),
             templates: BTreeMap::new(),
             lookups: Vec::new(),
         },

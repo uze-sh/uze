@@ -133,6 +133,7 @@ pub(super) fn compiled_view(
     CompiledView {
         file: "board.uze".to_owned(),
         items,
+        regions: BTreeMap::new(),
         templates: templates
             .into_iter()
             .map(|(name, items)| (name.to_owned(), items))

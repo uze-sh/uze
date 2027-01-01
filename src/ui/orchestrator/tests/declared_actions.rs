@@ -62,6 +62,7 @@ fn compiled() -> CompiledExtension {
                 ),
             ],
         )],
+        regions: BTreeMap::new(),
         templates: BTreeMap::new(),
         lookups: Vec::new(),
     };
