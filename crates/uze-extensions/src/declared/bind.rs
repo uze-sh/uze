@@ -231,14 +231,6 @@ fn part(controls: &mut [Met<'_>], mark: impl Fn(&Met<'_>, (usize, usize)) -> Str
     }
 }
 
-/// Whether two bound values are one and the same in the answer.
-fn is_the_same(one: &Cow<'_, Value>, other: &Cow<'_, Value>) -> bool {
-    match (one, other) {
-        (Cow::Borrowed(one), Cow::Borrowed(other)) => std::ptr::eq(*one, *other),
-        _ => false,
-    }
-}
-
 /// The UI key the engine keeps for itself: the list or table a row was last
 /// chosen from. A `#` is no field name, so no view can read it back as
 /// `ui.`.
@@ -820,7 +812,9 @@ impl<'a> Builder<'a> {
         let mut about = self.within.clone();
         if let Some(item) = item.filter(|item| !item.is_null()) {
             // A row's button most often hands over the row.
-            let entered = about.iter().find(|mark| is_the_same(&mark.item, item));
+            let entered = about
+                .iter()
+                .find(|mark| std::ptr::eq(mark.item.as_ref(), item.as_ref()));
             about.push(entered.cloned().unwrap_or_else(|| Mark::of(item.clone())));
         }
         let name = about.iter().fold(key.to_owned(), |name, item| {
