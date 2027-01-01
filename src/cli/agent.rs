@@ -888,11 +888,16 @@ pub(crate) fn run_agent_rules(app: &UzeApplication, action: AgentRulesAction) ->
 
 pub(crate) fn render_rules_check(report: &uze_application::application::RulesReport) -> String {
     if !report.present {
+        let handed = render_handed_rules(&report.handed);
+        let none = if handed.is_empty() {
+            "no rules"
+        } else {
+            "no rules of its own"
+        };
         return format!(
-            "no rules: {} has no {}\n{}",
+            "{none}: {} has no {}\n{handed}",
             progress::path(&report.root),
             report.directory,
-            render_handed_rules(&report.handed)
         );
     }
     let checked = report.rules.len() + report.not_rules.len();
