@@ -3989,6 +3989,7 @@ just come to the front answers nothing until a frame has shown it for 300 ms.
 > `src/ui/orchestrator/tests/layers.rs::a_question_answers_nothing_until_it_was_seen`
 > `src/ui/orchestrator/tests/layers.rs::a_burst_answers_one_question`
 > `src/ui/orchestrator/tests/layers.rs::nothing_the_pointer_does_on_the_overview_reaches_the_pane`
+> `src/ui/orchestrator/tests/layers.rs::nothing_pasted_on_the_overview_reaches_the_pane`
 > `src/ui/orchestrator/tests/declared_walks.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
 
 ### In a drawer, no control means no key

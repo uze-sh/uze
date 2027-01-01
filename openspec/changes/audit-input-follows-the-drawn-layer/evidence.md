@@ -22,8 +22,10 @@ Tracked as GHSA-4g2m-8478-7pmp.
     `the_answers_shown_are_the_ones_pressed`;
   - nothing opens under a question: `nothing_opens_while_a_question_stands`,
     `a_row_under_something_else_has_no_menu_and_does_not_light`;
-  - the pointer stays in front:
+  - the pointer and a paste stay in front:
     `nothing_the_pointer_does_on_the_overview_reaches_the_pane`,
+    `nothing_pasted_on_the_overview_reaches_the_pane` (fails when the overview
+    is made to forward a paste to the pane),
     `what_was_held_when_a_question_came_is_let_go_of`,
     `each_thing_held_is_let_go_of_when_a_question_comes`;
   - a question waits to be seen: `a_question_answers_nothing_until_it_was_seen`,
@@ -36,7 +38,7 @@ Tracked as GHSA-4g2m-8478-7pmp.
 
   `cargo test --locked --lib -- orchestrator::tests::layers orchestrator::tests::declared_walks`:
   ```
-  test result: ok. 16 passed; 0 failed; 1 ignored; 0 measured; 1740 filtered out; finished in 5.31s
+  test result: ok. 17 passed; 0 failed; 1 ignored; 0 measured; 1734 filtered out; finished in 6.41s
   ```
   The one ignored is the longer walk, run by hand. These tests name
   `front::Layer`, so they do not compile against the audited sources; the PoC,
@@ -65,9 +67,7 @@ Tracked as GHSA-4g2m-8478-7pmp.
     question stands its offer opens nothing;
   - leaving, and the brake on extensions' writes, work over a question by design;
   - every layer is tested two at a time; three or more at once rest on the one
-    order, and on the walk for the layers it raises;
-  - the paste over the overview is held by the PoC and by `front`, and no
-    regression test names it.
+    order, and on the walk for the layers it raises.
 
   `extension-view-keyboard` lists no residual for layers. The limits it does list
   (typing lost when its field goes, an item without an `id`, a row kept by its
@@ -76,8 +76,11 @@ Tracked as GHSA-4g2m-8478-7pmp.
 ## Gate
 
 - `openspec validate --all --strict`: 114 passed, 0 failed.
-- The two test modules above, on the fix: passed.
-- Not run for this record, which changes no code: `cargo test --workspace` and
-  `cargo clippy --all-targets -- -D warnings`. #447 reports clippy clean and its
-  suites passing, except three tests that need a terminal its shell lacked and
-  that failed the same on `main`; its merge passed CI's gate.
+- `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings`:
+  clean.
+- The two test modules above: passed. `cargo test --locked --test architecture`:
+  60 passed.
+- Not run for this record, which adds one test to the fix: `cargo test
+  --workspace`. #447 reports its suites passing, except three tests that need a
+  terminal its shell lacked and that failed the same on `main`; its merge passed
+  CI's gate.
