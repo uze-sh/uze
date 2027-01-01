@@ -33,6 +33,7 @@ pub mod compiled;
 pub mod component;
 #[cfg(feature = "schema")]
 pub mod docs;
+mod drawer_key;
 pub mod icons;
 pub mod manifest;
 pub mod question;
@@ -46,6 +47,7 @@ pub use compiled::{
     CompiledExtension, CompiledView, EXPANSION_MAX, Item, Lookup, MisplacedSticky, Node, Span,
     StickyFault,
 };
+pub use drawer_key::{BOUND_KEYS, KeptKey};
 pub use manifest::{
     ActionDecl, AgentEvent, AgentTarget, AutoPrompt, BAND_ROWS_MAX, BandDecl, BandPlace, BarAlign,
     BarDecl, DRAWER_SIZES, Deliver, Does, DrawerDecl, DrawerSide, EVENTS_MAX, EVERY_FLOOR,
@@ -56,7 +58,8 @@ pub use manifest::{
 };
 pub use question::{Answer, Asking, Envelope, Notification, Question, ResidentCall, Sound};
 pub use region::{
-    Fill, HEADER, HEADER_NODE_MAX, HEADER_REFUSED_PROPS, REGIONS, Region, RegionSpec, region_of,
+    Fill, HEADER, HEADER_NODE_MAX, HEADER_REFUSED_PROPS, HEADER_TRAILING_MAX, Held, REGIONS,
+    Region, RegionSpec, held_in, region_of,
 };
 pub use testing::{Given, GivenData, Step, StepKind, TestDecl, TestFile, ThemeName, World};
 

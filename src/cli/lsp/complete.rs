@@ -6,7 +6,9 @@ use serde_json::{Value, json};
 use uze_application::extension_locate::{At, Located, locate};
 use uze_contract::catalog::{CATALOG, COMMON_PROPS, PropKind, prop_doc};
 use uze_contract::testing::{STEPS, step_doc};
-use uze_contract::{HEADER, HEADER_REFUSED_PROPS, NodeName, REGIONS, Region, RoleName, Slot};
+use uze_contract::{
+    HEADER, HEADER_REFUSED_PROPS, NodeName, REGIONS, Region, RegionSpec, RoleName, Slot, held_in,
+};
 
 /// Which file of an extension is being edited.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -200,8 +202,15 @@ fn item(label: &str, kind: u8, doc: &str) -> Value {
 }
 
 /// What to offer at byte `offset` of `text`. `fields` are the keys of the
-/// data the view is bound to, at the top level.
-pub(crate) fn completions(kind: FileKind, text: &str, offset: usize, fields: &Value) -> Vec<Value> {
+/// data the view is bound to, at the top level, and `slots` where the
+/// surfaces drawing it stand, empty when none is known.
+pub(crate) fn completions(
+    kind: FileKind,
+    text: &str,
+    offset: usize,
+    fields: &Value,
+    slots: &[Slot],
+) -> Vec<Value> {
     let located = locate(text, offset);
     match (&located.at, kind) {
         (At::NodeName { .. }, FileKind::Manifest) => match located.path.as_slice() {
@@ -230,7 +239,7 @@ pub(crate) fn completions(kind: FileKind, text: &str, offset: usize, fields: &Va
                 .map(|(name, doc)| item(name, KIND_KEYWORD, doc))
                 .collect(),
         },
-        (At::NodeName { .. }, FileKind::View) => view_nodes(&located),
+        (At::NodeName { .. }, FileKind::View) => view_nodes(&located, slots),
         (At::PropName { .. }, _) => properties(kind, &located),
         (At::Value { prop, .. }, _) => values(kind, &located, prop.as_deref(), text),
         (At::Reference { prefix, .. }, _) => references(prefix, fields, text),
@@ -240,16 +249,21 @@ pub(crate) fn completions(kind: FileKind, text: &str, offset: usize, fields: &Va
 
 /// The nodes valid where a view's cursor is: what the enclosing node may
 /// hold, every node at the top, and the directives at the top.
-fn view_nodes(located: &Located) -> Vec<Value> {
-    if located.path == [HEADER] {
-        return regions()
+fn view_nodes(located: &Located, slots: &[Slot]) -> Vec<Value> {
+    if let [directive] = located.path.as_slice()
+        && REGIONS
+            .iter()
+            .any(|spec| spec.region.directive() == directive)
+    {
+        return regions(REGIONS, directive, slots)
             .map(|region| item(region.name(), KIND_KEYWORD, &region_doc(region)))
             .collect();
     }
     if let Some(region) = region_around(located) {
+        let held = held_in(REGIONS, region, slots).map_or_else(Vec::new, |held| held.nodes);
         return CATALOG
             .iter()
-            .filter(|spec| held_by(region, spec.name))
+            .filter(|spec| held.contains(&spec.name))
             .map(|spec| item(spec.name.as_str(), KIND_FUNCTION, spec.name.doc()))
             .chain([item(USE.0, KIND_KEYWORD, USE.1)])
             .collect();
@@ -279,26 +293,31 @@ fn view_nodes(located: &Located) -> Vec<Value> {
     items
 }
 
-/// The regions a header has on any surface, each once.
-fn regions() -> impl Iterator<Item = Region> {
-    let first = |at: usize| {
-        let region = REGIONS[at].region;
-        (!REGIONS[..at].iter().any(|spec| spec.region == region)).then_some(region)
+/// The regions `directive` writes that every surface in `slots` has, each
+/// once; with none known, those any surface has.
+fn regions<'t>(
+    table: &'t [RegionSpec],
+    directive: &'t str,
+    slots: &'t [Slot],
+) -> impl Iterator<Item = Region> + 't {
+    let has = |region: Region, slot: Slot| {
+        table
+            .iter()
+            .any(|spec| spec.region == region && spec.slot == slot)
     };
-    (0..REGIONS.len()).filter_map(first)
-}
-
-/// Whether `region` holds `node` on any surface that has it.
-fn held_by(region: Region, node: NodeName) -> bool {
-    REGIONS
+    table
         .iter()
-        .any(|spec| spec.region == region && spec.nodes.contains(&node))
+        .enumerate()
+        .filter(|(at, spec)| !table[..*at].iter().any(|first| first.region == spec.region))
+        .map(|(_, spec)| spec.region)
+        .filter(move |region| region.directive() == directive)
+        .filter(move |region| slots.iter().all(|slot| has(*region, *slot)))
 }
 
 /// The region whose nodes the cursor's statement is among.
 fn region_around(located: &Located) -> Option<Region> {
     match located.path.as_slice() {
-        [header, region] if header == HEADER => Region::in_header(region),
+        [directive, region] => Region::named(directive, region),
         _ => None,
     }
 }
@@ -347,7 +366,9 @@ fn properties(kind: FileKind, located: &Located) -> Vec<Value> {
                 .iter()
                 .chain(COMMON_PROPS)
                 .filter(|(prop, _)| {
-                    region_around(located).is_none() || !HEADER_REFUSED_PROPS.contains(prop)
+                    let heads = |region: Region| region.directive() == HEADER;
+                    !region_around(located).is_some_and(heads)
+                        || !HEADER_REFUSED_PROPS.contains(prop)
                 })
                 .map(|(prop, _)| item(prop, KIND_PROPERTY, prop_doc(prop).unwrap_or_default()))
                 .collect(),
@@ -497,8 +518,12 @@ pub(crate) fn hover(kind: FileKind, word: &str) -> Option<String> {
                 .find(|(name, _)| *name == word)
                 .map(|(name, doc)| format!("**{name}**\n\n{doc}"))
                 .or_else(|| {
-                    let region = Region::in_header(word)?;
-                    Some(format!("**{word}** (header)\n\n{}", region_doc(region)))
+                    let region = Region::any_named(word)?;
+                    Some(format!(
+                        "**{word}** ({})\n\n{}",
+                        region.directive(),
+                        region_doc(region)
+                    ))
                 })
                 .or_else(|| prop_doc(word).map(|doc| format!("**{word}**\n\n{doc}")))
         }
@@ -546,13 +571,14 @@ mod tests {
             &marked.replacen('|', "", 1),
             offset,
             fields,
+            &[],
         ))
     }
 
     #[test]
     fn the_ui_scope_names_every_node_that_holds_a_value() {
         let marked = "Text \"{\"";
-        let offered = completions(FileKind::View, marked, 7, &Value::Null);
+        let offered = completions(FileKind::View, marked, 7, &Value::Null, &[]);
         let doc = offered
             .iter()
             .find(|item| item["label"] == "ui.")
@@ -584,13 +610,14 @@ mod tests {
     #[test]
     fn a_region_offers_what_the_table_says_it_holds() {
         let in_header = at_cursor(FileKind::View, "header {\n    |", &Value::Null);
-        let named: Vec<&str> = regions().map(Region::name).collect();
+        let named: Vec<&str> = regions(REGIONS, HEADER, &[]).map(Region::name).collect();
         assert_eq!(in_header, named);
-        for region in regions() {
+        for region in regions(REGIONS, HEADER, &[]) {
             let marked = format!("header {{\n    {} {{\n        |", region.name());
             let offered = at_cursor(FileKind::View, &marked, &Value::Null);
+            let taken = held_in(REGIONS, region, &[]).expect("in the table").nodes;
             for spec in CATALOG {
-                let held = held_by(region, spec.name);
+                let held = taken.contains(&spec.name);
                 let name = spec.name.as_str().to_owned();
                 assert_eq!(offered.contains(&name), held, "{name} in {}", region.name());
             }
@@ -601,6 +628,35 @@ mod tests {
         for refused in HEADER_REFUSED_PROPS {
             assert!(!props.contains(&(*refused).to_owned()), "{refused}");
         }
+    }
+
+    #[test]
+    fn a_region_is_offered_where_every_surface_of_the_view_has_it() {
+        let on_a_section = RegionSpec {
+            region: Region::HeaderTrailing,
+            slot: Slot::Section,
+            text: false,
+            hides: false,
+            nodes: &[NodeName::Badge],
+        };
+        let table: Vec<RegionSpec> = REGIONS.iter().copied().chain([on_a_section]).collect();
+        let offered = |slots: &[Slot]| -> Vec<&str> {
+            regions(&table, HEADER, slots).map(Region::name).collect()
+        };
+        assert_eq!(offered(&[Slot::Drawer]), ["title", "trailing"]);
+        assert_eq!(offered(&[Slot::Section]), ["trailing"]);
+        assert_eq!(offered(&[Slot::Drawer, Slot::Section]), ["trailing"]);
+        assert_eq!(offered(&[]), ["title", "trailing"], "none known yet");
+
+        let marked = "header {\n    ";
+        let on_a_band = completions(
+            FileKind::View,
+            marked,
+            marked.len(),
+            &Value::Null,
+            &[Slot::Band],
+        );
+        assert!(labels(&on_a_band).is_empty(), "{on_a_band:?}");
     }
 
     #[test]

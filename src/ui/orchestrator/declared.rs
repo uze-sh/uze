@@ -19,7 +19,7 @@ use uze_application::{
     CompiledExtension, ExtensionConsent, ExtensionDiagnostic, ExtensionIdentity,
     InstalledExtension, SourceData,
 };
-use uze_contract::{Clean, HEADER};
+use uze_contract::Clean;
 use uze_extensions::contract::{Entry, Extension, Opaque, Outcome, SurfaceInfo, SurfaceSlot};
 use uze_extensions::declared::{
     Absence, DataState, DeclaredExtension, NO_ROOM, NODE_CAP, RecordedAction, TraceEntry, TraceNode,
@@ -232,7 +232,7 @@ impl Hosted for DeclaredExtension {
             }
             for (region, held) in &trace.regions {
                 if !held.is_empty() {
-                    nodes.push(format!("{HEADER} {}", region.name()));
+                    nodes.push(region.label());
                     outline(held, 1, &mut nodes);
                 }
             }

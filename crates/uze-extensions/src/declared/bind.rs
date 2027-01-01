@@ -13,8 +13,8 @@ use serde_json::Value;
 use uze_contract::binding::is_present;
 use uze_contract::compiled::Node as Compiled;
 use uze_contract::{
-    Binding, Clean, CompiledView, Condition, EXPANSION_MAX, Fill, HEADER, Item, NodeName, Path,
-    Region, Scope, TextPart,
+    Binding, Clean, CompiledView, Condition, EXPANSION_MAX, Fill, Item, NodeName, Path, Region,
+    Scope, TextPart,
 };
 
 use super::media::{Held, Lookup, MediaKey, Playing};
@@ -653,7 +653,7 @@ impl<'a> Builder<'a> {
             let at: Vec<String> = self.cursor.iter().map(usize::to_string).collect();
             let at = at.join(".");
             match self.region {
-                Some(region) => format!("#{HEADER}.{}.{at}", region.name()),
+                Some(region) => format!("#{}.{}.{at}", region.directive(), region.name()),
                 None => format!("#{at}"),
             }
         })

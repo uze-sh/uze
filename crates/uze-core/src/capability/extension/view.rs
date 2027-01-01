@@ -19,7 +19,7 @@ use uze_contract::catalog::{CATALOG, COMMON_PROPS, NodeSpec};
 use uze_contract::compiled::Span;
 use uze_contract::{
     Binding, CompiledView, Condition, EXPANSION_MAX, HEADER, Item, Lookup, Manifest, Node,
-    NodeName, PropKind, Region, RoleName,
+    NodeName, PropKind, REGIONS, Region, RegionSpec, RoleName,
 };
 
 use super::document::{
@@ -38,7 +38,19 @@ pub fn compile(
     manifest: &Manifest,
     report: &mut Report<'_>,
 ) -> CompiledView {
+    compile_with(REGIONS, document, file, manifest, report)
+}
+
+/// [`compile`], the regions each kind of surface has given by `regions`.
+pub(super) fn compile_with(
+    regions: &[RegionSpec],
+    document: &KdlDocument,
+    file: &str,
+    manifest: &Manifest,
+    report: &mut Report<'_>,
+) -> CompiledView {
     let mut compiler = Compiler {
+        regions,
         report,
         manifest,
         view: CompiledView {
@@ -126,6 +138,7 @@ struct State {
 }
 
 struct Compiler<'r, 'a> {
+    regions: &'r [RegionSpec],
     report: &'r mut Report<'a>,
     manifest: &'r Manifest,
     view: CompiledView,
@@ -212,12 +225,13 @@ impl Compiler<'_, '_> {
                 format!("`{name}` is not a directive: directives are lowercase"),
                 Some(format!("write `{directive}`")),
             );
-        } else if Region::in_header(name).is_some() {
+        } else if let Some(region) = Region::any_named(name) {
+            let directive = region.directive();
             self.report.on(
                 node,
-                format!("`{name}` is written inside the view's `{HEADER}`"),
+                format!("`{name}` is written inside the view's `{directive}`"),
                 Some(format!(
-                    "write `{HEADER} {{ {name} … }}` at the top of the view"
+                    "write `{directive} {{ {name} … }}` at the top of the view"
                 )),
             );
         } else {

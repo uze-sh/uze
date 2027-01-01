@@ -52,10 +52,10 @@ fn the_check_the_editor_and_the_reference_read_one_table() {
             ),
         )
         .unwrap();
-        let region = spec.region.name();
+        let (directive, region) = (spec.region.directive(), spec.region.name());
         let row = reference
             .lines()
-            .find(|line| line.starts_with(&format!("| `{region}` | `{slot}` |")))
+            .find(|line| line.starts_with(&format!("| `{directive} {region}` | `{slot}` |")))
             .unwrap_or_else(|| panic!("{region} on {slot} is in the reference"));
         for node in uze_contract::catalog::CATALOG {
             let name = node.name.as_str();
@@ -63,7 +63,9 @@ fn the_check_the_editor_and_the_reference_read_one_table() {
             assert_eq!(row.contains(&format!("`{name}`")), held, "{name}: {row}");
             std::fs::write(
                 root.join("board.uze"),
-                format!("<view>\nheader {{ {region} {{ {name}; }} }}\nText \"body\"\n</view>\n"),
+                format!(
+                    "<view>\n{directive} {{ {region} {{ {name}; }} }}\nText \"body\"\n</view>\n"
+                ),
             )
             .unwrap();
             let identity = uze_contract::Identity {

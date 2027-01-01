@@ -3,8 +3,10 @@
 //! A surface is a body, the nodes at the top level of its view, and a closed
 //! set of named regions the host places. Each region has a default the host
 //! draws, which the view replaces. [`REGIONS`] is the one table that says
-//! which surface has which region and what goes in it: the check, the
-//! binder, the editor and the generated reference all read it.
+//! which surface has which region and what goes in it. The check, the editor
+//! and the generated reference read it. The binder binds the regions the
+//! check let through, and the workspace draws them: a test there draws each
+//! node the table allows.
 
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +21,10 @@ pub const HEADER: &str = "header";
 /// widest `min-width` a node there may ask for.
 pub const HEADER_NODE_MAX: u16 = 24;
 
+/// The most nodes a region's end of a header's row is written with. What a
+/// template places counts once for each place it is used.
+pub const HEADER_TRAILING_MAX: usize = 8;
+
 /// What no node on a header's row takes: how many stand there, how they
 /// share the row and how they are cut are the host's.
 pub const HEADER_REFUSED_PROPS: &[&str] =
@@ -32,7 +38,14 @@ pub enum Region {
 }
 
 impl Region {
-    /// The word the region is written with, inside [`HEADER`].
+    /// The directive the region is written in, at the top of a view.
+    pub fn directive(self) -> &'static str {
+        match self {
+            Self::HeaderTitle | Self::HeaderTrailing => HEADER,
+        }
+    }
+
+    /// The word the region is written with, inside its directive.
     pub fn name(self) -> &'static str {
         match self {
             Self::HeaderTitle => "title",
@@ -59,8 +72,30 @@ impl Region {
         }
     }
 
-    /// The region `name` writes inside [`HEADER`], on any surface.
-    pub fn in_header(name: &str) -> Option<Self> {
+    /// What the region is called where there is more than one directive's:
+    /// its directive and its name.
+    pub fn label(self) -> String {
+        format!("{} {}", self.directive(), self.name())
+    }
+
+    /// Whether nothing stands there until a view fills it.
+    pub fn starts_empty(self) -> bool {
+        match self {
+            Self::HeaderTitle => false,
+            Self::HeaderTrailing => true,
+        }
+    }
+
+    /// The region `name` writes inside `directive`, on any surface.
+    pub fn named(directive: &str, name: &str) -> Option<Self> {
+        REGIONS
+            .iter()
+            .map(|spec| spec.region)
+            .find(|region| region.directive() == directive && region.name() == name)
+    }
+
+    /// The region `name` writes, whatever directive it belongs to.
+    pub fn any_named(name: &str) -> Option<Self> {
         REGIONS
             .iter()
             .map(|spec| spec.region)
@@ -133,6 +168,43 @@ pub fn region_of(region: Region, slot: Slot) -> Option<&'static RegionSpec> {
         .find(|spec| spec.region == region && spec.slot == slot)
 }
 
+/// What a view may put in a region that every surface drawing it has.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Held {
+    pub region: Region,
+    pub text: bool,
+    pub hides: bool,
+    pub nodes: Vec<NodeName>,
+}
+
+/// What `region` takes of a view drawn by surfaces in `slots`, by `table`:
+/// what every one of them that has the region takes. With none that has it,
+/// or none known, what every surface in the table takes. `None` when the
+/// table has no such region.
+pub fn held_in(table: &[RegionSpec], region: Region, slots: &[Slot]) -> Option<Held> {
+    let rows = || table.iter().filter(|spec| spec.region == region);
+    let drawn = |spec: &&RegionSpec| slots.contains(&spec.slot);
+    let any = rows().any(|spec| drawn(&spec));
+    rows()
+        .filter(|spec| !any || drawn(spec))
+        .fold(None, |held: Option<Held>, spec| {
+            Some(match held {
+                None => Held {
+                    region,
+                    text: spec.text,
+                    hides: spec.hides,
+                    nodes: spec.nodes.to_vec(),
+                },
+                Some(mut held) => {
+                    held.text &= spec.text;
+                    held.hides &= spec.hides;
+                    held.nodes.retain(|node| spec.nodes.contains(node));
+                    held
+                }
+            })
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,9 +242,50 @@ mod tests {
         for spec in REGIONS {
             let same = |other: &&RegionSpec| other.region == spec.region && other.slot == spec.slot;
             assert_eq!(REGIONS.iter().filter(same).count(), 1, "{spec:?}");
-            assert_eq!(Region::in_header(spec.region.name()), Some(spec.region));
+            let (directive, name) = (spec.region.directive(), spec.region.name());
+            assert_eq!(Region::named(directive, name), Some(spec.region));
+            assert_eq!(
+                Region::named("foot", name),
+                None,
+                "{name} is its directive's"
+            );
+            assert_eq!(spec.region.label(), format!("{directive} {name}"));
             assert!(!spec.region.doc().is_empty());
         }
-        assert_eq!(Region::in_header("leading"), None);
+        assert_eq!(Region::named(HEADER, "leading"), None);
+    }
+
+    #[test]
+    fn what_a_region_takes_is_what_every_surface_drawing_the_view_takes() {
+        let section = RegionSpec {
+            region: Region::HeaderTrailing,
+            slot: Slot::Section,
+            text: true,
+            hides: false,
+            nodes: &[NodeName::Badge, NodeName::List],
+        };
+        let table: Vec<RegionSpec> = REGIONS.iter().copied().chain([section]).collect();
+        let nodes = |slots: &[Slot]| {
+            held_in(&table, Region::HeaderTrailing, slots)
+                .expect("in the table")
+                .nodes
+        };
+        assert_eq!(nodes(&[Slot::Section]), section.nodes);
+        assert!(nodes(&[Slot::Drawer]).contains(&NodeName::Button));
+        for both in [&[Slot::Drawer, Slot::Section][..], &[], &[Slot::Band]] {
+            assert_eq!(nodes(both), [NodeName::Badge], "{both:?}");
+        }
+        let fixed = RegionSpec {
+            region: Region::HeaderTitle,
+            slot: Slot::Section,
+            text: false,
+            hides: false,
+            nodes: &[],
+        };
+        let table: Vec<RegionSpec> = REGIONS.iter().copied().chain([fixed]).collect();
+        let both = [Slot::Drawer, Slot::Section];
+        let held = held_in(&table, Region::HeaderTitle, &both).expect("in the table");
+        assert!(!held.text && !held.hides, "only one of them takes it");
+        assert_eq!(held_in(&[], Region::HeaderTitle, &[Slot::Drawer]), None);
     }
 }

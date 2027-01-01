@@ -3,7 +3,7 @@ use std::path::Path;
 use serde_json::json;
 use uze_contract::binding::{Path as DataPath, Scope};
 use uze_contract::{
-    Binding, CompiledView, Condition, Fill, Identity, Item, NodeName, Region, Slot,
+    Binding, CompiledView, Condition, Fill, Identity, Item, NodeName, Region, RegionSpec, Slot,
 };
 use uze_testkit::temp::TempDir;
 
@@ -140,6 +140,23 @@ fn view_in(source: &str, manifest: &str) -> Result<CompiledView, Vec<Diagnostic>
         .map(|document| view::compile(&document, "board.uze", &manifest, &mut report));
     match compiled {
         Some(view) if report.diagnostics().is_empty() => Ok(view),
+        _ => Err(report.into_diagnostics()),
+    }
+}
+
+/// [`view_in`], with `more` regions than the surfaces have.
+fn view_with(
+    more: &[RegionSpec],
+    source: &str,
+    manifest: &str,
+) -> Result<CompiledView, Vec<Diagnostic>> {
+    let regions: Vec<RegionSpec> = uze_contract::REGIONS.iter().chain(more).copied().collect();
+    let manifest = manifest_of(manifest);
+    let mut report = Report::new("board.uze", source);
+    let document = bounded::parse(&mut report).expect("it parses");
+    let view = view::compile_with(&regions, &document, "board.uze", &manifest, &mut report);
+    match report.diagnostics() {
+        [] => Ok(view),
         _ => Err(report.into_diagnostics()),
     }
 }
@@ -2119,6 +2136,121 @@ fn a_region_is_refused_unless_every_surface_of_the_view_has_it() {
         "the view its source `board` answers",
         "remove the `header`",
     );
+}
+
+/// A kind of surface whose header takes less is judged by its own row, and
+/// a view two kinds draw by what both take.
+#[test]
+fn a_region_is_judged_by_every_surface_that_draws_the_view() {
+    const SECTIONS: &[RegionSpec] = &[
+        RegionSpec {
+            region: Region::HeaderTitle,
+            slot: Slot::Section,
+            text: true,
+            hides: false,
+            nodes: &[],
+        },
+        RegionSpec {
+            region: Region::HeaderTrailing,
+            slot: Slot::Section,
+            text: false,
+            hides: false,
+            nodes: &[NodeName::Badge],
+        },
+    ];
+    let section = DRAWER.replace(
+        "surface \"board\" slot=\"drawer\"",
+        "surface \"board\" slot=\"section\"",
+    );
+    let both = DRAWER.replace(
+        "surface \"other\" slot=\"overlay\" view=\"other.uze\"",
+        "surface \"other\" slot=\"section\" view=\"board.uze\"",
+    );
+    let header = |held: &str| format!("header {{ {held}; }}\nText \"body\"\n");
+    for manifest in [&section, &both] {
+        for held in ["title \"GSD\"", "trailing { Badge \"new\"; }"] {
+            let read = view_with(SECTIONS, &header(held), manifest);
+            assert!(read.is_ok(), "{held}: {read:?}");
+        }
+        for (held, message, write) in [
+            (
+                "title #false",
+                "`title` is not #false",
+                "write `title \"…\"`",
+            ),
+            (
+                "title { Tabs id=\"tab\" { Tab \"a\"; }; }",
+                "`title` holds no nodes",
+                "write `title \"…\"`",
+            ),
+            (
+                "title { Text \"GSD\"; }",
+                "`title` holds no nodes",
+                "write `title \"…\"`",
+            ),
+            ("title", "`title` says nothing", "write `title \"…\"`, or"),
+            (
+                "trailing { Text \"a\"; }",
+                "`trailing` does not hold `Text`",
+                "`trailing` holds Badge",
+            ),
+        ] {
+            let told = view_with(SECTIONS, &header(held), manifest).expect_err(held);
+            assert_eq!(told.len(), 1, "{told:#?}");
+            assert!(told[0].message.contains(message), "{}", told[0]);
+            let suggestion = told[0].suggestion.as_deref().unwrap_or_default();
+            assert!(suggestion.contains(write), "{}", told[0]);
+            assert!(!suggestion.contains("#false"), "{}", told[0]);
+        }
+    }
+    assert!(view_with(SECTIONS, &header("title #false"), DRAWER).is_ok());
+}
+
+#[test]
+fn a_header_holds_a_bounded_row() {
+    let trailing = |held: &str| format!("header {{\n    trailing {{\n{held}    }}\n}}\n{BODY}");
+    const BODY: &str = "Text \"body\"\ntemplate \"two\" { Icon \"clock\"; Icon \"clock\"; }\n";
+    let icons = |count: usize| "        Icon \"clock\"\n".repeat(count);
+    assert!(view(&trailing(&icons(8))).is_ok());
+    let over = the_one(&trailing(&icons(12)));
+    says(
+        &over,
+        (11, 9),
+        "at most 8 nodes",
+        "move the rest to the body",
+    );
+    let placed = the_one(&trailing(&format!("{}        use \"two\"\n", icons(7))));
+    says(&placed, (10, 9), "at most 8 nodes", "move the rest");
+}
+
+/// What a drawer never answers is no key of a header's button.
+#[test]
+fn a_headers_button_needs_a_key_its_drawer_answers() {
+    let keyed = |key: &str| DRAWER.replace("key=\"ctrl-r\"", &format!("key=\"{key}\""));
+    let source = "header { trailing { Button \"go\" action=\"refresh\"; }; }\nText \"body\"\n";
+    for free in ["ctrl-r", "f5", "alt-shift-r"] {
+        assert!(view_in(source, &keyed(free)).is_ok(), "{free}");
+    }
+    for (key, why) in [
+        ("r", "typed to the agent"),
+        ("R", "typed to the agent"),
+        ("shift-r", "typed to the agent"),
+        ("space", "typed to the agent"),
+        ("backspace", "typed to the agent"),
+        ("delete", "typed to the agent"),
+        ("esc", "moves in the surface"),
+        ("shift-tab", "moves in the surface"),
+        ("enter", "moves in the surface"),
+        ("down", "moves in the surface"),
+        ("pageup", "moves in the surface"),
+        ("ctrl-m", "another key"),
+        ("f1", "UZE answers itself"),
+        ("alt-k", "UZE answers itself"),
+    ] {
+        let told = view_in(source, &keyed(key)).expect_err(key);
+        assert_eq!(told.len(), 1, "{told:#?}");
+        says(&told[0], (1, 21), why, "ctrl-");
+    }
 }
 
 #[test]

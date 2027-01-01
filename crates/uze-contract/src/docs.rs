@@ -21,9 +21,9 @@ use serde_json::{Map, Value, json};
 use crate::catalog::{CATALOG, COMMON_PROPS, COMPOSED_PROPS, NodeSpec, PropKind, RoleName};
 use crate::{
     ActionDecl, AgentEvent, AgentTarget, BandDecl, BandPlace, Deliver, Does, Envelope, EventName,
-    ExecDecl, Grant, HEADER, HEADER_NODE_MAX, HEADER_REFUSED_PROPS, KeySuggestion, Manifest,
-    Output, PROTOCOL, PreferenceDecl, PreferenceKind, Program, PromptText, REGIONS, RESERVED_IDS,
-    Slot, SourceDecl, SourceKind, SpriteDecl, SpriteState, SurfaceDecl,
+    ExecDecl, Grant, HEADER, HEADER_NODE_MAX, HEADER_REFUSED_PROPS, HEADER_TRAILING_MAX,
+    KeySuggestion, Manifest, Output, PROTOCOL, PreferenceDecl, PreferenceKind, Program, PromptText,
+    REGIONS, RESERVED_IDS, Slot, SourceDecl, SourceKind, SpriteDecl, SpriteState, SurfaceDecl,
 };
 
 /// Where the schema is committed, from the repository root.
@@ -917,9 +917,11 @@ fn regions(line: &mut impl FnMut(&str)) {
             if spec.hides {
                 holds.push("`#false` for nothing".to_owned());
             }
-            holds.push(code_list(spec.nodes.iter().map(|node| node.as_str())));
+            if !spec.nodes.is_empty() {
+                holds.push(code_list(spec.nodes.iter().map(|node| node.as_str())));
+            }
             vec![
-                code(spec.region.name()),
+                code(&spec.region.label()),
                 code(spec.slot.name()),
                 holds.join("; "),
                 spec.region.default_doc().to_owned(),
@@ -931,8 +933,10 @@ fn regions(line: &mut impl FnMut(&str)) {
         "A surface is its body, the nodes at the top level of its view, and these regions, \
          which a view writes at its top: `{HEADER} {{ title \"…\"; trailing {{ … }} }}`. The host \
          lays them out: a node there takes none of {}, a `Text` or a `Badge` is at most \
-         {HEADER_NODE_MAX} cells, a header has one `Tabs`, and a `Button` names an action with a \
-         `key` and takes no `item`, since it is handed the row chosen in the surface. With \
+         {HEADER_NODE_MAX} cells, a header has one `Tabs` and at most \
+         {HEADER_TRAILING_MAX} nodes at its end, and a `Button` names an action with a \
+         `key` a drawer answers (a function key, or a character with ctrl or alt, that UZE does \
+         not bind) and takes no `item`, since it is handed the row chosen in the surface. With \
          `title #false` and no `trailing` there is no row.",
         code_list(HEADER_REFUSED_PROPS.iter().copied())
     ));
