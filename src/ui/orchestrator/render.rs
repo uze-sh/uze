@@ -402,7 +402,7 @@ pub(super) fn render(
         .filter(|slot| slot.owner.declared().is_some());
     let surface_area = match declared {
         Some(slot) => {
-            crate::ui::extension_view::tree::render_title(frame, surface_area, &slot.surface.title)
+            crate::ui::extension_view::render_title(frame, surface_area, &slot.surface.title)
         }
         None => surface_area,
     };
@@ -741,7 +741,7 @@ fn footer_host_keys(model: &WorkspaceModel) -> Vec<uze_keys::Action> {
         return Vec::new();
     }
     model
-        .declared_actions()
+        .view_actions()
         .into_iter()
         .filter(|(_, chord)| chord.is_some())
         .map(|(action, _)| action)

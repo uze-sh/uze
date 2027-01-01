@@ -81,15 +81,35 @@ pub(crate) fn elide(text: &str, width: usize) -> String {
 /// and letters the whole string would join (`لا`) count each. For a label
 /// something else is placed right after, where [`columns`] could be short.
 pub(crate) fn laid_out(text: &str) -> usize {
-    Span::raw(text)
-        .styled_graphemes(Style::default())
-        .map(|grapheme| usize::from(grapheme.symbol.cell_width()))
-        .sum()
+    laid_out_to(text, usize::MAX)
 }
 
-/// [`elide`], measured and cut in the cells [`laid_out`] counts.
+#[cfg(test)]
+thread_local! {
+    /// The graphemes [`laid_out_to`] read on this thread: what a measure
+    /// costs, as a number no machine changes.
+    pub(crate) static WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// [`laid_out`], given up on once it is past `most`: a longer text answers
+/// some width over it, having read no more than that.
+pub(crate) fn laid_out_to(text: &str, most: usize) -> usize {
+    let mut used = 0;
+    for grapheme in Span::raw(text).styled_graphemes(Style::default()) {
+        #[cfg(test)]
+        WALKED.with(|walked| walked.set(walked.get() + 1));
+        used += usize::from(grapheme.symbol.cell_width());
+        if used > most {
+            break;
+        }
+    }
+    used
+}
+
+/// [`elide`], measured and cut in the cells [`laid_out`] counts, reading no
+/// further than `width` cells of `text`.
 pub(crate) fn elide_laid_out(text: &str, width: usize) -> String {
-    if laid_out(text) <= width {
+    if laid_out_to(text, width) <= width {
         return text.to_owned();
     }
     let Some(room) = width.checked_sub(theme::width(Symbol::Ellipsis) as usize) else {

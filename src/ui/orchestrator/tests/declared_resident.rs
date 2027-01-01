@@ -34,6 +34,7 @@ fn compiled_as(slot: uze_contract::Slot, resident: bool) -> CompiledExtension {
     let view = uze_contract::CompiledView {
         file: "game.uze".to_owned(),
         items: Vec::new(),
+        regions: BTreeMap::new(),
         templates: BTreeMap::new(),
         lookups: Vec::new(),
     };

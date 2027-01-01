@@ -687,6 +687,12 @@ impl DeclaredExtension {
     }
 }
 
+/// Whether `declared` has a use for the row it is run on: what it resolves
+/// reads it, or a script or a program is handed it.
+pub(super) fn acts_on_a_row(declared: &ActionDecl) -> bool {
+    matches!(declared.does, Does::Call { .. } | Does::Run(_)) || reads_the_item(declared)
+}
+
 /// Whether what `declared` resolves (what it copies or opens, and the
 /// question it asks first) reads the item it is pressed on. A script's
 /// input is its own to read, so a script that asks nothing about the row

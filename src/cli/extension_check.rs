@@ -23,11 +23,23 @@ const LOCALE: &str = "en";
 /// field the view reaches for that the fixture does not hold and each name
 /// it gives an icon that none has. The one
 /// analysis the check and the language server both add to what the
-/// application found, so they say the same thing.
+/// application found, so they say the same thing. Also warns of a header
+/// whose row the data could leave empty.
 pub(crate) fn bind_fixtures(checked: &mut CheckedExtension) {
     let Some(compiled) = checked.compiled.clone() else {
         return;
     };
+    for (file, view) in &compiled.views {
+        if let Some(span) = view.header_may_be_empty() {
+            checked.warn_at(
+                file,
+                span.offset,
+                "this header hides its title, and each of its nodes is drawn only at times: \
+                 its row can stand empty"
+                    .to_owned(),
+            );
+        }
+    }
     for found in fixture_gaps(&compiled, &checked.fixtures, LOCALE) {
         let fixture = &found.fixture;
         let said = match &found.gap {

@@ -237,12 +237,6 @@ fn compile_from(
     };
     let mut views = BTreeMap::new();
     let mut view_diagnostics = Vec::new();
-    let declared_icons: Vec<&str> = decoded
-        .manifest
-        .icons
-        .iter()
-        .map(|icon| icon.name.as_str())
-        .collect();
     let mut read = BTreeSet::new();
     for (surface, (view_at, _)) in decoded
         .manifest
@@ -254,7 +248,7 @@ fn compile_from(
             continue;
         }
         match files.holds(&surface.view) {
-            Ok(()) => match compile_view(files, &surface.view, &declared_icons, judged) {
+            Ok(()) => match compile_view(files, &surface.view, &decoded.manifest, judged) {
                 Ok(view) => {
                     views.insert(surface.view.clone(), view);
                 }
@@ -378,16 +372,21 @@ fn interpreter_is_granted(
 fn compile_view(
     files: &impl Files,
     file: &str,
-    icons: &[&str],
+    manifest: &uze_contract::Manifest,
     judged: Judged,
 ) -> Result<uze_contract::CompiledView, Vec<Diagnostic>> {
     let source = files.text(file).map_err(|refusal| vec![refusal])?;
     let source = view_text(file, source)?;
+    let icons: Vec<&str> = manifest
+        .icons
+        .iter()
+        .map(|icon| icon.name.as_str())
+        .collect();
     let mut report = Report::new(file, &source);
     let compiled = bounded::parse(&mut report).map(|document| {
-        let view = view::compile(&document, file, &mut report);
+        let view = view::compile(&document, file, manifest, &mut report);
         let tables = (judged == Judged::AsWritten).then_some(&document);
-        icons::are_named(&view, tables, icons, &mut report);
+        icons::are_named(&view, tables, &icons, &mut report);
         view
     });
     match compiled {

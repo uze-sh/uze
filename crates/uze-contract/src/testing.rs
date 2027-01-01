@@ -139,7 +139,7 @@ pub const STEPS: &[(&str, &str)] = &[
     ),
     (
         "expect-absent",
-        "A node of this kind was not drawn, `because` a field or UI value.",
+        "A node of this kind was not drawn, `because` a field or UI value, or of `no room` in a header.",
     ),
     (
         "expect-action",

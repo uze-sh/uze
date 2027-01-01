@@ -1,0 +1,226 @@
+journey: a drawer's tabs and its button stand on its title row, and answer the mouse and the keyboard
+tags: [gate, tui, workspace]
+proves: web/content/docs/workspace/extensions.mdx
+about: |
+  A drawer's view puts two tabs and a button at the end of the row that
+  heads it. Each is used twice, clicked and by its key: the tab chooses the
+  list the drawer shows, and the button runs its action on the request
+  chosen there.
+
+  The machine is what each scene checks: the action writes the request it
+  was handed to the extension's store, in the order pressed, so a tab that
+  did not change the list, or a button that did not answer, shows there.
+
+world:
+  project: demo-app
+  files:
+    market/marketplace.json: |
+      {
+        "name": "studio",
+        "description": "A marketplace this journey stages and installs from its clone.",
+        "plugins": [
+          { "name": "requests", "source": "./plugins/requests", "description": "The requests of a project." }
+        ]
+      }
+    market/plugins/requests/plugin.json: |
+      {
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "requests",
+        "version": "1.0.0",
+        "description": "The requests of a project."
+      }
+    market/plugins/requests/extensions/requests/extension.kdl: |
+      protocol 1
+      id "requests"
+      name "Requests"
+      description "The requests of a project, open and merged"
+
+      wants "store"
+
+      surface "count" slot="bar" view="count.uze" source="requests" opens="list"
+      surface "list" slot="drawer" view="list.uze" source="requests" title="Requests"
+
+      source "requests" {
+          script "list.uze"
+      }
+
+      action "pick" label="Pick the request" on="list" key="ctrl-y" {
+          call "pick"
+      }
+    market/plugins/requests/extensions/requests/count.uze: |
+      <view>
+      Text "requests {count}"
+      </view>
+    market/plugins/requests/extensions/requests/list.uze: |
+      <view>
+      header {
+          title "Inbox"
+          trailing {
+              Tabs id="state" {
+                  Tab "Opened" value="open"
+                  Tab "Merged" value="merged"
+              }
+              Button "Keep" action="pick"
+          }
+      }
+      List id="open" each="open" show="ui.state=open" { Text "{title}"; }
+      List id="merged" each="merged" show="ui.state=merged" { Text "{title}"; }
+      </view>
+
+      <script>
+      fn many(word) {
+          let made = [];
+          for nth in 1..4 {
+              made.push(#{ title: `${word} request ${nth}.`, by: "sam" });
+          }
+          made
+      }
+
+      fn answer(input, context) {
+          #{ data: #{ count: 3, open: many("open"), merged: many("merged") } }
+      }
+
+      fn pick(input, context) {
+          let picked = store().picked ?? [];
+          picked.push(input.item.title);
+          #{ data: (), toast: `picked ${input.item.title}`, store: #{ picked: picked } }
+      }
+      </script>
+
+scenes:
+  - scene: an extension is allowed and its drawer opened beside an agent
+    when:
+      - shell: "{uze} market add {world}/market"
+        say: register the marketplace, linked to nothing
+      - shell: "cd {project} && {uze} add requests@studio > {world}/install.log 2>&1"
+        say: add the plugin, with nobody at a terminal to answer
+      - open: ["{uze}", "workspace"]
+        expect: demo-app
+        expect_timeout: 20
+        pause: 1.0
+      - click: "new"
+        say: open the new-agent popup from the space's row
+        in: sidebar
+        expect: 'overrides .*Claude Code'
+      - type: "{project}"
+        say: place an agent in the project
+        expect: 'agent 1(?!: preparing)'
+        expect_timeout: 90
+        pause: 1.0
+      - click: "≡ uze"
+        say: cross to the management modal by the bar's own door
+        in: bar
+        expect: Marketplace
+        expect_timeout: 20
+        pause: 1.0
+      - click: "Extensions"
+        say: open its Extensions screen from its tab
+        expect: "from plugins"
+        expect_timeout: 20
+        pause: 1.0
+      - click: "requests@studio"
+        say: choose the extension
+        expect: "enable"
+        expect_timeout: 10
+      - key: "Enter"
+        say: enable it
+        expect: "Runs a script everywhere"
+        expect_timeout: 10
+      - click: "Allow and enable"
+        say: allow its store
+        expect: "Enabled everywhere"
+        expect_timeout: 10
+      - key: "Escape"
+        say: put the modal away
+        expect: "first steps"
+        expect_timeout: 10
+      - wait: screen
+        until: 'requests 3'
+        in: bar
+        timeout: 20
+        say: the bar counts the requests
+      - click: "requests 3"
+        say: open the drawer from it
+        in: bar
+        expect: 'open request 1\.'
+        expect_timeout: 10
+    then:
+      - json: "{uze_home}/state/extensions/consent.json"
+        at: extensions.requests@studio/requests.enabled_everywhere
+        equals: "true"
+        count: 1
+        about: the extension is enabled
+      - file: "{uze_home}/state/extensions/store/requests@studio/requests/*.json"
+        exists: false
+        about: and nothing was picked by opening it
+
+  - scene: and then a request is chosen and kept with the button on the title row
+    when:
+      - click: 'Inbox'
+        say: click the title row, which gives the drawer the keys
+        expect: 'open request 1\.'
+        expect_timeout: 10
+      - key: ["Down", "Down"]
+        say: choose the second request
+        expect: 'open request 2\.'
+        expect_timeout: 10
+      - click: "keep"
+        say: press the button at the row's end
+        expect: 'picked open request 2\.'
+        expect_timeout: 10
+      - wait: shell
+        until: "grep -qs 'open request 2' {uze_home}/state/extensions/store/requests@studio/requests/*.json"
+        timeout: 10
+        say: what was kept is recorded
+    then:
+      - json: "{uze_home}/state/extensions/store/requests@studio/requests/*.json"
+        at: store.picked
+        equals: '["open request 2."]'
+        count: 1
+        about: the button ran its action once, on the request chosen in the list
+
+  - scene: and then the other tab of the row is clicked and a request kept with the action's key
+    when:
+      - click: "merged"
+        say: press the tab on the title row
+        expect: 'merged request 1\.'
+        expect_timeout: 10
+      - key: "Down"
+        say: choose the first merged request
+        expect: 'merged request 1\.'
+        expect_timeout: 10
+      - key: "C-y"
+        say: press the action's key
+        expect: 'picked merged request 1\.'
+        expect_timeout: 10
+      - wait: shell
+        until: "grep -qs 'merged request 1' {uze_home}/state/extensions/store/requests@studio/requests/*.json"
+        timeout: 10
+        say: what was kept is recorded
+    then:
+      - json: "{uze_home}/state/extensions/store/requests@studio/requests/*.json"
+        at: store.picked
+        equals: '["open request 2.", "merged request 1."]'
+        count: 1
+        about: the tab chose the list, and the key ran the action on its request
+
+  - scene: and then the tab key goes back to the first list, and the key keeps what is chosen there
+    when:
+      - key: "Tab"
+        say: change the tab from the keyboard
+        expect: 'open request 1\.'
+        expect_timeout: 10
+      - key: "C-y"
+        say: press the action's key again
+        expect: 'picked open request 2\.'
+        expect_timeout: 10
+      - wait: shell
+        until: "grep -qs 'merged request 1.*open request 2' {uze_home}/state/extensions/store/requests@studio/requests/*.json"
+        timeout: 10
+        say: what was kept is recorded
+    then:
+      - json: "{uze_home}/state/extensions/store/requests@studio/requests/*.json"
+        at: store.picked
+        equals: '["open request 2.", "merged request 1.", "open request 2."]'
+        count: 1
+        about: the tab key showed the first list again, its choice kept

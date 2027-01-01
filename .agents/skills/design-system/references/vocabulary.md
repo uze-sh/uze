@@ -25,8 +25,9 @@ ratatui primitives (`chrome_is_built_from_the_widget_vocabulary`).
 | what a list's room says about what is typed | `message::render_statement` |
 | a grid of cards | `grid::Shape::fitting(...).lay(...)` |
 | tabs | `Tab`, `tab_bar` |
-| segmented | `Segment`, `segmented`: a few views of one place as spans for a row, the one in front in the accent, the rest lit under the pointer |
+| segmented | `Segment`, `segmented`: a few views of one place as spans for a row, the one in front in the accent, the rest lit under the pointer. Also the tabs of a plugin drawer's header |
 | a detail column | `drawer::render`, `drawer::foot` |
+| the row that heads a plugin's surface | `extension_view::render_header`, `render_title` where there is only the title |
 | a drawer docked beside a live pane | `drawer::render_docked`, `drawer::docked_width` |
 | a question or notice | `dialog::Dialog` (its `table` for what a consent asks for), `render_choice`, `shell` |
 | a form: a key and the control that sets its value, a group's heading and air, a list's check mark | `widget::form`: `Layout`, `key` + `Control` (`Stepper`, `Choice`, `Boxed`, `Combo`, `Typing`, `Add`) answering `Part`s, `label`/`indent` for a key of prose, `check`, `heading`, `GROUP_AIR`/`KEY_AIR` |

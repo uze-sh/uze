@@ -28,6 +28,7 @@ fn compiled(every: Option<Duration>, refresh_on: Vec<EventName>) -> CompiledExte
     let view = uze_contract::CompiledView {
         file: "band.uze".to_owned(),
         items: Vec::new(),
+        regions: BTreeMap::new(),
         templates: BTreeMap::new(),
         lookups: Vec::new(),
     };

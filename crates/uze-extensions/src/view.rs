@@ -629,8 +629,31 @@ pub enum Content {
         head: usize,
         /// The `List` or `Table` the keys act on, when there is one.
         sight: Option<Sight>,
+        /// The row that heads the surface, `None` for one its author left
+        /// without.
+        header: Option<Header>,
         root: Node,
     },
+}
+
+/// The row over a surface's body, which never scrolls. What stands on it is
+/// the extension's; where, how wide and what gives way first is the host's.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Header {
+    pub title: Heading,
+    /// At the row's end, in the order written.
+    pub trailing: Vec<Node>,
+}
+
+/// What stands at the start of a [`Header`].
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum Heading {
+    /// The surface's own title, [`View::title`].
+    #[default]
+    Surface,
+    Text(String),
+    Node(Box<Node>),
+    Hidden,
 }
 
 /// The `List` or `Table` of a tree whose chosen row the host looks for as it

@@ -3894,6 +3894,54 @@ narrowest form of every one before it leaves no room.
 > `src/ui/orchestrator/tests/slots.rs::a_withheld_item_gives_its_door_back_and_the_door_says_why`
 > `src/ui/orchestrator/tests/declared.rs::an_update_waiting_for_consent_leaves_the_bar_and_its_door_standing`
 
+## What heads an extension's surface
+
+### A view that says nothing of its header is headed as it always was
+
+With no region written, the row is the manifest's title, cell for cell, at
+every width.
+
+> `src/ui/extension_view/header/tests.rs::no_header_is_drawn_as_the_title_alone`
+
+### The host's parts of a drawer are never its author's
+
+The mark that closes it, Esc, its hairline, the edge that sizes it and the
+banner of a broken save stand whatever the view puts in its header, and the
+door, the index and the consent keep the manifest's title.
+
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_hidden_title_leaves_the_hosts_parts`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_broken_save_keeps_the_last_header`
+
+### Neither the pointer nor the clock moves anything in a header
+
+Which nodes stand, where and how wide is read from the row at rest. A column
+less costs at most the next thing in one order, what leaves, leaves whole,
+and what fits the room it gave up is drawn.
+
+> `src/ui/extension_view/header/tests.rs::the_pointer_and_the_clock_move_nothing`
+> `src/ui/extension_view/header/tests.rs::what_does_not_fit_leaves_in_order_and_whole`
+
+### In a drawer, no control means no key
+
+An action answers its key, and stands in the index, only while the view as
+bound holds a control for it, or a row is chosen that it acts on and the
+view names it nowhere; never while the surface waits, needs review or
+failed.
+
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_key_does_nothing_its_controls_do_not_show`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawer_whose_controls_carry_their_own_item_lists_no_action`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_row_chosen_is_the_control_of_what_acts_on_it`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_forms_action_is_never_run_by_its_key`
+
+### What leaves a header keeps a key
+
+Its tabs answer the tab keys and its buttons' actions their own, drawn or
+not, while the drawer holds the keys, and a letter is never one of them.
+
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_header_answers_a_click_and_a_key_alike`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_focused_drawers_action_answers_its_key_and_the_index`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_key_that_types_is_never_a_drawers_action`
+
 ---
 
 ## This page

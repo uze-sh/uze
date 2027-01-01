@@ -38,6 +38,7 @@ impl Extension for Keyed {
                 scroll: 0,
                 head: 0,
                 sight: None,
+                header: Some(Default::default()),
                 root: Node::new(
                     0,
                     NodeKind::Text {

@@ -70,6 +70,7 @@ fn compiled() -> CompiledExtension {
             uze_contract::CompiledView {
                 file: "phase.uze".to_owned(),
                 items: Vec::new(),
+                regions: BTreeMap::new(),
                 templates: BTreeMap::new(),
                 lookups: Vec::new(),
             },

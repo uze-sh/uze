@@ -1462,3 +1462,238 @@ fn a_table_an_icon_reads_fails_the_check_at_the_entry() {
     );
     let _ = fs::remove_dir_all(root);
 }
+
+/// A drawer named `board` with the action `refresh`, scaffolded and then
+/// given `view`, `data` and `tests`.
+struct Drawer {
+    root: std::path::PathBuf,
+    plugin: std::path::PathBuf,
+    extension: std::path::PathBuf,
+}
+
+impl Drawer {
+    fn new(name: &str, view: &str, data: &str, tests: &str) -> Self {
+        let root = uze_testkit::temp::scratch(name);
+        let at = root.join("my-market");
+        let made = |command: &mut Command| assert!(command.output().unwrap().status.success());
+        made(&mut create_marketplace(&root, &at));
+        made(uze(&root).args([
+            "agent",
+            "plugin",
+            "create",
+            "greet",
+            "--market",
+            "tools",
+            "--extension",
+            "board",
+        ]));
+        let plugin = at.join("plugins/greet");
+        let extension = plugin.join("extensions/board");
+        fs::write(
+            extension.join("extension.kdl"),
+            "protocol 1\nid \"board\"\nname \"Board\"\ndescription \"A board.\"\n\
+             surface \"board\" slot=\"drawer\" view=\"board.uze\" source=\"board\" title=\"Board\"\n\
+             source \"board\" { fixture \"fixtures/board.json\"; }\n\
+             action \"refresh\" label=\"Refresh\" on=\"board\" key=\"ctrl-r\" { refresh \"board\"; }\n",
+        )
+        .unwrap();
+        fs::write(extension.join("fixtures/board.json"), data).unwrap();
+        fs::write(extension.join("tests/board.test.kdl"), tests).unwrap();
+        let drawer = Self {
+            root,
+            plugin,
+            extension,
+        };
+        drawer.write(view);
+        drawer
+    }
+
+    fn write(&self, view: &str) {
+        fs::write(
+            self.extension.join("board.uze"),
+            format!("<view>\n{view}\n</view>\n"),
+        )
+        .unwrap();
+    }
+
+    fn check(&self) -> (bool, String) {
+        check(&self.root, &self.plugin)
+    }
+}
+
+impl Drop for Drawer {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// A test drawing the drawer at `size`, and nothing else unless `steps`
+/// says so.
+fn drawn_at(name: &str, size: &str, steps: &str) -> String {
+    format!("test \"{name}\" {{\n    surface \"board\"\n    size {size}\n{steps}\n}}\n")
+}
+
+#[test]
+fn a_header_row_that_may_be_empty_is_warned_about() {
+    let header = |badge: &str| {
+        format!(
+            "header {{\n    title #false\n    trailing {{\n        {badge}\n        Text \"{{n}}\" when=\"n\"\n    }}\n}}\nText \"body\""
+        )
+    };
+    let drawer = Drawer::new(
+        "authoring-header-empty",
+        &header("Badge \"late\" when=\"late\""),
+        r#"{ "n": 3, "late": true }"#,
+        &drawn_at("drawn", "46 30", "    expect-text \"body\""),
+    );
+    let (passed, output) = drawer.check();
+    assert!(passed, "a warning fails nothing: {output}");
+    assert!(
+        output.contains("board.uze:5:9: this header hides its title"),
+        "{output}"
+    );
+
+    drawer.write(&header("Badge \"late\""));
+    let (passed, output) = drawer.check();
+    assert!(passed, "{output}");
+    assert!(!output.contains("this header hides"), "{output}");
+}
+
+const TABBED: &str = "header {\n    title \"Mail\"\n    trailing {\n        Text \"a quiet note\"\n        Tabs id=\"state\" { Tab \"open\"; Tab \"merged\"; }\n        Button \"Refresh\" action=\"refresh\"\n    }\n}\nText \"what is open\" show=\"ui.state=open\"\nText \"what is merged\" show=\"ui.state=merged\"";
+
+#[test]
+fn a_header_is_drawn_clicked_and_snapshotted_by_the_harness() {
+    let steps = "    expect-text \"Mail\"\n    expect-no-text \"Board\"\n    expect-text \"what is open\"\n    click \"merged\"\n    expect-text \"what is merged\"\n    expect-absent \"Text\" because=\"ui.state=open\"\n    press-button \"Refresh\"\n    expect-action \"refresh\"\n    snapshot \"headed\"";
+    let drawer = Drawer::new(
+        "authoring-header-drawn",
+        TABBED,
+        "{}",
+        &drawn_at("a tab of the header chooses the body", "46 30", steps),
+    );
+    let updated = uze(&drawer.root)
+        .args(["agent", "plugin", "check", "--update-snapshots"])
+        .arg(&drawer.plugin)
+        .output()
+        .unwrap();
+    assert!(updated.status.success(), "{updated:?}");
+    let snapshot = drawer
+        .extension
+        .join("tests/snapshots/headed.drawer.46x30.dark.snap");
+    let taken = fs::read_to_string(&snapshot).unwrap();
+    assert!(
+        taken.contains("open · merged") && taken.contains("refresh"),
+        "{taken}"
+    );
+    let (passed, output) = drawer.check();
+    assert!(passed, "{output}");
+
+    // The row is part of what is held.
+    drawer.write(&TABBED.replace("Mail", "Post"));
+    let (passed, output) = drawer.check();
+    assert!(!passed, "{output}");
+}
+
+/// A test presses a drawer's key as the workspace does: one the drawer
+/// shows no control for, or that types beside it, is not its to answer.
+#[test]
+fn a_pressed_key_reaches_only_what_the_drawer_shows() {
+    let stop = TABBED.replace("action=\"refresh\"", "action=\"refresh\" when=\"running\"");
+    let pressed = |key: &str| {
+        let step = format!("    press \"{key}\"\n    expect-action \"refresh\"");
+        drawn_at("its key", "46 30", &step)
+    };
+    let drawer = Drawer::new(
+        "authoring-header-pressed",
+        &stop,
+        "{\"running\": true}",
+        &pressed("ctrl+r"),
+    );
+    let (passed, output) = drawer.check();
+    assert!(passed, "{output}");
+
+    fs::write(drawer.extension.join("fixtures/board.json"), "{}").unwrap();
+    let (passed, output) = drawer.check();
+    assert!(!passed, "{output}");
+    assert!(
+        output.contains("the drawer shows no control for `refresh`"),
+        "{output}"
+    );
+
+    // In the body, where the check holds an action to no key of its own.
+    let manifest = drawer.extension.join("extension.kdl");
+    let typed = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, typed.replace("key=\"ctrl-r\"", "key=\"delete\"")).unwrap();
+    fs::write(
+        drawer.extension.join("tests/board.test.kdl"),
+        pressed("delete"),
+    )
+    .unwrap();
+    drawer.write("Button \"Refresh\" action=\"refresh\"");
+    let (passed, output) = drawer.check();
+    assert!(!passed, "{output}");
+    assert!(output.contains("`delete` does nothing"), "{output}");
+}
+
+/// The files a page of the site writes out, by the path each block names
+/// under `extensions/`.
+fn published_files(page: &str) -> Vec<(String, String)> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(page);
+    let page = fs::read_to_string(path).unwrap();
+    let blocks = page.split("\n```").filter_map(|block| {
+        let (fence, body) = block.split_once('\n')?;
+        let named = fence.split_once("title=\"extensions/")?.1;
+        let (name, _) = named.split_once('"')?;
+        Some((name.to_owned(), format!("{body}\n")))
+    });
+    blocks.collect()
+}
+
+/// The site's worked example is one a reader copies whole, so it passes the
+/// check they are told to run.
+#[test]
+fn the_sites_worked_example_checks_clean() {
+    let files = published_files("web/content/docs/workspace/extensions.mdx");
+    let tests = files.iter().filter(|(name, _)| name.contains("/tests/"));
+    assert!(tests.count() > 0 && files.len() > 5, "{files:#?}");
+    let example = Drawer::new("authoring-site-example", "Text \"unused\"", "{}", "");
+    fs::remove_dir_all(&example.extension).unwrap();
+    for (name, body) in files {
+        let path = example.plugin.join("extensions").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+    // Its `snapshot` is one the reader writes first.
+    let written = uze(&example.root)
+        .args(["agent", "plugin", "check", "--update-snapshots"])
+        .arg(&example.plugin)
+        .output()
+        .unwrap();
+    assert!(written.status.success(), "{written:?}");
+    let (passed, output) = example.check();
+    assert!(passed, "{output}");
+}
+
+#[test]
+fn what_a_size_drops_from_a_header_is_noted_and_fails_nothing() {
+    let absent = "    expect-absent \"Text\" because=\"no room\"";
+    let drawer = Drawer::new(
+        "authoring-header-room",
+        TABBED,
+        "{}",
+        &drawn_at("narrow", "36 12", absent),
+    );
+    let (passed, output) = drawer.check();
+    assert!(passed, "{output}");
+    assert!(
+        output.contains("no room for a `Text` of the header at 36x12"),
+        "{output}"
+    );
+    fs::write(
+        drawer.extension.join("tests/board.test.kdl"),
+        drawn_at("wide", "80 12", absent),
+    )
+    .unwrap();
+    let (passed, output) = drawer.check();
+    assert!(!passed, "it fits there: {output}");
+    assert!(!output.contains("no room for a"), "{output}");
+}

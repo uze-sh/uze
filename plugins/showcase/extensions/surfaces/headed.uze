@@ -1,0 +1,12 @@
+<view>
+header {
+    title "Checks before merging"
+    trailing {
+        Text "{ahead} ahead" role="muted"
+        Tabs id="shown" { Tab "Checks" value="checks"; Tab "Branch" value="branch"; }
+        Button "Open" action="open-check"
+    }
+}
+List id="check" each="checks" show="ui.shown=checks" { Text "{name}"; }
+Text "{branch}" show="ui.shown=branch"
+</view>

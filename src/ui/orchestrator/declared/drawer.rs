@@ -99,8 +99,16 @@ impl WorkspaceModel {
     /// frame had room to draw it and nothing is over it, a question of the
     /// view beside it included.
     pub(in crate::ui::orchestrator) fn drawer_stand(&self) -> Option<DrawerStand> {
+        self.stand_under_the_index()
+            .filter(|_| self.chrome_answers())
+    }
+
+    /// [`Self::drawer_stand`], the action index open over it or not.
+    fn stand_under_the_index(&self) -> Option<DrawerStand> {
         let drawer = self.open_drawer().filter(|_| {
-            self.dock_drawn.get().is_some() && self.chrome_answers() && !self.view_asks()
+            self.dock_drawn.get().is_some()
+                && self.nothing_over_but_the_index()
+                && !self.view_asks()
         })?;
         Some(DrawerStand {
             drawer,
@@ -114,6 +122,35 @@ impl WorkspaceModel {
     /// Whether the open drawer has the navigation keys now.
     pub(in crate::ui::orchestrator) fn drawer_focused(&self) -> bool {
         self.dock_lent.is_some() && self.dock_lent == self.drawer_stand()
+    }
+
+    /// The plugin's drawer in front of the keyboard: the one holding the
+    /// keys, or that held them when the index was opened over it, whose
+    /// actions the index then lists and runs.
+    pub(in crate::ui::orchestrator) fn drawer_in_keys(&self) -> Option<&HostedSlot> {
+        self.dock_lent
+            .filter(|lent| Some(*lent) == self.stand_under_the_index())?;
+        self.open_drawer_slot()
+            .filter(|slot| slot.owner.declared().is_some())
+    }
+
+    /// The action of the drawer in front that `chord` reaches, while the
+    /// drawer shows a control for it.
+    pub(in crate::ui::orchestrator) fn drawer_action(
+        &self,
+        chord: uze_keys::Chord,
+    ) -> Option<Action> {
+        let slot = self.drawer_in_keys()?;
+        let (owner, surface) = super::front_of(slot)?;
+        let front = uze_keys::Front {
+            owner: &owner,
+            surface: &surface,
+        };
+        let action = crate::keymap::drawer_action(chord, front)?;
+        self.actions_of(slot)
+            .iter()
+            .any(|(answered, _)| *answered == action)
+            .then_some(action)
     }
 
     /// Whether the open drawer answers `action` now.

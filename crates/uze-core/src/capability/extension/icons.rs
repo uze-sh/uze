@@ -32,8 +32,7 @@ pub fn are_named(
     report: &mut Report<'_>,
 ) {
     let mut tables = BTreeMap::new();
-    arguments(&view.items, declared, &mut tables, report);
-    for items in view.templates.values() {
+    for items in view.lists() {
         arguments(items, declared, &mut tables, report);
     }
     for node in document.map(KdlDocument::nodes).unwrap_or_default() {

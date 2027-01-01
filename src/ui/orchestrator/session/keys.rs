@@ -434,6 +434,18 @@ impl Attach<'_> {
             self.recent_action(action);
             return Flow::Continue;
         }
+        // Asked for from the index over the drawer, or by its own key.
+        if let Action::Extension(_) = action
+            && self.model.drawer_in_keys().is_some()
+            && self
+                .model
+                .declared_actions()
+                .iter()
+                .any(|(own, _)| *own == action)
+        {
+            self.dock_action(action);
+            return Flow::Continue;
+        }
         // The drawer's door stands over every surface: the drawer is laid
         // beside whatever the pane shows rather than in its place.
         if action == Action::ToggleDrawer {
@@ -695,7 +707,14 @@ impl Attach<'_> {
     /// they stand where they made it. A key it does not answer, a paste, a
     /// press outside it and anything else coming to the front give them
     /// back, by whatever path, so nothing that moves the focus has to.
+    ///
+    /// Its own actions' keys are answered too, and the index opened from it
+    /// is its: the index lists the drawer's actions, and until it closes the
+    /// keys are neither the drawer's nor given back.
     pub(super) fn settle_drawer_keys(&mut self, event: &Event) {
+        if self.model.action_index.is_some() {
+            return;
+        }
         let held = match event {
             Event::Mouse(mouse) if mouse.kind == MouseEventKind::Down(MouseButton::Left) => {
                 match self.model.hit_at(mouse.column, mouse.row) {
@@ -707,7 +726,10 @@ impl Attach<'_> {
             Event::Key(key) if crate::ui::keys::is_keystroke(key) => {
                 self.model.drawer_focused()
                     && crate::ui::keys::chord_of(*key).is_none_or(|chord| {
-                        drawer_meaning(chord).is_some_and(|action| self.model.drawer_takes(action))
+                        self.model.drawer_action(chord).is_some()
+                            || drawer_meaning(chord).is_some_and(|action| {
+                                action == Action::OpenActionIndex || self.model.drawer_takes(action)
+                            })
                     })
             }
             Event::Paste(_) => false,
@@ -727,6 +749,10 @@ impl Attach<'_> {
     /// it.
     fn drawer_key(&mut self, chord: Chord) -> Option<Flow> {
         self.model.drawer_stand()?;
+        if let Some(action) = self.model.drawer_action(chord) {
+            self.dock_action(action);
+            return Some(Flow::Continue);
+        }
         let meaning = drawer_meaning(chord)?;
         if meaning == Action::Dismiss && (self.model.drawer_floats() || self.model.drawer_focused())
         {
@@ -745,6 +771,7 @@ impl Attach<'_> {
     pub(super) fn dock_action(&mut self, action: Action) {
         match action {
             Action::Dismiss => self.model.close_drawer(),
+            Action::Extension(id) => self.model.press_declared_action(id),
             _ => {
                 if let Some(command) = crate::ui::extension_view::command_for(action) {
                     self.model.tell_drawer(command);

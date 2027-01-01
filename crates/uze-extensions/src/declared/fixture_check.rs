@@ -69,9 +69,8 @@ pub fn fixture_gaps(
                 continue;
             };
             let mut missing = Vec::new();
-            collect(&trace.items, &mut missing);
-            for body in trace.templates.values() {
-                collect(body, &mut missing);
+            for nodes in trace.lists() {
+                collect(nodes, &mut missing);
             }
             for (span, gap) in missing {
                 // Two surfaces drawing one view over one source, or two
@@ -123,9 +122,8 @@ fn collect(nodes: &[TraceNode], into: &mut Vec<(Span, Gap)>) {
 /// alone. A view with no tabs is bound once, as it opens.
 fn tab_choices(view: &CompiledView) -> Vec<Vec<(String, String)>> {
     let mut tabs = Vec::new();
-    find_tabs(&view.items, &mut tabs);
-    for body in view.templates.values() {
-        find_tabs(body, &mut tabs);
+    for items in view.lists() {
+        find_tabs(items, &mut tabs);
     }
     tabs.dedup_by(|a, b| a.0 == b.0);
     let combinations = tabs

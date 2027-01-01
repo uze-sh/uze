@@ -22,7 +22,7 @@ use uze_application::{
 use uze_contract::Clean;
 use uze_extensions::contract::{Entry, Extension, Opaque, Outcome, SurfaceInfo, SurfaceSlot};
 use uze_extensions::declared::{
-    Absence, DataState, DeclaredExtension, NODE_CAP, RecordedAction, TraceEntry, TraceNode,
+    Absence, DataState, DeclaredExtension, NO_ROOM, NODE_CAP, RecordedAction, TraceEntry, TraceNode,
 };
 use uze_extensions::view::{Command, Role, ScrollTarget, Section, SectionRow, Size, View};
 
@@ -144,6 +144,12 @@ pub(super) trait Hosted: Extension {
         Outcome::Stay
     }
 
+    /// Whether one of its declared actions answers its key and the index
+    /// while `surface` is in front. Nothing holds one back by default.
+    fn answers(&self, _surface: &str, _action: &str) -> bool {
+        true
+    }
+
     /// Whether what it asks to notify may reach the operator: only a
     /// declared extension whose manifest holds `notify`.
     fn may_notify(&self) -> bool {
@@ -199,6 +205,10 @@ impl Hosted for DeclaredExtension {
         DeclaredExtension::press(self, surface, action)
     }
 
+    fn answers(&self, surface: &str, action: &str) -> bool {
+        DeclaredExtension::answers(self, surface, action)
+    }
+
     fn directories(&self) -> Vec<PathBuf> {
         DeclaredExtension::directories(self)
             .map(Path::to_path_buf)
@@ -229,6 +239,12 @@ impl Hosted for DeclaredExtension {
                 DataState::Failed(reason) => nodes.push(format!("no data: {reason}")),
                 DataState::Withheld(reason) => nodes.push(format!("not asked: {reason}")),
                 DataState::NotHere(reason) => nodes.push(format!("absent here: {reason}")),
+            }
+            for (region, held) in &trace.regions {
+                if !held.is_empty() {
+                    nodes.push(region.label());
+                    outline(held, 1, &mut nodes);
+                }
             }
             outline(&trace.items, 0, &mut nodes);
             for (name, body) in &trace.templates {
@@ -378,6 +394,7 @@ fn absence_text(absence: &Absence) -> String {
         Absence::UnknownTemplate => "no template of that name".to_owned(),
         Absence::UnknownIcon { name } => format!("there is no icon `{name}`"),
         Absence::Misplaced => "it only means something inside another node".to_owned(),
+        Absence::NoRoom => NO_ROOM.to_owned(),
     };
     Clean::label(&said).into_string()
 }
@@ -993,6 +1010,27 @@ pub(super) fn switch_id(identity: &ExtensionIdentity) -> String {
     crate::ui::extension_switch::declared_id(identity)
 }
 
+/// `slot`'s declared extension as the keymap names it, and its surface.
+fn front_of(slot: &HostedSlot) -> Option<(String, String)> {
+    let owner = crate::keymap::extension_owner(slot.owner.declared()?);
+    Some((owner, slot.surface.id.clone()))
+}
+
+/// The surface in front of the keyboard, by what holds it there.
+enum InKeys<'m> {
+    Overlay(&'m HostedSlot),
+    Drawer(&'m HostedSlot),
+    View(&'m HostedSlot),
+}
+
+impl<'m> InKeys<'m> {
+    fn slot(&self) -> &'m HostedSlot {
+        match self {
+            Self::Overlay(slot) | Self::Drawer(slot) | Self::View(slot) => slot,
+        }
+    }
+}
+
 impl WorkspaceModel {
     pub(super) fn offers_declared(&self, owner: &Owner) -> bool {
         self.offers_extension(&owner.switch_id())
@@ -1044,40 +1082,86 @@ impl WorkspaceModel {
         }
     }
 
+    /// The rows `slot`'s header takes now: the host's own until an engine
+    /// says otherwise.
+    pub(super) fn header_rows(&self, slot: &HostedSlot) -> u16 {
+        self.remembered
+            .declared
+            .engine(&slot.owner)
+            .map_or(1, |engine| engine.header_rows(&slot.surface.id))
+    }
+
+    /// Tells `slot`'s engine which nodes of its header the frame had no
+    /// room for.
+    pub(super) fn tell_left_out(&self, slot: &HostedSlot, nodes: &[usize]) {
+        if let Some(engine) = self.remembered.declared.engine(&slot.owner) {
+            engine.header_left_out(&slot.surface.id, nodes);
+        }
+    }
+
+    /// The surface in front of the keyboard: the overlay, else the drawer
+    /// holding the keys, else the view in the pane.
+    fn in_keys(&self) -> Option<InKeys<'_>> {
+        self.overlay_slot()
+            .map(InKeys::Overlay)
+            .or_else(|| self.drawer_in_keys().map(InKeys::Drawer))
+            .or_else(|| self.slot_in_pane().map(InKeys::View))
+    }
+
     /// The declared extension and surface in front of the keyboard: its
     /// owner as the keymap names it, and the surface's id.
     pub(super) fn declared_front(&self) -> Option<(String, String)> {
-        let slot = self.overlay_slot().or_else(|| self.slot_in_pane())?;
-        let identity = slot.owner.declared()?;
-        Some((
-            crate::keymap::extension_owner(identity),
-            slot.surface.id.clone(),
-        ))
+        front_of(self.in_keys()?.slot())
     }
 
-    /// The declared actions the surface in front offers, each with the
-    /// chord that reaches it: the footer's and the index's list.
+    /// The declared actions the surface in front answers, each with the
+    /// chord that reaches it: the index's list.
     pub(super) fn declared_actions(&self) -> Vec<(Action, Option<uze_keys::Chord>)> {
-        match self.declared_front() {
-            Some((owner, surface)) => uze_keys::active().extension_actions(uze_keys::Front {
-                owner: &owner,
-                surface: &surface,
-            }),
-            None => Vec::new(),
-        }
+        let front = self.in_keys().map(|front| front.slot());
+        front.map_or_else(Vec::new, |slot| self.actions_of(slot))
+    }
+
+    /// The declared actions of the view in the pane, for its own footer.
+    pub(super) fn view_actions(&self) -> Vec<(Action, Option<uze_keys::Chord>)> {
+        let view = self.slot_in_pane();
+        view.map_or_else(Vec::new, |slot| self.actions_of(slot))
+    }
+
+    fn actions_of(&self, slot: &HostedSlot) -> Vec<(Action, Option<uze_keys::Chord>)> {
+        let (Some((owner, surface)), Some(engine)) =
+            (front_of(slot), self.remembered.declared.engine(&slot.owner))
+        else {
+            return Vec::new();
+        };
+        let mut actions = uze_keys::active().extension_actions(uze_keys::Front {
+            owner: &owner,
+            surface: &surface,
+        });
+        actions.retain(|(action, _)| match action {
+            Action::Extension(id) => engine.answers(&surface, &uze_keys::extension::local(*id)),
+            _ => true,
+        });
+        actions
     }
 
     /// Hands the surface in front one of its declared actions, asked for
     /// by a key, a footer hint or the index.
     pub(super) fn press_declared_action(&mut self, action: uze_keys::ExtensionActionId) {
-        let overlay = self.overlay_slot().map(|slot| slot.id);
-        let (Some(id), Some((owner, _))) = (overlay.or(self.open_slot), self.declared_front())
-        else {
+        let Some(front) = self.in_keys() else {
             return;
         };
-        if uze_keys::extension::owner(action) != owner {
+        let slot = front.slot();
+        let owns =
+            front_of(slot).is_some_and(|(owner, _)| owner == uze_keys::extension::owner(action));
+        if !owns {
             return;
         }
+        let follow = match front {
+            InKeys::Overlay(_) => Self::follow_overlay,
+            InKeys::Drawer(_) => Self::follow_drawer,
+            InKeys::View(_) => Self::follow_surface,
+        };
+        let id = slot.id;
         let local = uze_keys::extension::local(action);
         let outcome = self
             .remembered
@@ -1085,10 +1169,7 @@ impl WorkspaceModel {
             .slot_engine_mut(id)
             .map(|(surface, engine)| engine.press(&surface, &local))
             .unwrap_or(Outcome::Stay);
-        match overlay {
-            Some(_) => self.follow_overlay(outcome),
-            None => self.follow_surface(outcome),
-        }
+        follow(self, outcome);
     }
 
     /// The spec summary's slot and what it draws for the checkout in front,

@@ -46,11 +46,11 @@ const PROGRESS_MIN_WIDTH: u16 = 12;
 /// The columns an elapsed time is laid out in, whatever it says now:
 /// `59m59s` is the widest it gets before it turns to hours, and a row that
 /// changed width every minute would shove everything beside it.
-const ELAPSED_WIDTH: u16 = 6;
+pub(super) const ELAPSED_WIDTH: u16 = 6;
 
 /// The columns a countdown is laid out in, for the same reason:
 /// `9:59:59`, the widest it gets in a day.
-const COUNTDOWN_WIDTH: u16 = 7;
+pub(super) const COUNTDOWN_WIDTH: u16 = 7;
 
 /// What a countdown in block digits is measured at: `00:00`, a clock
 /// under an hour, which is what a countdown mostly is.
@@ -538,41 +538,9 @@ fn picture_columns(picture: &Picture, rows: u16) -> u16 {
     cells_of(columns.max(1))
 }
 
-/// The rows [`render_title`] takes off the top of a surface: its title. A
-/// drawer's view starts right under it; a view and an overlay keep their
-/// own air there.
-pub(crate) const TITLE_ROWS: u16 = 1;
-
-/// The blank rows between a plugin's drawer's title and what it draws: the
-/// title is all the head a drawer has.
+/// The blank rows between a plugin's drawer's header and what it draws: the
+/// header is all the head a drawer has.
 pub(crate) const AIR_UNDER_DRAWER_TITLE: u16 = 0;
-
-/// A declared surface's title across the top of `area` — the name its
-/// extension gave it, muted, as UZE's own surfaces head theirs — answering
-/// with the room left under it: the view is drawn there, so no part of it
-/// can cover the title. Whose it is (the plugin and its marketplace) is
-/// the Extensions screen's and the consent's to say, not every surface's.
-pub(crate) fn render_title(frame: &mut ratatui::Frame<'_>, area: Rect, said: &str) -> Rect {
-    if area.height == 0 {
-        return area;
-    }
-    let strip = Rect::new(area.x, area.y, area.width, 1);
-    let room = usize::from(area.width.saturating_sub(TRAILING_PAD.saturating_mul(2)));
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            TextSpan::raw(" ".repeat(usize::from(TRAILING_PAD))),
-            TextSpan::styled(text::elide(said, room), theme::fg(Token::TextMuted)),
-        ])),
-        strip,
-    );
-    let taken = TITLE_ROWS.min(area.height);
-    Rect::new(
-        area.x,
-        area.y.saturating_add(taken),
-        area.width,
-        area.height.saturating_sub(taken),
-    )
-}
 
 /// Whose a declared extension is, where that is the question (the
 /// Extensions screen, a consent, what it asks an agent): the extension, and
@@ -607,6 +575,55 @@ pub(super) fn countdown(until_ms: u64, now_ms: u64) -> String {
         0 => format!("{minutes}:{:02}", seconds % 60),
         _ => format!("{hours}:{minutes:02}:{:02}", seconds % 60),
     }
+}
+
+/// What an `Elapsed` says at `clock`: what is left when it counts down,
+/// else the time since; nothing with neither.
+pub(super) fn clock_said(
+    since_ms: Option<u64>,
+    until_ms: Option<u64>,
+    clock: Clock,
+) -> Option<String> {
+    match (until_ms, since_ms) {
+        (Some(until), _) => Some(countdown(until, clock.now_ms)),
+        (None, Some(since)) => Some(elapsed(since, clock.now_ms)),
+        (None, None) => None,
+    }
+}
+
+/// A badge at most `width` cells wide, its label cut inside its ground.
+pub(super) fn badge_line(label: &str, role: Role, width: u16) -> Line<'static> {
+    let label = text::elide_laid_out(label, usize::from(width.saturating_sub(BADGE_PAD * 2)));
+    let pad = " ".repeat(usize::from(BADGE_PAD));
+    let style = Style::default()
+        .fg(color(role))
+        .bg(theme::color(Token::SurfaceRaisedSubtle));
+    Line::from(TextSpan::styled(format!("{pad}{label}{pad}"), style))
+}
+
+pub(super) fn pips_line(done: u16, total: u16) -> Line<'static> {
+    let done = done.min(total);
+    Line::from(vec![
+        TextSpan::styled(
+            theme::glyph(Symbol::PipFilled).repeat(usize::from(done)),
+            theme::fg(Token::TextSecondary),
+        ),
+        TextSpan::styled(
+            theme::glyph(Symbol::PipEmpty).repeat(usize::from(total - done)),
+            theme::fg(Token::TextFaint),
+        ),
+    ])
+}
+
+pub(super) fn activity_line(busy: bool, clock: Clock) -> Line<'static> {
+    let (glyph, ink) = match busy {
+        true => (
+            theme::frame(Symbol::ActivityBusy, clock.tick()),
+            Token::StateInFlight,
+        ),
+        false => (theme::glyph(Symbol::ActivityIdle), Token::TextFaint),
+    };
+    Line::from(TextSpan::styled(glyph, theme::fg(ink)))
 }
 
 /// What a `Digits` says at `now_ms`: its countdown, or its text.
@@ -645,7 +662,7 @@ fn drawn(children: &[Node]) -> usize {
 }
 
 /// The cells a node asks for when nothing tells it otherwise.
-fn natural(node: &Node) -> u16 {
+pub(super) fn natural(node: &Node) -> u16 {
     let own = match &node.kind {
         NodeKind::Box(layout) => box_natural(node, layout),
         NodeKind::Icon { glyph, .. } => theme::icon(glyph).1,
@@ -1356,7 +1373,7 @@ fn modes_of(tabs: &[Tab]) -> Vec<Mode> {
         .collect()
 }
 
-fn pip_width() -> u16 {
+pub(super) fn pip_width() -> u16 {
     theme::width(Symbol::PipFilled).max(theme::width(Symbol::PipEmpty))
 }
 
@@ -1387,7 +1404,7 @@ fn glyph_runs(glyphs: &[CellGlyph]) -> Vec<TextSpan<'static>> {
 /// them builds or destroys anything, and each is neutral, save the one the
 /// surface means to be pressed next, in the accent UZE's own buttons wear
 /// for what builds.
-fn button(label: &str, primary: bool, hovered: bool) -> Button {
+pub(super) fn button(label: &str, primary: bool, hovered: bool) -> Button {
     let hue = match primary {
         true => Token::Accent,
         false => Token::TextSecondary,
@@ -1743,12 +1760,7 @@ impl Painter<'_, '_> {
                 }
             },
             NodeKind::Badge { text: label, role } => {
-                let pad = " ".repeat(usize::from(BADGE_PAD));
-                let style = Style::default()
-                    .fg(color(*role))
-                    .bg(theme::color(Token::SurfaceRaisedSubtle));
-                let line = Line::from(TextSpan::styled(format!("{pad}{label}{pad}"), style));
-                self.line(y, x, width, line);
+                self.line(y, x, width, badge_line(label, *role, u16::MAX));
             }
             NodeKind::Marks(roles) => {
                 let mark = theme::glyph(Symbol::MarkFacet);
@@ -1758,20 +1770,7 @@ impl Painter<'_, '_> {
                     .collect();
                 self.line(y, x, width, Line::from(spans));
             }
-            NodeKind::Pips { done, total } => {
-                let done = (*done).min(*total);
-                let line = Line::from(vec![
-                    TextSpan::styled(
-                        theme::glyph(Symbol::PipFilled).repeat(usize::from(done)),
-                        theme::fg(Token::TextSecondary),
-                    ),
-                    TextSpan::styled(
-                        theme::glyph(Symbol::PipEmpty).repeat(usize::from(total - done)),
-                        theme::fg(Token::TextFaint),
-                    ),
-                ]);
-                self.line(y, x, width, line);
-            }
+            NodeKind::Pips { done, total } => self.line(y, x, width, pips_line(*done, *total)),
             NodeKind::Progress { segments, line } => {
                 let drawn = match line {
                     true => thin_progress_line(segments, width),
@@ -1838,32 +1837,14 @@ impl Painter<'_, '_> {
                 }
             }
             NodeKind::Activity { busy } => {
-                let (glyph, ink) = match busy {
-                    true => (
-                        theme::frame(Symbol::ActivityBusy, self.held.clock.tick()),
-                        Token::StateInFlight,
-                    ),
-                    false => (theme::glyph(Symbol::ActivityIdle), Token::TextFaint),
-                };
-                self.line(
-                    y,
-                    x,
-                    width,
-                    Line::from(TextSpan::styled(glyph, theme::fg(ink))),
-                );
+                self.line(y, x, width, activity_line(*busy, self.held.clock));
             }
             NodeKind::Elapsed {
                 since_ms,
                 until_ms,
                 role,
             } => {
-                let now = self.held.clock.now_ms;
-                let said = match (until_ms, since_ms) {
-                    (Some(until), _) => Some(countdown(*until, now)),
-                    (None, Some(since)) => Some(elapsed(*since, now)),
-                    (None, None) => None,
-                };
-                if let Some(said) = said {
+                if let Some(said) = clock_said(*since_ms, *until_ms, self.held.clock) {
                     let line =
                         Line::from(TextSpan::styled(said, Style::default().fg(color(*role))));
                     self.line(y, x, width, line);
@@ -2664,28 +2645,47 @@ impl Painter<'_, '_> {
         true
     }
 
-    /// The tabs as the segmented control a view's modes are drawn as, as
-    /// many as fit whole; one at rest brightens under the pointer.
+    /// The tabs as the chips a view's modes are drawn as: all of them, or
+    /// the chosen one, the neighbours that fit whole and how many are left
+    /// out; one at rest brightens under the pointer.
     fn tabs(&mut self, id: usize, tabs: &[Tab], x: u16, width: u16, y: usize) {
         let (Some(row), Some((x, room))) = (self.screen_row(y), self.columns(x, width)) else {
             return;
         };
-        let modes = modes_of(tabs);
-        let mut used = 0u16;
-        let fitting = modes
-            .iter()
-            .take_while(|mode| {
-                used = used.saturating_add(mode_width(mode));
-                used <= room
-            })
-            .count();
-        let first = self.hits.len();
-        render_chips(self.frame, x, row, &modes[..fitting], self.hits, |index| {
-            ViewHit::Node {
-                node: id,
-                act: NodeAct::Tab(index),
+        if tabs.is_empty() {
+            return;
+        }
+        let chosen = strip::chosen(tabs);
+        let mut modes = modes_of(tabs);
+        let widths: Vec<u16> = modes.iter().map(mode_width).collect();
+        let range = strip::standing(tabs.len(), chosen, 0, room, |index| widths[index]);
+        if widths[chosen] > room {
+            let label = usize::from(room.saturating_sub(MODE_PAD * 2));
+            modes[chosen].label = text::elide_laid_out(&modes[chosen].label, label);
+            if modes[chosen].label.is_empty() {
+                return;
             }
-        });
+        }
+        let first = self.hits.len();
+        let first_tab = range.start;
+        render_chips(
+            self.frame,
+            x,
+            row,
+            &modes[range.clone()],
+            self.hits,
+            |index| ViewHit::Node {
+                node: id,
+                act: NodeAct::Tab(first_tab + index),
+            },
+        );
+        let used = strip::width(&widths[range.clone()], 0).min(room);
+        if let Some(more) = strip::more(tabs.len() - range.len())
+            && usize::from(used) + text::laid_out(&more) <= usize::from(room)
+        {
+            let line = Line::from(TextSpan::styled(more, theme::fg(Token::TextFaint)));
+            self.line(y, x + used, room - used, line);
+        }
         let hovered = self.held.hovered;
         for (rect, hit) in &self.hits[first..] {
             if let ViewHit::Node {

@@ -17,11 +17,20 @@ Owner: `crates/uze-contract` (`src/docs.rs`). A change to the contract changes t
 |---|---|
 | `view` | The full frame, opened from the tab strip like the built-in surfaces. |
 | `section` | A collapsible block of the workspace sidebar. |
-| `drawer` | A panel on the `side="right"` (the default), `"left"`, `"bottom"` or `"top"` of the agent area, opened by a gesture: beside the pane, which gives up that room, or with `float=#true` over it, the agent's terminal keeping its size; a floating one with `size="fit"` is a card as big as what it holds. Its title takes one row, and the view starts on the next. |
+| `drawer` | A panel on the `side="right"` (the default), `"left"`, `"bottom"` or `"top"` of the agent area, opened by a gesture: beside the pane, which gives up that room, or with `float=#true` over it, the agent's terminal keeping its size; a floating one with `size="fit"` is a card as big as what it holds. Its title takes one row, or what the view's `header` makes of it, and the view starts on the next. |
 | `status` | One row of the sidebar's header. |
 | `band` | `rows=1`…`6` along the `place="top"` (or `"bottom"`) of each agent's pane, taken before the pane is sized. |
 | `overlay` | A card over the frame, opened by an `open` action and closed by Esc. |
 | `bar` | One item of the bar under the agent's pane, `align="left"` (the default) or `"right"`, a line drawn from its view; a click opens the surface `opens=` names. An item that is not drawn (no consent yet, nothing to say, no room) leaves that surface a door by its title. |
+
+## Regions
+
+| region | on | holds | left out | where |
+|---|---|---|---|---|
+| `header title` | `drawer` | a literal text; `#false` for nothing; `Tabs` | the surface's title, from the manifest | The start of the header's row: a text in place of the manifest's title, one `Tabs`, or `#false` for nothing. |
+| `header trailing` | `drawer` | `Text`, `Badge`, `Icon`, `Pips`, `Elapsed`, `Activity`, `Tabs`, `Button` | nothing | The end of the header's row: compact nodes, laid out and cut by the host. |
+
+A surface is its body, the nodes at the top level of its view, and these regions, which a view writes at its top: `header { title "…"; trailing { … } }`. The host lays them out: a node there takes none of `each`, `grow`, `sticky`, `truncate`, `marquee`, `primary`, a `Text` or a `Badge` is at most 24 cells, a header has one `Tabs` and at most 8 nodes at its end, and a `Button` names an action with a `key` a drawer answers (a function key, or a character with ctrl or alt and no symbol with both, that UZE does not bind) and takes no `item`, since it is handed the row chosen in the surface. With `title #false` and no `trailing` there is no row.
 
 ## Sources
 

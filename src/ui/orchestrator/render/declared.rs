@@ -54,8 +54,10 @@ pub(super) fn render_declared_overlays(
 }
 
 /// The rows of a raised card's chrome around what it holds: its two
-/// hairlines and its title.
-const CARD_CHROME_ROWS: u16 = 2 + crate::ui::extension_view::tree::TITLE_ROWS;
+/// hairlines and its header.
+fn card_chrome_rows(header_rows: u16) -> u16 {
+    2 + header_rows
+}
 
 /// The blank rows over what a drawer holds: a plugin's stands under its
 /// title, a bundled one's at the top of the card.
@@ -67,8 +69,8 @@ fn air_over(slot: &HostedSlot) -> u16 {
 }
 
 /// The open drawer, where `compute_layout` placed it: a raised card with
-/// the mark that closes it, its title across its top where nothing it
-/// draws can cover it, and its view under that. A floating drawer that
+/// the mark that closes it, its header across its top where nothing its
+/// body draws can cover it, and its view under that. A floating drawer that
 /// fits what it holds is cut to that, against its own side. Answers
 /// whether anything in it moves with the clock.
 pub(super) fn render_declared_drawer(
@@ -83,13 +85,19 @@ pub(super) fn render_declared_drawer(
     let Some(place) = slot.drawer_place() else {
         return false;
     };
+    // Asked of the engine before the view is, so the view is asked once, at
+    // the room it is drawn in. A bundled extension's drawer heads itself.
+    let header_rows = match slot.owner.declared() {
+        Some(_) => model.header_rows(slot),
+        None => 0,
+    };
     // A card that fits what it holds is measured from the view it then
     // draws: one build at one room each frame, which the engine keeps
     // between frames, where measuring at one room and drawing at another
     // built it twice every frame.
     let (area, measured) = match place.fit {
         true => {
-            let (area, view, space) = fitted(area, place.side, model, slot);
+            let (area, view, space) = fitted(area, place.side, header_rows, model, slot);
             (area, Some((view, space)))
         }
         false => (area, None),
@@ -114,20 +122,30 @@ pub(super) fn render_declared_drawer(
         note,
     );
     let close_rect = render_close_mark(frame, inner, model, WorkspaceHit::CloseDrawer);
-    let content = match slot.owner.declared() {
-        Some(_) => crate::ui::extension_view::tree::render_title(frame, inner, &slot.surface.title),
-        None => inner,
-    };
     let (view, space) = measured.unwrap_or_else(|| {
+        let under = crate::ui::extension_view::under_header(inner, header_rows);
         let space = uze_extensions::view::Size {
-            width: content.width,
-            height: content.height,
+            width: under.width,
+            height: under.height,
         };
         (model.surface_view(slot, space), space)
     });
     model.dock_space.set(space);
     let hovered = pointed_in(model, slot.id);
     let mut view_hits = Vec::new();
+    let headed = match slot.owner.declared() {
+        Some(_) => crate::ui::extension_view::render_header(
+            frame,
+            inner,
+            &slot.surface.title,
+            crate::ui::extension_view::header_of(&view),
+            crate::ui::extension_view::tree::TreeFrame::resting(hovered),
+            &mut view_hits,
+        ),
+        None => crate::ui::extension_view::Headed::none(inner),
+    };
+    model.tell_left_out(slot, &headed.left_out);
+    let content = headed.under;
     let docked = crate::ui::graphics::in_slot(slot.id, || {
         crate::ui::extension_view::render_docked(
             frame,
@@ -140,7 +158,7 @@ pub(super) fn render_declared_drawer(
     });
     model.dock_bar.set(docked.bar);
     model.tell_rows(slot.id, docked.told_rows());
-    let animates = docked.animates;
+    let animates = docked.animates || headed.animates;
     let errors = model.remembered.declared.errors_of(&slot.owner);
     if !errors.is_empty() {
         widget::banner::render(frame, content, &error_title(errors.len()), errors);
@@ -180,19 +198,21 @@ pub(super) fn render_declared_drawer(
 fn fitted(
     area: Rect,
     side: uze_contract::DrawerSide,
+    header_rows: u16,
     model: &WorkspaceModel,
     slot: &HostedSlot,
 ) -> (Rect, uze_extensions::view::View, uze_extensions::view::Size) {
     let width = area.width.saturating_sub(2);
+    let chrome = card_chrome_rows(header_rows);
     let space = uze_extensions::view::Size {
         width,
-        height: area.height.saturating_sub(CARD_CHROME_ROWS),
+        height: area.height.saturating_sub(chrome),
     };
     let view = model.surface_view(slot, space);
     let Some(rows) = crate::ui::extension_view::docked_rows(&view, width, air_over(slot)) else {
         return (area, view, space);
     };
-    let height = rows.saturating_add(CARD_CHROME_ROWS).min(area.height);
+    let height = rows.saturating_add(chrome).min(area.height);
     let card = match side {
         uze_contract::DrawerSide::Top => Rect { height, ..area },
         _ => Rect {
@@ -292,7 +312,7 @@ pub(super) fn render_overlay(
     let inner = Surface::card().render(frame, card);
     let close_rect = render_close_mark(frame, inner, model, WorkspaceHit::CloseOverlay);
     let content = match slot.owner.declared() {
-        Some(_) => crate::ui::extension_view::tree::render_title(frame, inner, &slot.surface.title),
+        Some(_) => crate::ui::extension_view::render_title(frame, inner, &slot.surface.title),
         None => inner,
     };
     let space = crate::ui::extension_view::content_space(content, model.navigator_width);

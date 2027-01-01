@@ -453,6 +453,11 @@ on "cancel" must not save first.
   the client cannot know what its program did with it. A key the drawer does
   not answer, a paste, a click elsewhere (a toast included), or another
   agent, view or question in front gives them back.
+- No control, no key: an action of a plugin's drawer answers its key, and is
+  in the index, only while the drawer holds a control for it, and what types,
+  edits or moves is never one's key. The row chosen in its list is the
+  control of an action on rows the view names nowhere; a form is never one,
+  since a key has none of its fields.
 - Whichever holds the keys is visible: a drawer's hairline is the accent
   while it does, and at rest while the pane does. One the terminal has no
   room to draw holds none, not even a floating one's Esc.
@@ -534,8 +539,8 @@ on "cancel" must not save first.
   and plugin above it. A band has no mark naming it either: a muted name
   at its end reads as a button. Whose it is belongs to the Extensions screen and the
   inspector; a clash between extensions is resolved by id, never shown. A
-  view, a drawer and an overlay are headed by the title their extension
-  gave them, muted, on no strip of its own: never the extension's id, its
+  view and an overlay are headed by the title their extension
+  gave them, a drawer by that or by what its view's header holds, muted, on no strip of its own: never the extension's id, its
   plugin or its marketplace, which belong to the Extensions screen, a
   consent and a question about what it would do to an agent.
 - A release is said at two moments, once each. Installed and not
@@ -776,8 +781,9 @@ Toasts:
 **Spacing.** One cell of air is the norm: nothing cramped ("colado"),
 nothing loose. The settled specifics:
 - No empty line at the top of a surface. A plugin's drawer is headed by
-  one row, its title, and what it draws starts on the next, snapshots
-  included; its foot keeps one row of air.
+  its header, one row or none, and what it draws starts on the next,
+  snapshots included; a header with nothing in it has no row. Its foot
+  keeps one row of air.
 - A rule under a section or menu title, then one blank line before its
   items.
 - A blank line between column headers and rows, and above a drawer's
@@ -898,8 +904,24 @@ operator rather than assume.
 **Layout:**
 - Reuse the shared shapes: a list with a drawer beside it, the integrations
   grid, the slotted top bar.
-- A surface's header shows only its capitalised name, muted; paths and
-  branches go in the bottom decoration.
+- A surface's header shows its capitalised name, muted, or what its author
+  puts in the header's regions (a drawer's `title` and `trailing`), and
+  nothing else of UZE's: never a strip, a second heading style or a
+  statement about who made it, which the consent and the Extensions screen
+  say. Paths and branches go in the bottom decoration.
+- On a header's row the control is the segmented one (`widget::segmented`):
+  the row stands on the raised card, whose ground is the chosen chip's own.
+  In a body, tabs are chips. Its first letter stands under the title's, its
+  last node ends at the row's inset, no button there is the accent one, and
+  each has a key, since it can leave.
+- What does not fit leaves a header in one order, whole: the title's end
+  down to 12 cells, the quiet nodes from the last, the tabs around the
+  chosen one (`+N` says how many), the title, the buttons from the last, and
+  only then the chosen tab's end. What fits the room a wide one gave up
+  comes back by rank (the buttons, the title, the other tabs and their `+N`,
+  the quiet nodes), so no blank run is left that something could fill. Which stand is read from the row at rest: the pointer and the clock
+  move nothing on it, and a clock past its cells (`9:59:59`, `99d23h`) is
+  said by its hours or days instead of growing.
 - A screen's figures about all it holds (the Overview's tokens per session,
   sessions, since when, last sync) stand at the foot of its menu's column
   on `SurfaceRecessed` with a `Rule` down its left and a row of air over

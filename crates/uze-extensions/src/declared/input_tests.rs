@@ -305,6 +305,22 @@ fn a_form_sends_the_fields_its_action_reads_cleaned() {
     );
 }
 
+/// A key has none of what the form holds: on a drawer it runs nothing, and
+/// the form itself still sends its fields.
+#[test]
+fn a_form_is_no_control_for_its_actions_key() {
+    let mut engine = inputs(vec![script("comment", &["form.*"])]);
+    engine.compiled.manifest.surfaces[0].slot = uze_contract::Slot::Drawer;
+    assert!(!engine.answers(VIEW, "comment"));
+    engine.press(VIEW, "comment");
+    assert!(run_jobs(&mut engine, answered(Value::Null)).0.is_empty());
+
+    let form = node_of(&engine, is_form, 0);
+    engine.hit(VIEW, act(form.id, NodeAct::Press), SPACE);
+    let (asked, _) = run_jobs(&mut engine, answered(Value::Null));
+    assert_eq!(asked[0].input["form"]["tone"], "kind");
+}
+
 #[test]
 fn a_form_sends_only_what_its_action_names() {
     let mut engine = inputs(vec![script("comment", &["form.tone"])]);
@@ -525,4 +541,28 @@ fn enter_acts_on_the_row_chosen_after_an_input_was_focused() {
     engine.command(VIEW, Command::Activate, SPACE);
     assert!(engine.typing(VIEW));
     assert_eq!(opened(&engine).len(), 3);
+}
+
+#[test]
+fn the_tab_keys_move_the_headers_tabs_first() {
+    use super::tests::{headed, tabs};
+    use uze_contract::{Fill, Region};
+    let chosen = |engine: &DeclaredExtension, id: &str| -> Option<String> {
+        engine.ui(VIEW).and_then(|ui| ui.get(id)).cloned()
+    };
+    let body = || vec![tabs(Some("body"), &["a", "b"]).item()];
+    let in_header = || Fill::Nodes(vec![tabs(Some("head"), &["a", "b"]).item()]);
+    for region in [Region::HeaderTitle, Region::HeaderTrailing] {
+        let mut engine = headed(vec![(region, in_header())], body());
+        engine.set_data(super::tests::SOURCE, Ok(json!({})));
+        engine.command(VIEW, Command::NextView, SPACE);
+        assert_eq!(chosen(&engine, "head").as_deref(), Some("b"));
+        assert_eq!(chosen(&engine, "body"), None);
+        engine.command(VIEW, Command::PreviousView, SPACE);
+        assert_eq!(chosen(&engine, "head").as_deref(), Some("a"));
+    }
+    let mut engine = headed(Vec::new(), body());
+    engine.set_data(super::tests::SOURCE, Ok(json!({})));
+    engine.command(VIEW, Command::NextView, SPACE);
+    assert_eq!(chosen(&engine, "body").as_deref(), Some("b"));
 }

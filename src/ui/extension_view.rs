@@ -34,15 +34,18 @@ use crate::ui::widget::{
 mod file_tabs;
 mod footer;
 mod geometry;
+mod header;
 mod lines;
 mod navigator;
 mod picture;
 mod prose;
 mod section;
+mod strip;
 pub(crate) mod tree;
 
 pub(crate) use footer::*;
 pub(crate) use geometry::*;
+pub(crate) use header::*;
 pub(crate) use lines::*;
 use navigator::*;
 pub(crate) use prose::*;
@@ -239,6 +242,7 @@ pub(crate) fn render_docked(
             head,
             sight,
             root,
+            header: _,
         } => {
             let drawn = tree::render_tree_content(
                 frame,
@@ -358,6 +362,7 @@ fn render_surface(
             head,
             sight,
             root,
+            header: _,
         } => {
             rendered.heading = heading.clone();
             let drawn = tree::render_tree_content(
@@ -602,6 +607,7 @@ fn render_board(
             head,
             sight,
             root,
+            header: _,
         } => {
             rendered.heading = heading.clone();
             let drawn = tree::render_tree_content(

@@ -29,6 +29,7 @@ pub(crate) fn compose(
     let view = CompiledView {
         file: file.to_owned(),
         items: vec![Item::Node(root)],
+        regions: BTreeMap::new(),
         templates: BTreeMap::new(),
         lookups: Vec::new(),
     };

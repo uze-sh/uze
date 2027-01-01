@@ -2671,6 +2671,11 @@ impl WorkspaceModel {
     /// drawn over them. An open extension is not — it stands where the
     /// pane is, and only the pane is covered.
     fn chrome_answers(&self) -> bool {
+        self.action_index.is_none() && self.nothing_over_but_the_index()
+    }
+
+    /// [`Self::chrome_answers`], whether or not the action index is open.
+    fn nothing_over_but_the_index(&self) -> bool {
         self.renaming.is_none()
             && self.directory_step.is_none()
             && self.agent_picker.is_none()
@@ -2683,7 +2688,6 @@ impl WorkspaceModel {
             && self.interrupt.is_none()
             && self.proposal.is_none()
             && !self.asks_overview_question()
-            && self.action_index.is_none()
             && self.release_notes.is_none()
             && self.manage.is_none()
             && !self.commit_detail_open()

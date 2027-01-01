@@ -99,12 +99,17 @@ fn hosting_declared(
     views: &[(&str, &str)],
     data: &serde_json::Value,
 ) -> WorkspaceModel {
+    // The keymap is the process's, and an extension's keys are kept in it by
+    // its name: each test's is its own.
+    static NTH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let nth = NTH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let plugin = format!("post-{nth}");
     let written = root.join("written");
     let extension = written.join("extensions/inbox");
     std::fs::create_dir_all(extension.join("fixtures")).unwrap();
     std::fs::write(
         written.join("plugin.json"),
-        r#"{ "name": "post", "version": "1.0.0", "description": "Mail." }"#,
+        format!(r#"{{ "name": "{plugin}", "version": "1.0.0", "description": "Mail." }}"#),
     )
     .unwrap();
     std::fs::write(extension.join("extension.kdl"), declared).unwrap();
@@ -112,7 +117,7 @@ fn hosting_declared(
         std::fs::write(extension.join(name), view).unwrap();
     }
     std::fs::write(extension.join("fixtures/mail.json"), data.to_string()).unwrap();
-    installed_from_a_market(root, home, "post", written);
+    installed_from_a_market(root, home, &plugin, written);
 
     let (mut model, first, _second) = two_agents_with_shells();
     select_tab(&mut model, first);
@@ -122,6 +127,9 @@ fn hosting_declared(
         home,
         super::ExtensionJob::Discover(Default::default()),
     );
+    for extension in model.remembered.declared.extensions.values() {
+        assert!(extension.errors.is_empty(), "{:#?}", extension.errors);
+    }
     model
 }
 
@@ -145,7 +153,7 @@ struct Drawer<'a> {
 
 impl Drawer<'_> {
     fn open<'a>(
-        mut model: WorkspaceModel,
+        model: WorkspaceModel,
         home: &'a uze_application::UzeHome,
         rows: u16,
     ) -> Drawer<'a> {
@@ -154,6 +162,15 @@ impl Drawer<'_> {
             .next()
             .expect("the drawer is offered")
             .id;
+        Drawer::open_at(slot, model, home, rows)
+    }
+
+    fn open_at<'a>(
+        slot: u32,
+        mut model: WorkspaceModel,
+        home: &'a uze_application::UzeHome,
+        rows: u16,
+    ) -> Drawer<'a> {
         model.dock_width = Some(80);
         model.toggle_drawer(slot, Rect::new(0, 0, 200, 60));
         let mut driven = driven(model, home);
@@ -1656,4 +1673,889 @@ fn a_fitted_drawer_cut_short_by_the_frame_keeps_its_head() {
         shows(&rows, "filtered") && shows(&rows, "Subject 59 "),
         "{rows:#?}"
     );
+}
+
+/// Mail headed by a title of its author's, two tabs and a button, over a
+/// list, a head kept over it.
+const TITLED: &str = r#"<view>
+header {
+    title "Post"
+    trailing {
+        Tabs id="tab" { Tab "open"; Tab "merged" }
+        Button "Sync" action="sync"
+    }
+}
+Text "kept over the list" sticky=#true
+List id="mail" each="mail" action="read" show="ui.tab=open" { Text "{subject} {from}"; }
+Text "nothing merged" show="ui.tab=merged"
+</view>
+"#;
+
+const SYNC: &str =
+    "action \"sync\" label=\"Sync\" on=\"inbox\" key=\"ctrl-s\" { clipboard \"{id}\"; }\n";
+
+/// The drawer of `view`, declared with `place` beside its slot and the key
+/// of its header's button, in front of an agent.
+fn headed<'a>(
+    root: &std::path::Path,
+    home: &'a uze_application::UzeHome,
+    (place, view): (&str, &str),
+    count: usize,
+) -> Drawer<'a> {
+    headed_beside(root, home, (place, view), SYNC, count, false)
+}
+
+fn headed_beside<'a>(
+    root: &std::path::Path,
+    home: &'a uze_application::UzeHome,
+    (place, view): (&str, &str),
+    sync: &str,
+    count: usize,
+    beside_a_view: bool,
+) -> Drawer<'a> {
+    let note = "surface \"note\" slot=\"view\" view=\"note.uze\" source=\"mail\" title=\"Note\"\n\nsource \"mail\" {";
+    let declared = MANIFEST
+        .replace("slot=\"drawer\"", &format!("slot=\"drawer\"{place}"))
+        .replace("source \"mail\" {", note)
+        + sync
+        + "action \"note\" label=\"Note it\" on=\"note\" key=\"ctrl-s\" { clipboard \"noted\"; }\n";
+    let views = [
+        ("inbox.uze", view),
+        ("note.uze", "<view>\nText \"a note\"\n</view>\n"),
+    ];
+    let mut model = hosting_declared(root, home, &declared, &views, &mail(count));
+    let pane = model.focused_pane();
+    let agent = super::render::blank_pane(pane, 80, 24);
+    model.panes.insert(pane, agent);
+    if beside_a_view {
+        let beside = slot_of(&model, "note");
+        super::open_surface(&mut model, beside);
+    }
+    Drawer::open(model, home, 40)
+}
+
+/// Where the card of the open drawer stands, its docked gap left out.
+fn card_of(drawer: &Drawer<'_>) -> Rect {
+    drawer.driven.attach.model.dock_drawn.get().expect("drawn")
+}
+
+fn recorded_of(drawer: &Drawer<'_>, action: &str) -> Vec<String> {
+    let recorded = drawer.recorded().into_iter();
+    recorded
+        .filter(|(own, _)| own == action)
+        .map(|(_, item)| item)
+        .collect()
+}
+
+/// The drawer `surface` of the repository's own `workspace` plugin, open
+/// beside an agent and holding the keys. Its source has not answered yet.
+fn workspaces<'a>(
+    root: &std::path::Path,
+    home: &'a uze_application::UzeHome,
+    surface: &str,
+) -> Drawer<'a> {
+    let plugin = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/workspace");
+    let written = root.join("written");
+    uze_testkit::fixtures::copy_tree(&plugin, &written);
+    installed_from_a_market(root, home, "workspace", written);
+    let (mut model, first, _second) = two_agents_with_shells();
+    select_tab(&mut model, first);
+    model.remembered.declared.discovered_at = Some(std::time::Instant::now());
+    answered(
+        &mut model,
+        home,
+        super::ExtensionJob::Discover(Default::default()),
+    );
+    let pane = model.focused_pane();
+    let agent = super::render::blank_pane(pane, 80, 24);
+    model.panes.insert(pane, agent);
+    let slot = slot_of(&model, surface);
+    let (_, engine) = model.remembered.declared.slot_engine_mut(slot).unwrap();
+    engine.declared_mut().unwrap().assume_every_path_there();
+    let mut drawer = Drawer::open_at(slot, model, home, 40);
+    give_it_the_keys(&mut drawer);
+    drawer
+}
+
+/// Presses the drawer where nothing in it answers, its title.
+fn give_it_the_keys(drawer: &mut Drawer<'_>) {
+    let slot = drawer.slot;
+    let declared = &drawer.driven.attach.model.remembered.declared;
+    let title = declared.slot(slot).unwrap().surface.title.clone();
+    let card = card_of(drawer);
+    let buffer = drawer.buffer();
+    let at = |y: u16| -> Option<u16> {
+        let row: String = (card.left()..card.right())
+            .map(|x| buffer[(x, y)].symbol())
+            .collect();
+        let before = &row[..row.find(&title)?];
+        Some(card.x + before.chars().count() as u16)
+    };
+    let (x, y) = (card.top()..card.bottom())
+        .find_map(|y| Some((at(y)?, y)))
+        .unwrap_or_else(|| panic!("{title} heads the drawer"));
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    let _ = drawer.driven.sent();
+    assert!(drawer.driven.attach.model.drawer_focused(), "{title}");
+}
+
+/// What a fixture of the repository's `extension` says its source answers.
+fn fixture_of(extension: &str, name: &str) -> serde_json::Value {
+    let at = format!("plugins/workspace/extensions/{extension}/fixtures/{name}.json");
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(at);
+    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
+fn answer_from(drawer: &mut Drawer<'_>, source: &str, data: uze_application::SourceData) {
+    let declared = &mut drawer.driven.attach.model.remembered.declared;
+    let (_, engine) = declared.slot_engine_mut(drawer.slot).expect("hosted");
+    engine.set_data(source, data);
+    drawer.driven.frame();
+}
+
+/// The actions the index lists for the surface in front.
+fn listed(drawer: &Drawer<'_>) -> Vec<String> {
+    let listed = drawer.driven.attach.model.declared_actions().into_iter();
+    listed
+        .filter_map(|(action, _)| match action {
+            uze_keys::Action::Extension(id) => Some(uze_keys::extension::local(id)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A drawer's key runs what the drawer shows a control for and nothing
+/// else: the rest is the pane's, and no entry of the index.
+#[test]
+fn a_drawers_key_does_nothing_its_controls_do_not_show() {
+    let root = uze_testkit::temp::scratch("gestures-focus-keys");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = workspaces(&root, &home, "session");
+    for (answer, shown, keys) in [
+        (None, None, ""),
+        (Some(Err("no clock".to_owned())), None, ""),
+        (
+            Some(Ok(fixture_of("focus", "running"))),
+            Some(("stop", "ctrl+x")),
+            "ctrl+s",
+        ),
+        (
+            Some(Ok(fixture_of("focus", "idle"))),
+            Some(("start", "ctrl+s")),
+            "ctrl+x",
+        ),
+    ] {
+        let at = format!("{answer:?}");
+        if let Some(answer) = answer {
+            answer_from(&mut drawer, "clock", answer);
+        }
+        let silent: &[&str] = match keys {
+            "" => &["ctrl+s", "ctrl+x"],
+            key => &[key],
+        };
+        for key in silent {
+            give_it_the_keys(&mut drawer);
+            let before = drawer.recorded();
+            drawer.key(key);
+            assert_eq!(drawer.recorded(), before, "{key}, {at}");
+            let byte = if *key == "ctrl+s" { "\u{13}" } else { "\u{18}" };
+            assert_eq!(typed(&mut drawer.driven), byte, "{key} is the pane's, {at}");
+        }
+        give_it_the_keys(&mut drawer);
+        let expected: Vec<&str> = shown.iter().map(|(action, _)| *action).collect();
+        assert_eq!(listed(&drawer), expected, "{at}");
+        if let Some((action, key)) = shown {
+            drawer.key(key);
+            let (ran, _) = drawer.recorded().pop().expect("it ran");
+            assert_eq!(ran, action, "{at}");
+            assert_eq!(typed(&mut drawer.driven), "", "{at}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// An action on the row chosen needs no control written for it: the row is
+/// it, so its key is the pane's until one is chosen.
+#[test]
+fn a_row_chosen_is_the_control_of_what_acts_on_it() {
+    let root = uze_testkit::temp::scratch("gestures-row-keys");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let plain = TITLED
+        .replace("        Button \"Sync\" action=\"sync\"\n", "")
+        .replace(" action=\"read\"", "");
+    let mut drawer = headed(&root, &home, ("", &plain), 3);
+    let (x, y) = on_screen(&mut drawer.driven, "Post").expect("the title");
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    let _ = drawer.driven.sent();
+    assert_eq!(listed(&drawer), [""; 0]);
+    drawer.key("ctrl+s");
+    assert_eq!(typed(&mut drawer.driven), "\u{13}", "the pane's");
+    assert_eq!(drawer.recorded(), []);
+
+    press_the_second_row(&mut drawer);
+    assert!(listed(&drawer).contains(&"sync".to_owned()));
+    drawer.key("ctrl+s");
+    assert_eq!(typed(&mut drawer.driven), "");
+    let (ran, item) = drawer.recorded().pop().expect("it ran");
+    assert_eq!((ran.as_str(), item.as_str()), ("sync", "m1"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A key has none of what a form holds, so a form is sent through itself.
+#[test]
+fn a_forms_action_is_never_run_by_its_key() {
+    let root = uze_testkit::temp::scratch("gestures-form-keys");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let form = TITLED
+        .replace("        Button \"Sync\" action=\"sync\"\n", "")
+        .replace(
+            "Text \"kept over the list\" sticky=#true",
+            "Form action=\"sync\" submit=\"send it\" { Field id=\"to\" }",
+        );
+    let sends = "action \"sync\" label=\"Sync\" on=\"inbox\" key=\"ctrl-s\" \
+                 { clipboard \"to {form.to}\"; with \"form.to\"; }\n";
+    let mut drawer = headed_beside(&root, &home, ("", &form), sends, 3, false);
+    press_the_second_row(&mut drawer);
+    assert!(!listed(&drawer).contains(&"sync".to_owned()));
+    drawer.key("ctrl+s");
+    assert_eq!(typed(&mut drawer.driven), "\u{13}", "the pane's");
+    assert_eq!(recorded_of(&drawer, "sync"), [""; 0]);
+
+    let (x, y) = drawer.at("send it");
+    drawer.driven.press(x, y);
+    assert_eq!(recorded_of(&drawer, "sync").len(), 1, "sent by its button");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Their controls each hand over an item of their own, which neither a key
+/// nor the index has.
+#[test]
+fn a_drawer_whose_controls_carry_their_own_item_lists_no_action() {
+    for (surface, extension, source, fixture) in [
+        ("heatmap", "contributions", "git", "git"),
+        ("phases", "gsd", "planning", "planning"),
+    ] {
+        let root = uze_testkit::temp::scratch(&format!("gestures-listed-{surface}"));
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut drawer = workspaces(&root, &home, surface);
+        answer_from(&mut drawer, source, Ok(fixture_of(extension, fixture)));
+        give_it_the_keys(&mut drawer);
+        assert_eq!(listed(&drawer), [""; 0], "{surface}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
+fn a_focused_drawers_action_answers_its_key_and_the_index() {
+    for (place, beside_a_view) in [
+        ("", false),
+        ("", true),
+        (" float=#true", false),
+        (" float=#true", true),
+    ] {
+        let at = format!("{place:?}, beside a view: {beside_a_view}");
+        let root = uze_testkit::temp::scratch("gestures-drawer-key");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut drawer = headed_beside(&root, &home, (place, TITLED), SYNC, 3, beside_a_view);
+
+        // Nobody clicked in it: the chord is the pane's, or the view's.
+        drawer.key("ctrl+s");
+        assert!(recorded_of(&drawer, "sync").is_empty(), "{at}");
+        let beside = usize::from(beside_a_view);
+        assert_eq!(recorded_of(&drawer, "note").len(), beside, "{at}");
+        let _ = drawer.driven.sent();
+
+        press_the_second_row(&mut drawer);
+        for presses in 1..=2 {
+            drawer.key("ctrl+s");
+            assert_eq!(recorded_of(&drawer, "sync").len(), presses, "{at}");
+            assert!(drawer.driven.attach.model.drawer_focused(), "{at}: kept");
+        }
+        assert_eq!(typed(&mut drawer.driven), "", "{at}");
+        assert_eq!(recorded_of(&drawer, "note").len(), beside, "{at}");
+        if beside_a_view {
+            let foot = on_screen(&mut drawer.driven, "note it");
+            assert!(foot.is_some(), "{at}: the view's foot is its own");
+        }
+
+        // The index opened from it lists and runs what it offers.
+        drawer.key("f1");
+        assert!(drawer.driven.attach.model.action_index.is_some(), "{at}");
+        for letter in ["s", "y", "n", "c"] {
+            drawer.key(letter);
+        }
+        assert!(
+            on_screen(&mut drawer.driven, "Sync").is_some(),
+            "{at} {:#?}",
+            drawer.rows()
+        );
+        drawer.key("enter");
+        assert!(drawer.driven.attach.model.action_index.is_none(), "{at}");
+        assert_eq!(
+            recorded_of(&drawer, "sync").len(),
+            3,
+            "{at}: from the index"
+        );
+
+        // Put away, the keys are the drawer's again.
+        drawer.key("f1");
+        drawer.key("esc");
+        assert!(drawer.driven.attach.model.open_drawer().is_some(), "{at}");
+        assert!(drawer.driven.attach.model.drawer_focused(), "{at}");
+        drawer.key("ctrl+s");
+        assert_eq!(recorded_of(&drawer, "sync").len(), 4, "{at}");
+
+        // A letter is typed where the pane is, and the chord goes with it.
+        drawer.key("h");
+        assert!(!drawer.driven.attach.model.drawer_focused(), "{at}");
+        drawer.key("ctrl+s");
+        assert_eq!(recorded_of(&drawer, "sync").len(), 4, "{at}: given back");
+        if !beside_a_view {
+            assert_eq!(typed(&mut drawer.driven), "h\u{13}", "{at}");
+            drawer.key("f1");
+            assert!(
+                !drawer.driven.attach.model.declared_actions().iter().any(
+                    |(action, _)| matches!(action, uze_keys::Action::Extension(id)
+                        if uze_keys::extension::local(*id) == "sync")
+                ),
+                "{at}: nor in the index"
+            );
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
+fn a_drawers_action_by_its_key_asks_first_when_it_says_so() {
+    let root = uze_testkit::temp::scratch("gestures-drawer-key-asks");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let asks = SYNC.replace("key=", "confirm=\"Sync it all?\" key=");
+    let mut drawer = headed_beside(&root, &home, ("", TITLED), &asks, 3, false);
+    press_the_second_row(&mut drawer);
+    drawer.driven.attach.model.clipboard = None;
+    drawer.key("ctrl+s");
+    assert!(
+        on_screen(&mut drawer.driven, "Sync it all?").is_some(),
+        "{:#?}",
+        drawer.rows()
+    );
+    assert_eq!(
+        drawer.driven.attach.model.clipboard, None,
+        "nothing ran yet"
+    );
+    let yes = drawer.driven.hit(|hit| {
+        matches!(
+            hit,
+            WorkspaceHit::Extension(ExtensionHit {
+                hit: ViewHit::Answer(true),
+                ..
+            })
+        )
+    });
+    drawer.driven.press(yes.x, yes.y);
+    drawer.driven.frame();
+    assert!(drawer.driven.attach.model.clipboard.is_some());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A key the action was given that types or edits is still the pane's.
+#[test]
+fn a_key_that_types_is_never_a_drawers_action() {
+    let root = uze_testkit::temp::scratch("gestures-drawer-letter");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = headed(&root, &home, ("", TITLED), 3);
+    press_the_second_row(&mut drawer);
+    let model = &drawer.driven.attach.model;
+    let chord = |name: &str| uze_keys::Chord::parse(name).unwrap();
+    assert!(model.drawer_action(chord("ctrl+s")).is_some());
+    assert!(model.drawer_action(chord("s")).is_none());
+    assert!(model.drawer_action(chord("f1")).is_none(), "the host's");
+
+    let (owner, surface) = model.declared_front().expect("the drawer's");
+    let front = uze_keys::Front {
+        owner: &owner,
+        surface: &surface,
+    };
+    for key in [
+        "s",
+        "shift+s",
+        "space",
+        "backspace",
+        "delete",
+        "home",
+        "ctrl+alt+/",
+        "ctrl+alt+@",
+        "ctrl+alt+{",
+        "f7",
+    ] {
+        let mut table = model.registered_keys[&owner].clone();
+        for offered in &mut table.offered {
+            offered.suggested = Some(Ok(chord(key)));
+        }
+        uze_keys::register_extension(table);
+        let bound = uze_keys::active().extension_actions(front);
+        assert!(bound.iter().any(|(_, at)| *at == Some(chord(key))), "{key}");
+        let reached = model.drawer_action(chord(key)).is_some();
+        assert_eq!(reached, key == "f7", "{key}");
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_drawers_header_stays_while_its_body_scrolls() {
+    for place in [
+        "",
+        " side=\"bottom\"",
+        " float=#true",
+        " side=\"bottom\" float=#true",
+    ] {
+        let root = uze_testkit::temp::scratch("gestures-header-scroll");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut drawer = headed(&root, &home, (place, TITLED), 100);
+        let first = |drawer: &mut Drawer<'_>| {
+            let area = drawer.driven.area;
+            let rows = frame_rows_at(&mut drawer.driven.attach.model, area);
+            let said = rows.iter().find_map(|row| row.split("Subject ").nth(1));
+            let nth = said.and_then(|said| said.split(' ').next()?.parse::<usize>().ok());
+            nth.expect("the list is drawn")
+        };
+        let title = on_screen(&mut drawer.driven, "Post").expect("the title");
+        let head = on_screen(&mut drawer.driven, "kept over").expect("the head");
+        assert_eq!(head.1, title.1 + 1, "{place}: right under it");
+        // A cell of the header with nothing on it is the drawer's.
+        for (notch, y) in [title.1, head.1, head.1 + 2].into_iter().enumerate() {
+            drawer
+                .driven
+                .mouse(title.0 + 8, y, MouseEventKind::ScrollDown);
+            drawer.driven.frame();
+            assert_eq!(first(&mut drawer), notch + 1, "{place}");
+        }
+        let bar = drawer.driven.hit(|hit| {
+            matches!(
+                hit,
+                WorkspaceHit::Extension(ExtensionHit {
+                    hit: ViewHit::DragContentScrollbar,
+                    ..
+                })
+            )
+        });
+        assert_eq!(bar.y, head.1 + 1, "{place}: the bar is the body's");
+        let left = MouseButton::Left;
+        drawer.driven.press(bar.x, bar.y);
+        drawer
+            .driven
+            .mouse(bar.x, bar.bottom() - 1, MouseEventKind::Drag(left));
+        drawer
+            .driven
+            .mouse(bar.x, bar.bottom() - 1, MouseEventKind::Up(left));
+        drawer.driven.frame();
+        assert!(
+            on_screen(&mut drawer.driven, "Subject 99 ").is_some(),
+            "{place}"
+        );
+        assert_eq!(
+            on_screen(&mut drawer.driven, "Post"),
+            Some(title),
+            "{place}"
+        );
+        assert_eq!(
+            on_screen(&mut drawer.driven, "kept over"),
+            Some(head),
+            "{place}"
+        );
+
+        // Pressed there, it gives the drawer the keys and nothing else.
+        drawer.key("h");
+        let fired = drawer.recorded().len();
+        drawer.driven.press(title.0 + 8, title.1);
+        assert!(drawer.driven.attach.model.drawer_focused(), "{place}");
+        assert_eq!(drawer.recorded().len(), fired, "{place}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[test]
+fn a_header_answers_a_click_and_a_key_alike() {
+    let root = uze_testkit::temp::scratch("gestures-header-answers");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = headed(&root, &home, ("", TITLED), 3);
+    let shows =
+        |drawer: &mut Drawer<'_>, wanted: &str| on_screen(&mut drawer.driven, wanted).is_some();
+    press_the_second_row(&mut drawer);
+
+    let (x, y) = drawer.at("sync");
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    assert_eq!(recorded_of(&drawer, "sync"), ["m1"], "the row chosen, once");
+    drawer.key("ctrl+s");
+    assert_eq!(recorded_of(&drawer, "sync"), ["m1", "m1"]);
+
+    let (x, y) = drawer.at("merged");
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    assert!(shows(&mut drawer, "nothing merged") && !shows(&mut drawer, "Subject 0"));
+    drawer.key("tab");
+    assert!(shows(&mut drawer, "Subject 0") && !shows(&mut drawer, "nothing merged"));
+    drawer.key("tab");
+    assert!(shows(&mut drawer, "nothing merged"));
+    let _ = std::fs::remove_dir_all(root);
+
+    // Too narrow for its button and a tab: each still has its key.
+    let long = TITLED
+        .replace("Button \"Sync\"", "Button \"Synchronise every single mailbox\"")
+        .replace("Tab \"open\"; Tab \"merged\"", "Tab \"open and waiting for an answer\" value=\"open\"; Tab \"merged into the archive\" value=\"merged\"");
+    let root = uze_testkit::temp::scratch("gestures-header-narrow");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = headed(&root, &home, ("", &long), 3);
+    drawer.driven.attach.model.dock_width = Some(46);
+    drawer.driven.frame();
+    press_the_second_row(&mut drawer);
+    assert!(!shows(&mut drawer, "synchronise"), "{:#?}", drawer.rows());
+    drawer.key("ctrl+s");
+    assert_eq!(recorded_of(&drawer, "sync"), ["m1"]);
+    assert!(!shows(&mut drawer, "merged into"), "{:#?}", drawer.rows());
+    drawer.key("tab");
+    assert!(shows(&mut drawer, "nothing merged"), "{:#?}", drawer.rows());
+    assert!(shows(&mut drawer, "merged into"), "the chosen one stands");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// What the only source of the drawer's extension answered.
+fn answer_of(drawer: &mut Drawer<'_>, data: uze_application::SourceData) {
+    let model = &mut drawer.driven.attach.model;
+    let (_, engine) = model
+        .remembered
+        .declared
+        .slot_engine_mut(drawer.slot)
+        .expect("hosted");
+    engine.set_data("mail", data);
+    drawer.driven.frame();
+}
+
+/// The source of the drawer's extension withheld, as a consent not given
+/// yet leaves one: only a source on the workspace's agents is withheld by
+/// the host itself, so `mail` is one, drawn from what the test hands it.
+fn withhold_it(drawer: &mut Drawer<'_>) {
+    let declared = &mut drawer.driven.attach.model.remembered.declared;
+    let (_, engine) = declared.slot_engine_mut(drawer.slot).expect("hosted");
+    engine.workspace_sources_withheld(Some("needs your review"));
+    drawer.driven.frame();
+}
+
+/// [`headed`], its source one the operator has to allow.
+fn headed_by_consent<'a>(
+    root: &std::path::Path,
+    home: &'a uze_application::UzeHome,
+    (place, view): (&str, &str),
+    count: usize,
+) -> Drawer<'a> {
+    let declared = MANIFEST
+        .replace("slot=\"drawer\"", &format!("slot=\"drawer\"{place}"))
+        .replace("fixture \"fixtures/mail.json\";", "agents;")
+        .replace(
+            "wants \"clipboard\"",
+            "wants \"clipboard\" \"agent:observe\"",
+        )
+        + SYNC;
+    let data = mail(count);
+    let model = hosting_declared(root, home, &declared, &[("inbox.uze", view)], &data);
+    let mut drawer = Drawer::open(model, home, 40);
+    answer_of(&mut drawer, Ok(data));
+    drawer
+}
+
+#[test]
+fn a_fitted_drawer_measures_its_header() {
+    let root = uze_testkit::temp::scratch("gestures-header-fit");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let fit = " float=#true size=\"fit\"";
+    let body = "List each=\"mail\" { Text \"{subject}\"; }";
+    let hidden = format!("<view>\nheader {{ title #false }}\n{body}\n</view>\n");
+    let builds = |drawer: &Drawer<'_>| {
+        let model = &drawer.driven.attach.model;
+        let owner = &model.remembered.declared.slot(drawer.slot).unwrap().owner;
+        let engine = model.remembered.declared.engine(owner).unwrap();
+        engine.declared().expect("declared").builds()
+    };
+
+    let mut drawer = headed(&root, &home, (fit, &hidden), 1);
+    let bare = card_of(&drawer);
+    assert!(on_screen(&mut drawer.driven, "Inbox").is_none());
+    let before = builds(&drawer);
+    drawer.driven.frame();
+    assert!(builds(&drawer) <= before + 1, "asked once");
+
+    // With a reason where the body was, the host heads it; one row, too.
+    answer_of(&mut drawer, Err("no answer".to_owned()));
+    let failed = card_of(&drawer);
+    assert!(on_screen(&mut drawer.driven, "Inbox").is_some());
+    assert!(failed.height > 3, "the reason under the title");
+    let before = builds(&drawer);
+    drawer.driven.frame();
+    assert!(builds(&drawer) <= before + 1, "asked once");
+
+    answer_of(&mut drawer, Ok(mail(1)));
+    assert_eq!(card_of(&drawer), bare, "and hidden again");
+    let _ = std::fs::remove_dir_all(root);
+
+    // Withheld until the operator allows it: one row of the host's more,
+    // over the one that says why in the place of the one row of mail.
+    let root = uze_testkit::temp::scratch("gestures-header-fit-withheld");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = headed_by_consent(&root, &home, (fit, &hidden), 1);
+    assert_eq!(card_of(&drawer), bare);
+    withhold_it(&mut drawer);
+    let withheld = card_of(&drawer);
+    assert_eq!(withheld.height, bare.height + 1, "exactly the title's row");
+    assert!(on_screen(&mut drawer.driven, "Inbox").is_some());
+    assert!(on_screen(&mut drawer.driven, "needs your review").is_some());
+    let before = builds(&drawer);
+    drawer.driven.frame();
+    assert!(builds(&drawer) <= before + 1, "asked once");
+    answer_of(&mut drawer, Ok(mail(1)));
+    assert_eq!(card_of(&drawer), bare, "allowed, and hidden again");
+    assert!(on_screen(&mut drawer.driven, "Inbox").is_none());
+    let _ = std::fs::remove_dir_all(root);
+
+    let root = uze_testkit::temp::scratch("gestures-header-fit-titled");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let titled = hidden.replace("title #false", "title \"Post\"");
+    let drawer = headed(&root, &home, (fit, &titled), 1);
+    assert_eq!(card_of(&drawer).height, bare.height + 1, "exactly one row");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// What the drawer's door on the bar says, its extension enabled here.
+fn door_of(drawer: &mut Drawer<'_>) -> String {
+    let declared = &mut drawer.driven.attach.model.remembered.declared;
+    for hosted in declared.extensions.values_mut() {
+        hosted.per_project = false;
+    }
+    drawer.driven.frame();
+    let buffer = drawer.buffer();
+    let slot = drawer.slot;
+    let door = drawer
+        .driven
+        .hit(|hit| *hit == WorkspaceHit::ToggleDrawer(slot));
+    (door.left()..door.right())
+        .map(|x| buffer[(x, door.y)].symbol())
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Whatever a view writes for a title, what the host names the surface by
+/// is the manifest's: its door, and what heads it while it is withheld.
+#[test]
+fn a_written_title_is_never_what_the_host_calls_the_surface() {
+    for written in ["title \"Post\"", "title #false"] {
+        let root = uze_testkit::temp::scratch("gestures-header-named");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let view = TITLED.replace("title \"Post\"", written);
+        let mut drawer = headed_by_consent(&root, &home, ("", &view), 3);
+        assert!(!drawer.rows()[0].contains("Inbox"), "{written}");
+        assert_eq!(door_of(&mut drawer), "inbox", "{written}");
+
+        withhold_it(&mut drawer);
+        let rows = drawer.rows();
+        assert_eq!(rows[0].trim(), "Inbox", "{written}: {rows:#?}");
+        let says = rows.iter().any(|row| row.contains("needs your review"));
+        assert!(says, "{written}: {rows:#?}");
+        assert!(!rows.iter().any(|row| row.contains("Post")), "{rows:#?}");
+        assert_eq!(listed(&drawer), [""; 0], "{written}: nothing to run");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// What the row had no room for is told to the engine, whose account of the
+/// view the inspector draws.
+#[test]
+fn the_inspector_is_told_what_a_header_had_no_room_for() {
+    let root = uze_testkit::temp::scratch("gestures-header-told");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let long = TITLED.replace(
+        "Button \"Sync\"",
+        "Button \"Synchronise every single mailbox again\"",
+    );
+    let mut drawer = headed(&root, &home, ("", &long), 3);
+    let absent = |drawer: &Drawer<'_>| -> bool {
+        let declared = &drawer.driven.attach.model.remembered.declared;
+        let slot = declared.slot(drawer.slot).unwrap();
+        let inspected = declared.engine(&slot.owner).unwrap().inspect("inbox");
+        let without_room = format!("absent: {}", uze_extensions::declared::NO_ROOM);
+        inspected
+            .nodes
+            .iter()
+            .any(|node| node.contains(&without_room))
+    };
+    assert!(!absent(&drawer), "it fits");
+    drawer.driven.attach.model.dock_width = Some(46);
+    drawer.driven.frame();
+    assert!(on_screen(&mut drawer.driven, "synchronise").is_none());
+    assert!(absent(&drawer), "and is said to have left");
+    drawer.driven.attach.model.dock_width = Some(80);
+    drawer.driven.frame();
+    assert!(!absent(&drawer), "until it fits again");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_hidden_title_leaves_the_hosts_parts() {
+    let root = uze_testkit::temp::scratch("gestures-header-host");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let view = TITLED
+        .replace("title \"Post\"", "title #false")
+        .replace("Tabs id=\"tab\" { Tab \"open\"; Tab \"merged\" }\n", "")
+        .replace(" show=\"ui.tab=open\"", "")
+        .replace("Text \"nothing merged\" show=\"ui.tab=merged\"\n", "");
+    let mut drawer = headed(&root, &home, ("", &view), 3);
+    assert!(!drawer.rows().iter().any(|row| row.contains("Inbox")));
+
+    // The button ends the row right under the mark that closes the drawer.
+    let close = drawer.driven.hit(|hit| *hit == WorkspaceHit::CloseDrawer);
+    let sync = drawer.driven.hit(|hit| {
+        matches!(
+            hit,
+            WorkspaceHit::Extension(ExtensionHit {
+                hit: ViewHit::Node {
+                    act: NodeAct::Press,
+                    ..
+                },
+                ..
+            })
+        )
+    });
+    assert_eq!(sync.y, close.y + 1);
+    assert!(!sync.intersects(close));
+    let first = |x, y, model: &WorkspaceModel| model.hit_at(x, y);
+    let model = &drawer.driven.attach.model;
+    assert_eq!(
+        first(close.x, close.y, model),
+        Some(WorkspaceHit::CloseDrawer)
+    );
+    let card = card_of(&drawer);
+    assert_eq!(
+        first(card.x, card.y + 1, model),
+        Some(WorkspaceHit::ResizeDock),
+        "its edge, beside the header too"
+    );
+
+    // Lit while it holds the keys, and called by the manifest's name where
+    // the host names it.
+    press_the_second_row(&mut drawer);
+    assert_eq!(
+        hairline(&mut drawer),
+        crate::ui::theme::color(Token::Accent)
+    );
+    assert_eq!(door_of(&mut drawer), "inbox", "its door");
+
+    // The index names its action by the manifest's label.
+    drawer.key("f1");
+    for letter in ["s", "y", "n", "c"] {
+        drawer.key(letter);
+    }
+    assert!(
+        on_screen(&mut drawer.driven, "Sync").is_some(),
+        "the index lists it"
+    );
+    drawer.key("esc");
+
+    // Nothing good to draw: the host's title and its reason, no control.
+    answer_of(&mut drawer, Err("no answer".to_owned()));
+    let rows = drawer.rows();
+    assert_eq!(rows[0].trim(), "Inbox", "{rows:#?}");
+    assert!(!rows.iter().any(|row| row.contains("sync")), "{rows:#?}");
+    answer_of(&mut drawer, Ok(mail(3)));
+
+    drawer.driven.press(close.x, close.y);
+    drawer.driven.frame();
+    assert!(drawer.driven.attach.model.open_drawer().is_none(), "closed");
+    let room = Rect::new(0, 0, 200, 60);
+    drawer.driven.attach.model.toggle_drawer(drawer.slot, room);
+    drawer.driven.frame();
+    press_the_second_row(&mut drawer);
+    drawer.key("esc");
+    assert!(drawer.driven.attach.model.open_drawer().is_none(), "by Esc");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_broken_save_keeps_the_last_header() {
+    let root = uze_testkit::temp::scratch("gestures-header-broken");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let mut drawer = headed(&root, &home, ("", TITLED), 30);
+    let before = drawer.rows()[0].clone();
+    let model = &mut drawer.driven.attach.model;
+    let (identity, hosted) = model.remembered.declared.extensions.iter().next().unwrap();
+    let answer = super::ExtensionAnswer {
+        preferences: Default::default(),
+        discovery: false,
+        discovered: None,
+        recompiled: vec![identity.clone()],
+        records: Default::default(),
+        loaded: vec![super::LoadedExtension {
+            installed: hosted.installed.clone(),
+            stamp: 0,
+            compiled: Err((1..=6)
+                .map(|line| uze_application::ExtensionDiagnostic {
+                    file: "inbox.uze".to_owned(),
+                    line,
+                    column: 5,
+                    message: "unknown node `Tabz`".to_owned(),
+                    suggestion: None,
+                })
+                .collect()),
+            data: Default::default(),
+        }],
+    };
+    model.absorb_extension_answer(answer);
+    drawer.driven.frame();
+    let rows = drawer.rows();
+    assert_eq!(rows[0], before, "the header as it was");
+    let banner = rows.iter().position(|row| row.contains("unknown node"));
+    assert!(banner.is_some_and(|row| row > 1), "{rows:#?}");
+    let (x, y) = drawer.at("merged");
+    drawer.driven.press(x, y);
+    drawer.driven.frame();
+    assert!(on_screen(&mut drawer.driven, "nothing merged").is_some());
+
+    // However short the card, the banner stays under the header.
+    let mut short = 0;
+    for height in 4..14 {
+        drawer.driven.area.height = height;
+        drawer.driven.frame();
+        let card = drawer.driven.attach.model.dock_drawn.get();
+        if card.is_some_and(|card| card.height > 2) {
+            let rows = drawer.rows();
+            assert!(rows[0].starts_with(" Post"), "{height}: {rows:#?}");
+            short += usize::from(rows.len() < 5);
+        }
+    }
+    assert!(
+        short > 0,
+        "one short enough for the banner to reach the top"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// The clock of a header turns over a body where nothing moves, and the
+/// drawer asks for the next frame.
+#[test]
+fn a_clock_in_a_header_keeps_a_still_drawer_moving() {
+    let moves = |view: &str| {
+        let root = uze_testkit::temp::scratch("gestures-header-clock");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut drawer = headed(&root, &home, ("", view), 1);
+        let area = drawer.driven.area;
+        let animates = frame_and_hits_at(&mut drawer.driven.attach.model, area).2;
+        let _ = std::fs::remove_dir_all(root);
+        animates
+    };
+    let still = "<view>\nText \"a note\"\n</view>\n";
+    let clock = "<view>\nheader { trailing { Elapsed since=\"2026-01-01T00:00:00Z\" } }\nText \"a note\"\n</view>\n";
+    assert!(!moves(still));
+    assert!(moves(clock));
 }
