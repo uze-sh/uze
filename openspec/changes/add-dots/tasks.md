@@ -56,4 +56,4 @@ away: `agents.yaml` and its reader serve projects until `retire-agents-yaml`.
 
 - [x] 7.1 `dots.yaml`'s editor is the manifest's, `project/manifest/edit.rs`, called and not copied. `retire-agents-yaml` moves it
 - [x] 7.2 No `#[allow(dead_code)]` or `#[allow(unused…)]` is added. Clippy says nothing of an unused `pub` item across crates, so grep each `pub` item of `uze-dots` for a caller outside its own file and its tests
-- [ ] 7.3 `cargo deny check`, each dependency of a touched `Cargo.toml` named in that crate's sources, `make attributions`, `openspec validate --all --strict`, `make check` and the journeys touched
+- [x] 7.3 `cargo deny check`, each dependency of a touched `Cargo.toml` named in that crate's sources, `make attributions`, `openspec validate --all --strict`, `make check` and the journeys touched
