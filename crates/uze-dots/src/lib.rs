@@ -6,11 +6,11 @@
 //! which is also what says a checkout belongs to a solution.
 //!
 //! What belongs here: reading and editing `dots.yaml`, the solution as a
-//! value, the clones record, and the lock that lets one process at a time
-//! work on a solution. What does not: cloning, installing and asking a
-//! person anything, which `uze-application` orchestrates; and where the
-//! solutions, the record and the locks are, which `UzeHome` names and the
-//! caller hands in.
+//! value and how one is made, what of it is not shared yet, the clones
+//! record, and the lock that lets one process at a time work on a solution.
+//! What does not: cloning, installing and asking a person anything, which
+//! `uze-application` orchestrates; and where the solutions, the record and
+//! the locks are, which `UzeHome` names and the caller hands in.
 //!
 //! `dots.yaml` arrives from Git, so it is untrusted: its size is bounded, a
 //! name in it is one directory, an address in it is one Git reaches over
@@ -29,6 +29,8 @@ mod name;
 mod operation;
 mod placed;
 mod remote;
+mod scaffold;
+mod shelf;
 mod solution;
 
 pub use clones::{Belonging, Clones, ClonesRecord, Place};
@@ -38,6 +40,7 @@ pub use main_clone::MainClone;
 pub use name::Name;
 pub use operation::Operation;
 pub use remote::Remote;
+pub use shelf::Unshared;
 pub use solution::Solution;
 
 /// Text from a file somebody else wrote, as a message may repeat it: on one

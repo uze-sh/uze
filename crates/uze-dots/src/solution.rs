@@ -10,7 +10,7 @@ use uze_core::{UzeError, persistence::contained_destination};
 
 use crate::{Declaration, DotsError, Name, Result};
 
-const FILE_NAME: &str = "dots.yaml";
+pub(crate) const FILE_NAME: &str = "dots.yaml";
 
 /// More than any team writes, and little enough to read before every launch.
 const MAX_BYTES: usize = 256 * 1024;

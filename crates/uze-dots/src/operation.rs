@@ -41,6 +41,10 @@ impl Solution {
 /// changed. Everything around what is edited keeps its bytes, and nothing is
 /// committed.
 impl Operation<'_> {
+    pub(crate) fn solution(&self) -> &Solution {
+        self.solution
+    }
+
     pub fn declare_project(&self, name: &Name, remote: &Remote) -> Result<bool> {
         self.edit(|declaration, document| {
             if let Some(declared) = declaration.projects.get(name) {
