@@ -140,6 +140,14 @@ fn reasons(model: &WorkspaceModel) -> Vec<(String, Reason)> {
         .collect()
 }
 
+/// An agent pauses a rebase to edit its own history, and no file of it is
+/// in conflict.
+#[test]
+fn a_rebase_paused_on_no_file_is_not_called_a_conflict() {
+    assert_eq!(Reason::Conflict { files: 0 }.words(), "rebase paused");
+    assert_eq!(Reason::Conflict { files: 1 }.words(), "conflict in 1 file");
+}
+
 #[test]
 fn every_state_lands_in_its_block_with_its_reason_and_its_move() {
     let cases = [
@@ -148,6 +156,11 @@ fn every_state_lands_in_its_block_with_its_reason_and_its_move() {
                 files: vec![PathBuf::from("a"), PathBuf::from("b")],
             },
             Reason::Conflict { files: 2 },
+            Some("resume"),
+        ),
+        (
+            WorkStateView::Conflicted { files: Vec::new() },
+            Reason::Conflict { files: 0 },
             Some("resume"),
         ),
         (
