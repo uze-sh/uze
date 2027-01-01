@@ -192,7 +192,7 @@ impl UzeApplication {
         if already_installed {
             return Ok(false);
         }
-        let materialized = bootstrap::materialize(id)?;
+        let materialized = bootstrap::materialize(Kind::Plugin, id)?;
         match self.plugins().install_materialized(
             materialized,
             BUILT_IN_MARKETPLACE,

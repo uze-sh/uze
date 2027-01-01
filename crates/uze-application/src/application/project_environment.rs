@@ -711,7 +711,8 @@ impl Project<'_> {
             // `replace_with` is the path that replaces, and it puts the
             // installed revision back if the new one cannot be delivered.
             let (installed_id, deliveries) = if self.0.package_by_name(&qualified).is_ok() {
-                let materialized = request.materialize_plugin(
+                let materialized = request.materialize(
+                    Kind::Plugin,
                     &name,
                     super::marketplace::MirrorAt {
                         home: &self.0.home,
@@ -1305,7 +1306,8 @@ impl Project<'_> {
             .ok();
         let materialized = match request.already_held(installed) {
             Some(held) => held,
-            None => request.materialize_plugin(
+            None => request.materialize(
+                Kind::Plugin,
                 plugin,
                 super::marketplace::MirrorAt {
                     home: &self.0.home,
@@ -1369,7 +1371,7 @@ impl Project<'_> {
         authority: &dyn TrustAuthority,
     ) -> Result<SettledBuiltIn> {
         let marketplace = uze_core::manifest::BUILT_IN_MARKETPLACE;
-        let materialized = crate::bootstrap::materialize(plugin)?;
+        let materialized = crate::bootstrap::materialize(Kind::Plugin, plugin)?;
         let qualified = format!("{plugin}@{marketplace}");
         let stored = match self.0.package_by_name(&qualified) {
             Ok(stored) => stored,

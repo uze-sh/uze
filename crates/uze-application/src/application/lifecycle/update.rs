@@ -156,7 +156,8 @@ impl Plugins<'_> {
             crate::application::marketplace::MarketplaceRequest::following(&record, installed)
                 .ok()?;
         let linked = record.link.is_some();
-        let materialized = request.materialize_plugin(
+        let materialized = request.materialize(
+            Kind::Plugin,
             installed.id.plugin_name(),
             crate::application::marketplace::MirrorAt {
                 home: &self.0.home,

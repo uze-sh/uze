@@ -12,11 +12,13 @@
 //! - [`manifest`]: `extension.kdl` into a [`uze_contract::Manifest`].
 //! - [`view`]: a view file into a [`uze_contract::CompiledView`].
 //! - [`test_file`]: a `tests/*.test.kdl` into a [`uze_contract::TestFile`].
+//! - [`listing`]: what a catalogue says of one from its manifest alone.
 //! - [`locate`]: what is at a place in a file, for an editor.
 
 mod bounded;
 mod document;
 mod icons;
+mod listing;
 mod loaded;
 pub mod locate;
 mod manifest;
@@ -30,6 +32,7 @@ use std::path::{Path, PathBuf};
 use uze_contract::{CompiledExtension, Identity};
 
 pub use bounded::{DEPTH_MAX, FILE_MAX, PARSE_LIMIT};
+pub use listing::{ListedSurface, Listing};
 pub use loaded::{LOAD_BYTES, LOAD_DEPTH, LOAD_FILES, Loaded};
 pub use test_file::{TEST_SUFFIX, TESTS_DIR};
 pub use view::EACH_MAX;

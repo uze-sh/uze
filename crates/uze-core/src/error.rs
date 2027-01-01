@@ -234,8 +234,10 @@ pub enum UzeError {
         expected: String,
         found: String,
     },
-    #[error("marketplace declares plugin `{0}` more than once")]
-    DuplicateMarketplacePlugin(String),
+    /// Two entries under one name, in one list or across two: a name is one
+    /// thing. `lists` names where, as `plugins[]` is written.
+    #[error("marketplace lists `{name}` more than once, in {lists}")]
+    DuplicateMarketplaceEntry { name: String, lists: String },
     /// A real conflict, distinct from re-adding the same marketplace from
     /// the same source (idempotent, not an error — see
     /// `state::marketplace_add`): the requested source disagrees with what

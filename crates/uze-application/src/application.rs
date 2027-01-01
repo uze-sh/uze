@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use uze_core::{
     DeclaredRef, PackageSource, Result, UzeError, UzeHome, UzeStore,
+    acquisition::marketplace::Kind,
     capability::CapabilityKind,
     detection_cache::DetectionCache,
     exposure::{ExposureMechanism, ExposurePlan, PackageExposurePlan},
@@ -50,7 +51,7 @@ mod lifecycle;
 mod machine_overview;
 mod maintenance;
 mod marketplace;
-mod marketplace_catalogue;
+pub(crate) mod marketplace_catalogue;
 pub mod memory;
 mod notifications;
 pub mod offers;

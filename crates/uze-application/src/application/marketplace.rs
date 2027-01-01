@@ -6,7 +6,10 @@ use uze_core::path::Canonical as _;
 
 use uze_core::{
     PackageSource, Result, UzeError,
-    acquisition::{self, MaterializedPackage, Provenance, ResolvedSource, marketplace},
+    acquisition::{
+        self, MaterializedPackage, Provenance, ResolvedSource,
+        marketplace::{self, Kind},
+    },
     manifest::BUILT_IN_MARKETPLACE,
     naming::NameCollisionAuthority,
     store::StoredPackage,
@@ -241,7 +244,7 @@ impl MarketplaceRequest {
             .then(|| MaterializedPackage::borrowed(installed.root, installed.provenance))
     }
 
-    /// One plugin's bytes, taken from a *clone* of the marketplace at a
+    /// One entry's bytes, taken from a *clone* of the marketplace at a
     /// commit — for a local marketplace exactly as for a remote one.
     ///
     /// Reading a local checkout in place was the alternative, and it is
@@ -270,13 +273,14 @@ impl MarketplaceRequest {
     /// reproducible.
     pub(crate) fn materialize_from_link(
         &self,
-        plugin: &str,
+        kind: Kind,
+        name: &str,
         checkout: &Path,
     ) -> Result<MaterializedPackage> {
         let within = self
             .repository
             .subpath
-            .linked_plugin_path(checkout, plugin)?;
+            .linked_entry_path(checkout, kind, name)?;
 
         let scratch = acquisition::scratch_directory()?;
         let within_marketplace = (within != ".").then(|| PathBuf::from(&within));
@@ -299,9 +303,10 @@ impl MarketplaceRequest {
         Ok(package)
     }
 
-    pub(crate) fn materialize_plugin(
+    pub(crate) fn materialize(
         &self,
-        plugin: &str,
+        kind: Kind,
+        name: &str,
         at: MirrorAt<'_>,
     ) -> Result<MaterializedPackage> {
         // A marketplace the operator develops is read from their checkout,
@@ -312,7 +317,7 @@ impl MarketplaceRequest {
         if let Ok(Some(record)) = uze_core::state::marketplace_get(at.home, at.marketplace)
             && let Some(checkout) = record.link
         {
-            return self.materialize_from_link(plugin, &checkout);
+            return self.materialize_from_link(kind, name, &checkout);
         }
 
         let repository = super::marketplace_catalogue::mirror_dir(at.home, at.marketplace);
@@ -348,7 +353,7 @@ impl MarketplaceRequest {
             at.catalogues
                 .follow(at.marketplace, reference, &commit, &held);
         }
-        self.materialize_at(plugin, &repository, &commit)
+        self.materialize_at(kind, name, &repository, &commit)
     }
 
     /// One plugin's bytes at `commit`, from the marketplace's cached clone
@@ -386,13 +391,14 @@ impl MarketplaceRequest {
         }
         let commit =
             acquisition::mirror::resolve(&repository, Some(commit)).map_err(CachedMiss::Absent)?;
-        self.materialize_at(plugin, &repository, &commit)
+        self.materialize_at(Kind::Plugin, plugin, &repository, &commit)
             .map_err(CachedMiss::Absent)
     }
 
     fn materialize_at(
         &self,
-        plugin: &str,
+        kind: Kind,
+        name: &str,
         repository: &Path,
         commit: &str,
     ) -> Result<MaterializedPackage> {
@@ -402,7 +408,7 @@ impl MarketplaceRequest {
         let manifest_bytes =
             acquisition::mirror::read_file(&repository, &commit, &subpath.manifest_path())?;
         let manifest = marketplace::parse_manifest(&manifest_bytes)?;
-        let within = subpath.plugin_path(&manifest, plugin)?;
+        let within = subpath.entry_path(&manifest, kind, name)?;
 
         // Scratch the package owns: the bytes live until the Store has
         // ingested them and go with it afterwards. Only the plugin's own
@@ -751,8 +757,8 @@ impl Marketplace<'_> {
         out.push(MarketplaceSummary {
             name: BUILT_IN_MARKETPLACE.to_owned(),
             source: format!("embedded:{BUILT_IN_MARKETPLACE}"),
-            homepage: official.homepage,
-            plugin_count: official.plugins.len(),
+            homepage: official.homepage(),
+            plugin_count: official.manifest.plugins.len(),
             linked_to: None,
         });
         for (name, record) in uze_core::state::marketplace_list(&self.0.home)? {
@@ -827,7 +833,7 @@ impl Marketplace<'_> {
         };
         let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
         let materialized = match source {
-            None => bootstrap::materialize(&plugin_name)?,
+            None => bootstrap::materialize(Kind::Plugin, &plugin_name)?,
             Some(source) => {
                 let request = MarketplaceRequest::of(&source)?;
                 let installed = self
@@ -836,7 +842,8 @@ impl Marketplace<'_> {
                     .ok();
                 match request.already_held(installed) {
                     Some(held) => held,
-                    None => request.materialize_plugin(
+                    None => request.materialize(
+                        Kind::Plugin,
                         &plugin_name,
                         MirrorAt {
                             home: &self.0.home,
@@ -887,7 +894,7 @@ impl Marketplace<'_> {
 
         let (official, mut official_listings) = if asked(BUILT_IN_MARKETPLACE) {
             let catalog = bootstrap::entries()?;
-            (catalog.plugins, catalog.listings)
+            (catalog.manifest.plugins, catalog.listings.plugins)
         } else {
             Default::default()
         };
@@ -927,7 +934,7 @@ impl Marketplace<'_> {
             let Ok(catalogue) = self.0.catalogue_as_it_stands(&name, &record.source) else {
                 continue;
             };
-            let mut listings = catalogue.listings;
+            let mut listings = catalogue.listings.plugins;
             out.extend(catalogue.manifest.plugins.into_iter().map(|entry| {
                 let listing = listings.remove(&entry.name).unwrap_or_default();
                 let installed_package = installed.get(format!("{}@{name}", entry.name).as_str());
@@ -959,7 +966,7 @@ impl Marketplace<'_> {
             .find(|plugin| plugin.marketplace == marketplace && plugin.name == name)
             .ok_or_else(|| UzeError::UnknownPackage(name.to_owned()))?;
         let materialized = if marketplace == BUILT_IN_MARKETPLACE {
-            bootstrap::materialize(name)?
+            bootstrap::materialize(Kind::Plugin, name)?
         } else {
             // Read from the catalogue's own checkout: what is on offer is a
             // question about the catalogue, and it is answered without a
@@ -968,7 +975,7 @@ impl Marketplace<'_> {
             let record = uze_core::state::marketplace_get(&self.0.home, marketplace)?
                 .ok_or_else(|| UzeError::UnknownMarketplace(marketplace.to_owned()))?;
             let catalogue = self.0.catalogue_as_it_stands(marketplace, &record.source)?;
-            let plugin_root = catalogue.plugin_root(name)?;
+            let plugin_root = catalogue.entry_root(Kind::Plugin, name)?;
             uze_core::MaterializedPackage::borrowed(
                 plugin_root.clone(),
                 uze_core::Provenance {
@@ -987,7 +994,7 @@ impl Marketplace<'_> {
                     version: env!("CARGO_PKG_VERSION").to_owned(),
                 })
             } else {
-                self.0.offered_revision(marketplace, name)
+                self.0.offered_revision(marketplace, Kind::Plugin, name)
             },
             capabilities: inspected.resources.iter().map(plugin_capability).collect(),
             declared_extensions: super::extensions::declared_in(

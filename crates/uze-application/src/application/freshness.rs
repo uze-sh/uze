@@ -57,10 +57,15 @@ impl UzeApplication {
         })
     }
 
-    /// When the plugin `marketplace` offers as `plugin` was last written —
-    /// asked of a plugin that is not installed, which has no provenance of
-    /// its own to read.
-    pub(crate) fn offered_revision(&self, marketplace: &str, plugin: &str) -> Option<Revision> {
+    /// When the entry `marketplace` offers as `name` was last written —
+    /// asked of one that is not installed, which has no provenance of its
+    /// own to read.
+    pub(crate) fn offered_revision(
+        &self,
+        marketplace: &str,
+        kind: Kind,
+        name: &str,
+    ) -> Option<Revision> {
         let record = uze_core::state::marketplace_get(&self.home, marketplace).ok()??;
         if let Some(checkout) = record.link {
             return Some(Revision::Checkout { path: checkout });
@@ -72,7 +77,7 @@ impl UzeApplication {
         let within = uze_core::acquisition::marketplace::repository_of(&record.source)
             .ok()?
             .subpath
-            .plugin_path(&catalogue.manifest, plugin)
+            .entry_path(&catalogue.manifest, kind, name)
             .ok()?;
         let repository = marketplace_catalogue::mirror_dir(&self.home, marketplace);
         let described = uze_core::acquisition::mirror::describe_path(
@@ -104,7 +109,7 @@ impl UzeApplication {
     /// answer UZE does not have.
     pub(crate) fn freshness_of(&self, package: &StoredPackage) -> Freshness {
         if let PackageSource::Embedded { id } = &package.provenance.requested {
-            return match bootstrap::has_update(id, &package.root) {
+            return match bootstrap::has_update(Kind::Plugin, id, &package.root) {
                 Ok(true) => Freshness {
                     state: FreshnessState::Behind { commits: None },
                     established_at_unix: Some(Self::now_unix_seconds()),

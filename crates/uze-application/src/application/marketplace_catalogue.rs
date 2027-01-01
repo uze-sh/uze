@@ -45,9 +45,10 @@ use uze_core::{
     PackageSource, Result, UzeError, UzeHome,
     acquisition::{
         self,
-        marketplace::{MarketplaceManifest, MarketplaceSubpath, PluginListing},
+        marketplace::{Kind, MarketplaceManifest, MarketplaceSubpath, PluginListing},
     },
     anchor::MARKETPLACE_MANIFEST_NAME,
+    capability::extension,
 };
 
 /// How long a catalogue stands for before a read clones the remote again.
@@ -83,10 +84,47 @@ const STAGING_PREFIX: &str = ".staging-";
 pub struct Catalogue {
     pub manifest: MarketplaceManifest,
     pub reach: Reach,
-    /// What each plugin's own `plugin.json` says about it, by plugin name,
-    /// at the revision the manifest was read at. A plugin missing here is
-    /// listed without a description.
-    pub listings: BTreeMap<String, PluginListing>,
+    /// What each entry's own manifest says about it, at the revision the
+    /// catalogue was read at.
+    pub listings: Listings,
+}
+
+/// What entries say about themselves, by name. One missing here is listed
+/// without a description.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Listings {
+    pub plugins: BTreeMap<String, PluginListing>,
+    pub extensions: BTreeMap<String, extension::Listing>,
+}
+
+impl Listings {
+    /// The listings of everything `manifest` offers, each from the file
+    /// `read` finds for it: an entry's kind, its name and the name of its
+    /// own manifest.
+    pub(crate) fn of(
+        manifest: &MarketplaceManifest,
+        read: impl Fn(Kind, &str, &str) -> Option<Vec<u8>>,
+    ) -> Self {
+        Self {
+            plugins: manifest
+                .plugins
+                .iter()
+                .map(|entry| {
+                    let bytes = read(Kind::Plugin, &entry.name, PLUGIN_MANIFEST);
+                    (entry.name.clone(), PluginListing::read(bytes.as_deref()))
+                })
+                .collect(),
+            extensions: manifest
+                .extensions
+                .iter()
+                .filter_map(|entry| {
+                    let bytes = read(Kind::Extension, &entry.name, extension::MANIFEST_FILE)?;
+                    let listing = extension::Listing::read(bytes, &entry.name)?;
+                    Some((entry.name.clone(), listing))
+                })
+                .collect(),
+        }
+    }
 }
 
 /// Where a catalogue's plugins are read from.
@@ -107,17 +145,17 @@ pub enum Reach {
 }
 
 impl Catalogue {
-    /// The directory holding `plugin`'s bytes, materializing them when the
+    /// The directory holding the entry `name`'s bytes, materializing them when the
     /// catalogue is a mirror and they are not out yet.
     ///
     /// Bounded by what is asked for: browsing a marketplace's listing
     /// materializes nothing, and looking at one plugin materializes that
     /// plugin. The whole-tree copy this replaces wrote out every directory
     /// in the repository, installed or not.
-    pub fn plugin_root(&self, plugin: &str) -> Result<PathBuf> {
+    pub fn entry_root(&self, kind: Kind, name: &str) -> Result<PathBuf> {
         match &self.reach {
             Reach::InPlace { root } => {
-                acquisition::marketplace::resolve_plugin_source(&self.manifest, plugin, root)
+                acquisition::marketplace::resolve_entry_source(&self.manifest, kind, name, root)
             }
             Reach::Mirrored {
                 repository,
@@ -128,8 +166,8 @@ impl Catalogue {
                 // One directory per commit, published whole: a commit never
                 // changes, so nothing written there is ever rewritten or
                 // cleared under a reader, in this process or another.
-                let out = materialized.join(commit).join(directory_name(plugin));
-                let within = subpath.plugin_path(&self.manifest, plugin)?;
+                let out = materialized.join(commit).join(directory_name(name));
+                let within = subpath.entry_path(&self.manifest, kind, name)?;
                 if !out.exists() {
                     publish(&out, |staging| {
                         acquisition::mirror::materialize_subdirectory(
@@ -140,9 +178,10 @@ impl Catalogue {
                         )
                     })?;
                 }
-                acquisition::marketplace::resolve_plugin_source(
+                acquisition::marketplace::resolve_entry_source(
                     &self.manifest,
-                    plugin,
+                    kind,
+                    name,
                     &subpath.directory_in(&out)?,
                 )
             }
@@ -163,7 +202,7 @@ struct Meta {
     /// runs no process for them. Absent from an entry an older build wrote;
     /// read and written back on the next read, since this is cache.
     #[serde(default)]
-    listings: Option<BTreeMap<String, PluginListing>>,
+    listed: Option<Listings>,
     /// What each ref an installed plugin is declared at named when the
     /// mirror was last fetched, beside `commit`, which answers for the
     /// registered ref alone. Kept here so that saying whether such a plugin
@@ -498,7 +537,7 @@ impl MarketplaceCatalogues {
             source: source.clone(),
             cached_at_unix_nanos: now_unix_nanos(),
             commit: Some(commit.clone()),
-            listings: Some(listings.clone()),
+            listed: Some(listings.clone()),
             followed: self.followed_now(name, &repository),
         };
         let payload = serde_json::to_vec_pretty(&meta).expect("catalogue meta is serializable");
@@ -626,7 +665,7 @@ impl MarketplaceCatalogues {
                 source: source.clone(),
                 cached_at_unix_nanos: now_unix_nanos(),
                 commit: Some(commit.clone()),
-                listings: Some(listings.clone()),
+                listed: Some(listings.clone()),
                 followed: self.followed_now(&name, &repository),
             };
             let payload = serde_json::to_vec_pretty(&meta).expect("catalogue meta is serializable");
@@ -680,11 +719,11 @@ impl MarketplaceCatalogues {
         let repository = entry.join(REPOSITORY_DIR);
         let subpath = subpath_of(source).ok()?;
         let manifest = self.manifest_at(&repository, &commit, &subpath).ok()?;
-        let listings = match meta.listings.clone() {
+        let listings = match meta.listed.clone() {
             Some(listings) => listings,
             None => {
                 let listings = mirrored_listings(&repository, &commit, &subpath, &manifest);
-                meta.listings = Some(listings.clone());
+                meta.listed = Some(listings.clone());
                 if let Ok(payload) = serde_json::to_vec_pretty(&meta) {
                     let _ = fs::write(entry.join(META_FILE), payload);
                 }
@@ -719,10 +758,10 @@ pub(crate) fn read_in_place(root: &Path) -> Result<Catalogue> {
     let path = root.join(MARKETPLACE_MANIFEST_NAME);
     let bytes = fs::read(&path).map_err(UzeError::read(&path))?;
     let manifest = acquisition::marketplace::parse_manifest(&bytes)?;
-    let listings = listings_by(&manifest, |plugin| {
+    let listings = Listings::of(&manifest, |kind, name, file| {
         let directory =
-            acquisition::marketplace::resolve_plugin_source(&manifest, plugin, root).ok()?;
-        fs::read(directory.join(PLUGIN_MANIFEST)).ok()
+            acquisition::marketplace::resolve_entry_source(&manifest, kind, name, root).ok()?;
+        fs::read(directory.join(file)).ok()
     });
     Ok(Catalogue {
         manifest,
@@ -733,39 +772,23 @@ pub(crate) fn read_in_place(root: &Path) -> Result<Catalogue> {
     })
 }
 
-/// Each plugin's listing, from its `plugin.json` at `commit` — one read per
-/// plugin against blobs the fetch already brought.
+/// Each entry's listing, from its own manifest at `commit` — one read per
+/// entry against blobs the fetch already brought.
 fn mirrored_listings(
     repository: &Path,
     commit: &str,
     subpath: &MarketplaceSubpath,
     manifest: &MarketplaceManifest,
-) -> BTreeMap<String, PluginListing> {
-    listings_by(manifest, |plugin| {
-        let directory = subpath.plugin_path(manifest, plugin).ok()?;
+) -> Listings {
+    Listings::of(manifest, |kind, name, file| {
+        let directory = subpath.entry_path(manifest, kind, name).ok()?;
         let path = if directory == "." {
-            PLUGIN_MANIFEST.to_owned()
+            file.to_owned()
         } else {
-            format!("{directory}/{PLUGIN_MANIFEST}")
+            format!("{directory}/{file}")
         };
         acquisition::mirror::read_file(repository, commit, &path).ok()
     })
-}
-
-/// [`PluginListing`]s for every plugin `manifest` names, from the bytes
-/// `read` finds for each — none, for one it cannot read.
-fn listings_by(
-    manifest: &MarketplaceManifest,
-    read: impl Fn(&str) -> Option<Vec<u8>>,
-) -> BTreeMap<String, PluginListing> {
-    manifest
-        .plugins
-        .iter()
-        .map(|entry| {
-            let bytes = read(&entry.name);
-            (entry.name.clone(), PluginListing::read(bytes.as_deref()))
-        })
-        .collect()
 }
 
 /// Where `name`'s mirror lives under `home`.
@@ -1051,13 +1074,54 @@ mod tests {
             .read("remote", &source)
             .unwrap();
         assert_eq!(
-            catalogue.listings["flow"].description.as_deref(),
+            catalogue.listings.plugins["flow"].description.as_deref(),
             Some("flow itself")
         );
         assert_eq!(
-            catalogue.listings["review"].description.as_deref(),
+            catalogue.listings.plugins["review"].description.as_deref(),
             Some("review itself")
         );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A catalogue says what an extension is before anyone installs it:
+    /// from its manifest at the mirrored revision, and from the working
+    /// tree of a marketplace read in place. One whose manifest cannot be
+    /// read is offered all the same.
+    #[test]
+    fn a_catalogue_lists_an_extension_from_its_own_manifest() {
+        let root = uze_testkit::temp::scratch("catalogue-extensions");
+        let repository = uze_testkit::git::Repository::empty("cat-extensions");
+        let market = repository.root();
+        for (name, manifest) in [
+            (
+                "board",
+                "protocol 1\nid \"board\"\nname \"Board\"\ndescription \"Plans\"\n",
+            ),
+            ("broken", "protocol {"),
+        ] {
+            let dir = market.join("extensions").join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("extension.kdl"), manifest).unwrap();
+        }
+        fs::write(
+            market.join(MARKETPLACE_MANIFEST_NAME),
+            r#"{"name":"remote","extensions":[
+                {"name":"board","source":"./extensions/board"},
+                {"name":"broken","source":"./extensions/broken"}]}"#,
+        )
+        .unwrap();
+        repository.git(&["add", "-A"]);
+        repository.git(&["commit", "-m", "marketplace"]);
+        let source = git_source(&market.to_string_lossy());
+        let home = UzeHome::at(root.join("uze"));
+
+        let (_, mirrored) = MarketplaceCatalogues::new(&home).adopt(&source).unwrap();
+        for catalogue in [mirrored, read_in_place(market).unwrap()] {
+            assert_eq!(catalogue.manifest.extensions.len(), 2);
+            assert_eq!(catalogue.listings.extensions["board"].description, "Plans");
+            assert!(!catalogue.listings.extensions.contains_key("broken"));
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1073,19 +1137,19 @@ mod tests {
         let entry = home.marketplace_cache_dir().join("remote");
         let mut meta: Meta =
             serde_json::from_slice(&fs::read(entry.join(META_FILE)).unwrap()).unwrap();
-        meta.listings = None;
+        meta.listed = None;
         fs::write(entry.join(META_FILE), serde_json::to_vec(&meta).unwrap()).unwrap();
 
         let catalogue = MarketplaceCatalogues::new(&home)
             .read("remote", &source)
             .unwrap();
         assert_eq!(
-            catalogue.listings["flow"].description.as_deref(),
+            catalogue.listings.plugins["flow"].description.as_deref(),
             Some("flow itself")
         );
         let written: Meta =
             serde_json::from_slice(&fs::read(entry.join(META_FILE)).unwrap()).unwrap();
-        assert!(written.listings.is_some(), "and recorded for the next read");
+        assert!(written.listed.is_some(), "and recorded for the next read");
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1104,12 +1168,12 @@ mod tests {
 
         let catalogue = read_in_place(&root).unwrap();
         assert_eq!(
-            catalogue.listings["flow"].description.as_deref(),
+            catalogue.listings.plugins["flow"].description.as_deref(),
             Some("Rewritten")
         );
-        assert_eq!(catalogue.listings["flow"].keywords, ["a"]);
+        assert_eq!(catalogue.listings.plugins["flow"].keywords, ["a"]);
         assert_eq!(
-            catalogue.listings["broken"],
+            catalogue.listings.plugins["broken"],
             PluginListing::default(),
             "a broken manifest lists its plugin without a description"
         );
@@ -1139,7 +1203,7 @@ mod tests {
             "the mirror has no working tree"
         );
 
-        let flow = catalogue.plugin_root("flow").unwrap();
+        let flow = catalogue.entry_root(Kind::Plugin, "flow").unwrap();
         assert!(flow.join("plugin.json").is_file());
         let Reach::Mirrored { commit, .. } = &catalogue.reach else {
             panic!("a Git marketplace is mirrored");
@@ -1267,7 +1331,7 @@ mod tests {
             .join(format!("{STAGING_PREFIX}1-1"));
         fs::create_dir_all(abandoned.join("plugins/flow")).unwrap();
 
-        let resolved = catalogue.plugin_root("flow").unwrap();
+        let resolved = catalogue.entry_root(Kind::Plugin, "flow").unwrap();
 
         assert!(
             resolved.join("plugin.json").is_file(),
@@ -1349,7 +1413,7 @@ mod tests {
         let home = UzeHome::at(root.join("uze"));
         let cache = MarketplaceCatalogues::new(&home);
         let (_, first) = cache.adopt(&source).unwrap();
-        let read_before = first.plugin_root("flow").unwrap();
+        let read_before = first.entry_root(Kind::Plugin, "flow").unwrap();
 
         repository.git(&["commit", "--allow-empty", "-m", "second"]);
         let second = cache.refresh("remote", &source).unwrap();
@@ -1359,7 +1423,7 @@ mod tests {
         );
         assert!(
             second
-                .plugin_root("flow")
+                .entry_root(Kind::Plugin, "flow")
                 .unwrap()
                 .join("plugin.json")
                 .is_file()

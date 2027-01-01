@@ -20,7 +20,7 @@ use std::path::{Component, Path, PathBuf};
 use noyalib::{ParserConfig, compat::serde_yaml, from_str_with_config};
 
 use crate::capability::CapabilityKind;
-use crate::package::acquisition::marketplace;
+use crate::package::acquisition::marketplace::{self, Kind};
 use crate::package::store;
 use crate::{PackageId, Result, UzeError};
 
@@ -1038,7 +1038,7 @@ pub fn check_marketplace(root: &Path) -> Result<ValidationReport> {
                 store::name_rule(&entry.name)
             ));
         }
-        match marketplace::resolve_plugin_source(&manifest, &entry.name, root) {
+        match marketplace::resolve_entry_source(&manifest, Kind::Plugin, &entry.name, root) {
             Ok(resolved) => {
                 delivers.push(entry.name.clone());
                 let plugin = check_plugin(&resolved)?;
@@ -1094,7 +1094,7 @@ fn describing_fields_on_entries(
         let Some(name) = entry.get("name").and_then(serde_json::Value::as_str) else {
             continue;
         };
-        let plugin_manifest = marketplace::resolve_plugin_source(manifest, name, root)
+        let plugin_manifest = marketplace::resolve_entry_source(manifest, Kind::Plugin, name, root)
             .map(|directory| directory.join("plugin.json"))
             .ok();
         let declared = plugin_manifest

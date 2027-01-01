@@ -1,10 +1,10 @@
 //! Generates a static table embedding the official UZE marketplace snapshot
-//! (`marketplace.json` + everything under `plugins/`) into the binary.
+//! (`marketplace.json` + everything under `plugins/` and `extensions/`) into the binary.
 //!
 //! Deliberately generic: this walks whatever files exist at build time and
 //! emits one `include_bytes!` per file, keyed by its path relative to the
-//! repository root. Adding a plugin to the marketplace means adding files
-//! and a `marketplace.json` entry — nothing here names a specific plugin,
+//! repository root. Adding an entry to the marketplace means adding files
+//! and a `marketplace.json` entry — nothing here names a specific one,
 //! so nothing here needs to change.
 
 use std::{
@@ -12,6 +12,9 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
 };
+
+/// Where this repository keeps what each of its lists offers.
+const KINDS: [&str; 2] = ["plugins", "extensions"];
 
 fn main() {
     // Read when the script runs, never baked in when it is compiled: cargo
@@ -29,7 +32,9 @@ fn main() {
     let mut entries = Vec::new();
     let marketplace_manifest = repo_root.join("marketplace.json");
     collect_file(&repo_root, &marketplace_manifest, &mut entries);
-    collect_dir(&repo_root, &repo_root.join("plugins"), &mut entries);
+    for kind in KINDS {
+        collect_dir(&repo_root, &repo_root.join(kind), &mut entries);
+    }
     entries.sort();
 
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR is set by cargo"));
@@ -52,10 +57,9 @@ fn main() {
     writeln!(generated, "];").unwrap();
 
     println!("cargo:rerun-if-changed={}", marketplace_manifest.display());
-    println!(
-        "cargo:rerun-if-changed={}",
-        repo_root.join("plugins").display()
-    );
+    for kind in KINDS {
+        println!("cargo:rerun-if-changed={}", repo_root.join(kind).display());
+    }
 }
 
 /// Records one file, `relative` to `repo_root`, as `(relative, absolute)`.

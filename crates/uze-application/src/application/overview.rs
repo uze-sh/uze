@@ -24,7 +24,7 @@ use serde::Serialize;
 
 use uze_core::{
     Result,
-    acquisition::marketplace,
+    acquisition::marketplace::{self, Kind},
     anchor::{self, AnchorKind},
 };
 
@@ -204,7 +204,13 @@ impl Project<'_> {
                     .plugins
                     .iter()
                     .filter(|entry| {
-                        marketplace::resolve_plugin_source(&manifest, &entry.name, root).is_err()
+                        marketplace::resolve_entry_source(
+                            &manifest,
+                            Kind::Plugin,
+                            &entry.name,
+                            root,
+                        )
+                        .is_err()
                     })
                     .count();
                 OverviewMarketplace {

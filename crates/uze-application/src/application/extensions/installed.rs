@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use uze_contract::Identity;
-use uze_core::acquisition::marketplace::{MarketplaceSubpath, repository_of};
+use uze_core::acquisition::marketplace::{Kind, MarketplaceSubpath, repository_of};
 use uze_core::capability::extension;
 use uze_core::state::MarketplaceRecord;
 use uze_core::store::{PackageId, StoredPackage};
@@ -103,7 +103,11 @@ fn carried_by(
     let (marketplace, plugin) = (package.id.marketplace(), package.id.plugin_name());
     let linked_dir = record
         .and_then(|record| Some((record.link.as_ref()?, record)))
-        .and_then(|(checkout, record)| subpath(record)?.linked_plugin_dir(checkout, plugin).ok())
+        .and_then(|(checkout, record)| {
+            subpath(record)?
+                .linked_entry_dir(checkout, Kind::Plugin, plugin)
+                .ok()
+        })
         .filter(|dir| dir.is_dir());
     let linked = linked_dir.is_some();
     let plugin_dir = linked_dir.unwrap_or_else(|| package.root.clone());

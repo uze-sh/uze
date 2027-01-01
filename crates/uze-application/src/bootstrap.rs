@@ -1,5 +1,5 @@
 //! Official default marketplace — a snapshot of this repository's own
-//! `marketplace.json` + `plugins/**`, compiled into the binary so a fresh
+//! `marketplace.json`, `plugins/**` and `extensions/**`, compiled into the binary so a fresh
 //! install has something to seed without a network fetch or a running
 //! registry.
 //!
@@ -24,8 +24,13 @@ use std::{
 
 use uze_core::{
     MaterializedPackage, PackageSource, Provenance, ResolvedSource, Result, UzeError,
-    acquisition::{self, marketplace},
+    acquisition::{
+        self,
+        marketplace::{self, Kind},
+    },
 };
+
+use crate::application::marketplace_catalogue::Listings;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_marketplace.rs"));
 
@@ -36,40 +41,40 @@ include!(concat!(env!("OUT_DIR"), "/embedded_marketplace.rs"));
 /// uninstalled.
 pub const DEFAULT_PLUGIN_IDS: &[&str] = uze_core::manifest::BUNDLED_PLUGINS;
 
-/// Materializes `plugin_name` from the embedded official marketplace
+/// Materializes the entry `name` from the embedded official marketplace
 /// snapshot: extracts the whole snapshot into a fresh scratch directory and
-/// resolves the plugin against the snapshot's `marketplace.json` the same
-/// way any marketplace root would. `Err(UnknownPackage)` if the snapshot's manifest
-/// does not list `plugin_name`.
-pub fn materialize(plugin_name: &str) -> Result<MaterializedPackage> {
+/// resolves the entry against the snapshot's `marketplace.json` the same
+/// way any marketplace root would. `Err(UnknownPackage)` if the snapshot's
+/// manifest lists no such entry of that kind.
+pub fn materialize(kind: Kind, name: &str) -> Result<MaterializedPackage> {
     let manifest = embedded_manifest()?;
     let provenance = || Provenance {
         requested: PackageSource::Embedded {
-            id: plugin_name.to_owned(),
+            id: name.to_owned(),
         },
         resolved: ResolvedSource::Embedded {
-            id: plugin_name.to_owned(),
+            id: name.to_owned(),
         },
         declared_ref: None,
     };
     let root = extract_embedded_snapshot()?;
     let mut materialized = MaterializedPackage::owned(root.clone(), provenance());
-    let plugin_root = marketplace::resolve_plugin_source(&manifest, plugin_name, &root)?;
-    materialized.retarget(plugin_root, provenance());
+    let entry_root = marketplace::resolve_entry_source(&manifest, kind, name, &root)?;
+    materialized.retarget(entry_root, provenance());
     Ok(materialized)
 }
 
 /// Whether the embedded marketplace currently carries different content for
-/// `plugin_name` than what's installed at `stored_root`. Pure read: the
+/// the entry `name` than what's installed at `stored_root`. Pure read: the
 /// embedded side is read straight from the binary, and nothing is written.
-/// Generic over plugin content — compares the resolved directory tree
+/// Generic over its content — compares the resolved directory tree
 /// file-for-file, not a fixed list of known filenames — so it needs no
-/// per-plugin knowledge either.
+/// per-entry knowledge either.
 ///
 /// Runs on every maintenance pass, so a file is read only when its length
 /// already matches, and the first difference is the answer.
-pub fn has_update(plugin_name: &str, stored_root: &Path) -> Result<bool> {
-    let current = embedded_plugin_files(plugin_name)?;
+pub fn has_update(kind: Kind, name: &str, stored_root: &Path) -> Result<bool> {
+    let current = embedded_entry_files(kind, name)?;
     let stored = stored_files(stored_root)?;
     if current.len() != stored.len() {
         return Ok(true);
@@ -86,18 +91,13 @@ pub fn has_update(plugin_name: &str, stored_root: &Path) -> Result<bool> {
     Ok(false)
 }
 
-/// The snapshot's files under `plugin_name`'s manifest entry, keyed by
-/// their path relative to the plugin root — read straight from the
+/// The snapshot's files under the entry `name`, keyed by their path
+/// relative to its root — read straight from the
 /// binary. Extracting the snapshot to disk to answer this was several
 /// directory writes per screen, for a comparison that needs no directory.
-fn embedded_plugin_files(plugin_name: &str) -> Result<BTreeMap<PathBuf, &'static [u8]>> {
+fn embedded_entry_files(kind: Kind, name: &str) -> Result<BTreeMap<PathBuf, &'static [u8]>> {
     let manifest = embedded_manifest()?;
-    let entry = manifest
-        .plugins
-        .iter()
-        .find(|entry| entry.name == plugin_name)
-        .ok_or_else(|| UzeError::UnknownPackage(plugin_name.to_owned()))?;
-    let prefix = contained_relative_path(&entry.source)?;
+    let prefix = contained_relative_path(&manifest.entry(kind, name)?.source)?;
     Ok(EMBEDDED_MARKETPLACE_FILES
         .iter()
         .filter_map(|(relative, bytes)| {
@@ -111,7 +111,7 @@ fn embedded_plugin_files(plugin_name: &str) -> Result<BTreeMap<PathBuf, &'static
 
 /// A manifest `source` as a path inside the snapshot: `./plugins/uze` is
 /// `plugins/uze`, and anything that would climb out of the snapshot is
-/// refused — the same containment `resolve_plugin_source` holds a
+/// refused — the same containment `resolve_entry_source` holds a
 /// marketplace directory to, for a root that is never on disk.
 fn contained_relative_path(source: &str) -> Result<PathBuf> {
     let mut contained = PathBuf::new();
@@ -153,33 +153,29 @@ fn embedded_manifest() -> Result<marketplace::MarketplaceManifest> {
 /// Application facade turns this into product-facing read models, and
 /// nothing below `uze-core::acquisition` ever sees it.
 pub struct OfficialCatalog {
+    pub manifest: marketplace::MarketplaceManifest,
+    pub listings: Listings,
+}
+
+impl OfficialCatalog {
     /// Where a reader goes to see this marketplace for themselves
     /// (`owner.url`). `None` when the manifest names no owner: the
     /// embedded snapshot has no source URL of its own to fall back on.
-    pub homepage: Option<String>,
-    pub plugins: Vec<marketplace::MarketplacePluginEntry>,
-    /// What each plugin's own `plugin.json` in the snapshot says about it,
-    /// by plugin name.
-    pub listings: BTreeMap<String, marketplace::PluginListing>,
+    pub fn homepage(&self) -> Option<String> {
+        self.manifest
+            .owner
+            .as_ref()
+            .and_then(|owner| owner.url.clone())
+    }
 }
 
 pub fn entries() -> Result<OfficialCatalog> {
     let manifest = embedded_manifest()?;
-    let listings = manifest
-        .plugins
-        .iter()
-        .map(|entry| {
-            let bytes = contained_relative_path(&entry.source)
-                .ok()
-                .and_then(|directory| embedded_file(&directory.join("plugin.json")));
-            (entry.name.clone(), marketplace::PluginListing::read(bytes))
-        })
-        .collect();
-    Ok(OfficialCatalog {
-        homepage: manifest.owner.and_then(|owner| owner.url),
-        plugins: manifest.plugins,
-        listings,
-    })
+    let listings = Listings::of(&manifest, |kind, name, file| {
+        let directory = contained_relative_path(&manifest.entry(kind, name).ok()?.source).ok()?;
+        embedded_file(&directory.join(file)).map(<[u8]>::to_vec)
+    });
+    Ok(OfficialCatalog { manifest, listings })
 }
 
 /// One file of the snapshot, by its path relative to the marketplace root.
@@ -272,10 +268,10 @@ mod tests {
     #[test]
     fn a_file_changed_at_the_same_length_is_an_update() {
         let id = DEFAULT_PLUGIN_IDS[0];
-        let materialized = materialize(id).unwrap();
+        let materialized = materialize(Kind::Plugin, id).unwrap();
         let stored = uze_testkit::temp::scratch("bootstrap-has-update");
         uze_testkit::fixtures::copy_tree(materialized.root(), &stored);
-        assert!(!has_update(id, &stored).unwrap());
+        assert!(!has_update(Kind::Plugin, id, &stored).unwrap());
 
         let (_, file) = stored_files(&stored)
             .unwrap()
@@ -285,7 +281,7 @@ mod tests {
         let mut bytes = fs::read(&file).unwrap();
         bytes[0] = bytes[0].wrapping_add(1);
         fs::write(&file, &bytes).unwrap();
-        assert!(has_update(id, &stored).unwrap());
+        assert!(has_update(Kind::Plugin, id, &stored).unwrap());
         let _ = fs::remove_dir_all(stored);
     }
 
@@ -316,7 +312,7 @@ mod tests {
     fn the_official_listing_is_read_from_the_embedded_plugin_manifest() {
         let manifest: serde_json::Value =
             serde_json::from_str(include_str!("../../../plugins/uze/plugin.json")).unwrap();
-        let listing = &entries().unwrap().listings["uze"];
+        let listing = &entries().unwrap().listings.plugins["uze"];
 
         assert_eq!(
             listing.description.as_deref(),
@@ -327,7 +323,7 @@ mod tests {
 
     #[test]
     fn the_official_uze_plugin_resolves_from_the_embedded_snapshot() {
-        let materialized = materialize("uze").unwrap();
+        let materialized = materialize(Kind::Plugin, "uze").unwrap();
         assert!(materialized.root().join("plugin.json").is_file());
         assert!(materialized.root().join("skills/init/SKILL.md").is_file());
         assert!(
@@ -348,7 +344,7 @@ mod tests {
     /// is uninstalled, so it says first that it does not apply without it.
     #[test]
     fn every_bundled_skill_that_runs_uze_says_it_needs_uze_first() {
-        let materialized = materialize("uze").unwrap();
+        let materialized = materialize(Kind::Plugin, "uze").unwrap();
         let skills = materialized.root().join("skills");
         for entry in fs::read_dir(&skills).unwrap().flatten() {
             let text = fs::read_to_string(entry.path().join("SKILL.md")).unwrap();
@@ -374,30 +370,52 @@ mod tests {
     /// runnable once extracted from the snapshot the binary carries.
     #[test]
     fn the_rules_engine_ships_runnable_in_the_bundled_package() {
-        let materialized = materialize("uze").unwrap();
+        let materialized = materialize(Kind::Plugin, "uze").unwrap();
         let engine = materialized.root().join("engine/rules");
         assert!(engine.is_file());
         assert!(uze_platform::executable::is_marked_runnable(&engine));
     }
 
+    /// A catalogue entry with no bytes behind it is listed and cannot be
+    /// installed, on a machine whose only source is this binary.
+    #[test]
+    fn every_entry_of_the_official_marketplace_has_its_bytes_in_the_binary() {
+        let manifest = embedded_manifest().unwrap();
+        for kind in Kind::ALL {
+            for entry in manifest.entries(kind) {
+                let files = embedded_entry_files(kind, &entry.name).unwrap();
+                let own = match kind {
+                    Kind::Plugin => "plugin.json",
+                    Kind::Extension => uze_core::capability::extension::MANIFEST_FILE,
+                };
+                assert!(
+                    files.contains_key(Path::new(own)),
+                    "{} ships listed in {}[] and with no {own}",
+                    entry.name,
+                    kind.list()
+                );
+            }
+        }
+    }
+
     #[test]
     fn an_unknown_plugin_name_is_an_error_not_a_silent_empty_result() {
-        assert!(materialize("does-not-exist").is_err());
+        assert!(materialize(Kind::Plugin, "does-not-exist").is_err());
     }
 
     #[test]
     fn a_fresh_materialization_reports_no_update_against_itself() {
-        let materialized = materialize("uze").unwrap();
-        assert!(!has_update("uze", materialized.root()).unwrap());
+        let materialized = materialize(Kind::Plugin, "uze").unwrap();
+        assert!(!has_update(Kind::Plugin, "uze", materialized.root()).unwrap());
     }
 
     #[test]
     fn a_stored_copy_with_different_content_reports_an_update() {
         let root = uze_testkit::temp::scratch("bootstrap-drift");
-        let materialized = materialize("uze").unwrap();
+        let materialized = materialize(Kind::Plugin, "uze").unwrap();
         uze_testkit::fixtures::copy_tree(materialized.root(), &root);
         fs::write(root.join("plugin.json"), "{}").unwrap();
-        assert!(has_update("uze", &root).unwrap());
+        assert!(has_update(Kind::Plugin, "uze", &root).unwrap());
         fs::remove_dir_all(root).unwrap();
     }
 }
