@@ -48,6 +48,10 @@ reads, create no receipt, run no delivery and change no project file.
 - **WHEN** an extension is installed on a machine with every harness attached
 - **THEN** no harness's configuration, store or plugin list changes
 
+#### Scenario: A marketplace read from a directory
+- **WHEN** the operator updates an extension whose marketplace was added from a directory of this machine, and its author committed since
+- **THEN** it is brought to the last commit, asked for from its drawer since nothing says it is behind
+
 ### Requirement: Installing an extension runs nothing
 Neither installing an extension nor recommending it SHALL run its code or record
 consent. It SHALL be listed in the Marketplace as off until the operator allows
