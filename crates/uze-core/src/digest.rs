@@ -8,7 +8,7 @@
 //! does not promise to keep across versions.
 //!
 //! **Authentication** ([`tree_sha256`], [`sha256`], [`secret_sha256`]) —
-//! the `integrity` a lock pins, what an operator's approval of a command
+//! the digest a package is recorded under, what an operator's approval of a command
 //! line names, and what a record keeps of a secret. Here
 //! the question *is* "did somebody replace it", so a digest that is cheap to
 //! collide is worse than none: it would state a guarantee it cannot keep.
@@ -18,7 +18,7 @@
 //!
 //! Stability is the requirement that makes this shared: a digest that
 //! changed between releases would silently orphan every artifact previously
-//! named by it, and invalidate every `integrity` previously written.
+//! named by it, and invalidate every digest previously written.
 
 pub fn fnv1a64(bytes: &[u8]) -> u64 {
     const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
@@ -94,8 +94,8 @@ pub fn tree_sha256_with_links(root: &std::path::Path, links: &Links) -> std::io:
                 // does not exist — is what tells a link record from a file
                 // record. Framing it this way rather than tagging every
                 // record leaves a tree without symlinks digesting to
-                // exactly what it always did, so no `integrity` already
-                // pinned over such a tree is invalidated by reading links.
+                // exactly what it always did, so no digest already
+                // recorded over such a tree is invalidated by reading links.
                 hasher.update(u64::MAX.to_be_bytes());
                 crate::path::portable(target).into_bytes()
             }
@@ -120,7 +120,7 @@ fn spelled_sha256(hasher: sha2::Sha256) -> String {
     use std::fmt::Write as _;
     // Spelled byte by byte rather than through the digest's own `LowerHex`:
     // the crate stopped offering one in 0.11, and the written form is what
-    // every `integrity` already pinned — it cannot move with a dependency.
+    // every digest already recorded — it cannot move with a dependency.
     let mut spelled = String::from("sha256:");
     for byte in hasher.finalize() {
         let _ = write!(spelled, "{byte:02x}");
@@ -329,7 +329,7 @@ mod tests {
 
     /// A symlink is part of what a package does — `assert_self_contained`
     /// admits a relative, contained one — so a marketplace must not be able
-    /// to add, remove or repoint one behind an unchanged `integrity`.
+    /// to add, remove or repoint one behind an unchanged digest.
     // A symbolic link, which Windows lets an ordinary account make only in developer mode.
     #[cfg(unix)]
     #[test]
@@ -366,7 +366,7 @@ mod tests {
 
     /// The framing that distinguishes a link record is a content length no
     /// file can have, so a tree without symlinks digests to exactly the
-    /// stream it always did — every `integrity` pinned over one stays valid.
+    /// stream it always did — every digest recorded over one stays valid.
     #[test]
     fn a_tree_without_symlinks_digests_to_its_recorded_value() {
         let root = tree("digest-stable", &[("a.md", "A"), ("b/c.md", "C")]);

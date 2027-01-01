@@ -1,6 +1,7 @@
 //! Machine and project reports: doctor, harnesses, status, context.
 
 use crate::*;
+use uze_application::application::{DeclaredPlugins, Difference, HeldDifferently};
 
 pub(crate) fn plural(count: usize, one: &str, many: &str) -> String {
     if count == 1 { one } else { many }.to_owned()
@@ -767,13 +768,25 @@ pub(crate) fn render_status(status: &ProjectStatus) -> String {
     text.push('\n');
     text.push_str(&render_portability_gaps(&report.portability));
 
-    let plugins = render_project_lock_status(&report.project_lock, label);
-    let drift = render_drift(&report.drift, label);
-    if !plugins.is_empty() || !drift.is_empty() {
+    let plugins = render_declared_plugins(
+        &report.declared_plugins,
+        &report.drift.held_differently,
+        label,
+    );
+    if !plugins.is_empty() {
         text.push('\n');
         text.push_str(&progress::report_section("Plugins"));
         text.push_str(&plugins);
-        text.push_str(&drift);
+    }
+    for file in &report.drift.unread_files {
+        text.push_str(&format!(
+            "{} {}\n",
+            progress::label("·"),
+            progress::label(format!(
+                "{file} is {}",
+                uze_application::application::UNREAD_FILE
+            ))
+        ));
     }
     if !report.drift.unreproducible_marketplaces.is_empty() {
         text.push('\n');
@@ -895,30 +908,19 @@ pub(crate) fn render_status(status: &ProjectStatus) -> String {
 /// proposals are left out: a path or a fact's name would push every other
 /// section's values off to the right.
 fn status_label_width(report: &StatusReport, context: &[Vec<String>]) -> usize {
-    use uze_application::application::ProjectLockStatus;
-    let plugins = match &report.project_lock {
-        ProjectLockStatus::Present { plugins } => plugins
+    let plugins = match &report.declared_plugins {
+        DeclaredPlugins::Present { plugins } => plugins
             .iter()
             .map(|plugin| progress::width(&plugin.plugin))
             .max()
             .unwrap_or_default(),
         _ => 0,
     };
-    let drift = [
-        &report.drift.unresolved,
-        &report.drift.surplus,
-        &report.drift.missing,
-    ]
-    .into_iter()
-    .flatten()
-    .map(|plugin| progress::width(plugin))
-    .max()
-    .unwrap_or_default();
     context
         .iter()
         .filter_map(|row| row.first())
         .map(|cell| progress::width(cell))
-        .chain([plugins, drift, progress::width("machine")])
+        .chain([plugins, progress::width("machine")])
         .chain(
             report
                 .rules
@@ -939,7 +941,7 @@ fn status_label_width(report: &StatusReport, context: &[Vec<String>]) -> usize {
 
 pub(crate) fn status_headline(status: &ProjectStatus) -> String {
     let report = &status.report;
-    let missing = locked_plugin_count(&report.project_lock);
+    let missing = report.declared_plugins.missing();
     let attention = |what: String| {
         format!(
             "{} {}",
@@ -953,9 +955,9 @@ pub(crate) fn status_headline(status: &ProjectStatus) -> String {
     if missing > 0 {
         return attention(format!("{} not installed", count(missing, "plugin")));
     }
-    let drift = &report.drift;
-    if !drift.unresolved.is_empty() || !drift.surplus.is_empty() || !drift.missing.is_empty() {
-        return attention("declared, not yet applied".to_owned());
+    let differently = report.drift.held_differently.len();
+    if differently > 0 {
+        return attention(format!("{} not as declared", count(differently, "plugin")));
     }
     if !status.steps_not_spelled_here.is_empty() {
         return attention(format!(
@@ -987,7 +989,7 @@ pub(crate) fn status_headline(status: &ProjectStatus) -> String {
         .sum();
     if differing > 0 {
         return attention(format!(
-            "{} out of step with the lock",
+            "{} out of step with the installed plugin",
             count(differing, "plugin rule file")
         ));
     }
@@ -999,32 +1001,6 @@ pub(crate) fn status_headline(status: &ProjectStatus) -> String {
         ),
         Portability::NoContext => attention("no AGENTS.md yet".to_owned()),
         _ => attention("context does not reach every agent".to_owned()),
-    }
-}
-
-/// What `agents.yaml` asks for that the rest of the chain has not caught
-/// up to. Silent when there is nothing owed — a clean project says nothing
-/// rather than saying "no drift", which is a sentence nobody needs.
-pub(crate) fn render_drift(
-    drift: &uze_application::application::EnvironmentDrift,
-    label: usize,
-) -> String {
-    let mut rows = Vec::new();
-    let mut attention = |plugins: &[String], what: &str| {
-        for plugin in plugins {
-            rows.push(vec![
-                plugin.clone(),
-                format!("{} {what}", progress::warning_icon()),
-            ]);
-        }
-    };
-    attention(&drift.unresolved, "declared, not installed");
-    attention(&drift.surplus, "in agents.lock, no longer declared");
-    attention(&drift.missing, "locked, absent from this machine");
-    if rows.is_empty() {
-        String::new()
-    } else {
-        format!("{}\n", progress::aligned_rows_from(rows, label))
     }
 }
 
@@ -1246,7 +1222,7 @@ pub(crate) fn render_status_rules(
     for plugin in &plugin_rules.plugins {
         if let Some(reason) = &plugin.unverified {
             text.push_str(&format!(
-                "{} {}: rules not checked against the lock: {}\n",
+                "{} {}: rules not checked: {}\n",
                 progress::warning_icon(),
                 plugin.plugin,
                 uze_application::inert(reason)
@@ -1255,8 +1231,9 @@ pub(crate) fn render_status_rules(
         for file in &plugin.files {
             let said = match file.state {
                 "drifted" => format!(
-                    "edited; differs from {} at the locked revision, and `uze install` leaves it",
-                    plugin.plugin
+                    "differs from the installed {}; {}",
+                    plugin.plugin,
+                    super::report::COPY_RESTORED
                 ),
                 "missing" => "missing; `uze install` restores it".to_owned(),
                 _ => format!("not a rule {} ships", plugin.plugin),
@@ -1291,17 +1268,6 @@ pub(crate) fn render_status_harness(
     vec![display_name.to_owned(), state]
 }
 
-pub(crate) fn locked_plugin_count(
-    status: &uze_application::application::ProjectLockStatus,
-) -> usize {
-    match status {
-        uze_application::application::ProjectLockStatus::Present { plugins } => {
-            plugins.iter().filter(|plugin| !plugin.installed).count()
-        }
-        _ => 0,
-    }
-}
-
 /// The one command this project is owed, in the words of somebody who
 /// runs `uze status` and nothing else. `install` converges the manifest
 /// and leaves the context reconciled, so it is the answer to everything a
@@ -1310,8 +1276,16 @@ pub(crate) fn locked_plugin_count(
 /// promise a repair that running it does not perform.
 pub(crate) fn status_next_step(status: &ProjectStatus) -> Option<&'static str> {
     let report = &status.report;
-    if locked_plugin_count(&report.project_lock) > 0 || !report.drift.is_clear() {
+    if !report.drift.is_clear() {
         return Some("uze install");
+    }
+    if report
+        .drift
+        .held_differently
+        .iter()
+        .any(|held| matches!(held.difference, Difference::Ref { .. }))
+    {
+        return Some("uze update");
     }
     if !status.steps_not_spelled_here.is_empty() {
         return Some("spell those commands for this machine's shell in agents.yaml");
@@ -1328,52 +1302,50 @@ pub(crate) fn status_next_step(status: &ProjectStatus) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn render_project_lock_status(
-    status: &uze_application::application::ProjectLockStatus,
+pub(crate) fn render_declared_plugins(
+    declared: &DeclaredPlugins,
+    held_differently: &[HeldDifferently],
     label: usize,
 ) -> String {
-    use uze_application::application::ProjectLockStatus;
-    match status {
-        ProjectLockStatus::Absent => String::new(),
+    let plugins = match declared {
+        DeclaredPlugins::Absent => return String::new(),
         // The reason already names the file and what is wrong with it.
-        ProjectLockStatus::Malformed { reason } => {
-            format!("  {} {reason}\n", progress::warning_icon())
+        DeclaredPlugins::Malformed { reason } => {
+            return format!("  {} {reason}\n", progress::warning_icon());
         }
-        ProjectLockStatus::Present { plugins } => {
-            if plugins.is_empty() {
-                return String::new();
-            }
-            let rows = plugins
+        DeclaredPlugins::Present { plugins } if plugins.is_empty() => return String::new(),
+        DeclaredPlugins::Present { plugins } => plugins,
+    };
+    let rows = plugins
+        .iter()
+        .map(|plugin| {
+            let attention =
+                |what: String| format!("{} {}", progress::warning_icon(), progress::label(what));
+            let held = held_differently
                 .iter()
-                .map(|plugin| {
-                    // Quiet on purpose: past the lock is where the machine
-                    // stands after every update, and `uze update` is how a
-                    // project records it.
-                    let state = if plugin.installed && plugin.differs_from_lock {
-                        format!(
-                            "{} {}",
-                            progress::success_icon(),
-                            progress::label("installed · not the lock's revision")
-                        )
-                    } else if plugin.installed {
-                        format!(
-                            "{} {}",
-                            progress::success_icon(),
-                            progress::label("installed")
-                        )
-                    } else {
-                        format!(
-                            "{} {}",
-                            progress::warning_icon(),
-                            progress::label("not installed")
-                        )
-                    };
-                    vec![plugin.plugin.clone(), state]
-                })
-                .collect();
-            format!("{}\n", progress::aligned_rows_from(rows, label))
-        }
+                .find(|held| held.plugin == plugin.plugin);
+            let state = match held {
+                Some(held) => attention(held.summary()),
+                None if plugin.installed => format!(
+                    "{} {}",
+                    progress::success_icon(),
+                    progress::label("installed")
+                ),
+                None => attention("not installed".to_owned()),
+            };
+            vec![plugin.plugin.clone(), state]
+        })
+        .collect();
+    let mut text = format!("{}\n", progress::aligned_rows_from(rows, label));
+    for held in held_differently {
+        text.push_str(&format!(
+            "{} {}: {}\n",
+            progress::label("·"),
+            held.plugin,
+            progress::label(held.action())
+        ));
     }
+    text
 }
 
 pub(crate) fn render_context_status(status: &ProjectContextStatus) -> String {

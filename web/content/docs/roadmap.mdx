@@ -31,9 +31,9 @@ too, installed by `irm https://uze.sh/i | iex` (see
   deterministically generated one where it doesn't.
 - **Project context**: `AGENTS.md` as the baseline, the operator's alone: uze
   writes nothing into it, and plugins speak through `always_on` rules.
-- **Reproducible project environments**: `agents.yaml` declares, `agents.lock`
-  pins each marketplace to a commit and each package to a digest, and
-  `git clone && uze install` rebuilds both.
+- **Project environments that travel with the repository**: `agents.yaml`
+  declares the plugins, a marketplace's `ref:` says which branch, tag or commit
+  they follow, and `git clone && uze install` brings them to any machine.
 - **Environment maintenance**: `doctor` repairs the uze-owned artifacts it can
   prove are safe to rebuild, and escalates only real decisions.
 - **The terminal workspace**: persistent panes, parallel agents in isolated
@@ -51,7 +51,7 @@ too, installed by `irm https://uze.sh/i | iex` (see
   you approve it, agents cannot answer for you, and uze's Git runs nothing a
   repository names. [Security](/docs/concepts/security)
 - **Freshness**: `uze status -m` reports each package against its
-  marketplace's mirror, and `uze update` moves the pins when you decide to.
+  marketplace's mirror, and `uze update` moves the plugins when you decide to.
 - **Records that survive an upgrade**: a record written in a shape a build
   knows is carried across silently; only a shape with no rung is set aside.
 - **Theming and keys**: one file restyles the CLI, the TUI and what a pane is
@@ -60,7 +60,7 @@ too, installed by `irm https://uze.sh/i | iex` (see
 
 ## In progress
 
-- **Plugin versioning**: a plugin is pinned to a commit today. A version a
+- **Plugin versioning**: a marketplace is pinned by `ref:` today. A version a
   project can ask for by range is not decided yet.
 - **Agent containment beyond Linux**: the seal between agent panes and the
   workspace's controls needs Linux with Landlock today.

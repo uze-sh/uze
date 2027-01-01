@@ -1,19 +1,15 @@
 ---
 title: agents.yaml
-description: The file a project writes, the file uze derives from it, and what each one is allowed to say
+description: The file a project writes to declare its plugins and how its agents work
 ---
 
-Two files at the project root, both committed, with one rule between them:
+One file at the project root, written by you and committed. It *declares*:
+which marketplaces the project draws from, which plugins it wants, and, under
+`workspace:`, how its agents work. `git clone && uze install` brings a machine
+what it says.
 
-| File | Written by | Holds |
-| --- | --- | --- |
-| **`agents.yaml`** | you | What the project *declares*: which marketplaces it draws from, which plugins it wants, and, under `workspace:`, how its agents work |
-| **`agents.lock`** | uze | What resolving those declarations *produced*: the commit each marketplace was read at, and a digest of the bytes that landed |
-
-The lock carries no intent, so deleting it loses nothing: `uze install`
-regenerates it. Deleting `agents.yaml` loses the project's decisions.
-
-`git clone && uze install` reconstructs the environment from the pair alone.
+What is installed is the machine's to know: it lives in the Store under
+`~/.uze`, and nothing about it is written into the project.
 
 ## `agents.yaml`
 
@@ -45,7 +41,8 @@ Every key is optional; a project declaring only a workspace policy is as valid
 as one declaring only plugins. Unknown keys are an **error**, not silence: a
 typo in a file a person wrote should not be read as a decision, and neither is
 a key written twice. Writing `revision:` or `integrity:` here is refused by
-name: those belong to the lock. So is a `version:`, at the root or on a plugin:
+name: to hold a marketplace at one revision, give that commit as its `ref:`. So
+is a `version:`, at the root or on a plugin:
 the file has no schema version, and a plugin is pinned by its marketplace's
 `ref:`. A plugin may be declared under one marketplace only.
 
@@ -61,7 +58,7 @@ with what it takes from each. Exactly one source per marketplace:
 marketplaces:
   ours:
     git: https://github.com/acme/plugins
-    ref: main               # optional: branch, tag or sha; also the pin that moves
+    ref: main               # optional: branch, tag or full commit
     subdirectory: market    # optional
     plugins: [review, changelog]
   local:
@@ -70,25 +67,38 @@ marketplaces:
 ```
 
 Plugins are bare names: the source above says where they come from, and `ref:`
-is what moves them.
+says what they follow. With a branch or a tag, `uze update` moves them to what
+it names at that moment, so a tag its author moves is followed too. Only a full
+commit, all 40 characters of it, holds them at one revision on every machine.
+With no `ref:` they follow the repository's default branch.
+
+A machine keeps one revision of each plugin, shared by every project and every
+agent on it:
+
+- **A machine without the plugin** installs what the `ref:` names at that
+  moment.
+- **A machine that has it** keeps it. `uze install` never moves an installed
+  plugin; `uze update` moves it to what the `ref:` names now.
+- **A machine that has it from another repository, or at another `ref:`**, keeps
+  it too, and `uze install` and `uze status` name both.
 
 <Callout type="info">
   **A marketplace is a Git repository**, whether you spell it as a URL or as a
   directory on this machine. Not because Git is how the bytes travel (a
   directory does that), but because a commit is the only thing that answers *are
   these the bytes I installed?* and *is there something newer?* A `path:` is
-  therefore where **this machine** reads the repository; what the lock records
-  is its remote and a commit, which is what another machine can reproduce.
+  therefore where **this machine** reads the repository. `uze add` declares its
+  remote when it has one, which is what another machine can reach.
 </Callout>
 
-The lock records every Git source in one spelling: `git@github.com:acme/plugins.git`,
+`uze add` declares every Git source in one spelling: `git@github.com:acme/plugins.git`,
 `ssh://git@github.com/acme/plugins` and `https://github.com/acme/plugins.git` all
 become `https://github.com/acme/plugins`. That is a name, not a transport:
 each machine reaches it anonymously when it is public, and with its own
-credential helper or SSH key when it is private, so nothing in these files
+credential helper or SSH key when it is private, so nothing in this file
 says how to authenticate, and a collaborator with no key installs a public
 marketplace as easily as you do. A marketplace you develop is read from your
-checkout with `uze market link`, which touches neither file.
+checkout with `uze market link`, which does not touch this file.
 
 The official marketplace, `uze`, is built into the binary, so a project lists
 what it takes from it with no source:
@@ -347,79 +357,17 @@ Everything here is a file somebody wrote. What the project *is* (where its
 lines are and which of them are hot) is measured rather than written, and is
 the code surface's **map**: press `m` beside the file tree, or its *Map* chip.
 
-## `agents.lock`
+## A leftover `agents.lock`
 
-Generated, never edited, and deleted outright when nothing is left to
-reproduce. It is spelled the way `agents.yaml` spells things, so a reader
-moving between the two files does not learn the same vocabulary twice:
+Earlier releases generated an `agents.lock` beside this file. Nothing reads it
+any more: `uze install` and `uze status` say so while it is there, leave it as
+it is, and you can delete it. To hold a marketplace at one revision now, give
+its full commit as the [`ref:`](#marketplaces).
 
-```yaml
-version: 1
-marketplaces:
-  ai:
-    git: https://github.com/you/ai
-    ref: main
-    revision: 02d2c9831eb619821c574622a78bbc5f6189485a
-plugins:
-  git:
-    marketplace: ai
-    integrity: sha256:f429f157f7cec03d702f1749416ea59174b9af79c94fc281756467b0cb6b81cd
-```
+## What this file is not
 
-Resolution adds two things to a declaration (and, for the official
-marketplace, the uze version, below):
-
-- **`revision`**: the immutable commit the marketplace was read at. Non-optional
-  beside `git`, so "a marketplace with no pin" cannot be written down.
-  Reproduction reads *this*, never the declared `ref:`: a lock that re-resolved
-  `main` would install whatever had been pushed since.
-- **`integrity`**: SHA-256 over the bytes the Store ingested, verified on
-  install **before** ingest and before any harness sees anything. A mismatch
-  names both digests and installs nothing. A `path:` marketplace records none:
-  a digest of a directory somebody is editing would be wrong by the next
-  command, and a pin that is routinely wrong teaches people to ignore pins.
-
-The official marketplace has no repository and no commit, so it has no entry
-under `marketplaces:`. The lock records the uze version that resolved its
-plugins instead, at the top (`uze: 1.0.0`), and each of them with its
-`integrity` as above. Those plugins follow the binary that runs: when the
-machine's bytes or the lock's are another uze build's, `uze install` replaces
-them with this one's, rewrites the lock and reports them as updated, never as a
-mismatch.
-
-Everything else in the file was already in the manifest, and is repeated only
-so the lock stands alone on a machine that has never read one. `version` stays
-at `1` while uze is pre-release; the number exists to tell apart shapes a
-*released* uze wrote.
-
-### Staleness is decidable offline
-
-Comparing the two files answers whether the lock still stands: no network, no
-re-resolution, so `uze status` works in a tunnel. A declaration is stale when
-the lock never resolved it, resolved it from a different marketplace, or the
-marketplace it comes from is declared differently now. A lock entry the manifest
-no longer declares is not staleness, it is a removal.
-
-### A floor, not a ceiling
-
-A machine runs one revision of each plugin, shared by every project and every
-agent on it, and keeps it at the newest. The lock does not say what runs; it
-says what a machine starts from:
-
-- **A machine without the plugin** installs exactly the locked revision. This
-  is the fresh clone, the teammate, the CI runner.
-- **A machine behind the lock** is raised to it by `uze install`. A teammate
-  moved the pin and you pulled it.
-- **A machine past the lock** keeps what it has. `uze install` never
-  downgrades and never moves a pin, and `uze status` shows the plugin as
-  installed at a revision other than the lock's. That is the ordinary state
-  after an update, not a fault; `uze update` in the project records it.
-
-## What these files are not
-
-They are **project scope**. Neither records what is installed on your machine:
-that lives in the Store under `~/.uze`, and `uze add -m` never writes
-here. The two are independent by design; see
+It is **project scope**. It does not record what is installed on your machine,
+and `uze add -m` never writes here. The two are independent by design; see
 [Machine and project](/docs/plugins/delivery#machine-and-project).
 
 <Cards>

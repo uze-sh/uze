@@ -112,6 +112,8 @@ scenes:
 
   - scene: and dropping it from the project takes its rules back, leaving the team's page as it was
     when:
+      - shell: "{uze} install"
+        say: put the plugin back on this machine, which is what its copies are judged by
       - shell: "{uze} remove house-rules"
         say: the team takes the plugin out of the project
     then:

@@ -314,70 +314,6 @@ SHALL be pruned only after reconciliation.
 - **WHEN** startup finds a registry entry whose directory is gone
 - **THEN** the entry is pruned only after every remaining checkout has been adopted
 
-### Requirement: The declaration is projected without triggering foreign isolation
-The system SHALL render a project's declaration deterministically into a
-marker-owned managed region of the shared instruction file. The region SHALL
-open by stating that it applies only to an agent the workspace launched,
-then state the isolation layout, where each reader commits, that the system
-delivers isolated work, and how a subagent gets a checkout. It SHALL carry
-nothing but the workspace, and SHALL NOT tell any reader to create a
-top-level worktree.
-
-#### Scenario: Reconciling a declaration projects it
-- **WHEN** the workspace is running on a project that declares an isolation policy
-- **THEN** the shared instruction file carries the declaration in a managed region
-- **AND** a second synchronization changes no bytes
-
-#### Scenario: A project declaring nothing carries no region
-- **WHEN** the workspace synchronizes a project that declares no isolation policy
-- **THEN** no region is written and none is reported, and a region an earlier policy left is removed
-
-#### Scenario: The package manager leaves the region alone
-- **WHEN** a person runs `uze install`, `uze update` or `uze agent context reconcile` on a project that declares a policy
-- **THEN** the workspace's region is neither written, removed, nor counted as a pending change
-
-#### Scenario: The projection does not activate a harness's own worktree mechanism
-- **WHEN** the projected text is read by a harness that creates worktrees when instructed to
-- **THEN** it finds no instruction to create a top-level worktree
-- **AND** it is told it is already isolated
-
-#### Scenario: The projected text keeps the target for the system
-- **WHEN** a project declares any completion behavior
-- **THEN** the projected text states that behavior, that an isolated reader commits on its own branch, and that the target is written by the system
-
-#### Scenario: The projected text addresses the reader on the operator's branch
-- **WHEN** the projected text is read by an agent standing in the project's root rather than in an isolated checkout
-- **THEN** it is told it is on the operator's branch, to commit there, and never to switch, reset or stash it
-
-#### Scenario: An agent the workspace did not launch
-- **WHEN** the projected text is read by an agent a person started by hand
-- **THEN** the text's first statement tells it the region does not apply to it
-- **AND** no instruction before that statement asks it to run a command that needs a launched agent
-
-#### Scenario: The region says nothing about plugins
-- **WHEN** a project declares a policy with a work-naming vocabulary
-- **THEN** the projected region carries no instruction about creating, checking or installing plugins or marketplaces
-
-#### Scenario: The projected text states the layout and the subagent verbs
-- **WHEN** a project declares an isolation policy
-- **THEN** the projected text states the isolation layout and that delivery of isolated work is performed by the system
-- **AND** it states that a subagent's checkout is asked for, joined and listed through the agent's `work` verbs, never made with Git
-
-### Requirement: A declaration stays editable
-The system SHALL key the projected region's identity on the rendered
-content, so changing the declaration supersedes one region and creates
-another rather than drifting the existing one. A region edited by hand SHALL
-be reported as drifted and left untouched.
-
-#### Scenario: Editing the declaration replaces its region
-- **WHEN** a project's declaration changes and the workspace synchronizes
-- **THEN** the superseded region is removed and the new one attached
-- **AND** exactly one region remains
-
-#### Scenario: An edited region is refused, not rewritten
-- **WHEN** the region's content has been changed by hand
-- **THEN** the synchronization reports drift and leaves the file's bytes untouched
-
 ### Requirement: The workspace client shows the policy in effect and where it came from
 The agent context popup SHALL name the completion behavior, the delivery
 target and the gate command in force for the repository, and SHALL state
@@ -398,10 +334,9 @@ not as absent.
 ### Requirement: Changing the policy from the popup is an explicit, versioned edit
 The popup SHALL let the completion behavior be changed directly, and that
 change SHALL write the project's manifest. Because the manifest is a
-tracked file whose policy is projected into `AGENTS.md`, the popup SHALL
-say so before writing — naming the file it will change and the
-reconciliation the change still needs — rather than editing a tracked
-file silently.
+tracked file, the popup SHALL say so before writing, naming the file it
+will change and that agents launched afterwards take the new policy,
+rather than editing a tracked file silently.
 
 #### Scenario: Changing the behavior writes the manifest
 - **WHEN** a completion behavior is chosen in the popup
@@ -409,13 +344,11 @@ file silently.
 
 #### Scenario: The consequence is stated before the write
 - **WHEN** a completion behavior is chosen
-- **THEN** the popup names the file being changed and that `AGENTS.md`
-  needs reconciliation to carry the new text
+- **THEN** the popup names `agents.yaml` as the file being changed and that agents launched afterwards take the new policy, and names no other file
 
 #### Scenario: The projected text is not silently left stale
-- **WHEN** the policy has changed and `AGENTS.md` still carries the
-  previous projection
-- **THEN** the workspace client reports the projection as out of date
+- **WHEN** the primary checkout's `AGENTS.md` still carries a region an earlier UZE wrote
+- **THEN** the workspace client reports it, naming `uze install` as what removes it
 
 ### Requirement: A policy change binds tasks created after it
 A policy change SHALL apply to tasks created after it. A task already
@@ -431,65 +364,19 @@ placed, and told how its work is delivered, under that policy.
 - **WHEN** a task is created after the change
 - **THEN** it is delivered the new way
 
-### Requirement: The workspace keeps its region in step while it runs
-While the workspace runs on a project, the system SHALL keep the primary
-checkout's shared instruction file carrying the region its current
-declaration renders, unasked: when a space opens on it, when the declaration
-changes, and before an agent starts in the primary checkout. It SHALL NOT
-write it into an isolated checkout, whose file is part of the agent's
-branch, and SHALL keep it only in an `AGENTS.md` the project has, never
-creating one, and SHALL never hold up what the client draws.
-
-#### Scenario: An edit to agents.yaml reaches the file
-- **WHEN** the operator edits the policy in `agents.yaml` while the workspace is running
-- **THEN** the shared instruction file carries the new region without any command being run
-
-#### Scenario: An agent in the primary checkout reads the current declaration
-- **WHEN** an agent is launched in the primary checkout after the declaration changed
-- **THEN** the shared instruction file there carries the current region before the agent starts
-
-#### Scenario: The workspace never writes into an isolated checkout
-- **WHEN** an agent is placed in, or is running in, an isolated checkout after the declaration changed
-- **THEN** that checkout's shared instruction file is not written by the synchronization
-- **AND** nothing the synchronization did can reach the agent's branch or its delivery
-
-#### Scenario: A committed declaration reaches the next isolated agent
-- **WHEN** the operator commits the primary checkout's `agents.yaml` and `AGENTS.md` on the branch isolated checkouts are cut from (the declared target, else the primary checkout's branch), and pushes it when the repository has a remote
-- **THEN** an agent placed in an isolated checkout afterwards reads the current region
-
-#### Scenario: A project with no AGENTS.md
-- **WHEN** the workspace synchronizes a project that declares a policy and has no `AGENTS.md`
-- **THEN** no `AGENTS.md` is created, and the operator's checkout is left as it was
-
-#### Scenario: A declaration changed through the workspace reaches the file
-- **WHEN** the operator changes the policy through the workspace rather than by editing `agents.yaml`
-- **THEN** the shared instruction file carries the new region without any command being run
-
 ### Requirement: Isolating an agent leaves the synchronized region behind
 When an agent is isolated with a copy of the primary checkout's changes, a
-change to `AGENTS.md` that lies only inside UZE's managed regions SHALL NOT
-be copied; every other change is carried.
+change to `AGENTS.md` that only removes regions an earlier UZE wrote SHALL
+NOT be copied; every other change is carried.
 
 #### Scenario: Only the synchronized region stays behind
-- **WHEN** an agent in the primary checkout is isolated while `AGENTS.md` differs from the last commit outside UZE's managed regions as well as inside them
-- **THEN** the isolated checkout carries the change outside the regions and not the change inside them
+- **WHEN** an agent in the primary checkout is isolated while `AGENTS.md` differs from the last commit by a retired region's removal and by an edit outside it
+- **THEN** the isolated checkout carries the edit outside the region and not the removal
 
 #### Scenario: Isolating an agent does not carry the synchronized region
-- **WHEN** an agent in the primary checkout is isolated with a copy of its changes while `AGENTS.md` differs from the last commit only inside UZE's managed regions
+- **WHEN** an agent in the primary checkout is isolated while `AGENTS.md` differs from the last commit only by retired regions' removal
 - **THEN** the isolated checkout's `AGENTS.md` is the committed one
 - **AND** every other change, `agents.yaml` included, is carried as before
-
-### Requirement: A hand-edited region is reported and left alone
-A region edited by hand SHALL be reported once per client session and file,
-left untouched, and never removed.
-
-#### Scenario: A hand-edited region
-- **WHEN** the region has been changed by hand and the workspace synchronizes
-- **THEN** the workspace reports the drift once and leaves the file's bytes untouched
-
-#### Scenario: A hand-edited region is reported once
-- **WHEN** the workspace synchronizes the same hand-edited region again in one client session
-- **THEN** the drift is not reported a second time and the region is still not removed
 
 ### Requirement: Delivery runs on an explicit action and only the system writes the target
 The system SHALL deliver a ready task only on an explicit operator action, in a project that declares a completion behavior, one task at a time, and never while one of its subagents' checkouts holds work not yet joined (`checkout-accounting`). No agent SHALL write the target branch; the system SHALL write it only in the fast-forward step of `merge`.
@@ -625,3 +512,36 @@ nothing SHALL be created or written where the link points.
 - **THEN** nothing SHALL be written where the link points
 - **AND THEN** the carry SHALL report that file, and every other change SHALL
   still travel
+
+### Requirement: The declaration is rendered for the launch without triggering foreign isolation
+The system SHALL render a project's effective declaration deterministically
+as the launch-instructions section: where the reader commits, that the
+system delivers isolated work, and how a subagent gets a checkout. It SHALL
+carry nothing but the workspace, and SHALL NOT tell any reader to create a
+top-level worktree.
+
+#### Scenario: Rendering is stable
+- **WHEN** an agent is launched twice under the same declaration, in the same checkout, on the same branch
+- **THEN** its instructions section has the same bytes both times
+
+#### Scenario: The rendering does not activate a harness's own worktree mechanism
+- **WHEN** the section is read by a harness that creates worktrees when instructed to
+- **THEN** it finds no instruction to create a top-level worktree
+- **AND** it is told it is already isolated
+
+#### Scenario: The rendering keeps the target for the system
+- **WHEN** a project declares any completion behavior
+- **THEN** the section states that behavior, that an isolated reader commits on its own branch, and that the target is written by the system
+
+#### Scenario: The section says nothing about plugins
+- **WHEN** a project declares a policy with a work-naming vocabulary
+- **THEN** the section carries no instruction about creating, checking or installing plugins or marketplaces
+
+#### Scenario: The section states the subagent verbs
+- **WHEN** an isolated agent is launched
+- **THEN** its section states that delivery of isolated work is performed by the system
+- **AND** that a subagent's checkout is asked for, joined and listed through the agent's `work` verbs, never made with Git
+
+#### Scenario: Editing the declaration reaches the next launch
+- **WHEN** a project's declaration changes between two launches of one agent
+- **THEN** the second launch's section renders the new declaration and no tracked file is written by the launch

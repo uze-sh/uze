@@ -375,7 +375,7 @@ fn a_symlinked_directory_pointing_at_its_own_ancestor_does_not_hang_discovery() 
         .len(),
         1
     );
-    // Digesting walks the same tree the lock pins, so it has to survive the
+    // Digesting walks the same tree the Store holds, so it has to survive the
     // same shape: `tree_sha256` must terminate, not descend `skills/up`
     // until the stack gives out.
     assert!(

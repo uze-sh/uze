@@ -15,8 +15,8 @@ the repository root; else the nearest ancestor holding `AGENTS.md`. When
 none of the three is found, there SHALL be **no project**, and no command
 SHALL treat the working directory as one.
 
-`AGENTS.md` SHALL NOT take precedence over a repository root: UZE writes
-it, so it shows that something ran there, not that a project begins there.
+`AGENTS.md` SHALL NOT take precedence over a repository root: a nested
+`AGENTS.md` scopes instructions to its directory, not a project.
 
 #### Scenario: A nested AGENTS.md does not become the project root
 - **WHEN** a repository holds `AGENTS.md` in a subdirectory and no
@@ -182,7 +182,7 @@ machine-scoped and SHALL write the operator's own settings file
 names is the work, whose checkout lives in a worktree and whose branch is
 `agent/<id>`. The `name` verb and its argument grammar are unchanged
 (`uze agent work name <type>/<subject>`), and no alias SHALL be kept. The
-agent's audience reads the projected `AGENTS.md` region, which SHALL carry
+agent's audience reads the launch-instructions section, which SHALL carry
 the new spelling, and the naming journey SHALL follow it.
 
 #### Scenario: An agent names its work with the new spelling

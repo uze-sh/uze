@@ -50,18 +50,10 @@ pub(crate) fn render_update_summary(report: &uze_application::application::Updat
                 deliveries,
             } => {
                 moved.push(plugin.as_str());
-                let detail = match report.scope {
-                    UpdateScope::Machine => {
-                        format!(
-                            "updated from the linked working tree at {}",
-                            checkout.display()
-                        )
-                    }
-                    UpdateScope::Project => format!(
-                        "updated from the linked working tree at {}, which pins nothing",
-                        checkout.display()
-                    ),
-                };
+                let detail = format!(
+                    "updated from the linked working tree at {}",
+                    checkout.display()
+                );
                 lines.push_str(&progress::change(Change::Updated, plugin, Some(&detail)));
                 lines.push_str(&delivery_issues(deliveries).0);
             }
@@ -80,7 +72,7 @@ pub(crate) fn render_update_summary(report: &uze_application::application::Updat
             }
         }
     }
-    lines.push_str(&render_rule_copies(&report.rules));
+    lines.push_str(&render_rule_copies(&report.rules, Declaration::Kept));
     let outcome = if report.outcomes.is_empty() {
         match report.scope {
             UpdateScope::Project => "this project declares no plugins".to_owned(),
@@ -130,7 +122,10 @@ fn kind_noun(kind: uze_application::application::PackageKind) -> &'static str {
 pub(crate) fn render_update_report(report: &uze_application::application::UpdateReport) -> String {
     use uze_application::application::{UpdateOutcome, UpdateScope};
     let (scope, nothing_considered) = match report.scope {
-        UpdateScope::Project => ("This project's pins", "This project declares no plugins"),
+        UpdateScope::Project => (
+            "What this project declares",
+            "This project declares no plugins",
+        ),
         UpdateScope::Machine => (
             "Packages on this machine",
             "No packages installed on this machine",
@@ -156,16 +151,10 @@ pub(crate) fn render_update_report(report: &uze_application::application::Update
                 ..
             } => vec![
                 progress::title(plugin),
-                progress::label(match report.scope {
-                    UpdateScope::Machine => format!(
-                        "updated from the linked working tree at {}",
-                        checkout.display()
-                    ),
-                    UpdateScope::Project => format!(
-                        "updated from the linked working tree at {}, which pins nothing",
-                        checkout.display()
-                    ),
-                }),
+                progress::label(format!(
+                    "updated from the linked working tree at {}",
+                    checkout.display()
+                )),
             ],
             UpdateOutcome::AlreadyCurrent { plugin, .. } => {
                 vec![progress::title(plugin), progress::label("already current")]
@@ -207,7 +196,7 @@ pub(crate) fn render_update_report(report: &uze_application::application::Update
     }
     if !report.rules.is_empty() {
         text.push_str(&format!("\n{}", progress::report_section("Rules")));
-        text.push_str(&render_rule_copies(&report.rules));
+        text.push_str(&render_rule_copies(&report.rules, Declaration::Kept));
     }
     text
 }
@@ -677,7 +666,10 @@ pub(crate) fn render_add_summary(report: &AddPluginReport) -> String {
     use progress::Change;
     let commit = report.plugin.commit.as_deref().map(short_commit);
     let mut lines = progress::change(Change::Added, &report.plugin.id, commit);
-    lines.push_str(&render_rule_copies(report.rules.as_slice()));
+    lines.push_str(&render_rule_copies(
+        report.rules.as_slice(),
+        Declaration::Kept,
+    ));
     let (issues, _) = delivery_issues(&report.deliveries);
     if !issues.is_empty() {
         lines.push('\n');
@@ -692,11 +684,26 @@ pub(crate) fn render_add_summary(report: &AddPluginReport) -> String {
     progress::change_report("add", &lines, &scope)
 }
 
+/// Whether the project still declares the plugin whose copies a report
+/// names, which decides what a person can do about one left as it is.
+#[derive(Clone, Copy)]
+pub(crate) enum Declaration {
+    Kept,
+    Removed,
+}
+
+/// What puts a copy that differs back to what the plugin ships, when that is
+/// what the person wants: nothing overwrites one.
+pub(crate) const COPY_RESTORED: &str = "delete it and `uze install` writes it again";
+
 /// What a lifecycle operation did to each plugin's rules in the checkout:
 /// a line per copy written or removed, and one per copy it refused to touch
 /// or did not recognise, with why. Paths are the checkout's, so a person
 /// can open each one.
-pub(crate) fn render_rule_copies(copies: &[uze_application::application::RuleCopies]) -> String {
+pub(crate) fn render_rule_copies(
+    copies: &[uze_application::application::RuleCopies],
+    declaration: Declaration,
+) -> String {
     use progress::Change;
     use uze_application::application::{RULES_MANIFEST_FILE, RulesManifestChange};
     let mut lines = String::new();
@@ -738,8 +745,12 @@ pub(crate) fn render_rule_copies(copies: &[uze_application::application::RuleCop
                 Change::Attention,
                 path,
                 Some(&format!(
-                    "edited, so left as it is: differs from {} at the locked revision",
-                    plugin.plugin
+                    "left as it is: differs from the installed {}; {}",
+                    plugin.plugin,
+                    match declaration {
+                        Declaration::Kept => COPY_RESTORED,
+                        Declaration::Removed => "delete it if you do not want it",
+                    }
                 )),
             ));
         }
@@ -757,7 +768,14 @@ pub(crate) fn render_rule_copies(copies: &[uze_application::application::RuleCop
             lines.push_str(&progress::change(
                 Change::Attention,
                 &plugin.plugin,
-                Some(&format!("rules not checked: {reason}")),
+                Some(&match declaration {
+                    Declaration::Kept => format!("rules not checked: {reason}"),
+                    Declaration::Removed => format!(
+                        "rules left as they are: {reason}; delete \
+                         `.agents/rules/{}` if you do not want them",
+                        plugin.plugin
+                    ),
+                }),
             ));
         }
     }
@@ -1059,38 +1077,48 @@ pub(crate) fn render_remove(report: &RemovePluginReport) -> String {
     }
 }
 
-/// A project install as a line per plugin it moved, `+` placed, `-` taken
-/// out, and one it could not reach named with why — never merely absent,
+/// A project install as a line per plugin it placed, with the revision each
+/// is at, and one it could not reach named with why — never merely absent,
 /// since an environment missing a plugin that says nothing looks complete.
 pub(crate) fn render_install(report: &uze_application::application::InstallReport) -> String {
     use progress::Change;
-    use uze_application::application::InstallReport;
+    use uze_application::application::{InstallReport, InstalledProject};
     match report {
         InstallReport::NoChanges => progress::change_report(
             "install",
             "",
-            &format!("{} up to date", progress::success_icon()),
+            &format!(
+                "{} up to date {}",
+                progress::success_icon(),
+                progress::label("· `uze update` moves what is installed")
+            ),
         ),
         InstallReport::NoProject => progress::change_report(
             "install",
             "",
             "no project here, so nothing was declared to install",
         ),
-        InstallReport::Installed {
-            plugins,
-            removed,
-            skipped,
-            reconciled,
-            rules,
-            extensions,
-            ..
-        } => {
+        InstallReport::Installed(done) => {
+            let InstalledProject {
+                plugins,
+                updated,
+                revisions,
+                already_installed,
+                skipped,
+                held_differently,
+                unread_files,
+                reconciled,
+                rules,
+                extensions,
+                ..
+            } = &**done;
+            let revision = |plugin: &String| revisions.get(plugin).map(|at| short_commit(at));
             let mut lines = String::new();
             for plugin in plugins {
-                lines.push_str(&progress::change(Change::Added, plugin, None));
+                lines.push_str(&progress::change(Change::Added, plugin, revision(plugin)));
             }
-            for plugin in removed {
-                lines.push_str(&progress::change(Change::Removed, plugin, None));
+            for plugin in updated {
+                lines.push_str(&progress::change(Change::Updated, plugin, revision(plugin)));
             }
             for one in skipped {
                 lines.push_str(&progress::change(
@@ -1099,7 +1127,14 @@ pub(crate) fn render_install(report: &uze_application::application::InstallRepor
                     Some(&one.reason),
                 ));
             }
-            lines.push_str(&render_rule_copies(rules));
+            for held in held_differently {
+                lines.push_str(&progress::change(
+                    Change::Attention,
+                    &held.plugin,
+                    Some(&format!("{}; {}", held.summary(), held.action())),
+                ));
+            }
+            lines.push_str(&render_rule_copies(rules, Declaration::Kept));
             if *reconciled {
                 lines.push_str(&progress::change(
                     Change::Updated,
@@ -1107,23 +1142,32 @@ pub(crate) fn render_install(report: &uze_application::application::InstallRepor
                     Some("reconciled"),
                 ));
             }
-            let mut outcome = Vec::new();
-            if !plugins.is_empty() {
-                outcome.push(format!(
-                    "{} installed",
-                    counted_by_kind(plugins.iter().map(String::as_str), extensions)
+            for file in unread_files {
+                lines.push_str(&progress::change(
+                    Change::Attention,
+                    file,
+                    Some(uze_application::application::UNREAD_FILE),
                 ));
             }
-            if !removed.is_empty() {
-                outcome.push(format!(
-                    "{} removed",
-                    counted_by_kind(removed.iter().map(String::as_str), extensions)
-                ));
-            }
+            let mut outcome: Vec<String> = [(plugins, "installed"), (updated, "updated")]
+                .into_iter()
+                .filter(|(names, _)| !names.is_empty())
+                .map(|(names, done)| {
+                    let names = names.iter().map(String::as_str);
+                    format!("{} {done}", counted_by_kind(names, extensions))
+                })
+                .collect();
             if outcome.is_empty() {
                 outcome.push(format!("{} up to date", progress::success_icon()));
             }
-            progress::change_report("install", &lines, &outcome.join(", "))
+            let mut outcome = outcome.join(", ");
+            if *already_installed > 0 {
+                outcome.push_str(&format!(
+                    " {}",
+                    progress::label(format!("· {already_installed} already here"))
+                ));
+            }
+            progress::change_report("install", &lines, &outcome)
         }
     }
 }
@@ -1155,6 +1199,68 @@ mod tests {
             short_commit("https://example.com/m.git@0123456789"),
             "https://example.com/m.git@0123456789"
         );
+    }
+
+    /// What a person does about a copy left alone depends on whether the
+    /// project still declares its plugin: an install writes one again only
+    /// while it does.
+    #[test]
+    fn a_copy_left_alone_names_what_the_person_can_do_about_it() {
+        let copies = [uze_application::application::RuleCopies {
+            plugin: "lint@ai".to_owned(),
+            drifted: vec![".agents/rules/lint@ai/ui.md".to_owned()],
+            unverified: Some("the plugin is not installed on this machine".to_owned()),
+            ..Default::default()
+        }];
+        let kept = progress::unpainted(&render_rule_copies(&copies, Declaration::Kept));
+        assert!(
+            kept.contains("delete it and `uze install` writes it again"),
+            "{kept}"
+        );
+        assert!(kept.contains("rules not checked"), "{kept}");
+
+        let removed = progress::unpainted(&render_rule_copies(&copies, Declaration::Removed));
+        assert!(!removed.contains("uze install"), "{removed}");
+        assert!(
+            removed.contains("delete `.agents/rules/lint@ai`"),
+            "{removed}"
+        );
+    }
+
+    /// The command that moves a plugin is said once, by the row that needs
+    /// it, and not again in the summary under it.
+    #[test]
+    fn an_install_names_what_moves_a_plugin_once() {
+        use uze_application::application::{
+            Difference, HeldDifferently, InstallReport, InstalledProject,
+        };
+        let report = InstallReport::Installed(Box::new(InstalledProject {
+            plugins: Vec::new(),
+            updated: Vec::new(),
+            revisions: Default::default(),
+            already_installed: 1,
+            skipped: Vec::new(),
+            held_differently: vec![HeldDifferently {
+                plugin: "lint".to_owned(),
+                marketplace: "ai".to_owned(),
+                difference: Difference::Ref {
+                    held: Some("v1".to_owned()),
+                    declared: None,
+                },
+            }],
+            unread_files: vec!["agents.lock".to_owned()],
+            reconciled: false,
+            undelivered: Vec::new(),
+            rules: Vec::new(),
+            extensions: Vec::new(),
+        }));
+
+        let text = progress::unpainted(&render_install(&report));
+
+        assert_eq!(text.matches("uze update").count(), 1, "{text}");
+        assert!(text.contains("1 already here"), "{text}");
+        assert!(text.contains("no longer read"), "{text}");
+        assert!(text.contains("`ref:`"), "{text}");
     }
 
     /// A package of extensions only is said to be one wherever a report

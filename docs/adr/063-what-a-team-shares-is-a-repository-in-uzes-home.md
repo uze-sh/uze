@@ -3,8 +3,9 @@
 Status: Accepted
 Supersedes in part: [016](016-project-agent-environment.md) (`agents.yaml` and `agents.lock` in the project), [054](054-scope-is-reported-not-positional.md) (a project's files maintained by the root verbs)
 
-Nothing of it is built yet: each part, and each supersession above, takes
-effect when the change named under Consequences lands.
+Built in part: `agents.lock` is gone (`remove-agents-lock`). Each other part,
+and each other supersession above, takes effect when the change named under
+Consequences lands.
 
 ## Context
 

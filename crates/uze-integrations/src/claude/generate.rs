@@ -295,6 +295,7 @@ mod generated_native_tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local {
                     path: PathBuf::from("/tmp/fake"),
                 },
+                declared_ref: None,
             },
         }
     }
@@ -384,6 +385,7 @@ mod generated_native_tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local {
                     path: PathBuf::from("/tmp/fake"),
                 },
+                declared_ref: None,
             },
         };
         assert!(generatable(&pkg));
@@ -414,6 +416,7 @@ mod generated_native_tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local {
                     path: PathBuf::from("/tmp/fake"),
                 },
+                declared_ref: None,
             },
         };
         assert!(!generatable(&pkg));
@@ -617,6 +620,7 @@ mod generated_native_tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local {
                     path: PathBuf::from("/tmp/fake"),
                 },
+                declared_ref: None,
             },
         };
         let r_m = mcp_resource(&pkg, "mcp-a");
@@ -717,6 +721,7 @@ mod generated_native_tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local {
                     path: PathBuf::from("/tmp/fake"),
                 },
+                declared_ref: None,
             },
         };
         let r_hook = Resource::from_package(

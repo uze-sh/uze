@@ -94,29 +94,28 @@ recorded, and SHALL be listed to the operator for adoption.
 - **THEN** it is not recorded, and it is listed to the operator as a checkout to adopt or remove
 
 ### Requirement: Content UZE derives never parks a checkout
-When deciding whether a checkout holds work, the system SHALL NOT count as
-work an uncommitted change confined to content UZE derives and can produce
-again: a lock file change that moves no plugin's pin, or an instruction file
-change confined to the regions UZE manages. Such a change SHALL NOT be
-shelved, and a checkout holding nothing else SHALL be free, its reuse
-discarding the change. Rebasing, joining and delivering SHALL still require
-a working tree with no uncommitted change at all.
+Judging a checkout free or parked, the system SHALL NOT count as work an
+uncommitted change confined to content UZE derives: a lock file change
+moving no pin (each plugin in both locks keeps its revision and digest). A
+checkout with only such changes SHALL be free if nothing else holds it, and
+reuse SHALL discard them. A moved pin is work. Rebase, join and delivery
+SHALL still require a working tree with no uncommitted change.
 
 #### Scenario: A lock rewritten inside a slot
-- **WHEN** an agent's checkout ends with the lock file changed only by entries added or dropped, every plugin in both the committed and the working lock keeping its revision and digest, and its branch holds nothing the target lacks
-- **THEN** nothing is shelved, the checkout is free, and the next agent placed there starts from the base's lock file
+- **WHEN** an agent's checkout ends with the lock file changed only by entries added or dropped, and its branch holds nothing the target lacks
+- **THEN** the checkout is free, and the next agent placed there starts from the base's lock file
 
 #### Scenario: A pin moved on purpose
 - **WHEN** an agent's checkout ends with the lock file moving a plugin's pin
-- **THEN** the checkout holds work, and the change is shelved
+- **THEN** the checkout holds work and is parked
 
 #### Scenario: A managed region reprojected inside a slot
-- **WHEN** the only change in a checkout is inside a region UZE manages in the instruction file
-- **THEN** nothing is shelved and the checkout is free
+- **WHEN** `uze install` runs in an isolated checkout whose `AGENTS.md` still carries a retired region
+- **THEN** the region is left as committed, nothing in the checkout changes, and the checkout stays free
 
 #### Scenario: A hand edit beside a managed region
-- **WHEN** the instruction file also has a change outside every managed region
-- **THEN** the checkout holds work, and the change is shelved
+- **WHEN** the instruction file has any uncommitted change
+- **THEN** the checkout holds work and is parked
 
 ### Requirement: Every worktree of a project is accounted for
 The system SHALL account for every worktree the repository registers,
@@ -339,15 +338,15 @@ checkout SHALL never be adopted or removed.
 - **THEN** the primary checkout can be neither adopted nor removed
 
 ### Requirement: The projected policy names the verbs
-The projected worktree-policy region SHALL tell an agent to give its
+The launch-instructions section SHALL tell an isolated agent to give its
 subagents checkouts through the split verb, to bring their work back
 through the join verb, and to list them through the list verb, and SHALL
 NOT carry a Git command for making a worktree. It SHALL NOT prescribe a
 directory for subagent checkouts.
 
 #### Scenario: The projected text
-- **WHEN** a project's context is reconciled
-- **THEN** its worktree-policy region names the three verbs and contains no `git worktree add`
+- **WHEN** an isolated agent is launched
+- **THEN** its launch-instructions section names the three verbs and contains no `git worktree add`
 
 ### Requirement: The client shows a checkout only through the agent holding it
 The workspace client SHALL show a subagent's checkout under the agent it

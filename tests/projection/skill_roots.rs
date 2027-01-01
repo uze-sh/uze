@@ -555,7 +555,7 @@ fn a_name_somebody_else_holds_blocks_its_own_capability_and_no_other() {
 
 /// `${PLUGIN_ROOT}` in a delivered skill names the whole package, copied
 /// out of the Store: the file it points at exists, and a write through it —
-/// a hook building into its root — leaves the bytes the lock pins alone.
+/// a hook building into its root — leaves the bytes the Store holds alone.
 #[test]
 fn the_plugin_root_a_skill_names_is_a_delivered_copy_never_the_store() {
     let root = temp("skill-root-plugin-root");

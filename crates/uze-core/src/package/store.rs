@@ -757,7 +757,7 @@ impl UzeStore {
     /// same way a `Missing` receipt is either repaired or forgotten, never
     /// left to keep asserting something false. Returns the ids pruned, so
     /// a caller can also clean up anything that still references them
-    /// (receipts, project locks).
+    /// (receipts).
     ///
     /// `still_delivered` answers whether something a harness reads was built
     /// from an entry: such an entry is missing its bytes, not a ghost, and

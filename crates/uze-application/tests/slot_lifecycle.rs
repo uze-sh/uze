@@ -26,7 +26,7 @@ use std::{
 };
 
 use uze_application::{Carry, Placement, PlacementKind, UzeApplication};
-use uze_core::UzeHome;
+use uze_core::{UzeHome, project_earlier::LEFTOVER_LOCK};
 use uze_testkit::git::Repository;
 use uze_workspace::conversation::Claim;
 
@@ -661,26 +661,26 @@ mod work_shelf {
         );
     }
 
-    /// "Derived content alone is not shelved": a lock that only gained an
-    /// entry, which is all `install` does to it.
+    /// "A leftover lock rewritten by an earlier release is not shelved":
+    /// that release running beside this one is all it takes.
     #[test]
-    fn derived_content_alone_is_not_shelved() {
+    fn a_leftover_lock_rewritten_alone_is_not_shelved() {
         let mut world = World::new("shelf-derived");
         let lock = "version: 1\nmarketplaces:\n  m:\n    git: https://example.invalid/m\n    \
                     revision: 02d2c9831eb619821c574622a78bbc5f6189485a\nplugins:\n  a:\n    \
                     marketplace: m\n    integrity: sha256:aaaa\n";
-        world.repo.commit_file("agents.lock", lock);
+        world.repo.commit_file(LEFTOVER_LOCK, lock);
         let agent = world.open();
         world.write(
             &agent.cwd,
-            "agents.lock",
+            LEFTOVER_LOCK,
             &format!("{lock}  b:\n    marketplace: m\n    integrity: sha256:bbbb\n"),
         );
 
         world.close(&agent);
         let next = world.open();
 
-        assert_eq!(world.shelf(&agent), None, "a lock entry is not work");
+        assert_eq!(world.shelf(&agent), None, "nothing reads that file");
         assert!(
             world.handed_on(&agent.cwd, &next.cwd),
             "the checkout was free"
