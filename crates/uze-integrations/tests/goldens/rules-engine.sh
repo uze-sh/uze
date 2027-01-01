@@ -7,8 +7,8 @@
 # runs this as a command hook with its hook payload on stdin; the answer is
 #   {"hookSpecificOutput":{"hookEventName":<event>,"additionalContext":<text>}}
 # on stdout, or nothing at all. It only ever adds context: it never denies,
-# never alters a tool's input, and every failure (no jq, no git, a rule it
-# cannot read, a payload it does not know) exits 0 having said nothing.
+# never alters a tool's input, and every failure (no jq 1.6, no git, a rule
+# it cannot read, a payload it does not know) exits 0 having said nothing.
 #
 #   usage: engine <sessions-dir> [<workspace-variable> [<clones-file>]]
 #     workspace-variable  the variable the harness keeps the session's

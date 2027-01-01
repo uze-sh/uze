@@ -9,6 +9,8 @@ use std::time::{Duration, SystemTime};
 use super::{dots::clones_record, *};
 use uze_core::exposure::ManagedArtifact;
 use uze_core::integration::{AttachmentInspection, AttachmentReceipt, RulesRoute};
+use uze_core::requirement::Requirement;
+use uze_core::requirement_check::RequirementChecker;
 
 /// What one `setup` did about a harness's rules.
 #[derive(Clone, Debug, Serialize)]
@@ -152,30 +154,39 @@ impl UzeApplication {
                 }
             }
         }
-        let dependency = uze_core::hook::WRAPPER_DEPENDENCY;
-        if let Some(concern) = missing_dependency(
-            dependency,
-            &delivered_to,
-            uze_core::subprocess::program_on_path(dependency),
-        ) {
-            concerns.insert(0, concern);
+        if !delivered_to.is_empty() {
+            let status = RequirementChecker::new(&self.home).status(&engine_dependency());
+            concerns.splice(0..0, unmet_dependency(&status, &delivered_to));
         }
         concerns
     }
 }
 
-/// The concern a delivered engine's missing `dependency` is, naming every
+/// What the engine needs to answer at all: it reads the clones file with an
+/// option `jq` has since 1.6.
+fn engine_dependency() -> Requirement {
+    Requirement {
+        version: Some(">=1.6".to_owned()),
+        ..Requirement::named(uze_core::hook::WRAPPER_DEPENDENCY)
+    }
+}
+
+/// The concern a delivered engine without its dependency is, naming every
 /// harness it was delivered to: the engine fails open, so without this a
 /// person sees rules silently stop arriving.
-fn missing_dependency(
-    dependency: &str,
-    delivered_to: &[&str],
-    installed: bool,
-) -> Option<MachineConcern> {
-    (!delivered_to.is_empty() && !installed).then(|| MachineConcern {
+fn unmet_dependency(status: &RequirementStatus, delivered_to: &[&str]) -> Option<MachineConcern> {
+    let dependency = uze_core::hook::WRAPPER_DEPENDENCY;
+    let lacking = match status {
+        RequirementStatus::Met { .. } => return None,
+        RequirementStatus::Missing => format!("{dependency} is not installed"),
+        RequirementStatus::TooOld { found, minimum } => {
+            format!("{dependency} is {found} and {minimum} is the oldest that will do")
+        }
+    };
+    Some(MachineConcern {
         subject: "rules".to_owned(),
         detail: format!(
-            "{dependency} is not installed, so the rules engine hands no rules to {}",
+            "{lacking}, so the rules engine hands no rules to {}",
             delivered_to.join(", ")
         ),
     })
@@ -403,7 +414,7 @@ mod tests {
 
     #[test]
     fn a_missing_dependency_names_every_harness_the_engine_was_delivered_to() {
-        let concern = missing_dependency("jq", &["Claude Code", "Codex"], false)
+        let concern = unmet_dependency(&RequirementStatus::Missing, &["Claude Code", "Codex"])
             .expect("a delivered engine without its dependency is a concern");
         assert_eq!(concern.subject, "rules");
         assert!(
@@ -415,11 +426,6 @@ mod tests {
             concern.detail.contains("Claude Code, Codex"),
             "{}",
             concern.detail
-        );
-        assert!(missing_dependency("jq", &["Claude Code"], true).is_none());
-        assert!(
-            missing_dependency("jq", &[], false).is_none(),
-            "no engine delivered, nothing to warn about"
         );
     }
 }

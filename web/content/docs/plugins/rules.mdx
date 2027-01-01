@@ -98,8 +98,9 @@ one:
 
 The engine reads your project's own `.agents/rules/` and `.agents/rules.json`
 each time, so a branch or a checkout with different rules gets its own. The
-engine copies nothing into your project, and nothing is compiled. On Windows the engine is not available yet,
-and `uze status` says so.
+engine copies nothing into your project, and nothing is compiled. It needs `git`
+and `jq` 1.6 or newer, and `uze doctor` says when `jq` is missing or too old. On
+Windows the engine is not available yet, and `uze status` says so.
 
 Antigravity stopped applying `glob` rules itself in 1.4.7. An agent you start
 from the workspace still gets them, right after the tool call that touched a
