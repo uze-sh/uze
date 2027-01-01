@@ -287,6 +287,11 @@ class Bindings:
         )
         return proc.stdout + proc.stderr
 
+    def reads_as_data(self, path):
+        """Whether the harness looks for `path` in a project and only reads
+        it, so a repository that holds one runs nothing by it."""
+        return False
+
     def agent_name(self, label):
         """The name this harness holds and dispatches the agent `label` by.
         Default: the label itself."""

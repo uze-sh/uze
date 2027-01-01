@@ -267,6 +267,9 @@ The plan was silent on these. Each can be changed without moving data.
   else it does. What Git ignores is not asked about, since nobody sent it. An agent, a pane that
   belongs to one and a launch with no terminal are refused. The yes is a digest for each file, in
   the dots' entry of the clones record.
+- **What each harness loads is measured.** The Lab traces which paths of a directory a release looks
+  for, and fails on one its integration does not name. Where a harness lists a directory, the
+  integration names it whole, since a trace shows no name it would only meet there.
 - **A purge never deletes what nobody was shown.** Every entry of `dots/` is looked at, and one
   that is not a repository, has no valid name or does not answer blocks it. A link loses only the
   link. Files Git ignores are named in the plan and go with the person's yes to it; `--yes` alone

@@ -2740,6 +2740,7 @@ Lab proves the release looks for no other, and the launcher starts nothing
 there until a person agreed to those files as they are.
 
 > `tests/acceptance/dots.rs::no_harness_starts_on_what_a_dots_carries_until_a_person_agreed`
+> `conformance/contract/configuration.py`
 
 ### The move to `sources/` is fenced before a byte moves
 

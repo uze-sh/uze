@@ -248,7 +248,8 @@ fn agreed_to_what_it_loads(
             crate::progress::path(cwd)
         ));
     }
-    if crate::prompt::confirm(&format!("Start {shim_name} with these files?"), false) != Some(true) {
+    if crate::prompt::confirm(&format!("Start {shim_name} with these files?"), false) != Some(true)
+    {
         return Err("not started".to_owned());
     }
     carried.agree(home).map_err(said)

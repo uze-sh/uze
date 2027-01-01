@@ -359,15 +359,26 @@ impl IntegrationPort for AntigravityIntegration {
     fn configuration_in_a_directory(&self) -> &'static [&'static str] {
         &[
             ".agents/agents",
+            ".agents/agents.json",
+            ".agents/agents.txt",
             ".agents/hooks.json",
             ".agents/mcp_config.json",
             ".agents/plugins",
+            ".agents/plugins.json",
+            ".agents/plugins.txt",
             ".agents/skills",
+            ".agents/skills.json",
+            ".agents/skills.txt",
             ".agents/workflows",
-            // The spellings it read before `.agents`.
+            // Its other names for `.agents`.
             ".agent",
             "_agent",
             "_agents",
+            ".gemini/config.json",
+            "codeium.yml",
+            "codeium.yaml",
+            ".codeium.yml",
+            ".codeium.yaml",
         ]
     }
 

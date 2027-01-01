@@ -384,17 +384,8 @@ impl IntegrationPort for ClaudeIntegration {
     fn configuration_in_a_directory(&self) -> &'static [&'static str] {
         &[
             ".mcp.json",
-            ".claude/settings.json",
-            ".claude/settings.local.json",
-            ".claude/agents",
-            ".claude/commands",
-            // Where the scripts its settings run are kept.
-            ".claude/hooks",
-            ".claude/launch.json",
-            ".claude/routines",
-            ".claude/scheduled_tasks.json",
-            ".claude/skills",
-            ".claude/workflows",
+            // Whole, since it lists the directory.
+            ".claude",
             // Handed to it by the launcher.
             ".agents/agents",
             ".agents/skills",
