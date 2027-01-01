@@ -468,9 +468,13 @@ fn removing_the_rules_an_earlier_release_delivered_takes_its_plugin_out() {
 #[test]
 fn antigravity_is_left_to_its_own_rules() {
     let machine = Machine::new("rules-antigravity");
+    let route = machine.antigravity.rules_route();
+    assert_eq!(route.route, CompatibilityRoute::Native);
     assert_eq!(
-        machine.antigravity.rules_route().route,
-        CompatibilityRoute::Native
+        route.reason.contains("no glob rule reaches one"),
+        !deliverable_here(),
+        "{}",
+        route.reason
     );
     assert!(machine.attach(&machine.antigravity).is_empty());
     assert!(

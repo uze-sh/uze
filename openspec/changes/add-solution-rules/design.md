@@ -116,8 +116,15 @@ rules arrived from the files, in `systemInstruction`.
 arrives; and only a launch UZE makes has them, so one started by hand gets neither these nor
 the solution's files.
 
-*Not measured:* the terminal interface with both hooks together, a resumed conversation,
-several tool calls between two model calls, a compaction, and Windows.
+*Measured in the product* (`conformance/contract/solution.py`, 2027-01-01, Linux, one run
+each, signed in, in the terminal interface, a record UZE filled): Claude Code 2.1.358, Codex
+0.180.0, OpenCode 2.7.0 and Antigravity 1.6.7 each gave a worker its project's, its solution's and
+the plugin's glob rules once, at the model call after the write, and the always-on ones in the
+first request, in the next process of the same conversation too. Antigravity's launch had the
+workspace's instructions and both hooks at once.
+
+*Not measured with the harness:* several tool calls between two model calls (proved with the
+hooks alone), a compaction, which the offline Lab cannot ask Antigravity for, and Windows.
 
 *When the vendor fixes it,* a project's glob rule would arrive twice. The Lab contract sees
 that, and the engine is then told to leave the project's own glob rules to the harness. The
@@ -194,8 +201,9 @@ a solution of one project. It asks for a shared repository to hold one person's 
 
 None may be reported as working before its task is done.
 
-- **A record UZE wrote.** The Lab ran the engine over one written by hand.
-- **Antigravity (D4)**, in the product and where D4 says nobody measured.
+- **A solution `uze dots add` brought.** The Lab writes the solution and its entry by hand,
+  and UZE fills in the plugins' folders.
+- **Antigravity**, where D4 says nobody measured.
 - **Windows.** The engine is a POSIX script and does not run there.
 - **Real models.** A rule of a solution reaching a worker was measured in the Lab, never
   with a real model, and only on Linux.

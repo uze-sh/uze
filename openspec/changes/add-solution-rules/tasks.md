@@ -4,15 +4,15 @@
 
 ## 2. The record and the engine
 
-- [ ] 2.1 `rules` in each solution's entry of `state/clones.json`, on its ladder, written by what installs, updates or removes a plugin and by every refresh of the entry
-- [ ] 2.2 Bring the engine of `test/dots-poc` with its goldens, reading the `.agents/rules/*.md` and the `rules` of the one solution that holds the clone, in the order of D2. In a checkout of no solution, `personal` (D5). Tests: the order of the three, a same file name in each, a `rules.json` in the solution, an undeclared clone, a clone in two solutions, a worktree, the solution's own directory, a folder that is gone, no record, one that does not parse, and one of a shape it does not know
-- [ ] 2.3 One rule once: the project's registered copy of a plugin leaves the Store's out (R1)
-- [ ] 2.4 `uze-core`'s reader of rules answers the same set, and the shared table of checkouts holds both to it
-- [ ] 2.5 Antigravity, files: the always-on and on-demand rules of the solution and its plugins as real files in the launch's own directory under `runtime/`, beside the workspace's instructions, regenerated at each launch so a rule that is gone leaves it. No links
-- [ ] 2.6 Antigravity, glob rules (D4): the two hooks, composed with the notes' hook by one writer of `hooks.json`, in every launch of a checkout that has a glob rule, in a solution or not. What is kept is per conversation. Tests: notes and no notes, several answers before one model call, two conversations at once, an engine that fails or answers nothing, and no rule given twice
-- [ ] 2.7 Keep who asked for each installed package, and carry the rule folders of the person's own in the clones record as `personal`, on its ladder
-- [ ] 2.8 The person's own, in a project of no solution. On Antigravity they come with the launch, as a solution's do: files, and the two hooks for glob rules. Tests: the person's plugin, installed from that project and from another; the same inside a solution, where it does not reach; one the person and the solution both have; one only a solution brought, one nobody is on record for, and a project that holds a copy.
-- [ ] 2.9 Windows: reported as not delivered, until the engine has a build that runs there
+- [x] 2.1 `rules` in each solution's entry of `state/clones.json`, on its ladder, written by what installs, updates or removes a plugin and by every refresh of the entry
+- [x] 2.2 Bring the engine of `test/dots-poc` with its goldens, reading the `.agents/rules/*.md` and the `rules` of the one solution that holds the clone, in the order of D2. In a checkout of no solution, `personal` (D5). Tests: the order of the three, a same file name in each, a `rules.json` in the solution, an undeclared clone, a clone in two solutions, a worktree, the solution's own directory, a folder that is gone, no record, one that does not parse, and one of a shape it does not know
+- [x] 2.3 One rule once: the project's registered copy of a plugin leaves the Store's out (R1)
+- [x] 2.4 `uze-core`'s reader of rules answers the same set, and the shared table of checkouts holds both to it
+- [x] 2.5 Antigravity, files: the always-on and on-demand rules of the solution and its plugins as real files in the launch's own directory under `runtime/`, beside the workspace's instructions, regenerated at each launch so a rule that is gone leaves it. No links
+- [x] 2.6 Antigravity, glob rules (D4): the two hooks, composed with the notes' hook by one writer of `hooks.json`, in every launch of a checkout that has a glob rule, in a solution or not. What is kept is per conversation. Tests: notes and no notes, several answers before one model call, two conversations at once, an engine that fails or answers nothing, and no rule given twice
+- [x] 2.7 Keep who asked for each installed package, and carry the rule folders of the person's own in the clones record as `personal`, on its ladder
+- [x] 2.8 The person's own, in a project of no solution. On Antigravity they come with the launch, as a solution's do: files, and the two hooks for glob rules. Tests: the person's plugin, installed from that project and from another; the same inside a solution, where it does not reach; one the person and the solution both have; one only a solution brought, one nobody is on record for, and a project that holds a copy.
+- [x] 2.9 Windows: reported as not delivered, until the engine has a build that runs there
 - [ ] 2.10 Report, per harness, which rules reach the projects, in `status`, `doctor` and the workspace
 - [ ] 2.11 `status` names each installed plugin whose rules do not reach the lone project it runs in, and `uze add` as what changes it. In a solution and its projects it names each plugin of the person's whose rules are left out
 
@@ -30,6 +30,6 @@
 The code that copies rules keeps one caller, a project that declares plugins in
 `agents.yaml`. It dies with that caller, in `retire-agents-yaml` 6.7.
 
-- [ ] 4.1 Nothing of the solution experiment stays beside 3.1: no `conformance/experiments/solution_probe.py` nor `<harness>/solution.py`, which write the record by hand. A scene that answers something no check covers stays only if the question is open, and says so
-- [ ] 4.2 No `#[allow(dead_code)]` or `#[allow(unused…)]` is added, each `pub` item of the modules touched has a caller outside its own file and its tests, and the engine's goldens are regenerated with the difference read
+- [x] 4.1 Nothing of the solution experiment stays beside 3.1: no `conformance/experiments/solution_probe.py` nor `<harness>/solution.py`, which write the record by hand. A scene that answers something no check covers stays only if the question is open, and says so
+- [x] 4.2 No `#[allow(dead_code)]` or `#[allow(unused…)]` is added, each `pub` item of the modules touched has a caller outside its own file and its tests, and the engine's goldens are regenerated with the difference read
 - [ ] 4.3 `openspec validate --all --strict`, `make check`, the journeys touched and the Lab's contract legs

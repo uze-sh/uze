@@ -412,9 +412,11 @@ impl IntegrationPort for AntigravityIntegration {
     /// setup delivers no engine here. What it does not apply comes with a
     /// launch ([`agent_context`]).
     fn rules_route(&self) -> uze_core::integration::RulesRoute {
-        uze_core::integration::RulesRoute::native(
-            "Antigravity reads `.agents/rules/` of the checkout itself; its glob rules, and the rules of a dots or a plugin, reach an agent the workspace launches, and the glob ones only while Antigravity is signed in",
-        )
+        uze_core::integration::RulesRoute::native(if crate::rules::deliverable_here() {
+            "Antigravity reads `.agents/rules/` of the checkout itself; its glob rules, and the rules of a dots or a plugin, reach an agent the workspace launches, and the glob ones only while Antigravity is signed in"
+        } else {
+            "Antigravity reads `.agents/rules/` of the checkout itself; the rules of a dots or a plugin reach an agent the workspace launches, and no glob rule reaches one, since the rules engine has no build for this platform"
+        })
     }
 
     fn capabilities(&self) -> HarnessCapabilities {
