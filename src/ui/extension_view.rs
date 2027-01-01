@@ -154,7 +154,7 @@ pub(crate) struct FooterKeys<'a> {
     /// which no engine draws.
     pub(crate) host: &'a [uze_keys::Action],
     /// The page what is pointed at or focused here opens, said at the
-    /// footer's far end while nothing else is.
+    /// footer's far end in place of anything else.
     pub(crate) page: Option<&'a uze_contract::WebAddress>,
 }
 
@@ -714,7 +714,6 @@ fn render_board(
     // along, so while there is one it has the caption's place.
     let trailing = match (&view.notice, &view.content) {
         (Some(notice), _) => Some(styled(notice)),
-        _ if keys.page.is_some() => None,
         (None, Content::Lines { heading, .. }) if !heading.is_empty() => Some(TextSpan::styled(
             heading.clone(),
             theme::fg(Token::TextMuted),

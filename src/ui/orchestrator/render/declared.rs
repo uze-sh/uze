@@ -108,7 +108,9 @@ pub(super) fn render_declared_drawer(
         true => 0,
         false => widget::drawer::DOCKED_GAP,
     };
-    let note = model.dock_notice.as_ref().map(|notice| {
+    let named = model.page_named_on(slot.id);
+    let said = model.dock_notice.as_ref().filter(|_| named.is_none());
+    let note = said.map(|notice| {
         Line::from(Span::styled(
             format!(" {} ", notice.text),
             theme::fg(Token::TextMuted),
@@ -136,10 +138,6 @@ pub(super) fn render_declared_drawer(
         inner.width,
         1,
     );
-    let named = match &model.dock_notice {
-        Some(_) => None,
-        None => model.page_named_on(slot.id),
-    };
     let copies = named.map_or_else(Vec::new, |address| {
         PageNotice::of(&address, model.hovered_hint()).render(frame, edge)
     });

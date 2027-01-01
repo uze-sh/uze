@@ -4,11 +4,13 @@
 
 use super::declared_gestures::{MANIFEST, hosting_declared, on_screen};
 use super::declared_keys::*;
+use super::declared_notify::Answering;
 use super::support::*;
 use crossterm::event::{Event, KeyEventKind, MouseButton, MouseEventKind};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use uze_application::{Asker, UzeApplication, UzeHome};
+use uze_extensions::contract::Extension as _;
 use uze_platform::desktop::WebPage;
 
 const PLACES: [&str; 3] = ["drawer", "view", "overlay"];
@@ -87,7 +89,11 @@ pub(super) fn accepted(model: &mut super::WorkspaceModel, home: &UzeHome) {
 
 fn linked<'a>(slot: &str, scratch: &'a Scratch, view: &str, data: &Value) -> Linked<'a> {
     let (root, home) = scratch.at();
-    let mut model = hosting_declared(root, home, &manifest(slot), &[("inbox.uze", view)], data);
+    let model = hosting_declared(root, home, &manifest(slot), &[("inbox.uze", view)], data);
+    linked_to(model, slot, home)
+}
+
+fn linked_to<'a>(mut model: super::WorkspaceModel, slot: &str, home: &'a UzeHome) -> Linked<'a> {
     accepted(&mut model, home);
     let mut linked = Linked {
         desk: desk_of(slot, model, home),
@@ -106,6 +112,23 @@ impl Linked<'_> {
         self.clock += Duration::from_millis(after);
         let clock = self.clock;
         self.desk.driven.attach.model.pass_engines(clock);
+        self.desk.driven.frame();
+    }
+
+    /// Answers every script the extension has asked to run with `envelope`.
+    fn answers(&mut self, envelope: uze_contract::Envelope) {
+        let extension = {
+            let declared = &self.desk.driven.attach.model.remembered.declared;
+            declared.slot(self.desk.slot).unwrap().owner.clone()
+        };
+        let host = Answering(envelope);
+        for job in self.desk.engine().jobs() {
+            let answer = super::EngineAnswer {
+                extension: extension.clone(),
+                answer: (job.run)(&host),
+            };
+            self.desk.driven.attach.model.absorb_engine_answer(answer);
+        }
         self.desk.driven.frame();
     }
 
@@ -414,20 +437,62 @@ fn the_site_is_named_while_a_link_is_pointed_at_or_focused() {
         assert!(linked.screen().contains(NAMED), "{slot}: focused");
         linked.desk.key("down");
         assert!(!linked.screen().contains("opens "), "{slot}: no longer");
+    }
+}
 
-        linked.points_at("!0");
-        let said = Some(uze_extensions::view::Span::new(
-            "just done",
-            uze_extensions::view::Role::Muted,
-        ));
-        let model = &mut linked.desk.driven.attach.model;
-        match slot {
-            "drawer" => model.dock_notice = said,
-            "view" => model.open_notice = said,
-            _ => model.overlay_notice = said,
+/// What the extension has to say, whether its action is running or its
+/// answer holds a notice, waits until no page is named.
+#[test]
+fn nothing_an_extension_says_stands_where_a_site_is_named() {
+    const NAMED: &str = "opens gitlab.com/group/";
+    let view = LINKS.replace(
+        "    Text \"the top\"\n",
+        "    Text \"the top\"\n    Button \"Tell it\" action=\"work\"\n",
+    ) + "<script>\nfn tell(input, context) { #{ data: () } }\n</script>\n";
+    let working = "action \"work\" label=\"Working\" on=\"inbox\" { call \"tell\"; }\n";
+    for slot in PLACES {
+        let scratch = Scratch::new("link-notice");
+        let (root, home) = scratch.at();
+        let mut linked = linked_to(
+            hosting_declared(
+                root,
+                home,
+                &(manifest(slot) + working),
+                &[("inbox.uze", &view)],
+                &mail(&[ONE]),
+            ),
+            slot,
+            home,
+        );
+        linked.desk.click("the top");
+        let directory = uze_extensions::contract::Checkout {
+            root: "/repo".into(),
+            display: "/repo".to_owned(),
+            target: None,
+            agent: None,
+        };
+        linked.desk.engine().focus(Some(&directory));
+        linked.desk.click("tell it");
+        assert!(
+            linked.screen().contains("Working…"),
+            "{slot}: {}",
+            linked.screen()
+        );
+        for said in ["Working…", "1 is read"] {
+            linked.points_at("!0");
+            let screen = linked.screen();
+            assert!(screen.contains(NAMED), "{slot}: {said}\n{screen}");
+            assert!(screen.contains(&format!("{} copy", copies())), "{slot}");
+            assert!(!screen.contains(said), "{slot}: {said}\n{screen}");
+            linked.points_at("the top");
+            linked.answers(uze_contract::Envelope {
+                notice: Some("1 is read".to_owned()),
+                ..uze_contract::Envelope::data(mail(&[ONE]))
+            });
+            if slot != "drawer" {
+                assert!(linked.screen().contains("1 is read"), "{slot}: at rest");
+            }
         }
-        assert!(linked.screen().contains("just done"), "{slot}");
-        assert!(!linked.screen().contains("opens "), "{slot}: it gives way");
     }
 }
 

@@ -550,7 +550,8 @@ going to click `copy` leaves it; one that has the keys, by either.
 A section, a band, a status row and the bar have no foot of the host's. What
 they open is named by the toast alone, after the press.
 
-It gives way to a notice already standing that a press raised. The same is said
+No notice of the extension's takes its place, whether its action is running or an
+answer of its holds one: what the extension says waits until no page is named. The same is said
 of a button or a row whose action is `open-url`, since a label hides it as well.
 
 After the press a toast says `opening in your browser` with the address by the

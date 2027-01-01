@@ -233,11 +233,15 @@ While a control that opens an address is pointed at or focused, the host SHALL
 say where the surface gives its notices `opens` and the address's host, then
 its path as room allows, shortened in the middle. An address not shown whole
 SHALL be marked so. Beside it a key and a click SHALL copy the whole address.
-Nothing an extension draws SHALL be able to stand there.
+Nothing an extension draws or says SHALL stand there meanwhile.
 
 #### Scenario: A short reference says where it goes
 - **WHEN** the pointer rests on `!1887`, a link to `https://gitlab.com/a/b/-/merge_requests/1887`
 - **THEN** the notice begins `opens gitlab.com` and shows the path, whole or with `…` in its middle
+
+#### Scenario: The extension has something to say
+- **WHEN** a link is pointed at and an answer of the extension holds a `notice`
+- **THEN** the site is still named, and the notice is said once nothing that opens a page is pointed at or focused
 
 #### Scenario: A text that names another site
 - **WHEN** a link's text reads `example.org` and its address is of `gitlab.com`
