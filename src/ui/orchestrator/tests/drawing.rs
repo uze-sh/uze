@@ -76,7 +76,7 @@ fn a_bidi_override_never_reaches_the_terminal() {
             .any(|cell| cell.symbol().contains('\u{202e}')),
         "ratatui itself keeps the override, so this pass is what removes it"
     );
-    crate::ui::settle_controls(&mut drawn);
+    crate::ui::settle_frame(&mut drawn);
     let row: String = drawn.content.iter().map(|cell| cell.symbol()).collect();
     assert!(
         !row.chars().any(uze_application::is_terminal_control),

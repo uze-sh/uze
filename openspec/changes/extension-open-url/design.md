@@ -553,9 +553,9 @@ does not tell two links of one site apart.
 
 ### D12. The sequence is written last, from three things
 
-`src/ui/hyperlink.rs`, called right after `settle_controls` by everything that
-calls it (`TerminalSession::draw` and the drawn-screen tests), is the only
-writer of OSC 8. For each cell of a link it sets
+`src/ui/hyperlink.rs`, called right after `settle_controls` by the one function
+that ends a frame (`settle_frame`, in `TerminalSession::draw` and the
+drawn-screen tests), is the only writer of OSC 8. For each cell of a link it sets
 the symbol to
 
 ```
@@ -605,7 +605,8 @@ alone changed, and the map would have to be kept in step with the buffer.
 The painter **stamps** each cell of a link as it draws it: the stamp is part of
 the cell's symbol, a zero-width mark after the glyph that no text of an
 extension or a pane keeps (the sanitizer and the last pass both take it out),
-and the painter notes the cell, its style and the link beside it. Whatever
+and the painter notes the cell, its style and the link, for the drawing thread's
+own last pass. Whatever
 writes that cell later writes its whole symbol, so the stamp is gone, even where
 the same glyph in the same colours was put there, or a blank over a blank. The
 last pass gives the sequence to a noted cell whose stamp is still there and

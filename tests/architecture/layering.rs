@@ -806,6 +806,30 @@ fn every_frame_reaches_the_terminal_through_one_session() {
     );
 }
 
+/// OSC 8 is written in one place, from a judged address: a sequence put in a
+/// cell anywhere else would be one no rule of `src/ui/hyperlink.rs` holds.
+#[test]
+fn one_module_writes_the_terminals_link() {
+    let root = repository_root();
+    let mut writers = Vec::new();
+    for scope in ["src", "crates"] {
+        let mut files = Vec::new();
+        collect_rust_files(&root.join(scope), &mut files);
+        for file in files {
+            let source = strip_test_modules(&fs::read_to_string(&file).unwrap_or_default());
+            let relative = file
+                .strip_prefix(&root)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if source.contains("]8;") && !relative.ends_with("tests.rs") {
+                writers.push(relative);
+            }
+        }
+    }
+    assert_eq!(writers, ["src/ui/hyperlink.rs"]);
+}
+
 /// A path that climbs two modules names its target by where the caller
 /// sits, not by what it is.
 ///

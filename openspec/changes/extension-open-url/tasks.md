@@ -20,7 +20,7 @@ the case that failed. -->
 - [x] 2.2 RED `web.rs::tests::an_address_is_printable_ascii_of_an_allowed_host`, a property test over generated text and fields, seeded by hand: whatever is accepted parses back to itself, names a granted host spelled as the text spelled it, and holds no byte outside `0x21..=0x7e`
 - [x] 2.3 RED `crates/uze-contract/src/manifest.rs::tests::a_site_to_open_is_granted_by_its_full_name`: `open-url:` and `net:` read a host by one rule, which refuses a single label, `localhost`, and a last label of digits or `0x…`; neither covers the other. Add `Grant::OpenUrl`, `Does::OpenUrl` and its place in `Does::NAMES`; `ActionDecl::needs` reads the literal host
 - [x] 2.4 RED `crates/uze-contract/src/catalog.rs::tests::text_alone_takes_an_address`. Add `PropKind::Address` and `href` on `Text`
-- [ ] 2.5 GUARD `tests/architecture/layering.rs`: the contract still does no I/O and names no UZE crate; by naming one
+- [x] 2.5 GUARD `tests/architecture/layering.rs`: the contract still does no I/O and names no UZE crate; by naming one
 
 ## 3. The check and the editor
 
@@ -35,7 +35,7 @@ the case that failed. -->
 ## 4. The engine
 
 - [ ] 4.1 RED `src/ui/gesture.rs::tests::only_a_press_makes_a_gesture`: a table of every kind of terminal event; the left button and a key going down alone answer one. Then the gesture by value, `Option<Gesture>` in `Extension::hit` and `Extension::command` and `Gesture` in `press`, through every call D5 lists; the held press of `release_board` and `release_text` keeps its own. `Outcome` loses `Clone` and `Eq`. A commit with no other behaviour in it
-- [ ] 4.2 RED `tests/architecture/layering.rs::a_gesture_is_made_where_input_is_read`: over the non-test code of `src/` and of `crates/uze-extensions`, `gesture.rs` alone makes one, and `extension_test.rs` goes through it. In the same file: `hyperlink.rs` alone writes `]8;`, and `open_web_page` is named in `src/` by the worker alone, in the function that takes an `Opening` and in the bundled surfaces'
+- [ ] 4.2 RED `tests/architecture/layering.rs::a_gesture_is_made_where_input_is_read`: over the non-test code of `src/` and of `crates/uze-extensions`, `gesture.rs` alone makes one, and `extension_test.rs` goes through it. In the same file (`one_module_writes_the_terminals_link` is already there for the sequence): `open_web_page` is named in `src/` by the worker alone, in the function that takes an `Opening` and in the bundled surfaces'
 - [ ] 4.3 RED compile-fail doctests on `contract::Opening`: none is made without a gesture, nor two from one, and neither it nor an `Outcome` is cloned
 - [ ] 4.4 RED `crates/uze-extensions/src/declared/action_tests.rs::an_open_url_opens_the_address_it_resolved`, by a button, a row, a key and the index, from both shapes of template; `confirm` gives the whole address, what waits is a `WebAddress`, and the accepting gesture opens it. The same target hit with no gesture opens nothing
 - [ ] 4.5 RED `action_tests.rs::an_address_that_is_refused_opens_nothing_and_says_why`, one row for each `AddressRefused`; and a field of 5,000 characters, never cut into an address that opens
@@ -66,12 +66,12 @@ the case that failed. -->
 
 ## 7. The terminal's own link
 
-- [ ] 7.1 RED `src/ui/hyperlink.rs::tests::a_sequence_holds_the_address_and_nothing_else`, a property test over generated texts, fields and addresses, seeded by hand: every byte a frame writes inside an OSC 8 is a constant, a hexadecimal digit of the identifier or a byte of the judged address, and no `;`, ESC, BEL or C1 byte is among the address's. Add `LinkAddress` and the last pass, called wherever `settle_controls` is
-- [ ] 7.2 RED `hyperlink.rs::tests::a_partial_update_leaves_no_link_open`: two frames that differ by one cell, by the address alone, by the link going, and by a wide glyph becoming a narrow one, written by the real backend into bytes and read back by a small reader in the test (cursor moves, text and OSC 8, and it fails on anything else): every cell's glyph and link as meant, and the identifier the same in both frames
-- [ ] 7.3 RED `hyperlink.rs::tests::what_covers_a_link_takes_it_away`: a menu, a toast, a scrim, a drawer, a card with blank cells over blanks of the link, and the same glyph in the same style written again: **each** leaves its cells without a link, and the cells not covered keep theirs. No stamp is left in a frame
-- [ ] 7.4 GUARD `hyperlink.rs::tests::an_address_the_sequence_cannot_carry_is_a_link_without_it`: one with `;`, and 512 and 513 bytes; by dropping each check in `LinkAddress`
-- [ ] 7.5 GUARD `hyperlink.rs::tests::a_frame_spends_no_more_than_its_budget_on_links`: sixty ordinary links all have the sequence; a screen of 500-byte ones stays under 128 KiB, the same links with it in each of two frames; a second identical frame writes none; and the pass over a full screen of links stays within a small part of a frame. By counting only what changed, and by drawing with `AlwaysUpdate`
-- [ ] 7.6 GUARD the controls of data still leave every cell: an OSC 8 in a fixture's text gives no hyperlink in 7.2's reading; by calling the pass before `settle_controls`
+- [x] 7.1 RED `src/ui/hyperlink.rs::tests::a_sequence_holds_the_address_and_nothing_else`, a property test over generated texts, fields and addresses, seeded by hand: every byte a frame writes inside an OSC 8 is a constant, a hexadecimal digit of the identifier or a byte of the judged address, and no `;`, ESC, BEL or C1 byte is among the address's. Add `LinkAddress` and the last pass, called wherever `settle_controls` is
+- [x] 7.2 RED `hyperlink.rs::tests::a_partial_update_leaves_no_link_open`: two frames that differ by one cell, by the address alone, by the link going, and by a wide glyph becoming a narrow one, written by the real backend into bytes and read back by a small reader in the test (cursor moves, text and OSC 8, and it fails on anything else): every cell's glyph and link as meant, and the identifier the same in both frames
+- [x] 7.3 RED `hyperlink.rs::tests::what_covers_a_link_takes_it_away`: a floating surface, as menus, toasts and drawers are drawn on, a scrim, a line of text, a card with blank cells over blanks of the link, and the same glyph in the same style written again: **each** leaves its cells without a link, and the cells not covered keep theirs. No stamp is left in a frame
+- [x] 7.4 GUARD `hyperlink.rs::tests::an_address_the_sequence_cannot_carry_is_a_link_without_it`: one with `;`, and 512 and 513 bytes; by dropping each check in `LinkAddress`
+- [x] 7.5 GUARD `hyperlink.rs::tests::a_frame_spends_no_more_than_its_budget_on_links`: sixty ordinary links all have the sequence; a screen of 500-byte ones stays under 128 KiB, the same links with it in each of two frames; a second identical frame writes none; and the pass over a full screen of links stays within a small part of a frame. By counting only what changed, and by drawing with `AlwaysUpdate`
+- [x] 7.6 GUARD the controls of data still leave every cell: an OSC 8 in a fixture's text gives no hyperlink in 7.2's reading; by calling the pass before `settle_controls`
 
 ## 8. What an author has
 
