@@ -998,7 +998,7 @@ off the drawing thread with the workspace's `Host` and answered back to
 the extension that asked, its fallback answered if the thread dies. Where
 a built-in's section has a place of its own in the sidebar, the host keeps
 the place and the budget; what the section holds and what its rows mean
-are still the extension's. The one built-in with no surface, `dots`,
+are still the extension's. The one built-in with no surface, `bits`,
 has no engine either: it is how the host draws an agent row, so the host
 asks its switch and draws the poses it answers as data, and switched off
 the row is the one before the creatures.
@@ -1009,7 +1009,7 @@ the row is the one before the creatures.
 > `src/ui/orchestrator/tests/extensions.rs::the_spec_summary_is_counted_as_a_job_for_the_checkout_in_front`
 > `src/ui/orchestrator/tests/timeline.rs::the_timeline_is_read_as_a_job_and_a_commit_asks_for_its_account`
 > `src/ui/extension_switch.rs::tests::every_extension_owns_an_action_that_opens_it_or_is_a_presentation`
-> `src/ui/orchestrator/tests/agents.rs::without_the_dots_agents_sit_where_they_did_before_the_creatures`
+> `src/ui/orchestrator/tests/agents.rs::without_the_bits_agents_sit_where_they_did_before_the_creatures`
 
 ### Slot lifecycle is the application's, not the client's
 

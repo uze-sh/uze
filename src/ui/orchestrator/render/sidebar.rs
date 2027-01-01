@@ -871,7 +871,7 @@ pub(super) struct SidebarAgent<'a> {
     /// Ticks since this agent became the selected one, while its creature
     /// is still greeting.
     pub(super) greeted: Option<avatar::Greeted>,
-    /// Whether the row draws its creature: the `dots` extension is on.
+    /// Whether the row draws its creature: the `bits` extension is on.
     pub(super) creature: bool,
 }
 

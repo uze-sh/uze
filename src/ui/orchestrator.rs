@@ -38,7 +38,7 @@ use uze_application::{
     WorkStateView,
 };
 use uze_application::{Result, UzeError, UzeHome};
-use uze_extensions::dots;
+use uze_extensions::bits;
 use uze_extensions::{
     ExtensionHit, architect, code, review, spec,
     view::{ScrollDirection, ViewHit},
@@ -1941,7 +1941,7 @@ impl Greeting {
     fn over(tab: TabId, tick: usize, serial: u64) -> Self {
         Self {
             tab,
-            since: tick.wrapping_sub(dots::GREETING_TICKS),
+            since: tick.wrapping_sub(bits::GREETING_TICKS),
             serial,
         }
     }
@@ -1959,7 +1959,7 @@ struct WorkspaceModel {
     tick: usize,
     /// The agent last made the selected one, and the tick it was: its
     /// creature greets the operator for as long as that greeting lasts
-    /// (at most `dots::GREETING_TICKS`) from then, and the activity
+    /// (at most `bits::GREETING_TICKS`) from then, and the activity
     /// clock turns that long for it.
     greeting: Option<Greeting>,
     /// Greetings given so far: each one's serial, so no two selections
@@ -2900,20 +2900,20 @@ impl WorkspaceModel {
         }
     }
 
-    /// Whether the agent rows draw their creatures: the `dots`
+    /// Whether the agent rows draw their creatures: the `bits`
     /// extension is switched on.
     pub(super) fn draws_creatures(&self) -> bool {
-        self.offers_extension(dots::CATALOG.id)
+        self.offers_extension(bits::CATALOG.id)
     }
 
     /// The greeting in progress, while it lasts, as its creature is told
     /// of it. None while the creatures are off: nothing would draw it.
-    fn greeting_under_way(&self) -> Option<(TabId, dots::Greeted)> {
+    fn greeting_under_way(&self) -> Option<(TabId, bits::Greeted)> {
         let greeting = self.greeting.filter(|_| self.draws_creatures())?;
         let age = self.tick.wrapping_sub(greeting.since);
-        (age < dots::greeting_ticks(greeting.tab.0, greeting.serial)).then_some((
+        (age < bits::greeting_ticks(greeting.tab.0, greeting.serial)).then_some((
             greeting.tab,
-            dots::Greeted {
+            bits::Greeted {
                 age,
                 serial: greeting.serial,
             },
@@ -2921,7 +2921,7 @@ impl WorkspaceModel {
     }
 
     /// [`Self::greeting_under_way`], for `tab`'s creature alone.
-    pub(super) fn greeting_of(&self, tab: TabId) -> Option<dots::Greeted> {
+    pub(super) fn greeting_of(&self, tab: TabId) -> Option<bits::Greeted> {
         self.greeting_under_way()
             .filter(|(greeted, _)| *greeted == tab)
             .map(|(_, greeting)| greeting)

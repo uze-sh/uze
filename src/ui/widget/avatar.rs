@@ -7,8 +7,8 @@
 //! a whole cell: the silhouette is composed from the block glyphs rather than
 //! cut from the cells. Each agent is one creature for good: its id picks the
 //! hue and the shape, so the same agent is always recognised, and what it is
-//! doing is said by its face and what it gets up to: the pose the `dots`
-//! extension answers for the beat (`uze_extensions::dots::story`). This
+//! doing is said by its face and what it gets up to: the pose the `bits`
+//! extension answers for the beat (`uze_extensions::bits::story`). This
 //! module is the host's renderer of that pose, and draws only while the
 //! extension is switched on.
 //!
@@ -28,8 +28,8 @@ use uze_theme::Token;
 
 use crate::ui::theme;
 
-use uze_extensions::dots::{Eye, Face, Gaze, Mouth, Pose, pose_at};
-pub(crate) use uze_extensions::dots::{Greeted, Mood};
+use uze_extensions::bits::{Eye, Face, Gaze, Mouth, Pose, pose_at};
+pub(crate) use uze_extensions::bits::{Greeted, Mood};
 
 /// Pixels across, two to a terminal column.
 const WIDTH: usize = 10;
@@ -432,7 +432,7 @@ fn cell(block: [Pixel; 4], body: Color, eyes: Color, ground: Color) -> Span<'sta
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uze_extensions::dots::greeting_ticks;
+    use uze_extensions::bits::greeting_ticks;
 
     fn drawn(avatar: &Avatar) -> String {
         avatar
@@ -491,7 +491,7 @@ mod tests {
     #[test]
     fn every_shape_keeps_its_eyes_in_every_pose() {
         for shape in Shape::ALL {
-            for pose in uze_extensions::dots::every_pose() {
+            for pose in uze_extensions::bits::every_pose() {
                 let mut avatar = Avatar::of(0, Mood::Working, 0, None);
                 avatar.shape = shape;
                 avatar.pose = pose;
@@ -539,7 +539,7 @@ mod tests {
     /// crouches, and every dot it asks for lies inside the face block.
     #[test]
     fn every_braille_pose_fits_its_face() {
-        for pose in uze_extensions::dots::every_pose() {
+        for pose in uze_extensions::bits::every_pose() {
             let Face::Dots(mouth) = pose.face else {
                 continue;
             };
@@ -568,7 +568,7 @@ mod tests {
     #[test]
     fn braille_is_drawn_only_over_the_face() {
         for shape in Shape::ALL {
-            for pose in uze_extensions::dots::every_pose() {
+            for pose in uze_extensions::bits::every_pose() {
                 let mut avatar = Avatar::of(0, Mood::Working, 0, None);
                 avatar.shape = shape;
                 avatar.pose = pose;

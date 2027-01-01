@@ -825,12 +825,12 @@ operator rather than assume.
 - The spinner is `Symbol::StatusWorking`, whose frames the theme declares
   (a small star pulsing, in the default theme); the CLI's is
   `progress::spinner`. Never hand-pick frames.
-- The creatures are the `dots` built-in extension, on by default and
+- The creatures are the `bits` built-in extension, on by default and
   switched like any built-in (the Extensions screen, `uze config
-  extension dots off`, `[extensions] dots = false`). What a
+  extension bits off`, `[extensions] bits = false`). What a
   creature does (its poses, stories and greetings, a pure function of
   seed, mood and tick) is the extension's, in
-  `uze_extensions::dots::story`; how it looks is the host's renderer,
+  `uze_extensions::bits::story`; how it looks is the host's renderer,
   `widget::avatar`. Switched off, an agent row is exactly the row before
   the creatures: the status dot, then the name and the caption in their
   old columns, padded with `row::pad_to`, and no clock turning for a
@@ -862,7 +862,7 @@ operator rather than assume.
   ink (`text.bright`) and never flat black, which the operator rejected;
   a test holds the contrast on every body. Brows share the eye colour; a
   blush flushes the whole body toward a pink (`theme::leaned`).
-- The creature's face has two styles (`dots::Face`). The quadrant face
+- The creature's face has two styles (`bits::Face`). The quadrant face
   (`Face::Blocks`) is the look and the default. An expressive beat that
   stays legible in dots (the tantrum's blush, the hop's beam, a wink, a
   stare, a smiling greeting) may show a braille face (`Face::Dots`): the

@@ -710,11 +710,11 @@ fn agents_sit_one_step_inside_their_space() {
     agents_sit_one_step_inside_their_space_with(true);
 }
 
-/// With the `dots` extension off the rows are the ones before the
+/// With the `bits` extension off the rows are the ones before the
 /// creatures: the name stands where the dot's column leaves it, and no
 /// creature is drawn anywhere in the sidebar.
 #[test]
-fn without_the_dots_agents_sit_where_they_did_before_the_creatures() {
+fn without_the_bits_agents_sit_where_they_did_before_the_creatures() {
     agents_sit_one_step_inside_their_space_with(false);
 }
 
@@ -723,7 +723,7 @@ fn with_creatures(mut model: WorkspaceModel, on: bool) -> WorkspaceModel {
     if !on {
         model
             .disabled_extensions
-            .insert(uze_extensions::dots::CATALOG.id.to_owned());
+            .insert(uze_extensions::bits::CATALOG.id.to_owned());
     }
     model
 }
@@ -1216,7 +1216,7 @@ fn a_creature_keeps_its_own_ground_on_its_row() {
 #[test]
 fn a_selected_creature_greets_while_the_clock_turns_and_then_rests() {
     use super::{
-        dots::{GREETING_TICKS, greeting_ticks},
+        bits::{GREETING_TICKS, greeting_ticks},
         workspace_has_a_greeting,
     };
     let home = UzeHome::at(uze_testkit::temp::scratch("greeting"));
@@ -1287,14 +1287,14 @@ fn a_selected_creature_greets_while_the_clock_turns_and_then_rests() {
     assert!(workspace_has_a_greeting(&attach.model));
 }
 
-/// With the dots off nothing turns the clock for a creature: a
+/// With the bits off nothing turns the clock for a creature: a
 /// selection greets nobody, and an agent that finished unseen is said by
 /// its status dot alone, which stands still, as it did before the
 /// creatures.
 #[test]
-fn without_the_dots_the_clock_turns_for_no_greeting_and_no_unseen_completion() {
+fn without_the_bits_the_clock_turns_for_no_greeting_and_no_unseen_completion() {
     use super::{workspace_has_a_greeting, workspace_has_unseen_completion};
-    let home = UzeHome::at(uze_testkit::temp::scratch("no-dots-clock"));
+    let home = UzeHome::at(uze_testkit::temp::scratch("no-bits-clock"));
     let mut model = with_creatures(three_spaces(), false);
     let session = model.session.clone().expect("session");
     model.apply(
@@ -1338,9 +1338,9 @@ fn without_the_dots_the_clock_turns_for_no_greeting_and_no_unseen_completion() {
 /// selection made while they were away is not greeted on their return.
 /// The next selection greets as ever.
 #[test]
-fn switching_the_dots_ends_a_greeting_and_greets_nobody_on_their_return() {
+fn switching_the_bits_ends_a_greeting_and_greets_nobody_on_their_return() {
     use super::workspace_has_a_greeting;
-    let off = || std::collections::BTreeSet::from([uze_extensions::dots::CATALOG.id.to_owned()]);
+    let off = || std::collections::BTreeSet::from([uze_extensions::bits::CATALOG.id.to_owned()]);
     let mut model = three_spaces();
     let session = model.session.clone().expect("session");
     model.apply(

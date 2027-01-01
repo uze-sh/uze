@@ -106,9 +106,9 @@ mod tests {
 
     /// The built-ins that open no surface: they change how the host draws
     /// what it already draws, so switching one off takes that drawing away
-    /// rather than an action. The dots are the creatures in the agent
+    /// rather than an action. The bits are the creatures in the agent
     /// rows.
-    const PRESENTATIONS: &[&str] = &[uze_extensions::dots::CATALOG.id];
+    const PRESENTATIONS: &[&str] = &[uze_extensions::bits::CATALOG.id];
 
     /// Switching any built-in off takes something away: the action that
     /// opens its surface, or, for a presentation, the drawing itself

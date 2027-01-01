@@ -85,20 +85,20 @@ mod tests {
         );
     }
 
-    /// A built-in that ships on, the dots among them, goes off by its
+    /// A built-in that ships on, the bits among them, goes off by its
     /// own key written by hand in `config.toml`, as the switch writes it.
     #[test]
     fn a_built_in_that_ships_on_is_switched_off_by_its_key() {
-        let home = home("extensions-dots");
-        assert!(!disabled(&home).expect("readable").contains("dots"));
+        let home = home("extensions-bits");
+        assert!(!disabled(&home).expect("readable").contains("bits"));
         fs::create_dir_all(home.config_path().parent().unwrap()).unwrap();
-        fs::write(home.config_path(), "[extensions]\ndots = false\n").unwrap();
+        fs::write(home.config_path(), "[extensions]\nbits = false\n").unwrap();
         assert_eq!(
             disabled(&home).expect("readable"),
-            BTreeSet::from(["architect".to_owned(), "dots".to_owned()])
+            BTreeSet::from(["architect".to_owned(), "bits".to_owned()])
         );
-        set_enabled(&home, "dots", true).expect("written");
-        assert!(!disabled(&home).expect("readable").contains("dots"));
+        set_enabled(&home, "bits", true).expect("written");
+        assert!(!disabled(&home).expect("readable").contains("bits"));
     }
 
     #[test]

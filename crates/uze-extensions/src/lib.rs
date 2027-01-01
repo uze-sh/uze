@@ -10,7 +10,7 @@
 //! [`architect`] answers what somebody *described*, drawing architecture
 //! diagrams in cells. [`code`] answers what it *is*: what it contains, its
 //! commit timeline, and a map of where its lines are. [`review`] answers
-//! what it *changed* against its target. A fifth, [`dots`], opens
+//! what it *changed* against its target. A fifth, [`bits`], opens
 //! nothing: it is how the host draws each agent in the sidebar, the
 //! creature's behaviour as data the host renders, and switched off the
 //! rows are drawn without it. Another is a module with its own `CATALOG` entry, one
@@ -55,10 +55,10 @@
 #![forbid(unsafe_code)]
 
 pub mod architect;
+pub mod bits;
 pub mod code;
 pub mod contract;
 pub mod declared;
-pub mod dots;
 pub mod registry;
 pub mod review;
 pub mod shared;
