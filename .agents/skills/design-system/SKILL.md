@@ -57,7 +57,7 @@ on "cancel" must not save first.
   click does. The focused one is drawn in place, with no cell moved: a
   button filled with the accent, as a question's focused answer is, a
   toggle bright on `SurfaceSelected`. The hint bar names those keys only
-  while they answer. A surface beside a live pane takes none of the
+  while they answer, after what the surface itself offers. A surface beside a live pane takes none of the
   agent's keys for it (`drawer_answers`): Tab and enter are what it has.
 - A dialog's bottom border is a hint bar too: its keys answer a click as
   its buttons do.

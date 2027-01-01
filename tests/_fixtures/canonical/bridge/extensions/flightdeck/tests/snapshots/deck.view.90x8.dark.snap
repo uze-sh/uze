@@ -6,7 +6,7 @@
 
 
 
-esc close  ·  ctrl+g focus  ·  i inspector
+esc close  ·  ctrl+g focus  ·  i inspector  ·  ←→ controls
 ---
  aaaaaa aaaa
 
@@ -15,7 +15,7 @@ esc close  ·  ctrl+g focus  ·  i inspector
 
 
 
-hhh aaaaa  f  hhhhhh aaaaa  f  h aaaaaaaaa
+hhh aaaaa  f  hhhhhh aaaaa  f  h aaaaaaaaa  f  hh aaaaaaaa
 ---
 a text.muted
 b state.in-flight

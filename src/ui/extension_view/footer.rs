@@ -47,42 +47,38 @@ pub(super) fn render_footer(
         uze_keys::Scope::Workspace,
         keys.scope,
     ];
-    let hints = commands.iter().fold(Hints::new(&scopes), |hints, command| {
-        hint(hints, *command, commands, keys.scope)
-    });
-    keys.host
+    let over_controls = commands.contains(&Command::FocusPrevious);
+    let hints = commands
         .iter()
         .copied()
-        .fold(hints, Hints::key)
-        .hovered(keys.hovered)
-        .render(frame, area)
+        .filter(|command| !(over_controls && CONTROL_KEYS.contains(command)))
+        .filter_map(action_of)
+        .chain(keys.host.iter().copied())
+        .fold(Hints::new(&scopes), Hints::key);
+    // Last: the same on every surface, they give way first where the row is
+    // narrow, never what the extension itself offers.
+    let hints = match over_controls {
+        true => hints.run(
+            uze_keys::Action::FocusPrevious,
+            uze_keys::Action::FocusNext,
+            "controls",
+        ),
+        false => hints,
+    };
+    let hints = match over_controls && commands.contains(&Command::Activate) {
+        true => hints.named(uze_keys::Action::Activate, "press"),
+        false => hints,
+    };
+    hints.hovered(keys.hovered).render(frame, area)
 }
 
-/// One of `commands` named by its key. The two ways over a surface's
-/// controls are one run, and what Enter does to the one it is on is a
-/// press, whichever it is; on UZE's own surfaces it opens the selection.
-fn hint<'a>(
-    hints: Hints<'a>,
-    command: Command,
-    commands: &[Command],
-    scope: uze_keys::Scope,
-) -> Hints<'a> {
-    use uze_keys::Action;
-    let both_ways = commands.contains(&Command::FocusPrevious);
-    match command {
-        Command::FocusPrevious => hints,
-        Command::FocusNext if both_ways => {
-            hints.run(Action::FocusPrevious, Action::FocusNext, "controls")
-        }
-        Command::Activate if scope == uze_keys::Scope::Declared => {
-            hints.named(Action::Activate, "press")
-        }
-        _ => match action_of(command) {
-            Some(action) => hints.key(action),
-            None => hints,
-        },
-    }
-}
+/// What a footer that names both ways over a surface's controls says of
+/// them: the two as one run, and Enter as the press it is there.
+const CONTROL_KEYS: [Command; 3] = [
+    Command::FocusPrevious,
+    Command::FocusNext,
+    Command::Activate,
+];
 
 /// What each extension command means in the product's own vocabulary, read
 /// both ways: a key the workspace resolves is handed down as the command
