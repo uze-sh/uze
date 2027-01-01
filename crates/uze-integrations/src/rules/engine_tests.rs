@@ -107,22 +107,31 @@ impl Checkout {
     }
 
     fn ask_with(&self, payload: &str, environment: &[(&str, &str)]) -> Answer {
-        self.ask_from(&self.root, &[], payload, environment)
+        self.ask_from(&self.root, None, payload, environment)
     }
 
-    /// The engine started in `directory`, as a harness starts its hook, with
-    /// `arguments` after the sessions directory and the clones file.
+    /// The engine started in `directory`, as a harness that keeps the
+    /// session's workspace in `workspace` starts its hook.
     fn ask_from(
         &self,
         directory: &Path,
-        arguments: &[&str],
+        workspace: Option<&str>,
+        payload: &str,
+        environment: &[(&str, &str)],
+    ) -> Answer {
+        let arguments = engine::arguments(&self.sessions, workspace, &self.clones);
+        self.start(directory, &arguments, payload, environment)
+    }
+
+    fn start(
+        &self,
+        directory: &Path,
+        arguments: &[String],
         payload: &str,
         environment: &[(&str, &str)],
     ) -> Answer {
         let mut command = Command::new(&self.engine);
         command
-            .arg(&self.sessions)
-            .arg(&self.clones)
             .args(arguments)
             .current_dir(directory)
             .stdin(Stdio::piped())
@@ -535,7 +544,7 @@ fn a_checkout_without_rules_or_outside_git_pays_nothing() {
     });
     assert!(
         checkout
-            .ask_from(&outside, &[], &payload.to_string(), &[])
+            .ask_from(&outside, None, &payload.to_string(), &[])
             .is_silent()
     );
     let _ = fs::remove_dir_all(outside);
@@ -790,7 +799,10 @@ fn the_opencode_plugin_hands_the_engines_answer_to_the_model() {
         checkout.scratch.join("rules.ts"),
         crate::opencode::runtime_plugin::source(&[crate::opencode::runtime_plugin::Section {
             name: "rules",
-            source: plugin::source(&checkout.engine, [&checkout.sessions, &checkout.clones]),
+            source: plugin::source(
+                &checkout.engine,
+                &engine::arguments(&checkout.sessions, None, &checkout.clones),
+            ),
         }]),
     )
     .unwrap();
@@ -1016,14 +1028,14 @@ fn a_worktree_is_handed_what_its_clone_is() {
         );
     for directory in [worktree.clone(), worktree.join("src/ui")] {
         let _ = fs::remove_dir_all(&checkout.sessions);
-        let answer = checkout.ask_from(&directory, &[], &payload, &[]);
+        let answer = checkout.ask_from(&directory, None, &payload, &[]);
         assert_eq!(handed(&answer, "PostToolUse").len(), 3, "{}", answer.0);
     }
     let _ = fs::remove_dir_all(&checkout.sessions);
     let nested = checkout.root.join("src/ui");
     let answer = checkout.ask_from(
         &nested,
-        &[],
+        None,
         &checkout.recorded("claude-edit", "s", "src/ui/button.ts"),
         &[],
     );
@@ -1051,6 +1063,32 @@ fn a_rule_in_a_registered_folder_answers_a_tool_call_like_a_flat_one() {
     );
 }
 
+/// An update writes the engine and a harness's entry at different moments, and
+/// one harness's `setup` may fail: the entry of the build before the clones
+/// file still names the workspace variable second.
+#[test]
+fn an_entry_of_the_build_before_keeps_the_checkouts_rules() {
+    let checkout = Checkout::with_every_trigger("rules-engine-earlier-entry");
+    let start = checkout.session_start("claude", "s", "startup");
+    let root = checkout.root.display().to_string();
+    let sessions = checkout.sessions.display().to_string();
+    for (directory, arguments) in [
+        (&checkout.root, vec![sessions.clone()]),
+        (
+            &checkout.scratch,
+            vec![sessions.clone(), "LAB_WORKSPACE".to_owned()],
+        ),
+    ] {
+        let answer = checkout.start(directory, &arguments, &start, &[("LAB_WORKSPACE", &root)]);
+        assert!(
+            answer
+                .context("SessionStart")
+                .contains("Prefer small functions."),
+            "{arguments:?}"
+        );
+    }
+}
+
 #[test]
 fn the_checkout_is_the_workspace_the_harness_names_whatever_directory_a_command_ran_in() {
     let workspace = Checkout::with_every_trigger("rules-engine-workspace");
@@ -1066,20 +1104,25 @@ fn the_checkout_is_the_workspace_the_harness_names_whatever_directory_a_command_
     let environment = [("LAB_WORKSPACE", root.as_str())];
     for answer in [
         workspace.ask(&start),
-        workspace.ask_from(&workspace.scratch, &["LAB_WORKSPACE"], &start, &environment),
+        workspace.ask_from(
+            &workspace.scratch,
+            Some("LAB_WORKSPACE"),
+            &start,
+            &environment,
+        ),
     ] {
         let context = answer.context("SessionStart");
         assert!(!context.contains("OTHER"), "{context}");
     }
     assert!(
         workspace
-            .ask_from(&other.root, &["LAB_WORKSPACE"], &start, &[])
+            .ask_from(&other.root, Some("LAB_WORKSPACE"), &start, &[])
             .is_silent(),
         "a variable that names no directory names no checkout"
     );
     assert!(
         workspace
-            .ask_from(&workspace.root, &["not a name"], &start, &[])
+            .ask_from(&workspace.root, Some("not a name"), &start, &[])
             .is_silent()
     );
 

@@ -10,12 +10,14 @@
 # never alters a tool's input, and every failure (no jq, no git, a rule it
 # cannot read, a payload it does not know) exits 0 having said nothing.
 #
-#   usage: engine <sessions-dir> <clones-file> [<workspace-variable>]
+#   usage: engine <sessions-dir> [<workspace-variable> [<clones-file>]]
+#     workspace-variable  the variable the harness keeps the session's
+#                   workspace in; empty or absent, the workspace is the
+#                   directory the harness started the engine in
 #     clones-file   the dots on this machine and where their projects
 #                   are cloned; absent while there is none
-#     workspace-variable  the variable the harness keeps the session's
-#                   workspace in; without one, the workspace is the
-#                   directory the harness started the engine in
+#   An entry and an engine of different builds run together until the next
+#   setup, so a new argument goes last.
 #     SessionStart  every always_on rule's body, and one line per
 #                   model_decision rule naming its file and description
 #     PostToolUse   every glob rule matching a path the tool touched, once
@@ -31,8 +33,8 @@
 #
 # Each rule arrives as <rule path="…" trigger="…" matched="…">body</rule>.
 sessions=${1:-}
-clones=${2:-}
-workspace_variable=${3:-}
+workspace_variable=${2:-}
+clones=${3:-}
 launched_in=$(pwd -P 2>/dev/null) || launched_in=
 LC_ALL=C
 export LC_ALL

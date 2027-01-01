@@ -8,20 +8,19 @@ use std::path::Path;
 /// nothing and the request or the tool result goes on unchanged.
 const ENGINE_SECONDS: u16 = super::ENGINE_TIMEOUT_SECONDS;
 
-/// The section for an engine at `engine`, recording sessions under
-/// the first of `files` and reading the clones file, the second: the runtime plugin's `async function rules(ctx)`,
-/// every hook of which fails open — an answer it cannot get or read adds
-/// nothing.
+/// The section for an engine at `engine`, started with `engine_arguments`:
+/// the runtime plugin's `async function rules(ctx)`, every hook of which
+/// fails open — an answer it cannot get or read adds nothing.
 ///
 /// `context` takes the place of `SessionStart`: it runs before every model
 /// request, so the always-on rules and the index are never lost to a
 /// compaction. `execute.after` is `PostToolUse`, with the matched rules
 /// appended to the result the model reads.
-pub(crate) fn source(engine: &Path, files: [&Path; 2]) -> String {
+pub(crate) fn source(engine: &Path, engine_arguments: &[String]) -> String {
     // How this platform runs a script file, decided when the section is
     // generated: the same words the command-hook entries start it with.
     let (program, mut arguments) = uze_platform::shell::script(&engine.display().to_string());
-    arguments.extend(files.map(|path| path.display().to_string()));
+    arguments.extend_from_slice(engine_arguments);
     let argv = crate::opencode::runtime_plugin::literal(
         &serde_json::json!(
             std::iter::once(program)
@@ -39,8 +38,7 @@ pub(crate) fn source(engine: &Path, files: [&Path; 2]) -> String {
 // them, and the rules whose globs match a path a tool touched after the call.
 // Whatever the engine cannot answer adds nothing; the request goes on.
 async function rules(ctx) {{
-  // The words that start the engine on this platform, with its sessions
-  // directory and the clones file.
+  // The words that start the engine on this platform, with its arguments.
   const ENGINE = {engine};
   const SECONDS = {seconds};
   // Where the session works: the location OpenCode set this plugin up for.

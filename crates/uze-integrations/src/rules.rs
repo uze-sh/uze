@@ -218,10 +218,9 @@ impl RulesTarget {
                     let entry = entry(
                         shape,
                         tools,
-                        workspace,
                         event,
                         &engine,
-                        [&sessions, &clones],
+                        &engine::arguments(&sessions, workspace, &clones),
                     );
                     artifact(
                         hook_event_name(event),
@@ -232,7 +231,7 @@ impl RulesTarget {
             RulesDelivery::Plugin => {
                 vec![artifact(
                     PLUGIN_SELECTOR,
-                    plugin::source(&engine, [&sessions, &clones]),
+                    plugin::source(&engine, &engine::arguments(&sessions, None, &clones)),
                 )]
             }
         }
@@ -289,18 +288,16 @@ impl RulesTarget {
 }
 
 /// One entry, in the form `shape` takes: the engine started directly with
-/// the sessions directory and the clones file as its arguments.
+/// its [`engine::arguments`].
 fn entry(
     shape: EntryShape,
     tools: &str,
-    workspace: Option<&str>,
     event: HookEvent,
     engine: &Path,
-    files: [&Path; 2],
+    engine_arguments: &[String],
 ) -> serde_json::Value {
     let (program, mut arguments) = uze_platform::shell::script(&engine.display().to_string());
-    arguments.extend(files.map(|path| path.display().to_string()));
-    arguments.extend(workspace.map(str::to_owned));
+    arguments.extend_from_slice(engine_arguments);
     let mut handler = serde_json::Map::new();
     handler.insert("type".to_owned(), serde_json::json!("command"));
     if shape == EntryShape::EventExec {

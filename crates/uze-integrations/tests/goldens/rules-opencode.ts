@@ -4,11 +4,11 @@
 // them, and the rules whose globs match a path a tool touched after the call.
 // Whatever the engine cannot answer adds nothing; the request goes on.
 async function rules(ctx) {
-  // The words that start the engine on this platform, with its sessions
-  // directory and the clones file.
+  // The words that start the engine on this platform, with its arguments.
   const ENGINE = [
     "/machine/state/store/opencode/uze@uze/engine/rules",
     "/machine/state/runtime/rules/sessions",
+    "",
     "/machine/state/state/clones.json",
   ];
   const SECONDS = 10;

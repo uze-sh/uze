@@ -2,10 +2,24 @@
 //! hook, and what OpenCode's generated plugin asks through Bun.
 //!
 //! One file, byte-identical wherever it is delivered: the sessions
-//! directory and the clones file arrive as its arguments, so nothing in the template
-//! depends on the machine and nothing in it names the packager (ADR-040
-//! D8). It reads the checkout the session is in on every call (design D2),
+//! directory and the clones file arrive as its [`arguments`], so nothing in
+//! the template depends on the machine and nothing in it names the packager
+//! (ADR-040 D8). It reads the checkout the session is in on every call (design D2),
 //! so a branch or a worktree with different rules is answered with its own.
+
+use std::path::Path;
+
+/// What the engine is started with. The clones file comes after the
+/// workspace variable, an empty word where there is none: an entry and an
+/// engine of different builds run together until the next setup, and each
+/// reads the words it knows where they always were.
+pub(crate) fn arguments(sessions: &Path, workspace: Option<&str>, clones: &Path) -> [String; 3] {
+    [
+        sessions.display().to_string(),
+        workspace.unwrap_or_default().to_owned(),
+        clones.display().to_string(),
+    ]
+}
 
 /// Where the engine sits inside the bundled `uze` package, and so inside its
 /// build on every harness: one path a reviewer can look for everywhere. It

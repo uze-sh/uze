@@ -862,10 +862,11 @@ impl OpenCodeIntegration {
                     name: "rules",
                     source: crate::rules::plugin::source(
                         &RULES.engine_path(&self.uze_home),
-                        [
+                        &crate::rules::engine::arguments(
                             &self.uze_home.rules_sessions_dir(),
+                            None,
                             &self.uze_home.clones_path(),
-                        ],
+                        ),
                     ),
                 }),
             )

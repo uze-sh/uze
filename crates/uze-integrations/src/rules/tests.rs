@@ -15,7 +15,7 @@ fn golden_plugin() -> String {
     let home = golden_home();
     plugin::source(
         &crate::opencode::RULES.engine_path(&home),
-        [&home.rules_sessions_dir(), &home.clones_path()],
+        &engine::arguments(&home.rules_sessions_dir(), None, &home.clones_path()),
     )
 }
 
@@ -97,9 +97,10 @@ fn the_opencode_section_imports_nothing_and_rides_the_two_v2_hooks() {
         serde_json::json!([
             "/machine/state/store/opencode/uze@uze/engine/rules",
             "/machine/state/runtime/rules/sessions",
+            "",
             "/machine/state/state/clones.json"
         ]),
-        "the engine is started the way this platform runs a script, with the sessions directory and the clones file"
+        "the engine is started the way this platform runs a script, with an empty word for the workspace variable"
     );
 }
 
@@ -226,8 +227,8 @@ fn claude_receives_exec_form_entries_beside_its_foreign_hooks() {
                 "command": engine.display().to_string(),
                 "args": [
                     sessions.display().to_string(),
-                    machine.home.clones_path().display().to_string(),
                     "CLAUDE_PROJECT_DIR",
+                    machine.home.clones_path().display().to_string(),
                 ],
                 "timeout": 10,
             }]
@@ -278,6 +279,7 @@ fn codex_receives_shell_line_entries_in_its_user_hooks_file() {
         &engine.display().to_string(),
         &[
             machine.home.rules_sessions_dir().display().to_string(),
+            String::new(),
             machine.home.clones_path().display().to_string(),
         ],
     );
@@ -333,10 +335,11 @@ fn opencode_receives_a_section_of_the_runtime_plugin_and_no_config_entry() {
             .unwrap()
             .contains(&plugin::source(
                 &engine,
-                [
+                &engine::arguments(
                     &machine.home.rules_sessions_dir(),
+                    None,
                     &machine.home.clones_path()
-                ]
+                )
             )),
         "the runtime plugin carries the rules section"
     );

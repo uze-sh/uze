@@ -17,7 +17,7 @@ answer=$(printf '%s' "$payload" | "$JQ" -c --arg cwd "$checkout" '{
   hook_event_name: "PostToolUse", session_id: .conversationId, cwd: $cwd,
   tool_input: (.toolCall.args // {}
     | if type == "object" and has("CommandLine") then .command = .CommandLine | del(.CommandLine) else . end)
-}' 2>/dev/null | sh "$engine" "$sessions" "$clones" 2>/dev/null \
+}' 2>/dev/null | sh "$engine" "$sessions" '' "$clones" 2>/dev/null \
   | "$JQ" -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
 [ -n "$answer" ] || exit 0
 
