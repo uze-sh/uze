@@ -68,8 +68,6 @@ pub(in crate::ui::orchestrator) enum Reached {
     At(ViewHit),
     /// By a key: the control's that has the keys, or an action's own.
     ByKey,
-    /// By accepting the question that showed its whole address.
-    Accepted,
 }
 
 /// A page to open, once the operator's record says it may.
@@ -241,20 +239,6 @@ impl WorkspaceModel {
         self.place_of_directory(&directory)
     }
 
-    /// How a command told the surface in `slot` by a key reaches a page.
-    pub(in crate::ui::orchestrator) fn reached_by_key(&self, slot: SlotId) -> Reached {
-        let declared = &self.remembered.declared;
-        let asking = declared.slot(slot).is_some_and(|slot| {
-            declared
-                .engine(&slot.owner)
-                .is_some_and(|engine| engine.asks(&slot.surface.id))
-        });
-        match asking {
-            true => Reached::Accepted,
-            false => Reached::ByKey,
-        }
-    }
-
     /// What the surface in `slot` answered, or nothing where it is a page
     /// the person was not being shown there yet.
     pub(in crate::ui::orchestrator) fn once_seen(
@@ -273,10 +257,11 @@ impl WorkspaceModel {
 
     fn was_shown(&self, slot: SlotId, reached: Reached, address: &WebAddress) -> bool {
         let Some(now) = self.pages.now else {
-            return matches!(reached, Reached::Accepted);
+            return false;
         };
         match reached {
-            Reached::Accepted | Reached::At(ViewHit::Answer(_)) => true,
+            // A question showed the whole address, and waited itself.
+            Reached::At(ViewHit::Answer(_)) => true,
             Reached::At(hit) => self
                 .pages
                 .drawn_at(slot, hit)

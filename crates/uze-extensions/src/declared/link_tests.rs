@@ -522,10 +522,14 @@ fn a_click_on_a_link_is_the_links_and_takes_the_keys_to_it() {
 #[test]
 fn a_link_whose_address_changed_is_another_link() {
     let mut engine = ring();
+    // A row known by its `id` is the same row whatever else of it changes.
+    let mut rows = rows();
+    rows["rows"][0]["id"] = json!("first");
+    engine.set_data(SOURCE, Ok(rows.clone()));
     tree(&engine);
     engine.command(VIEW, Command::FocusNext, SPACE, None);
     assert_eq!(focused_link(&engine), Some(address("/a/1")));
-    let mut moved = rows();
+    let mut moved = rows;
     moved["rows"][0]["url"] = json!(address("/a/9"));
     engine.set_data(SOURCE, Ok(moved));
     assert_eq!(

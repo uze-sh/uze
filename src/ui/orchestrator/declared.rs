@@ -1175,7 +1175,6 @@ impl WorkspaceModel {
         };
         let id = slot.id;
         let local = uze_keys::extension::local(action);
-        let reached = self.reached_by_key(id);
         let gesture = self.gesture.take();
         let outcome = self
             .remembered
@@ -1183,7 +1182,7 @@ impl WorkspaceModel {
             .slot_engine_mut(id)
             .map(|(surface, engine)| engine.press(&surface, &local, gesture))
             .unwrap_or(Outcome::Stay);
-        let outcome = self.once_seen(id, reached, outcome);
+        let outcome = self.once_seen(id, Reached::ByKey, outcome);
         follow(self, outcome);
     }
 
@@ -1537,7 +1536,6 @@ impl WorkspaceModel {
         if command == Command::OpenMenu {
             self.menu_at = None;
         }
-        let reached = self.reached_by_key(id);
         let gesture = self.gesture.take();
         let outcome = self
             .remembered
@@ -1545,7 +1543,7 @@ impl WorkspaceModel {
             .slot_engine_mut(id)
             .map(|(surface, engine)| engine.command(&surface, command, space, gesture))
             .unwrap_or(Outcome::Stay);
-        let outcome = self.once_seen(id, reached, outcome);
+        let outcome = self.once_seen(id, Reached::ByKey, outcome);
         self.follow_surface(outcome);
     }
 

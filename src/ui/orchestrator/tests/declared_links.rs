@@ -547,7 +547,11 @@ fn each_hint_of_a_link_does_what_its_key_does() {
             linked.desk.driven.attach.model.remembered.toasts.clear();
             linked.desk.driven.frame();
             linked.desk.click("enter press");
-            assert_eq!(linked.asked(), [long.clone()], "{slot}: the key's own hint");
+            assert_eq!(
+                linked.asked(),
+                [long.as_str()],
+                "{slot}: the key's own hint"
+            );
         }
     }
 }
