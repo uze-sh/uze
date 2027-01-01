@@ -101,9 +101,9 @@ pub use overview::{
 };
 use project_environment::ProjectEnvironmentPlan;
 pub use project_environment::{
-    InstallReport, PluginRulesReport, PluginRulesStatus, ProjectLockStatus,
-    RemoveProjectPluginReport, RuleCopies, RuleCopyFinding, UpdateOutcome, UpdateReport,
-    UpdateScope,
+    DeclaredPluginHealth, DeclaredPlugins, Difference, HeldDifferently, InstallReport,
+    InstalledProject, PluginRulesReport, PluginRulesStatus, RemoveProjectPluginReport, RuleCopies,
+    RuleCopyFinding, UpdateOutcome, UpdateReport, UpdateScope,
 };
 pub use repair::{
     NoTerminalEndpoint, RepairEntry, RepairOutcome, RepairPlan, RepairReport, TerminalEndpoint,

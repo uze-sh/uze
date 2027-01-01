@@ -170,11 +170,6 @@ pub enum UzeError {
     MarketplaceSubpathEscapes { subpath: String },
     #[error("unknown UZE package `{0}`")]
     UnknownPackage(String),
-    #[error(
-        "agents.lock is version {found}, and this UZE writes {expected}. The lock is generated \
-         and carries nothing you wrote: delete it and run `uze install`."
-    )]
-    UnsupportedLockVersion { found: u32, expected: u32 },
     #[error("no task `{0}` is recorded for this repository")]
     UnknownTask(String),
     #[error("cannot resume task: {0}")]
@@ -223,32 +218,16 @@ pub enum UzeError {
         found: u32,
         expected: u32,
     },
-    #[error("malformed agents.lock at {path}: {reason}")]
-    MalformedLock { path: PathBuf, reason: String },
-    /// The bytes acquired are not the bytes the lock pinned. Named
-    /// separately from every other install failure because the remedy is
-    /// different and the situation is not routine: either the source moved
-    /// under a reference that promised not to, or somebody replaced it.
-    #[error(
-        "`{plugin}` does not match what agents.lock pinned\n  expected {expected}\n  found    {found}\nNothing was installed. If the source legitimately changed, re-add the plugin so the lock records the new bytes."
-    )]
-    IntegrityMismatch {
-        plugin: String,
-        expected: String,
-        found: String,
-    },
-    /// The authored manifest — distinct from `MalformedLock` because the
-    /// remedy differs: a lock is regenerated, a manifest is a file only its
-    /// author can fix.
+    /// The authored manifest: a file only its author can fix.
     #[error("malformed agents.yaml at {path}: {reason}")]
     MalformedManifest { path: PathBuf, reason: String },
     #[error(
-        "marketplace source conflict for `{marketplace}`: lock has {lock_source}, global has {global_source}"
+        "marketplace source conflict for `{marketplace}`: agents.yaml declares {declared_source}, this machine has {registered_source}"
     )]
     MarketplaceSourceConflict {
         marketplace: String,
-        lock_source: String,
-        global_source: String,
+        declared_source: String,
+        registered_source: String,
     },
     #[error("marketplace mismatch for plugin `{plugin}`: expected `{expected}`, found `{found}`")]
     MarketplaceMismatch {
@@ -295,7 +274,7 @@ pub enum UzeError {
         "no project environment found here; run `uze remove {plugin} -m` to remove it from this machine"
     )]
     NoProjectEnvironment { plugin: String },
-    /// A project exists (an `agents.lock` was found) but does not declare
+    /// A project exists (an `agents.yaml` was found) but does not declare
     /// this plugin — distinct from `NoProjectEnvironment`.
     #[error(
         "`{plugin}` is not used by this project; run `uze remove {plugin} -m` to remove it from this machine"

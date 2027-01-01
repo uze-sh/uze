@@ -772,6 +772,7 @@ mod claude_native_coverage_tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local {
                     path: PathBuf::from("/tmp/fake"),
                 },
+                declared_ref: None,
             },
         };
         (root, pkg)
@@ -1227,6 +1228,7 @@ mod claude_native_coverage_tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local {
                     path: PathBuf::from("/tmp/fake2"),
                 },
+                declared_ref: None,
             },
         };
         let doc1 = claude_catalogue_document(&[pkg1.clone(), pkg2.clone()]);
@@ -1266,6 +1268,7 @@ mod claude_native_coverage_tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local {
                     path: PathBuf::from("/tmp/fake"),
                 },
+                declared_ref: None,
             },
         };
         let integration =
@@ -1354,6 +1357,7 @@ mod explicit_marketplace_tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local {
                     path: PathBuf::from("/tmp/fake"),
                 },
+                declared_ref: None,
             },
         }
     }

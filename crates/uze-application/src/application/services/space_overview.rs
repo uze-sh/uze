@@ -10,7 +10,7 @@ use uze_workspace::worktree::isolated_checkout;
 
 use super::{DeclarationView, PreservedWork, Workspace};
 use crate::application::{
-    EnvironmentDrift, Freshness, PluginSummary, ProjectLockStatus, ProjectStatus,
+    DeclaredPlugins, EnvironmentDrift, Freshness, HeldDifferently, PluginSummary, ProjectStatus,
     memory::{Entry, MemoryReport, MemoryScope, UnreadableFact},
 };
 
@@ -27,8 +27,8 @@ pub enum SpaceOverview {
 #[derive(Clone, Debug)]
 pub struct DirectorySpace {
     pub memory: SpaceMemory,
-    /// `None` outside every Git repository, where nothing is declared,
-    /// locked or checked out for the agent; why the project could not be
+    /// `None` outside every Git repository, where nothing is declared
+    /// or checked out for the agent; why the project could not be
     /// read, when it could not.
     pub project: Option<std::result::Result<ProjectSpace, String>>,
 }
@@ -49,14 +49,11 @@ pub struct ProjectSpace {
 
 #[derive(Clone, Debug, Default)]
 pub struct SpacePlugins {
-    /// Why `agents.lock` could not be read, when it could not.
-    pub lock_problem: Option<String>,
-    /// The lock's plugins, then any other installed plugin whose
-    /// instructions this project's `AGENTS.md` carries: a contribution is
-    /// only ever made from the Store, so those are installed.
+    /// Why what the project declares could not be read, when it could not.
+    pub declaration_problem: Option<String>,
+    /// The plugins the project declares.
     pub plugins: Vec<SpacePlugin>,
-    /// What `agents.yaml` asks for that the lock, the Store or the
-    /// projection has not caught up to.
+    /// Where this machine differs from that.
     pub drift: EnvironmentDrift,
 }
 
@@ -65,11 +62,9 @@ pub struct SpacePlugin {
     pub plugin: String,
     /// The installed package it answers to, `<plugin>@<marketplace>`.
     pub package: String,
-    /// Recorded in `agents.lock`.
-    pub locked: bool,
     pub installed: bool,
-    /// Installed at a revision other than the lock's.
-    pub differs_from_lock: bool,
+    /// Installed otherwise than the project declares it.
+    pub held_differently: Option<HeldDifferently>,
     /// The commit installed, when it came from one.
     pub commit: Option<String>,
     /// `None` when it is not installed.
@@ -88,9 +83,9 @@ pub struct SpaceMemory {
     pub unreadable: Vec<UnreadableFact>,
 }
 
-/// The files whose change the overview of a project shows: what it declares,
-/// what it locked and what it tells every agent.
-const DECLARING_FILES: [&str; 3] = ["agents.yaml", "agents.lock", "AGENTS.md"];
+/// The files whose change the overview of a project shows: what it declares
+/// and what it tells every agent.
+const DECLARING_FILES: [&str; 2] = ["agents.yaml", "AGENTS.md"];
 
 impl Workspace<'_> {
     /// A stamp of what `root` declares, read from the file system alone
@@ -172,28 +167,32 @@ impl Workspace<'_> {
 fn space_plugins(status: &ProjectStatus, installed: &[PluginSummary]) -> SpacePlugins {
     let report = &status.report;
     let summary = |package: &str| installed.iter().find(|summary| summary.id == package);
-    let (lock_problem, locked) = match &report.project_lock {
-        ProjectLockStatus::Absent => (None, Vec::new()),
-        ProjectLockStatus::Malformed { reason } => (Some(reason.clone()), Vec::new()),
-        ProjectLockStatus::Present { plugins } => (None, plugins.clone()),
+    let (declaration_problem, declared) = match &report.declared_plugins {
+        DeclaredPlugins::Absent => (None, Vec::new()),
+        DeclaredPlugins::Malformed { reason } => (Some(reason.clone()), Vec::new()),
+        DeclaredPlugins::Present { plugins } => (None, plugins.clone()),
     };
-    let plugins: Vec<SpacePlugin> = locked
+    let plugins: Vec<SpacePlugin> = declared
         .into_iter()
-        .map(|health| {
-            let summary = summary(&health.package);
+        .map(|declared| {
+            let summary = summary(&declared.package);
             SpacePlugin {
                 commit: summary.and_then(|summary| summary.commit.clone()),
                 freshness: summary.map(|summary| summary.freshness.clone()),
-                plugin: health.plugin,
-                package: health.package,
-                locked: true,
-                installed: health.installed,
-                differs_from_lock: health.differs_from_lock,
+                installed: declared.installed,
+                held_differently: report
+                    .drift
+                    .held_differently
+                    .iter()
+                    .find(|held| held.plugin == declared.plugin)
+                    .cloned(),
+                plugin: declared.plugin,
+                package: declared.package,
             }
         })
         .collect();
     SpacePlugins {
-        lock_problem,
+        declaration_problem,
         plugins,
         drift: report.drift.clone(),
     }

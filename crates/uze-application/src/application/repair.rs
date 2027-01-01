@@ -366,7 +366,7 @@ impl UzeApplication {
         let materialized = match (&installed.provenance.resolved, record) {
             (ResolvedSource::Local { .. }, Some(record)) if record.link.is_some() => {
                 let checkout = record.link.clone().unwrap_or_default();
-                MarketplaceRequest::of(&record.source)
+                MarketplaceRequest::following(&record, installed)
                     .and_then(|request| request.materialize_from_link(plugin, &checkout))
                     .map_err(|error| {
                         gone(format!(
@@ -387,7 +387,7 @@ impl UzeApplication {
                 Some(record),
             ) => {
                 let entry = self.marketplace_entry(marketplace, &record.source, subdirectory);
-                MarketplaceRequest::of(&record.source)
+                MarketplaceRequest::following(&record, installed)
                     .map_err(|error| super::marketplace::CachedMiss::Unreached(Some(error)))
                     .and_then(|request| {
                         request.materialize_cached(

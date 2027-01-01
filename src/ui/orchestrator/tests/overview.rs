@@ -957,7 +957,7 @@ fn project_space(
         portability: uze_application::application::Portability::Portable,
         harnesses: Vec::new(),
         packages_installed: 0,
-        project_lock: uze_application::application::ProjectLockStatus::Absent,
+        declared_plugins: uze_application::application::DeclaredPlugins::Absent,
         drift: Default::default(),
         issues: Vec::new(),
         held_back: Vec::new(),
@@ -2900,7 +2900,7 @@ fn an_empty_section_is_said_in_the_middle_of_its_room() {
 }
 
 /// The plugins are a compact table, the marketplace and the state among
-/// its columns; a lock in sync is said by the cause line,
+/// its columns; that all of them are installed is said by the cause line,
 /// not by a line of its own. The drawer folds what it says as it narrows
 /// rather than cutting it.
 #[test]
@@ -2918,9 +2918,8 @@ fn the_plugins_are_a_compact_table_and_the_drawer_folds_as_it_narrows() {
         let plugin = |name: &str, state: FreshnessState| uze_application::SpacePlugin {
             plugin: name.to_owned(),
             package: format!("{name}@ai"),
-            locked: true,
             installed: true,
-            differs_from_lock: false,
+            held_differently: None,
             commit: Some("3605f817abcdef0123".to_owned()),
             freshness: Some(Freshness {
                 state,
@@ -2935,10 +2934,7 @@ fn the_plugins_are_a_compact_table_and_the_drawer_folds_as_it_narrows() {
     overview.answer = Some(Ok(answer));
 
     let screen = frame_rows_at(&mut model, Rect::new(0, 0, 160, 24)).join("\n");
-    assert!(
-        screen.contains("2 plugins · agents.lock in sync"),
-        "{screen}"
-    );
+    assert!(screen.contains("2 plugins · all installed"), "{screen}");
     let row = |name: &str| {
         screen
             .lines()
@@ -2949,10 +2945,8 @@ fn the_plugins_are_a_compact_table_and_the_drawer_folds_as_it_narrows() {
     assert!(row("code").contains("installed"), "{screen}");
     assert!(row("git").contains("3 behind"), "{screen}");
     assert!(
-        !screen.lines().any(|row| row.contains("agents.lock ")
-            && row.contains("in sync")
-            && !row.contains("plugins")),
-        "the lock in sync has a line of its own:\n{screen}"
+        !screen.contains("uze install"),
+        "there is nothing to put right:\n{screen}"
     );
 
     // Narrow, the commit is folded in the drawer rather than cut short.
@@ -3505,8 +3499,8 @@ fn commands_waiting_are_reviewed_from_the_keyboard() {
     );
 }
 
-/// What the project declares moving on disk — `agents.yaml`,
-/// `agents.lock` or `AGENTS.md` — reads the overview again; the first
+/// What the project declares moving on disk — `agents.yaml` or
+/// `AGENTS.md` — reads the overview again; the first
 /// stamp only sets what later ones are compared with.
 #[test]
 fn a_declaration_changed_on_disk_reads_the_overview_again() {
@@ -3535,6 +3529,58 @@ fn a_declaration_changed_on_disk_reads_the_overview_again() {
     assert_eq!(asked(&driven), before, "an unchanged stamp reads nothing");
     stamped(&mut driven, 2);
     assert_eq!(asked(&driven), before + 1, "a moved stamp reads it again");
+}
+
+/// What the machine holds otherwise than the project declares, and a file
+/// nothing reads any more, are said under the plugins; a missing one is the
+/// table's, with the command that installs it.
+#[test]
+fn what_does_not_agree_with_the_declaration_is_said_under_the_plugins() {
+    use uze_application::application::{Difference, HeldDifferently};
+    let session = session("/repo");
+    let space = session.selected_space().id;
+    let tab = session.selected_tab().id;
+    let mut model = model_of(session);
+    model.open_space_overview(space, tab, PathBuf::from("/repo"), true);
+    let overview = model.space_overview.as_mut().expect("open");
+    overview.section = Section::Plugins;
+    let mut answer = project_space(Default::default(), Err("not read".to_owned()));
+    let held = HeldDifferently {
+        plugin: "code".to_owned(),
+        marketplace: "ai".to_owned(),
+        difference: Difference::Ref {
+            held: Some("v1".to_owned()),
+            declared: None,
+        },
+    };
+    if let Some(project) = repository_of(&mut answer) {
+        let plugin = |name: &str, held: Option<HeldDifferently>| uze_application::SpacePlugin {
+            plugin: name.to_owned(),
+            package: format!("{name}@ai"),
+            installed: held.is_some(),
+            held_differently: held,
+            commit: None,
+            freshness: None,
+        };
+        project.plugins.plugins = vec![plugin("code", Some(held.clone())), plugin("git", None)];
+        project.plugins.drift.held_differently = vec![held];
+        project.plugins.drift.missing = vec!["git".to_owned()];
+        project.plugins.drift.unread_files = vec!["generated.before".to_owned()];
+    }
+    overview.answer = Some(Ok(answer));
+
+    let screen = frame_rows_at(&mut model, Rect::new(0, 0, 200, 24)).join("\n");
+
+    for said in [
+        "1 missing · 1 not as declared",
+        "another ref",
+        "kept at `v1`, and agents.yaml declares the default branch",
+        "generated.before",
+        "no longer read; you can delete it",
+        "uze install",
+    ] {
+        assert!(screen.contains(said), "`{said}` is not said:\n{screen}");
+    }
 }
 
 /// An agent's overview stands on the checkout it works in: an isolated

@@ -50,18 +50,10 @@ pub(crate) fn render_update_summary(report: &uze_application::application::Updat
                 deliveries,
             } => {
                 moved.push(plugin.as_str());
-                let detail = match report.scope {
-                    UpdateScope::Machine => {
-                        format!(
-                            "updated from the linked working tree at {}",
-                            checkout.display()
-                        )
-                    }
-                    UpdateScope::Project => format!(
-                        "updated from the linked working tree at {}, which pins nothing",
-                        checkout.display()
-                    ),
-                };
+                let detail = format!(
+                    "updated from the linked working tree at {}",
+                    checkout.display()
+                );
                 lines.push_str(&progress::change(Change::Updated, plugin, Some(&detail)));
                 lines.push_str(&delivery_issues(deliveries).0);
             }
@@ -130,7 +122,10 @@ fn kind_noun(kind: uze_application::application::PackageKind) -> &'static str {
 pub(crate) fn render_update_report(report: &uze_application::application::UpdateReport) -> String {
     use uze_application::application::{UpdateOutcome, UpdateScope};
     let (scope, nothing_considered) = match report.scope {
-        UpdateScope::Project => ("This project's pins", "This project declares no plugins"),
+        UpdateScope::Project => (
+            "What this project declares",
+            "This project declares no plugins",
+        ),
         UpdateScope::Machine => (
             "Packages on this machine",
             "No packages installed on this machine",
@@ -156,16 +151,10 @@ pub(crate) fn render_update_report(report: &uze_application::application::Update
                 ..
             } => vec![
                 progress::title(plugin),
-                progress::label(match report.scope {
-                    UpdateScope::Machine => format!(
-                        "updated from the linked working tree at {}",
-                        checkout.display()
-                    ),
-                    UpdateScope::Project => format!(
-                        "updated from the linked working tree at {}, which pins nothing",
-                        checkout.display()
-                    ),
-                }),
+                progress::label(format!(
+                    "updated from the linked working tree at {}",
+                    checkout.display()
+                )),
             ],
             UpdateOutcome::AlreadyCurrent { plugin, .. } => {
                 vec![progress::title(plugin), progress::label("already current")]
@@ -738,7 +727,7 @@ pub(crate) fn render_rule_copies(copies: &[uze_application::application::RuleCop
                 Change::Attention,
                 path,
                 Some(&format!(
-                    "edited, so left as it is: differs from {} at the locked revision",
+                    "left as it is: differs from the installed {}",
                     plugin.plugin
                 )),
             ));
@@ -1059,44 +1048,62 @@ pub(crate) fn render_remove(report: &RemovePluginReport) -> String {
     }
 }
 
-/// A project install as a line per plugin it moved, `+` placed, `-` taken
-/// out, and one it could not reach named with why — never merely absent,
+/// A project install as a line per plugin it placed, with the revision each
+/// is at, and one it could not reach named with why — never merely absent,
 /// since an environment missing a plugin that says nothing looks complete.
 pub(crate) fn render_install(report: &uze_application::application::InstallReport) -> String {
     use progress::Change;
-    use uze_application::application::InstallReport;
+    use uze_application::application::{InstallReport, InstalledProject};
+    const MOVED_BY: &str = "`uze update` moves what is installed";
     match report {
         InstallReport::NoChanges => progress::change_report(
             "install",
             "",
-            &format!("{} up to date", progress::success_icon()),
+            &format!(
+                "{} up to date {}",
+                progress::success_icon(),
+                progress::label(format!("· {MOVED_BY}"))
+            ),
         ),
         InstallReport::NoProject => progress::change_report(
             "install",
             "",
             "no project here, so nothing was declared to install",
         ),
-        InstallReport::Installed {
-            plugins,
-            removed,
-            skipped,
-            reconciled,
-            rules,
-            extensions,
-            ..
-        } => {
+        InstallReport::Installed(done) => {
+            let InstalledProject {
+                plugins,
+                updated,
+                revisions,
+                already_installed,
+                skipped,
+                held_differently,
+                unread_files,
+                reconciled,
+                rules,
+                extensions,
+                ..
+            } = &**done;
+            let revision = |plugin: &String| revisions.get(plugin).map(|at| short_commit(at));
             let mut lines = String::new();
             for plugin in plugins {
-                lines.push_str(&progress::change(Change::Added, plugin, None));
+                lines.push_str(&progress::change(Change::Added, plugin, revision(plugin)));
             }
-            for plugin in removed {
-                lines.push_str(&progress::change(Change::Removed, plugin, None));
+            for plugin in updated {
+                lines.push_str(&progress::change(Change::Updated, plugin, revision(plugin)));
             }
             for one in skipped {
                 lines.push_str(&progress::change(
                     Change::Attention,
                     &one.plugin,
                     Some(&one.reason),
+                ));
+            }
+            for held in held_differently {
+                lines.push_str(&progress::change(
+                    Change::Attention,
+                    &held.plugin,
+                    Some(&format!("{}; {}", held.summary(), held.action())),
                 ));
             }
             lines.push_str(&render_rule_copies(rules));
@@ -1107,23 +1114,32 @@ pub(crate) fn render_install(report: &uze_application::application::InstallRepor
                     Some("reconciled"),
                 ));
             }
-            let mut outcome = Vec::new();
-            if !plugins.is_empty() {
-                outcome.push(format!(
-                    "{} installed",
-                    counted_by_kind(plugins.iter().map(String::as_str), extensions)
+            for file in unread_files {
+                lines.push_str(&progress::change(
+                    Change::Attention,
+                    file,
+                    Some("no longer read; you can delete it"),
                 ));
             }
-            if !removed.is_empty() {
-                outcome.push(format!(
-                    "{} removed",
-                    counted_by_kind(removed.iter().map(String::as_str), extensions)
-                ));
-            }
+            let mut outcome: Vec<String> = [(plugins, "installed"), (updated, "updated")]
+                .into_iter()
+                .filter(|(names, _)| !names.is_empty())
+                .map(|(names, done)| {
+                    let names = names.iter().map(String::as_str);
+                    format!("{} {done}", counted_by_kind(names, extensions))
+                })
+                .collect();
             if outcome.is_empty() {
                 outcome.push(format!("{} up to date", progress::success_icon()));
             }
-            progress::change_report("install", &lines, &outcome.join(", "))
+            let mut outcome = outcome.join(", ");
+            if *already_installed > 0 {
+                outcome.push_str(&format!(
+                    " {}",
+                    progress::label(format!("· {already_installed} already here, {MOVED_BY}"))
+                ));
+            }
+            progress::change_report("install", &lines, &outcome)
         }
     }
 }

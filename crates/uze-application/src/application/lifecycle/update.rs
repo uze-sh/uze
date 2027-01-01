@@ -33,8 +33,8 @@ impl Plugins<'_> {
     /// there is nothing to put back.
     ///
     /// Read from the marketplace's cached clone, never from its ref: the
-    /// bytes come back as they were before the link, `agents.lock` is not
-    /// written, and moving to anything newer is the next update's.
+    /// bytes come back as they were before the link, and moving to anything
+    /// newer is the next update's.
     ///
     /// `fetch` says whether the clone may be fetched when it lacks the
     /// commit: maintenance never fetches, and leaves that to a command.
@@ -78,22 +78,23 @@ impl Plugins<'_> {
         let plugin = installed.id.plugin_name();
         // A local marketplace's source that is gone is as unreachable as a
         // remote one offline: said for this plugin, never failing the rest.
-        let materialized = crate::application::marketplace::MarketplaceRequest::of(&record.source)
-            .map_err(|error| CachedMiss::Unreached(Some(error)))
-            .and_then(|request| {
-                request.materialize_cached(
-                    plugin,
-                    crate::application::marketplace::MirrorAt {
-                        home: &self.0.home,
-                        marketplace,
-                        recent: None,
-                        fetched: &self.0.mirrors_fetched,
-                        catalogues: &self.0.marketplace_catalogues,
-                    },
-                    &commit,
-                    fetch,
-                )
-            });
+        let materialized =
+            crate::application::marketplace::MarketplaceRequest::following(record, installed)
+                .map_err(|error| CachedMiss::Unreached(Some(error)))
+                .and_then(|request| {
+                    request.materialize_cached(
+                        plugin,
+                        crate::application::marketplace::MirrorAt {
+                            home: &self.0.home,
+                            marketplace,
+                            recent: None,
+                            fetched: &self.0.mirrors_fetched,
+                            catalogues: &self.0.marketplace_catalogues,
+                        },
+                        &commit,
+                        fetch,
+                    )
+                });
         let materialized = match materialized {
             Ok(materialized) => materialized,
             Err(error) => {
@@ -136,12 +137,9 @@ impl Plugins<'_> {
     /// and left the catalogue naming the old one, so the plugin it had just
     /// updated read as behind.
     ///
-    /// The marketplace's registered ref, not the package's own request: a
-    /// machine runs one revision of each plugin and keeps it at the newest,
-    /// and a package reproduced from `agents.lock` carries the locked commit
-    /// *as* its request, which re-resolved could only ever return itself.
-    /// A project's lock is a floor for a machine that has less, never a
-    /// ceiling for one that moved on.
+    /// At the ref the package was declared at, and the marketplace's
+    /// registered one where none was: a machine keeps each plugin at the
+    /// newest its ref names, and a tag or a commit holds it.
     ///
     /// A link is best-effort: one pointing at a checkout that has since
     /// been moved or broken must not make the package un-updatable, so its
@@ -155,7 +153,8 @@ impl Plugins<'_> {
         let marketplace = installed.id.marketplace();
         let record = uze_core::state::marketplace_get(&self.0.home, marketplace).ok()??;
         let request =
-            crate::application::marketplace::MarketplaceRequest::of(&record.source).ok()?;
+            crate::application::marketplace::MarketplaceRequest::following(&record, installed)
+                .ok()?;
         let linked = record.link.is_some();
         let materialized = request.materialize_plugin(
             installed.id.plugin_name(),
@@ -227,11 +226,8 @@ impl Plugins<'_> {
     ///
     /// Separate from `update` because *where the new bytes come from* is
     /// the caller's question and the replacement is not. A machine update
-    /// re-resolves the package's own request; a project's update resolves
-    /// the ref its manifest declares, which is a different revision
-    /// whenever the request was itself pinned — a package reproduced from
-    /// `agents.lock` has the locked commit *as* its request, so
-    /// re-resolving that can only ever return what is already installed.
+    /// resolves the ref the package carries; a project's update resolves the
+    /// ref its manifest declares, which may have changed since.
     pub(crate) fn replace_with(
         &self,
         id: &str,
@@ -298,7 +294,7 @@ impl Plugins<'_> {
         // so installation must not ask a second time for the same answer.
         // Re-installs under the package's own marketplace, never `local`:
         // an update is a version change, not a re-namespacing, and the
-        // official-plugin protection and any project lock both key on the
+        // official-plugin protection and a project's declaration both key on the
         // marketplace-qualified id staying exactly what it was.
         let requested_active_name = (active_name != bare_name).then_some(active_name.as_str());
         let installing = self.install_authorized(

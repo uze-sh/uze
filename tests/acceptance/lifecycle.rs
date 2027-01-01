@@ -7,17 +7,15 @@ use uze_testkit::temp::TestEnvironment;
 use crate::util::{install_fake_harnesses, uze_bin};
 
 /// A6 — remove: install → inspect matched → remove → artifacts gone, Store
-/// semantics correct (machine remove never touches the project lock).
+/// semantics correct (machine remove never touches what the project declares).
 #[test]
-fn remove_lifecycle_cleans_artifacts_and_keeps_project_lock_untouched() {
+fn remove_lifecycle_cleans_artifacts_and_keeps_the_declaration_untouched() {
     let env = TestEnvironment::isolated();
     install_fake_harnesses(&env);
-    // Give the project a lock so we can prove machine remove never touches it.
-    std::fs::write(
-        env.project.join("agents.lock"),
-        "version: 1\nmarketplaces: {}\nplugins: {}\n",
-    )
-    .unwrap();
+    // Give the project a declaration so we can prove machine remove never
+    // touches it.
+    let declaration = "marketplaces:\n  test:\n    path: ../market\n    plugins:\n      - uze-agent-skill-conformance\n";
+    std::fs::write(env.project.join("agents.yaml"), declaration).unwrap();
 
     let fixture = fixtures::canonical("skill-plugin");
     let (market_args, install_args) =
@@ -80,10 +78,10 @@ fn remove_lifecycle_cleans_artifacts_and_keeps_project_lock_untouched() {
                 == 0,
         "no stale skill projection may survive removal"
     );
-    let lock = std::fs::read_to_string(env.project.join("agents.lock")).unwrap();
     assert_eq!(
-        lock, "version: 1\nmarketplaces: {}\nplugins: {}\n",
-        "machine-scoped remove must never touch the project lock"
+        std::fs::read_to_string(env.project.join("agents.yaml")).unwrap(),
+        declaration,
+        "machine-scoped remove must never touch what the project declares"
     );
 }
 

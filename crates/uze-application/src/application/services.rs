@@ -107,8 +107,8 @@ impl UzeApplication {
 /// directory, and it never touches the machine-scoped environment.
 pub struct Context<'a>(pub(super) &'a UzeApplication);
 
-/// A project's declared agent environment — `agents.lock` and what it
-/// takes to satisfy it.
+/// A project's declared agent environment — what `agents.yaml` names
+/// and what it takes to satisfy it.
 pub struct Project<'a>(pub(super) &'a UzeApplication);
 
 impl UzeApplication {

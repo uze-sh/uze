@@ -162,6 +162,12 @@ struct Meta {
     /// read and written back on the next read, since this is cache.
     #[serde(default)]
     listings: Option<BTreeMap<String, PluginListing>>,
+    /// What each branch or tag an installed plugin is kept at named when
+    /// the mirror was last fetched, beside `commit`, which answers for the
+    /// registered ref alone. Kept here so that saying whether such a plugin
+    /// is current runs no process either.
+    #[serde(default)]
+    followed: BTreeMap<String, String>,
 }
 
 pub struct MarketplaceCatalogues {
@@ -452,12 +458,14 @@ impl MarketplaceCatalogues {
         let Ok(commit) = acquisition::mirror::resolve(&repository, reference.as_deref()) else {
             return;
         };
+        let followed = self.followed_now(name, &repository);
         let recorded = fs::read(self.entry_dir(name).join(META_FILE))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Meta>(&bytes).ok());
         if recorded.is_some_and(|meta| {
             meta.commit.as_deref() == Some(commit.as_str())
                 && meta.source.same_source(&record.source)
+                && meta.followed == followed
         }) {
             return;
         }
@@ -488,6 +496,7 @@ impl MarketplaceCatalogues {
             cached_at_unix_nanos: now_unix_nanos(),
             commit: Some(commit.clone()),
             listings: Some(listings.clone()),
+            followed: self.followed_now(name, &repository),
         };
         let payload = serde_json::to_vec_pretty(&meta).expect("catalogue meta is serializable");
         fs::create_dir_all(&entry).map_err(UzeError::write(&entry))?;
@@ -505,6 +514,47 @@ impl MarketplaceCatalogues {
             },
             listings,
         })
+    }
+
+    /// Each branch or tag a plugin installed from `name` is kept at, and the
+    /// commit it names in the mirror now.
+    fn followed_now(&self, name: &str, repository: &Path) -> BTreeMap<String, String> {
+        uze_core::store::UzeStore::new(self.home.clone())
+            .packages()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|package| package.id.marketplace() == name)
+            .filter_map(|package| package.provenance.declared_ref)
+            .filter(|reference| !acquisition::mirror::is_full_commit_id(reference))
+            .collect::<std::collections::BTreeSet<String>>()
+            .into_iter()
+            .filter_map(|reference| {
+                let commit = acquisition::mirror::resolve(repository, Some(&reference)).ok()?;
+                Some((reference, commit))
+            })
+            .collect()
+    }
+
+    /// Records that `reference` named `commit` in `name`'s mirror, for the
+    /// plugin about to be installed at it: the Store, which
+    /// [`Self::followed_now`] asks, does not hold it yet. Best effort, as
+    /// cache.
+    pub(crate) fn follow(&self, name: &str, reference: &str, commit: &str, _held: &MirrorHold) {
+        if acquisition::mirror::is_full_commit_id(reference) {
+            return;
+        }
+        let path = self.entry_dir(name).join(META_FILE);
+        let Some(mut meta) = fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Meta>(&bytes).ok())
+        else {
+            return;
+        };
+        meta.followed
+            .insert(reference.to_owned(), commit.to_owned());
+        if let Ok(payload) = serde_json::to_vec_pretty(&meta) {
+            let _ = fs::write(&path, payload);
+        }
     }
 
     fn manifest_at(
@@ -569,6 +619,7 @@ impl MarketplaceCatalogues {
                 cached_at_unix_nanos: now_unix_nanos(),
                 commit: Some(commit.clone()),
                 listings: Some(listings.clone()),
+                followed: self.followed_now(&name, &repository),
             };
             let payload = serde_json::to_vec_pretty(&meta).expect("catalogue meta is serializable");
             fs::write(entry.join(META_FILE), payload)
@@ -879,10 +930,27 @@ pub(crate) struct MirroredHead {
 }
 
 pub(crate) fn mirrored_head(home: &UzeHome, name: &str) -> Option<MirroredHead> {
+    mirrored_at(home, name, None)
+}
+
+/// [`mirrored_head`] for a plugin kept at `declared_ref`: what that ref
+/// named when the mirror was last fetched. A full commit id names itself.
+pub(crate) fn mirrored_at(
+    home: &UzeHome,
+    name: &str,
+    declared_ref: Option<&str>,
+) -> Option<MirroredHead> {
     let entry = home.marketplace_cache_dir().join(directory_name(name));
-    let meta: Meta = serde_json::from_slice(&fs::read(entry.join(META_FILE)).ok()?).ok()?;
+    let mut meta: Meta = serde_json::from_slice(&fs::read(entry.join(META_FILE)).ok()?).ok()?;
+    let commit = match declared_ref {
+        None => meta.commit?,
+        Some(reference) if acquisition::mirror::is_full_commit_id(reference) => {
+            reference.to_owned()
+        }
+        Some(reference) => meta.followed.remove(reference)?,
+    };
     Some(MirroredHead {
-        commit: meta.commit?,
+        commit,
         at_unix: u64::try_from(meta.cached_at_unix_nanos / 1_000_000_000).ok()?,
     })
 }

@@ -1,6 +1,6 @@
 //! The project environment against a marketplace that is a local Git
 //! repository: what `add`, `remove`, `update`, `install` and the reads
-//! beside them leave in `agents.yaml`, `agents.lock` and the checkout.
+//! beside them leave in `agents.yaml`, the Store and the checkout.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,29 +17,8 @@ const SECOND: &str = "tide";
 const RULELESS: &str = "calm";
 const RULE: &str = "---\ntrigger: always_on\n---\nWrite tests first.\n";
 
-fn version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
-}
-
 fn built_in() -> &'static str {
     uze_core::manifest::BUILT_IN_MARKETPLACE
-}
-
-fn locked_at(marketplace: &str, integrity: Option<&str>) -> LockedPlugin {
-    LockedPlugin::resolved(marketplace, integrity.map(str::to_owned))
-}
-
-fn manifest_declaring(plugins: &[(&str, &str)]) -> manifest::ProjectManifest {
-    let mut manifest = manifest::ProjectManifest::default();
-    for (plugin, marketplace) in plugins {
-        manifest
-            .marketplaces
-            .entry((*marketplace).to_owned())
-            .or_default()
-            .plugins
-            .push((*plugin).to_owned());
-    }
-    manifest
 }
 
 #[test]
@@ -75,99 +54,32 @@ fn only_a_relative_path_that_never_climbs_reproduces_in_a_clone() {
 }
 
 #[test]
-fn a_locked_marketplace_is_declared_by_its_repository_and_a_linked_one_by_its_path() {
+fn a_marketplace_is_declared_by_its_repository_and_ref_and_a_linked_one_by_its_path() {
     let base = uze_testkit::temp::scratch("declared-marketplace");
     let project = base.join("project");
     let linked = project.join("market");
     fs::create_dir_all(&linked).unwrap();
     let project = project.canonical().unwrap();
-    let mut lock = ProjectLock::default();
-    lock.marketplaces.insert(
-        "pinned".to_owned(),
-        LockedMarketplace {
-            git: "https://example.com/acme.git".to_owned(),
-            r#ref: Some("main".to_owned()),
-            subdirectory: None,
-            revision: "abc".to_owned(),
-        },
+    let request = MarketplaceRequest::declared(&PackageSource::Git {
+        url: "https://example.com/acme.git".to_owned(),
+        reference: Some("main".to_owned()),
+        subdirectory: Some(PathBuf::from("aikit")),
+    })
+    .unwrap();
+
+    let remote = declared_marketplace_for(&request, None, &project);
+    assert_eq!(
+        remote.git.as_deref(),
+        Some(request.repository.identity.as_str())
     );
+    assert_eq!(remote.r#ref.as_deref(), Some("main"));
+    assert_eq!(remote.subdirectory, Some(PathBuf::from("aikit")));
+    assert_eq!(remote.path, None);
 
-    let pinned = declared_marketplace_for(&lock, "pinned", None, &project);
-    assert_eq!(pinned.git.as_deref(), Some("https://example.com/acme.git"));
-    assert_eq!(pinned.r#ref.as_deref(), Some("main"));
-    assert_eq!(pinned.path, None);
-
-    let linked = declared_marketplace_for(&lock, "linked", Some(linked), &project);
+    let linked = declared_marketplace_for(&request, Some(linked), &project);
     assert_eq!(linked.git, None);
     assert_eq!(linked.path, Some(PathBuf::from("market")));
     let _ = fs::remove_dir_all(base);
-}
-
-#[test]
-fn a_built_in_plugin_is_behind_unless_this_uze_locked_it() {
-    let manifest = manifest_declaring(&[("workspace", built_in()), (PLUGIN, MARKET)]);
-    let mut lock = ProjectLock::default();
-    assert_eq!(
-        built_ins_behind(&manifest, &lock),
-        ["workspace"],
-        "never locked"
-    );
-
-    lock.plugins.insert(
-        "workspace".to_owned(),
-        locked_at(built_in(), Some("sha256:a")),
-    );
-    lock.uze = Some("0.0.1".to_owned());
-    assert_eq!(
-        built_ins_behind(&manifest, &lock),
-        ["workspace"],
-        "locked by another uze"
-    );
-
-    lock.uze = Some(version().to_owned());
-    assert!(built_ins_behind(&manifest, &lock).is_empty());
-
-    lock.plugins
-        .insert("workspace".to_owned(), locked_at(MARKET, None));
-    assert_eq!(
-        built_ins_behind(&manifest, &lock),
-        ["workspace"],
-        "locked from another marketplace"
-    );
-}
-
-#[test]
-fn the_uze_version_is_stamped_only_when_it_answers_for_every_built_in_plugin() {
-    let mut lock = ProjectLock {
-        uze: Some("0.0.1".to_owned()),
-        ..ProjectLock::default()
-    };
-    lock.plugins
-        .insert(PLUGIN.to_owned(), locked_at(MARKET, None));
-    stamp_uze_version(&mut lock, &[]);
-    assert_eq!(lock.uze, None, "no built-in plugin is locked");
-
-    lock.plugins
-        .insert("workspace".to_owned(), locked_at(built_in(), None));
-    lock.plugins
-        .insert("pingpong".to_owned(), locked_at(built_in(), None));
-    lock.uze = Some("0.0.1".to_owned());
-    stamp_uze_version(&mut lock, &["workspace"]);
-    assert_eq!(
-        lock.uze.as_deref(),
-        Some("0.0.1"),
-        "another build's version stays while one of its plugins is unresolved"
-    );
-
-    stamp_uze_version(&mut lock, &["workspace", "pingpong"]);
-    assert_eq!(lock.uze.as_deref(), Some(version()));
-
-    stamp_uze_version(&mut lock, &[]);
-    assert_eq!(
-        lock.uze.as_deref(),
-        Some(version()),
-        "a lock this uze already answers for keeps its version"
-    );
 }
 
 #[test]
@@ -261,15 +173,19 @@ fn an_update_report_says_what_moved_what_was_blocked_and_what_went_undelivered()
 
 #[test]
 fn an_install_report_names_each_harness_a_plugin_could_not_reach() {
-    let report = InstallReport::Installed {
+    let report = InstallReport::Installed(Box::new(InstalledProject {
         plugins: vec![PLUGIN.to_owned()],
-        removed: Vec::new(),
+        updated: Vec::new(),
+        revisions: BTreeMap::new(),
+        already_installed: 0,
         skipped: Vec::new(),
+        held_differently: Vec::new(),
+        unread_files: Vec::new(),
         reconciled: false,
         undelivered: vec![(PLUGIN.to_owned(), failed_delivery())],
         rules: Vec::new(),
         extensions: Vec::new(),
-    };
+    }));
     let undelivered: Vec<&str> = report.undelivered().map(|(plugin, _)| plugin).collect();
     assert_eq!(undelivered, [PLUGIN]);
     assert_eq!(InstallReport::NoChanges.undelivered().count(), 0);
@@ -380,8 +296,9 @@ impl World {
         .unwrap();
     }
 
-    fn lock(&self) -> Option<ProjectLock> {
-        project_lock::load_lock(&self.project).unwrap()
+    /// The commit `plugin` of the marketplace is installed at on `app`.
+    fn installed_at(&self, app: &UzeApplication, plugin: &str) -> Option<String> {
+        app.project().revision_of(&format!("{plugin}@{MARKET}"))
     }
 
     fn declared(&self) -> Vec<(String, String)> {
@@ -434,7 +351,7 @@ fn a_project_root_is_a_root_and_a_directory_inside_it_is_not() {
 }
 
 #[test]
-fn add_declares_pins_and_copies_and_remove_takes_all_three_back() {
+fn add_declares_and_copies_and_remove_takes_both_back() {
     let world = World::new("project-add-remove");
     let app = world.registered("home");
 
@@ -442,10 +359,7 @@ fn add_declares_pins_and_copies_and_remove_takes_all_three_back() {
 
     assert!(added.declared);
     assert_eq!(world.declared(), [(PLUGIN.to_owned(), MARKET.to_owned())]);
-    let lock = world.lock().expect("add writes the lock");
-    assert_eq!(lock.plugins[PLUGIN].marketplace, MARKET);
-    assert!(lock.plugins[PLUGIN].integrity.is_some());
-    assert!(!lock.marketplaces[MARKET].revision.is_empty());
+    assert!(world.installed_at(&app, PLUGIN).is_some());
     let written = added.rules.expect("the plugin's rule was copied").written;
     assert_eq!(written.len(), 1, "{written:?}");
     assert_eq!(fs::read_to_string(world.copy()).unwrap(), RULE);
@@ -457,10 +371,10 @@ fn add_declares_pins_and_copies_and_remove_takes_all_three_back() {
         .remove("flow@elsewhere", &world.project)
         .unwrap();
     assert!(
-        matches!(elsewhere, RemoveProjectPluginReport::NotInLock { .. }),
+        matches!(elsewhere, RemoveProjectPluginReport::NotDeclared { .. }),
         "{elsewhere:?}"
     );
-    assert!(world.lock().is_some());
+    assert_eq!(world.declared().len(), 1);
 
     let removed = app.project().remove(PLUGIN, &world.project).unwrap();
     match removed {
@@ -469,32 +383,35 @@ fn add_declares_pins_and_copies_and_remove_takes_all_three_back() {
         }
         other => panic!("expected Removed, got {other:?}"),
     }
-    assert!(!world.lock().unwrap().plugins.contains_key(PLUGIN));
     assert!(world.declared().is_empty());
     assert!(!world.copy().exists());
+    assert!(
+        world.installed_at(&app, PLUGIN).is_some(),
+        "the machine keeps it for the other projects"
+    );
 
     let again = app.project().remove(PLUGIN, &world.project).unwrap();
     assert!(
-        matches!(again, RemoveProjectPluginReport::NotInLock { .. }),
+        matches!(again, RemoveProjectPluginReport::NotDeclared { .. }),
         "{again:?}"
     );
 }
 
 #[test]
-fn removing_what_a_project_never_locked_finds_no_lock() {
-    let world = World::new("project-remove-no-lock");
+fn removing_from_a_project_with_no_manifest_finds_nothing_declared() {
+    let world = World::new("project-remove-nothing");
     let app = world.machine("home");
 
     let report = app.project().remove(PLUGIN, &world.project).unwrap();
 
     assert!(
-        matches!(report, RemoveProjectPluginReport::NoLock),
+        matches!(report, RemoveProjectPluginReport::NothingDeclared),
         "{report:?}"
     );
 }
 
 #[test]
-fn removing_a_plugin_the_lock_does_not_hold_says_so_and_keeps_the_rest() {
+fn removing_a_plugin_the_project_does_not_declare_says_so_and_keeps_the_rest() {
     let world = World::new("project-remove-unknown");
     let app = world.registered("home");
     world.add(&app);
@@ -502,14 +419,14 @@ fn removing_a_plugin_the_lock_does_not_hold_says_so_and_keeps_the_rest() {
     let unknown = app.project().remove("other", &world.project).unwrap();
 
     assert!(
-        matches!(unknown, RemoveProjectPluginReport::NotInLock { .. }),
+        matches!(unknown, RemoveProjectPluginReport::NotDeclared { .. }),
         "{unknown:?}"
     );
-    assert!(world.lock().unwrap().plugins.contains_key(PLUGIN));
+    assert_eq!(world.declared(), [(PLUGIN.to_owned(), MARKET.to_owned())]);
 }
 
 #[test]
-fn a_plan_names_a_declaration_the_lock_does_not_answer_and_a_path_no_clone_has() {
+fn a_plan_names_what_this_machine_lacks_and_a_path_no_clone_has() {
     let world = World::new("project-plan-declared");
     fs::write(
         world.project.join("agents.yaml"),
@@ -523,15 +440,14 @@ fn a_plan_names_a_declaration_the_lock_does_not_answer_and_a_path_no_clone_has()
 
     let plan = app.project().plan(&world.project).unwrap();
 
-    assert_eq!(plan.unresolved, [PLUGIN]);
+    assert_eq!(plan.missing, [PLUGIN]);
     assert_eq!(plan.unreproducible_marketplaces, [MARKET]);
-    assert!(plan.missing.is_empty() && plan.surplus.is_empty());
     assert!(plan.has_changes);
 }
 
 #[test]
-fn a_plan_trusts_a_path_inside_the_project_and_names_a_surplus_entry() {
-    let world = World::new("project-plan-surplus");
+fn a_plan_trusts_a_path_inside_the_project_and_owes_nothing_for_an_undeclared_plugin() {
+    let world = World::new("project-plan-undeclared");
     let app = world.registered("home");
     world.add(&app);
     fs::write(
@@ -550,21 +466,7 @@ fn a_plan_trusts_a_path_inside_the_project_and_names_a_surplus_entry() {
         [MARKET],
         "the vendored path reproduces"
     );
-    assert_eq!(plan.surplus, [PLUGIN]);
-    assert!(plan.unresolved.is_empty() && plan.missing.is_empty());
-    assert!(plan.has_changes);
-}
-
-#[test]
-fn a_plan_names_a_locked_plugin_this_machine_lacks() {
-    let world = World::new("project-plan-missing");
-    world.add(&world.registered("author"));
-    let fresh = world.machine("fresh");
-
-    let plan = fresh.project().plan(&world.project).unwrap();
-
-    assert_eq!(plan.missing, [PLUGIN]);
-    assert!(plan.has_changes);
+    assert!(plan.missing.is_empty() && !plan.has_changes, "{plan:?}");
 }
 
 #[test]
@@ -586,7 +488,7 @@ fn a_plan_names_a_region_an_earlier_release_left() {
 }
 
 #[test]
-fn install_reproduces_the_lock_on_a_fresh_machine_and_then_has_nothing_to_do() {
+fn install_brings_a_fresh_machine_what_is_declared_and_then_has_nothing_to_do() {
     let world = World::new("project-install-fresh");
     world.add(&world.registered("author"));
     fs::remove_file(world.copy()).unwrap();
@@ -598,18 +500,18 @@ fn install_reproduces_the_lock_on_a_fresh_machine_and_then_has_nothing_to_do() {
         .unwrap();
 
     match report {
-        InstallReport::Installed { plugins, rules, .. } => {
+        InstallReport::Installed(done) => {
+            let InstalledProject { plugins, rules, .. } = *done;
             assert_eq!(plugins, [PLUGIN]);
             assert_eq!(rules.len(), 1, "the deleted copy is restored: {rules:?}");
         }
         other => panic!("expected Installed, got {other:?}"),
     }
     assert_eq!(fs::read_to_string(world.copy()).unwrap(), RULE);
-    match fresh.project().lock_status(&world.project) {
-        ProjectLockStatus::Present { plugins } => {
+    match fresh.project().declared_plugins(&world.project) {
+        DeclaredPlugins::Present { plugins } => {
             assert_eq!(plugins.len(), 1);
             assert!(plugins[0].installed);
-            assert!(!plugins[0].differs_from_lock);
         }
         other => panic!("expected Present, got {other:?}"),
     }
@@ -621,25 +523,7 @@ fn install_reproduces_the_lock_on_a_fresh_machine_and_then_has_nothing_to_do() {
 }
 
 #[test]
-fn install_refuses_bytes_other_than_the_ones_the_lock_pinned() {
-    let world = World::new("project-install-integrity");
-    world.add(&world.registered("author"));
-    let mut lock = world.lock().unwrap();
-    lock.plugins.get_mut(PLUGIN).unwrap().integrity = Some("sha256:0000".to_owned());
-    project_lock::save_lock(&world.project, &lock).unwrap();
-    let fresh = world.machine("fresh");
-
-    let refused = fresh.project().install(&world.project, &AlwaysTrust);
-
-    assert!(
-        matches!(refused, Err(UzeError::IntegrityMismatch { .. })),
-        "{refused:?}"
-    );
-    assert!(fresh.plugins().list().unwrap().is_empty());
-}
-
-#[test]
-fn install_resolves_what_only_the_manifest_declares_and_registers_its_marketplace() {
+fn install_registers_the_marketplace_of_what_it_installs() {
     let world = World::new("project-install-manifest");
     fs::write(
         world.project.join("agents.yaml"),
@@ -654,40 +538,16 @@ fn install_resolves_what_only_the_manifest_declares_and_registers_its_marketplac
     let report = app.project().install(&world.project, &AlwaysTrust).unwrap();
 
     assert!(
-        matches!(&report, InstallReport::Installed { plugins, .. } if plugins == &[PLUGIN]),
+        matches!(&report, InstallReport::Installed(done)
+            if done.already_installed == 0 && done.plugins == [PLUGIN]
+                && done.revisions.get(PLUGIN) == world.installed_at(&app, PLUGIN).as_ref()),
         "{report:?}"
     );
-    let lock = world.lock().expect("install writes what it resolved");
-    assert!(lock.plugins.contains_key(PLUGIN));
-    assert!(lock.marketplaces.contains_key(MARKET));
     assert!(
         uze_core::state::marketplace_get(&app.home, MARKET)
             .unwrap()
             .is_some()
     );
-}
-
-#[test]
-fn install_drops_from_the_lock_what_the_manifest_no_longer_declares() {
-    let world = World::new("project-install-surplus");
-    let app = world.registered("home");
-    world.add(&app);
-    fs::write(
-        world.project.join("agents.yaml"),
-        format!(
-            "marketplaces:\n  {MARKET}:\n    path: {}\n    plugins: []\n",
-            world.market.display()
-        ),
-    )
-    .unwrap();
-
-    let report = app.project().install(&world.project, &AlwaysTrust).unwrap();
-
-    assert!(
-        matches!(&report, InstallReport::Installed { removed, .. } if removed == &[PLUGIN]),
-        "{report:?}"
-    );
-    assert!(!world.lock().unwrap().plugins.contains_key(PLUGIN));
 }
 
 #[test]
@@ -703,11 +563,11 @@ fn install_outside_a_project_has_nothing_to_bring_about() {
 }
 
 #[test]
-fn update_moves_the_pin_to_where_the_marketplace_is_now_and_the_copy_follows() {
+fn update_moves_the_plugin_to_where_the_marketplace_is_now_and_the_copy_follows() {
     let world = World::new("project-update");
     let app = world.registered("home");
     world.add(&app);
-    let before = world.lock().unwrap();
+    let before = world.installed_at(&app, PLUGIN);
     world.move_market();
 
     let report = app
@@ -716,15 +576,7 @@ fn update_moves_the_pin_to_where_the_marketplace_is_now_and_the_copy_follows() {
         .unwrap();
 
     assert!(report.moved(), "{:?}", report.outcomes);
-    let after = world.lock().unwrap();
-    assert_ne!(
-        after.marketplaces[MARKET].revision,
-        before.marketplaces[MARKET].revision
-    );
-    assert_ne!(
-        after.plugins[PLUGIN].integrity,
-        before.plugins[PLUGIN].integrity
-    );
+    assert_ne!(world.installed_at(&app, PLUGIN), before);
     assert_eq!(report.rules.len(), 1, "{:?}", report.rules);
     assert!(
         fs::read_to_string(world.copy())
@@ -761,26 +613,6 @@ fn updating_a_plugin_the_project_does_not_declare_is_refused() {
 }
 
 #[test]
-fn a_machine_past_the_lock_is_reported_as_differing_from_it() {
-    let world = World::new("project-differs");
-    let app = world.registered("home");
-    world.add(&app);
-    world.move_market();
-
-    app.project()
-        .update(&world.project, None, true, &AlwaysTrust)
-        .unwrap();
-
-    match app.project().lock_status(&world.project) {
-        ProjectLockStatus::Present { plugins } => {
-            assert!(plugins[0].installed);
-            assert!(plugins[0].differs_from_lock, "{plugins:?}");
-        }
-        other => panic!("expected Present, got {other:?}"),
-    }
-}
-
-#[test]
 fn plugin_rules_judge_each_copy_and_name_a_namespace_nobody_declares() {
     let world = World::new("project-plugin-rules");
     let app = world.registered("home");
@@ -812,7 +644,7 @@ fn plugin_rules_judge_each_copy_and_name_a_namespace_nobody_declares() {
 }
 
 #[test]
-fn adding_a_built_in_plugin_declares_it_and_locks_this_uzes_bytes() {
+fn adding_a_built_in_plugin_declares_it_and_installs_this_uzes_bytes() {
     let world = World::new("project-add-built-in");
     let app = world.machine("home");
 
@@ -832,12 +664,8 @@ fn adding_a_built_in_plugin_declares_it_and_locks_this_uzes_bytes() {
         world.declared(),
         [("workspace".to_owned(), built_in().to_owned())]
     );
-    let lock = world.lock().unwrap();
-    assert_eq!(lock.plugins["workspace"].marketplace, built_in());
-    assert!(lock.plugins["workspace"].integrity.is_some());
-    assert_eq!(lock.uze.as_deref(), Some(version()));
     let plan = app.project().plan(&world.project).unwrap();
-    assert!(plan.unresolved.is_empty(), "{plan:?}");
+    assert!(!plan.has_changes, "{plan:?}");
 
     let update = app
         .project()
@@ -854,16 +682,17 @@ fn adding_a_built_in_plugin_declares_it_and_locks_this_uzes_bytes() {
         matches!(removed, RemoveProjectPluginReport::Removed { .. }),
         "{removed:?}"
     );
-    assert!(world.lock().is_none(), "a lock left pinning nothing goes");
+    assert!(world.declared().is_empty());
 }
 
 #[test]
 fn a_built_in_plugin_another_marketplace_already_answers_for_is_refused() {
     let world = World::new("project-built-in-mismatch");
-    let mut lock = ProjectLock::default();
-    lock.plugins
-        .insert("workspace".to_owned(), locked_at(MARKET, None));
-    project_lock::save_lock(&world.project, &lock).unwrap();
+    fs::write(
+        world.project.join("agents.yaml"),
+        format!("marketplaces:\n  {MARKET}:\n    path: ../market\n    plugins: [workspace]\n"),
+    )
+    .unwrap();
     let app = world.machine("home");
 
     let refused = app.project().add(
@@ -896,12 +725,10 @@ fn install_settles_a_declared_built_in_plugin_and_says_so_once() {
     let report = app.project().install(&world.project, &AlwaysTrust).unwrap();
 
     assert!(
-        matches!(&report, InstallReport::Installed { plugins, .. } if plugins == &["workspace"]),
+        matches!(&report, InstallReport::Installed(done)
+            if done.plugins == ["workspace"]),
         "{report:?}"
     );
-    let lock = world.lock().unwrap();
-    assert!(lock.plugins["workspace"].integrity.is_some());
-    assert_eq!(lock.uze.as_deref(), Some(version()));
     let again = app.project().install(&world.project, &AlwaysTrust).unwrap();
     assert!(matches!(again, InstallReport::NoChanges), "{again:?}");
 }
@@ -922,13 +749,14 @@ fn a_second_machine_installing_intact_copies_reports_the_plugins_it_installed() 
         .unwrap();
 
     match report {
-        InstallReport::Installed {
-            plugins,
-            rules,
-            skipped,
-            reconciled,
-            ..
-        } => {
+        InstallReport::Installed(done) => {
+            let InstalledProject {
+                plugins,
+                rules,
+                skipped,
+                reconciled,
+                ..
+            } = *done;
             assert_eq!(plugins, [PLUGIN]);
             assert!(rules.is_empty() && skipped.is_empty() && !reconciled);
         }
@@ -945,9 +773,10 @@ fn a_marketplace_declared_where_this_machine_has_nothing_is_skipped_and_named() 
     let report = app.project().install(&world.project, &AlwaysTrust).unwrap();
 
     match report {
-        InstallReport::Installed {
-            plugins, skipped, ..
-        } => {
+        InstallReport::Installed(done) => {
+            let InstalledProject {
+                plugins, skipped, ..
+            } = *done;
             assert!(plugins.is_empty());
             assert_eq!(skipped.len(), 1);
             assert_eq!(skipped[0].plugin, PLUGIN);
@@ -977,7 +806,8 @@ fn a_marketplace_declared_in_a_directory_another_account_owns_is_skipped() {
     let report = app.project().install(&world.project, &AlwaysTrust).unwrap();
 
     match report {
-        InstallReport::Installed { skipped, .. } => {
+        InstallReport::Installed(done) => {
+            let InstalledProject { skipped, .. } = *done;
             assert_eq!(skipped.len(), 1);
             assert!(
                 skipped[0].reason.contains("another account"),
@@ -1004,11 +834,12 @@ fn an_install_that_only_takes_out_an_earlier_region_says_it_reconciled() {
     let report = app.project().install(&world.project, &AlwaysTrust).unwrap();
 
     match report {
-        InstallReport::Installed {
-            plugins,
-            reconciled,
-            ..
-        } => {
+        InstallReport::Installed(done) => {
+            let InstalledProject {
+                plugins,
+                reconciled,
+                ..
+            } = *done;
             assert!(plugins.is_empty());
             assert!(reconciled);
         }
@@ -1049,39 +880,29 @@ fn a_machine_update_says_what_moved_and_what_was_already_current() {
 }
 
 #[test]
-fn install_raises_a_machine_behind_the_lock_and_leaves_it_level_after() {
-    let world = World::new("project-rise");
-    let author = world.registered("author");
-    world.add(&author);
-    let behind = world.machine("behind");
-    behind
-        .project()
-        .install(&world.project, &AlwaysTrust)
-        .unwrap();
+fn install_leaves_what_this_machine_holds_and_counts_it_beside_what_it_brings() {
+    let world = World::new("project-install-adds");
+    let app = world.registered("home");
+    world.add(&app);
+    let before = world.installed_at(&app, PLUGIN);
     world.move_market();
-    author
-        .project()
-        .update(&world.project, None, false, &AlwaysTrust)
-        .unwrap();
+    manifest::declare_plugin(
+        &world.project,
+        SECOND,
+        MARKET,
+        &DeclaredMarketplace::default(),
+    )
+    .unwrap();
 
-    let report = behind
-        .project()
-        .install(&world.project, &AlwaysTrust)
-        .unwrap();
+    let report = app.project().install(&world.project, &AlwaysTrust).unwrap();
 
     assert!(
-        matches!(&report, InstallReport::Installed { plugins, .. } if plugins == &[PLUGIN]),
+        matches!(&report, InstallReport::Installed(done)
+            if done.already_installed == 1 && done.plugins == [SECOND] && done.updated.is_empty()),
         "{report:?}"
     );
-    match behind.project().lock_status(&world.project) {
-        ProjectLockStatus::Present { plugins } => assert!(!plugins[0].differs_from_lock),
-        other => panic!("expected Present, got {other:?}"),
-    }
-    let again = behind
-        .project()
-        .install(&world.project, &AlwaysTrust)
-        .unwrap();
-    assert!(matches!(again, InstallReport::NoChanges), "{again:?}");
+    assert_eq!(world.installed_at(&app, PLUGIN), before);
+    assert!(world.installed_at(&app, SECOND).is_some());
 }
 
 #[test]
@@ -1124,43 +945,6 @@ fn updating_one_plugin_considers_that_plugin_alone() {
 }
 
 #[test]
-fn a_built_in_plugin_locked_at_other_bytes_differs_and_is_brought_back() {
-    let world = World::new("project-built-in-other-bytes");
-    let app = world.machine("home");
-    world.add_built_in(&app);
-    let pinned = world.lock().unwrap().plugins["workspace"].integrity.clone();
-    let tamper = || {
-        let mut lock = world.lock().unwrap();
-        lock.plugins.get_mut("workspace").unwrap().integrity = Some("sha256:other".to_owned());
-        project_lock::save_lock(&world.project, &lock).unwrap();
-    };
-    tamper();
-
-    match app.project().lock_status(&world.project) {
-        ProjectLockStatus::Present { plugins } => assert!(plugins[0].differs_from_lock),
-        other => panic!("expected Present, got {other:?}"),
-    }
-    let installed = app.project().install(&world.project, &AlwaysTrust).unwrap();
-    assert!(
-        matches!(&installed, InstallReport::Installed { plugins, .. } if plugins == &["workspace"]),
-        "{installed:?}"
-    );
-    assert_eq!(world.lock().unwrap().plugins["workspace"].integrity, pinned);
-
-    tamper();
-    let updated = app
-        .project()
-        .update(&world.project, None, false, &AlwaysTrust)
-        .unwrap();
-    assert!(
-        matches!(updated.outcomes[..], [UpdateOutcome::Moved { .. }]),
-        "{:?}",
-        updated.outcomes
-    );
-    assert_eq!(world.lock().unwrap().plugins["workspace"].integrity, pinned);
-}
-
-#[test]
 fn a_bundled_plugin_is_installed_for_the_machine_and_never_declared() {
     let world = World::new("project-add-bundled");
     let app = world.machine("home");
@@ -1178,17 +962,17 @@ fn a_bundled_plugin_is_installed_for_the_machine_and_never_declared() {
 
     assert!(!report.declared);
     assert!(world.declared().is_empty());
-    assert!(world.lock().is_none());
 }
 
 #[test]
-fn a_plugin_the_lock_draws_from_another_marketplace_is_not_added_over_it() {
+fn a_plugin_the_project_draws_from_another_marketplace_is_not_added_over_it() {
     let world = World::new("project-add-mismatch");
     let app = world.registered("home");
-    let mut lock = ProjectLock::default();
-    lock.plugins
-        .insert(PLUGIN.to_owned(), locked_at("elsewhere", None));
-    project_lock::save_lock(&world.project, &lock).unwrap();
+    fs::write(
+        world.project.join("agents.yaml"),
+        format!("marketplaces:\n  elsewhere:\n    path: ../other\n    plugins: [{PLUGIN}]\n"),
+    )
+    .unwrap();
 
     let refused = app.project().add(
         PLUGIN,
@@ -1205,20 +989,14 @@ fn a_plugin_the_lock_draws_from_another_marketplace_is_not_added_over_it() {
 }
 
 #[test]
-fn a_marketplace_the_lock_records_at_another_repository_is_a_conflict() {
+fn a_marketplace_the_project_declares_at_another_repository_is_a_conflict() {
     let world = World::new("project-add-conflict");
     let app = world.registered("home");
-    let mut lock = ProjectLock::default();
-    lock.marketplaces.insert(
-        MARKET.to_owned(),
-        LockedMarketplace {
-            git: "https://example.com/another.git".to_owned(),
-            r#ref: None,
-            subdirectory: None,
-            revision: "abc".to_owned(),
-        },
-    );
-    project_lock::save_lock(&world.project, &lock).unwrap();
+    fs::write(
+        world.project.join("agents.yaml"),
+        format!("marketplaces:\n  {MARKET}:\n    git: https://example.com/another.git\n"),
+    )
+    .unwrap();
 
     let refused = app.project().add(
         PLUGIN,
@@ -1232,10 +1010,11 @@ fn a_marketplace_the_lock_records_at_another_repository_is_a_conflict() {
         matches!(refused, Err(UzeError::MarketplaceSourceConflict { .. })),
         "{refused:?}"
     );
+    assert!(app.plugins().list().unwrap().is_empty());
 }
 
 #[test]
-fn a_declaration_no_lock_answers_for_is_still_removed() {
+fn a_declaration_this_machine_never_installed_is_still_removed() {
     let world = World::new("project-remove-declared-only");
     world.declare_at(&world.market);
     let app = world.machine("home");
@@ -1247,23 +1026,6 @@ fn a_declaration_no_lock_answers_for_is_still_removed() {
         "{report:?}"
     );
     assert!(world.declared().is_empty());
-    assert!(world.lock().is_none());
-}
-
-#[test]
-fn a_locked_plugin_the_manifest_no_longer_declares_is_still_removed() {
-    let world = World::new("project-remove-locked-only");
-    let app = world.registered("home");
-    world.add(&app);
-    fs::write(world.project.join("agents.yaml"), "").unwrap();
-
-    let report = app.project().remove(PLUGIN, &world.project).unwrap();
-
-    assert!(
-        matches!(report, RemoveProjectPluginReport::Removed { .. }),
-        "{report:?}"
-    );
-    assert!(!world.lock().unwrap().plugins.contains_key(PLUGIN));
 }
 
 /// A harness an earlier release bridged `AGENTS.md` into.
@@ -1338,11 +1100,11 @@ fn a_plan_names_a_bridge_left_in_a_harnesss_file_and_not_one_edited_by_hand() {
 }
 
 #[test]
-fn a_linked_marketplace_is_followed_unpinned_and_its_pin_comes_back_after_unlink() {
+fn a_linked_marketplace_is_followed_and_the_commit_before_it_comes_back_after_unlink() {
     let world = World::new("project-linked");
     let app = world.registered("home");
     world.add(&app);
-    let locked = world.lock().unwrap();
+    let before = world.installed_at(&app, PLUGIN);
     app.marketplace().link(MARKET, &world.market).unwrap();
 
     let unchanged = app
@@ -1350,8 +1112,11 @@ fn a_linked_marketplace_is_followed_unpinned_and_its_pin_comes_back_after_unlink
         .update(&world.project, None, false, &AlwaysTrust)
         .unwrap();
     assert!(
-        matches!(unchanged.outcomes[..], [UpdateOutcome::Held { .. }]),
-        "a working copy pins nothing: {:?}",
+        matches!(
+            unchanged.outcomes[..],
+            [UpdateOutcome::AlreadyCurrent { .. }]
+        ),
+        "{:?}",
         unchanged.outcomes
     );
 
@@ -1376,14 +1141,15 @@ fn a_linked_marketplace_is_followed_unpinned_and_its_pin_comes_back_after_unlink
         ),
         other => panic!("expected FollowedLink, got {other:?}"),
     }
-    assert_eq!(world.lock().unwrap(), locked, "nothing was pinned");
 
     assert!(app.marketplace().unlink(MARKET).unwrap());
     let restored = app.project().install(&world.project, &AlwaysTrust).unwrap();
     assert!(
-        matches!(&restored, InstallReport::Installed { plugins, .. } if plugins == &[PLUGIN]),
-        "the commit pinned before the link is put back: {restored:?}"
+        matches!(&restored, InstallReport::Installed(done)
+            if done.updated == [PLUGIN]),
+        "the commit before the link is put back: {restored:?}"
     );
+    assert_eq!(world.installed_at(&app, PLUGIN), before);
 }
 
 #[test]
@@ -1414,7 +1180,8 @@ fn a_machine_whose_built_in_bytes_are_not_this_uzes_is_brought_to_them() {
     let report = app.project().install(&world.project, &AlwaysTrust).unwrap();
 
     assert!(
-        matches!(&report, InstallReport::Installed { plugins, .. } if plugins == &["workspace"]),
+        matches!(&report, InstallReport::Installed(done)
+            if done.updated == ["workspace"]),
         "{report:?}"
     );
     let now = app
@@ -1442,8 +1209,8 @@ fn findings(report: &PluginRulesReport) -> Vec<(&str, Vec<&str>)> {
 }
 
 #[test]
-fn a_machine_past_the_lock_judges_the_copies_against_the_locked_revision() {
-    let world = World::new("project-rules-past-lock");
+fn the_copies_are_judged_against_the_installed_plugin_wherever_it_moved() {
+    let world = World::new("project-rules-installed");
     let app = world.registered("home");
     world.add(&app);
     world.move_market();
@@ -1452,9 +1219,14 @@ fn a_machine_past_the_lock_judges_the_copies_against_the_locked_revision() {
         .unwrap();
 
     let judged = app.project().plugin_rules(&world.project);
-    assert_eq!(judged.plugins.len(), 1, "{judged:?}");
-    assert_eq!(judged.plugins[0].unverified, None, "{judged:?}");
-    assert!(judged.plugins[0].files.is_empty(), "{judged:?}");
+    assert_eq!(findings(&judged), [("flow@acme", vec!["drifted"])]);
+    let copied = fs::read(world.copy()).unwrap();
+    app.project().install(&world.project, &AlwaysTrust).unwrap();
+    assert_eq!(
+        fs::read(world.copy()).unwrap(),
+        copied,
+        "an install overwrites neither an edit nor another revision's copy"
+    );
 
     fs::remove_file(world.copy()).unwrap();
     let missing = app.project().plugin_rules(&world.project);
@@ -1473,20 +1245,6 @@ fn a_plugin_shipping_no_rules_is_judged_only_when_its_namespace_holds_something(
             .is_empty()
     );
 
-    let mut lock = world.lock().unwrap();
-    lock.plugins.get_mut(RULELESS).unwrap().integrity = Some("sha256:other".to_owned());
-    project_lock::save_lock(&world.project, &lock).unwrap();
-    assert!(
-        app.project()
-            .plugin_rules(&world.project)
-            .plugins
-            .is_empty(),
-        "nothing to judge, so nothing is fetched to judge it"
-    );
-
-    let mut lock = world.lock().unwrap();
-    lock.plugins.get_mut(RULELESS).unwrap().integrity = None;
-    project_lock::save_lock(&world.project, &lock).unwrap();
     let namespace = world
         .project
         .join(".agents")

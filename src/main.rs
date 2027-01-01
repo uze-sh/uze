@@ -552,22 +552,22 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             })?;
             emit(format, &report, render_install);
             if matches!(format, OutputFormat::Text)
-                && let uze_application::application::InstallReport::Installed { plugins, .. } =
-                    &report
+                && let uze_application::application::InstallReport::Installed(done) = &report
             {
                 print!(
                     "{}",
                     progress::for_terminal(&render_requirement_gaps_of(
                         &app,
-                        plugins.iter().map(String::as_str)
+                        done.plugins.iter().chain(&done.updated).map(String::as_str)
                     ))
                 );
             }
             if matches!(format, OutputFormat::Text)
-                && let uze_application::application::InstallReport::Installed { plugins, .. } =
-                    &report
+                && let uze_application::application::InstallReport::Installed(done) = &report
             {
-                ask_about_extensions(&app, plugins);
+                let placed: Vec<String> =
+                    done.plugins.iter().chain(&done.updated).cloned().collect();
+                ask_about_extensions(&app, &placed);
             }
             if let Some(failure) = undelivered_failure(report.undelivered()) {
                 return Err(failure);
@@ -664,10 +664,10 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                 // `?` below surfaces `uze_application::UzeError::
                 // {NoProjectEnvironment, PluginNotUsedByProject}` through the
                 // same `uze: {error}` path every other failure uses.
-                RemoveProjectPluginReport::NoLock => {
+                RemoveProjectPluginReport::NothingDeclared => {
                     return Err(uze_application::UzeError::NoProjectEnvironment { plugin });
                 }
-                RemoveProjectPluginReport::NotInLock { .. } => {
+                RemoveProjectPluginReport::NotDeclared { .. } => {
                     return Err(uze_application::UzeError::PluginNotUsedByProject { plugin });
                 }
             }
@@ -1020,7 +1020,7 @@ mod grammar_tests {
 #[cfg(test)]
 mod status_output_tests {
     use uze_application::application::{
-        EnvironmentDrift, HarnessContextDelivery, InstructionsFile, Portability, ProjectLockStatus,
+        DeclaredPlugins, EnvironmentDrift, HarnessContextDelivery, InstructionsFile, Portability,
         ProjectStatus, StatusHarness, StatusReport,
     };
 
@@ -1033,7 +1033,7 @@ mod status_output_tests {
             portability,
             harnesses: Vec::new(),
             packages_installed: 0,
-            project_lock: ProjectLockStatus::Absent,
+            declared_plugins: DeclaredPlugins::Absent,
             drift: EnvironmentDrift::default(),
             issues: Vec::new(),
             held_back: Vec::new(),
@@ -1285,11 +1285,11 @@ mod status_output_tests {
             "{text}"
         );
         assert!(
-            text.contains(".agents/rules/acme-conventions@acme/two.md: edited"),
+            text.contains(".agents/rules/acme-conventions@acme/two.md: differs from the installed"),
             "the drifted file is named: {text}"
         );
         assert!(
-            text.contains("1 plugin rule file out of step with the lock"),
+            text.contains("1 plugin rule file out of step with the installed plugin"),
             "the headline says the project needs attention: {text}"
         );
     }

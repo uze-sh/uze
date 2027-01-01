@@ -36,6 +36,7 @@ fn machine(label: &str) -> Machine {
         provenance: uze_core::acquisition::Provenance {
             requested: uze_core::acquisition::PackageSource::Local { path: root.clone() },
             resolved: uze_core::acquisition::ResolvedSource::Local { path: root.clone() },
+            declared_ref: None,
         },
         root,
         id,

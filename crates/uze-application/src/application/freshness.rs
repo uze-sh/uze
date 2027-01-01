@@ -90,8 +90,8 @@ impl UzeApplication {
     /// Whether `package` is the one that exists.
     ///
     /// A local read in every case. The comparison a marketplace package
-    /// needs is between the commit it was installed at and the commit its
-    /// declared ref points at, and both are in the mirror already on this
+    /// needs is between the commit it was installed at and the commit the
+    /// ref it is kept at names, and both are in the mirror already on this
     /// disk — so no read path reaches the network to answer it, and the
     /// answer carries the date the mirror was last brought up to date
     /// rather than pretending to be about this instant.
@@ -145,7 +145,11 @@ impl UzeApplication {
         // The distance is not computed here for the same reason. "There is
         // something newer" is what a listing needs; how far is a question
         // the detail view can afford to ask.
-        let Some(mirrored) = marketplace_catalogue::mirrored_head(&self.home, marketplace) else {
+        let Some(mirrored) = marketplace_catalogue::mirrored_at(
+            &self.home,
+            marketplace,
+            package.provenance.declared_ref.as_deref(),
+        ) else {
             return Freshness::not_checked();
         };
         let state = if mirrored.commit == *commit {

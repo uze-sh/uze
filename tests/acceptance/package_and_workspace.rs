@@ -75,7 +75,6 @@ fn moving_from_the_package_manager_to_the_workspace_and_back() {
     let _harnesses = install_fake_harnesses(&env);
     let world = PackageOnly::prepare(&env);
     env.run_ok(uze_bin(), &["install"]);
-    let lock = std::fs::read(world.project.join("agents.lock")).ok();
 
     // Somebody starts using the workspace and chooses a policy: the choice
     // is the manifest's, and AGENTS.md stays the operator's.
@@ -88,11 +87,6 @@ fn moving_from_the_package_manager_to_the_workspace_and_back() {
         )
         .unwrap();
     assert_eq!(agents_md(&world.project), before);
-    assert_eq!(
-        std::fs::read(world.project.join("agents.lock")).ok(),
-        lock,
-        "the package manager's lock is untouched by the workspace"
-    );
 
     // The explicit choice is removed again, and installing leaves the file
     // as it was.

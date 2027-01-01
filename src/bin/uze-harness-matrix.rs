@@ -189,6 +189,7 @@ fn stub_package() -> StoredPackage {
         provenance: Provenance {
             requested: PackageSource::Local { path: root.clone() },
             resolved: ResolvedSource::Local { path: root },
+            declared_ref: None,
         },
     }
 }

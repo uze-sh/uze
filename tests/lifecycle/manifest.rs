@@ -1,5 +1,4 @@
-//! The authored manifest and the derived lock, exercised as a person meets
-//! them: a project that has declared nothing, a project set up by an
+//! The authored manifest, exercised as a person meets it: a project that has declared nothing, a project set up by an
 //! explicit command, and a manifest somebody has since edited by hand.
 //!
 //! These go through `UzeApplication` rather than `uze_core` directly,
@@ -50,7 +49,7 @@ fn a_project_that_has_declared_nothing_is_left_untouched_by_reading_it() {
 }
 
 #[test]
-fn install_sets_the_project_up_and_writes_no_lock_when_there_is_nothing_to_resolve() {
+fn install_sets_the_project_up_and_declares_nothing_for_it() {
     let (application, repository) = project("manifest-install-creates");
     let root = repository.root().to_path_buf();
 
@@ -69,10 +68,6 @@ fn install_sets_the_project_up_and_writes_no_lock_when_there_is_nothing_to_resol
         uze_workspace::declaration::policy(&root).unwrap(),
         uze_workspace::worktree::WorktreePolicy::default(),
         "showing the options must not declare any of them"
-    );
-    assert!(
-        !root.join("agents.lock").exists(),
-        "a project with nothing to resolve has no lock"
     );
 }
 
@@ -168,156 +163,6 @@ fn a_typo_in_the_manifest_is_named_rather_than_ignored() {
         .context()
         .inspect(&root)
         .expect("a workspace section never fails a package command");
-}
-
-/// The pin is the point: a lock that records where bytes came from but not
-/// what they were is a description, not a lock. These exercise the guard
-/// through the real install path rather than by calling the digest.
-mod integrity {
-    use super::*;
-
-    /// A marketplace on disk, so the plugin resolves without a network.
-    fn marketplace(label: &str, skill: &str) -> std::path::PathBuf {
-        let root = uze_testkit::temp::scratch(label);
-        fs::create_dir_all(root.join("plugins/flow/skills/demo")).unwrap();
-        fs::write(
-            root.join("marketplace.json"),
-            r#"{"name":"ai","plugins":[{"name":"flow","source":"./plugins/flow"}]}"#,
-        )
-        .unwrap();
-        fs::write(root.join("plugins/flow/plugin.json"), r#"{"name":"flow"}"#).unwrap();
-        fs::write(root.join("plugins/flow/skills/demo/SKILL.md"), skill).unwrap();
-        uze_testkit::git::commit_everything_in(&root);
-        root
-    }
-
-    fn with_marketplace(label: &str, skill: &str) -> (UzeApplication, std::path::PathBuf) {
-        let (application, repository) = project(label);
-        let market = marketplace(&format!("{label}-market"), skill);
-        application
-            .marketplace()
-            .add(&market.display().to_string())
-            .unwrap();
-        (application, repository.root().to_path_buf())
-    }
-
-    /// A marketplace on this machine is a clone of a repository, not a
-    /// loose directory, so it pins exactly as well as a remote one: the
-    /// commit it was read at, and a digest of the bytes that commit holds.
-    #[test]
-    fn a_marketplace_on_this_machine_pins_like_any_other() {
-        let (application, root) = with_marketplace("integrity-local", "# demo\n");
-        application
-            .project()
-            .add(
-                "flow",
-                "ai",
-                &root,
-                &AlwaysTrust,
-                &uze_application::NoNameCollisionAuthority,
-            )
-            .unwrap();
-
-        let lock = fs::read_to_string(root.join("agents.lock")).unwrap();
-        assert!(lock.contains("integrity: sha256:"), "{lock}");
-        assert!(lock.contains("revision:"), "{lock}");
-    }
-
-    /// The shape of the lock, which is what a reviewer reads in a diff.
-    /// Nothing in it is said twice: no wrapper key names what the whole
-    /// file already is, and nothing repeats a map key as a field.
-    #[test]
-    fn the_lock_repeats_nothing_it_has_already_said() {
-        let (application, root) = with_marketplace("integrity-shape", "# demo\n");
-        application
-            .project()
-            .add(
-                "flow",
-                "ai",
-                &root,
-                &AlwaysTrust,
-                &uze_application::NoNameCollisionAuthority,
-            )
-            .unwrap();
-
-        let lock = fs::read_to_string(root.join("agents.lock")).unwrap();
-        for redundant in [
-            "source:",
-            "resolved:",
-            "requested:",
-            "type:",
-            "plugin: flow",
-        ] {
-            assert!(
-                !lock.contains(redundant),
-                "`{redundant}` says what another line already said: {lock}"
-            );
-        }
-        assert_eq!(
-            lock.matches("ai").count(),
-            2,
-            "the marketplace is named once where it is described and once where \
-             it is drawn from: {lock}"
-        );
-    }
-
-    /// The guarantee. A pin that does not match the bytes acquired stops the
-    /// install before anything is ingested or delivered.
-    #[test]
-    fn bytes_that_do_not_match_the_pin_are_refused_and_nothing_is_delivered() {
-        let (application, root) = with_marketplace("integrity-mismatch", "# demo\n");
-        application
-            .project()
-            .add(
-                "flow",
-                "ai",
-                &root,
-                &AlwaysTrust,
-                &uze_application::NoNameCollisionAuthority,
-            )
-            .unwrap();
-
-        // A second machine: the same declaration, a lock pinning bytes that
-        // are not the ones this source now yields.
-        let lock = fs::read_to_string(root.join("agents.lock")).unwrap();
-        let pinned = lock
-            .lines()
-            .map(|line| {
-                if line.trim_start().starts_with("integrity:") {
-                    "    integrity: sha256:\
-                     0000000000000000000000000000000000000000000000000000000000000000"
-                } else {
-                    line
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        fs::write(root.join("agents.lock"), format!("{pinned}\n")).unwrap();
-
-        let elsewhere = UzeApplication::new(
-            UzeHome::at(uze_testkit::temp::scratch("integrity-mismatch-elsewhere")),
-            Vec::new(),
-        );
-        elsewhere
-            .marketplace()
-            .add(
-                &uze_testkit::temp::scratch("integrity-mismatch-market")
-                    .display()
-                    .to_string(),
-            )
-            .ok();
-
-        let error = elsewhere
-            .project()
-            .install(&root, &AlwaysTrust)
-            .expect_err("a pin that does not match must refuse");
-        let message = error.to_string();
-        assert!(message.contains("flow"), "{message}");
-        assert!(
-            message.contains("does not match") && message.contains("Nothing was installed"),
-            "the operator must be told what happened and that it stopped: {message}"
-        );
-    }
 }
 
 /// Scope: exactly one declaration per repository, in the checkout the
@@ -442,59 +287,8 @@ fn move_marketplace(
     under.git_in(at, &["rev-parse", "HEAD"]).trim().to_owned()
 }
 
-/// `install` reproduces what the lock records. That guarantee is what lets
-/// a clone of a project reach the bytes the project was locked at, whatever
-/// has been pushed since — so a ref that moved must not move it, and
-/// `update` is what does.
-#[test]
-fn install_reproduces_a_pin_the_ref_has_moved_past_and_update_moves_it() {
-    let (application, repository) = project("update-project");
-    let root = repository.root().to_path_buf();
-    let market = root.parent().unwrap().join("market");
-    marketplace_beside(&repository, &market, "first body");
-
-    application
-        .marketplace()
-        .add(&format!("file://{}", market.display()))
-        .unwrap();
-    application
-        .project()
-        .add(
-            "flow",
-            "mkt",
-            &root,
-            &AlwaysTrust,
-            &uze_application::NoNameCollisionAuthority,
-        )
-        .unwrap();
-
-    let locked_first = fs::read_to_string(root.join("agents.lock")).unwrap();
-    let head_after_move = move_marketplace(&repository, &market, "second body");
-    assert!(!locked_first.contains(&head_after_move));
-
-    // Install: the pin stands.
-    application.project().install(&root, &AlwaysTrust).unwrap();
-    assert_eq!(
-        fs::read_to_string(root.join("agents.lock")).unwrap(),
-        locked_first,
-        "install must not move a pin the declared ref has moved past"
-    );
-
-    // Update: the pin moves, to exactly where Git says the ref points now.
-    let report = application
-        .project()
-        .update(&root, None, false, &AlwaysTrust)
-        .unwrap();
-    assert!(report.moved(), "{report:?}");
-    let locked_second = fs::read_to_string(root.join("agents.lock")).unwrap();
-    assert!(
-        locked_second.contains(&head_after_move),
-        "the lock records the revision the ref resolves to now: {locked_second}"
-    );
-}
-
 /// A refused update writes nothing: naming a plugin this project does not
-/// declare is a mistake to report, not a lock to rewrite.
+/// declare is a mistake to report, and the one it does declare stays put.
 #[test]
 fn updating_a_plugin_this_project_does_not_declare_writes_nothing() {
     let (application, repository) = project("update-unknown");
@@ -516,7 +310,8 @@ fn updating_a_plugin_this_project_does_not_declare_writes_nothing() {
             &uze_application::NoNameCollisionAuthority,
         )
         .unwrap();
-    let before = fs::read_to_string(root.join("agents.lock")).unwrap();
+    let declared = fs::read_to_string(root.join("agents.yaml")).unwrap();
+    move_marketplace(&repository, &market, "a second");
 
     let refused = application
         .project()
@@ -524,16 +319,16 @@ fn updating_a_plugin_this_project_does_not_declare_writes_nothing() {
 
     assert!(refused.is_err(), "{refused:?}");
     assert_eq!(
-        fs::read_to_string(root.join("agents.lock")).unwrap(),
-        before,
-        "a refused update writes nothing"
+        fs::read_to_string(root.join("agents.yaml")).unwrap(),
+        declared
     );
+    assert!(stored_skill(&application).contains("a first"));
 }
 
 /// The author's loop: a marketplace linked to a checkout follows the
-/// working tree, and the project's pin never comes from it.
+/// working tree, and nothing of it reaches the project's files.
 #[test]
-fn a_linked_marketplace_follows_the_checkout_and_pins_nothing() {
+fn a_linked_marketplace_follows_the_checkout_and_the_project_declares_its_source() {
     let (application, repository) = project("linked-project");
     let root = repository.root().to_path_buf();
     let market = root.parent().unwrap().join("market");
@@ -553,7 +348,7 @@ fn a_linked_marketplace_follows_the_checkout_and_pins_nothing() {
             &uze_application::NoNameCollisionAuthority,
         )
         .unwrap();
-    let pinned = fs::read_to_string(root.join("agents.lock")).unwrap();
+    let declared = fs::read_to_string(root.join("agents.yaml")).unwrap();
 
     application.marketplace().link("mkt", &market).unwrap();
 
@@ -581,15 +376,10 @@ fn a_linked_marketplace_follows_the_checkout_and_pins_nothing() {
         "a linked marketplace follows the working tree"
     );
 
-    // And the lock is untouched, byte for byte.
     assert_eq!(
-        fs::read_to_string(root.join("agents.lock")).unwrap(),
-        pinned,
-        "a pin must never come from unpublished work"
-    );
-    assert!(
-        !report.moved(),
-        "nothing was pinned, so nothing moved: {report:?}"
+        fs::read_to_string(root.join("agents.yaml")).unwrap(),
+        declared,
+        "the project goes on declaring what a collaborator can reach"
     );
     assert!(
         matches!(
@@ -657,15 +447,13 @@ fn a_machine_update_of_a_linked_edit_reports_the_package_updated() {
 
 /// A project whose `flow@mkt` was installed at `pinned` from a marketplace
 /// beside it, then linked to that marketplace's checkout, edited there with
-/// no commit, followed by an update, and unlinked: the Store holds the edit,
-/// and the lock still names `pinned`.
+/// no commit, followed by an update, and unlinked: the Store holds the edit.
 struct Unlinked {
     application: UzeApplication,
     home: UzeHome,
     root: std::path::PathBuf,
     market: std::path::PathBuf,
     pinned: String,
-    lock: String,
 }
 
 fn unlinked_after_an_edit(label: &str) -> Unlinked {
@@ -690,7 +478,6 @@ fn unlinked_after_an_edit(label: &str) -> Unlinked {
             &uze_application::NoNameCollisionAuthority,
         )
         .unwrap();
-    let lock = fs::read_to_string(root.join("agents.lock")).unwrap();
     application.marketplace().link("mkt", &market).unwrap();
     write_skill(&market, "edited, never committed");
     application
@@ -707,7 +494,6 @@ fn unlinked_after_an_edit(label: &str) -> Unlinked {
         root,
         market,
         pinned,
-        lock,
     }
 }
 
@@ -733,7 +519,7 @@ fn pins_before_link(home: &UzeHome) -> std::collections::BTreeMap<String, String
 
 /// After `uze market unlink`, the next resolution puts back the commit the
 /// plugin was pinned to before the link, from the marketplace's cached
-/// clone: offline, with the lock untouched.
+/// clone, offline.
 #[test]
 fn the_update_after_an_unlink_puts_back_the_pinned_commit_from_the_cached_clone() {
     use uze_application::application::UpdateOutcome;
@@ -777,11 +563,6 @@ fn the_update_after_an_unlink_puts_back_the_pinned_commit_from_the_cached_clone(
         Some(unlinked.pinned.as_str()),
         "the provenance is the pinned commit again"
     );
-    assert_eq!(
-        fs::read_to_string(unlinked.root.join("agents.lock")).unwrap(),
-        unlinked.lock,
-        "agents.lock is unchanged"
-    );
     assert!(
         pins_before_link(&unlinked.home).is_empty(),
         "a restored pin is forgotten"
@@ -818,10 +599,6 @@ fn an_unlinked_plugin_whose_pin_is_not_cached_needs_the_network_and_keeps_its_by
         Some(&unlinked.pinned),
         "the pin waits for the network"
     );
-    assert_eq!(
-        fs::read_to_string(unlinked.root.join("agents.lock")).unwrap(),
-        unlinked.lock
-    );
 
     // The network is back: the install puts the pinned commit back.
     fs::rename(&away, &unlinked.market).unwrap();
@@ -832,10 +609,6 @@ fn an_unlinked_plugin_whose_pin_is_not_cached_needs_the_network_and_keeps_its_by
         .unwrap();
     assert!(stored_skill(&unlinked.application).contains("pinned body"));
     assert!(pins_before_link(&unlinked.home).is_empty());
-    assert_eq!(
-        fs::read_to_string(unlinked.root.join("agents.lock")).unwrap(),
-        unlinked.lock
-    );
 }
 
 /// Machine maintenance, which `doctor` and the workspace run, is a
@@ -980,7 +753,8 @@ fn an_unreachable_marketplace_is_skipped_and_named_and_the_rest_installs() {
     let report = application.project().install(&root, &AlwaysTrust).unwrap();
 
     match report {
-        uze_application::application::InstallReport::Installed { skipped, .. } => {
+        uze_application::application::InstallReport::Installed(done) => {
+            let uze_application::application::InstalledProject { skipped, .. } = *done;
             assert_eq!(skipped.len(), 1, "{skipped:?}");
             assert_eq!(skipped[0].plugin, "other");
             assert!(
@@ -1004,17 +778,9 @@ fn an_unreachable_marketplace_is_skipped_and_named_and_the_rest_installs() {
     );
 }
 
-/// A package reproduced from `agents.lock` carries the locked commit *as*
-/// its own request, so re-resolving the request can only ever return what
-/// is already installed. `uze update` must resolve what the *manifest*
-/// declares instead — which is the only thing that can name a newer
-/// revision.
-///
-/// The shape this missed: a marketplace declared by path resolves to a
-/// commit from the local checkout, while the lock records the remote
-/// identity so the project stays reproducible. A commit never pushed then
-/// exists on no remote, and re-resolving the request fails outright rather
-/// than merely standing still.
+/// A marketplace read from a checkout on this machine is followed there: a
+/// commit never pushed exists on no remote, and an update that resolved the
+/// repository's identity instead would fail or stand still.
 #[test]
 fn update_resolves_what_the_manifest_declares_not_what_the_package_requested() {
     let (application, repository) = project("update-declared-ref");
@@ -1037,11 +803,6 @@ fn update_resolves_what_the_manifest_declares_not_what_the_package_requested() {
         )
         .unwrap();
 
-    // Reproduce it the way a fresh machine does: the package's own request
-    // becomes the locked commit.
-    application.plugins().remove("flow@mkt").ok();
-    application.project().install(&root, &AlwaysTrust).unwrap();
-
     let moved_to = move_marketplace(&repository, &market, "second body");
 
     let report = application
@@ -1050,20 +811,18 @@ fn update_resolves_what_the_manifest_declares_not_what_the_package_requested() {
         .unwrap();
 
     assert!(
-        report.moved(),
-        "update must follow the declared ref, not the pinned request: {report:?}"
+        matches!(
+            report.outcomes.as_slice(),
+            [uze_application::application::UpdateOutcome::Moved { revision, .. }]
+                if revision.contains(&moved_to)
+        ),
+        "{report:?}"
     );
-    let locked = fs::read_to_string(root.join("agents.lock")).unwrap();
-    assert!(
-        locked.contains(&moved_to),
-        "the lock records where the declared ref points now: {locked}"
-    );
+    assert!(stored_skill(&application).contains("second body"));
 }
 
-/// The revision a lock records belongs to the marketplace, so the second
-/// plugin updated from one finds it already moved by the first. Whether a
-/// plugin moved is its own entry's answer, or every plugin after the first
-/// was reported current while its bytes changed.
+/// Two plugins of one marketplace are resolved from one fetch, and each
+/// answers for itself whether it moved.
 #[test]
 fn update_reports_every_plugin_of_one_marketplace_that_moved() {
     let (application, repository) = project("update-two-plugins");
@@ -1127,13 +886,6 @@ fn update_reports_every_plugin_of_one_marketplace_that_moved() {
     assert_eq!(report.outcomes.len(), 2, "{report:?}");
 }
 
-/// The lock as `uze install` left it, parsed.
-fn lock_of(root: &std::path::Path) -> uze_core::project_lock::ProjectLock {
-    uze_core::project_lock::load_lock(root)
-        .unwrap()
-        .expect("a lock was written")
-}
-
 /// [`project`], keeping the machine's home to read its Store from.
 fn built_in_project(label: &str) -> (UzeApplication, uze_testkit::git::Repository, UzeHome) {
     let repository = uze_testkit::git::Repository::new(label);
@@ -1157,7 +909,7 @@ fn stored_built_in(home: &UzeHome, name: &str) -> Option<uze_core::store::Stored
 
 fn plugins_installed(report: &uze_application::application::InstallReport) -> Vec<String> {
     match report {
-        uze_application::application::InstallReport::Installed { plugins, .. } => plugins.clone(),
+        uze_application::application::InstallReport::Installed(done) => done.plugins.clone(),
         _ => Vec::new(),
     }
 }
@@ -1183,12 +935,6 @@ fn adding_a_built_in_plugin_declares_it_with_no_source() {
     let uze = &declared.marketplaces[manifest::BUILT_IN_MARKETPLACE];
     assert_eq!(uze.plugins, ["workspace"]);
     assert!(uze.git.is_none() && uze.path.is_none(), "{uze:?}");
-    let lock = lock_of(&root);
-    assert_eq!(lock.uze.as_deref(), Some(env!("CARGO_PKG_VERSION")));
-    assert!(lock.marketplaces.is_empty(), "the binary has no repository");
-    let locked = &lock.plugins["workspace"];
-    assert_eq!(locked.marketplace, manifest::BUILT_IN_MARKETPLACE);
-    assert!(locked.integrity.is_some());
 }
 
 #[test]
@@ -1208,11 +954,10 @@ fn adding_the_bundled_plugin_declares_nothing() {
         .unwrap();
 
     assert!(!manifest::manifest_path_for(&root).exists());
-    assert!(!root.join("agents.lock").exists());
 }
 
 /// A clone carrying only the manifest installs the built-in plugin from
-/// the binary, writes the lock, and a second install moves nothing.
+/// the binary, and a second install moves nothing.
 #[test]
 fn a_built_in_plugin_installs_from_the_manifest_alone() {
     let (application, repository, home) = built_in_project("built-in-clone");
@@ -1226,19 +971,23 @@ fn a_built_in_plugin_installs_from_the_manifest_alone() {
     let first = application.project().install(&root, &AlwaysTrust).unwrap();
     assert_eq!(plugins_installed(&first), ["workspace"]);
     assert!(stored_built_in(&home, "workspace").is_some());
-    let lock = lock_of(&root);
-    assert_eq!(lock.uze.as_deref(), Some(env!("CARGO_PKG_VERSION")));
-    assert!(lock.plugins["workspace"].integrity.is_some());
 
     let again = application.project().install(&root, &AlwaysTrust).unwrap();
-    assert!(plugins_installed(&again).is_empty(), "{again:?}");
-    assert_eq!(lock_of(&root), lock, "an agreeing binary rewrites nothing");
+    assert!(
+        matches!(
+            again,
+            uze_application::application::InstallReport::NoChanges
+        ),
+        "{again:?}"
+    );
 }
 
-/// Bytes another uze build left, on the machine and in the lock, are
-/// brought to this binary's: replaced, recorded, and reported.
+/// The binary is a built-in plugin's only source, so bytes another uze build
+/// left on the machine are replaced by both commands, and the project keeps
+/// no record of which build that was.
 #[test]
 fn a_built_in_plugin_follows_the_binary_it_runs() {
+    use uze_application::application::{InstallReport, UpdateOutcome};
     let (application, repository, home) = built_in_project("built-in-follows");
     let root = repository.root().to_path_buf();
     fs::write(
@@ -1247,144 +996,34 @@ fn a_built_in_plugin_follows_the_binary_it_runs() {
     )
     .unwrap();
     application.project().install(&root, &AlwaysTrust).unwrap();
-    let current = lock_of(&root);
-
-    // What an earlier build shipped: other bytes in the Store, and a lock
-    // that names them and the version that wrote it.
-    let stored = stored_built_in(&home, "workspace").unwrap();
-    fs::write(stored.root.join("README.md"), "an earlier build's readme\n").unwrap();
-    let mut earlier = current.clone();
-    earlier.uze = Some("0.0.1".to_owned());
-    earlier.plugins.get_mut("workspace").unwrap().integrity = Some("sha256:earlier".to_owned());
-    uze_core::project_lock::save_lock(&root, &earlier).unwrap();
-    assert!(
-        application.project().plan(&root).unwrap().has_changes,
-        "a lock another version wrote is behind"
-    );
-
-    let report = application.project().install(&root, &AlwaysTrust).unwrap();
-
-    assert_eq!(
-        plugins_installed(&report),
-        ["workspace"],
-        "reported as moved"
-    );
-    assert_eq!(lock_of(&root), current, "the lock is this binary's again");
-    let replaced = stored_built_in(&home, "workspace").unwrap();
-    assert!(
-        !fs::read_to_string(replaced.root.join("README.md"))
+    let leave_another_builds_bytes = || {
+        let stored = stored_built_in(&home, "workspace").unwrap();
+        fs::write(stored.root.join("README.md"), "another build's readme\n").unwrap();
+    };
+    let holds_this_binarys = || {
+        let stored = stored_built_in(&home, "workspace").unwrap();
+        !fs::read_to_string(stored.root.join("README.md"))
             .unwrap()
-            .contains("earlier build"),
-        "the machine holds this binary's bytes"
-    );
-}
+            .contains("another build")
+    };
 
-/// A project declaring `plugins` from the built-in marketplace, installed.
-fn built_in_installed(
-    label: &str,
-    plugins: &str,
-) -> (UzeApplication, uze_testkit::git::Repository, UzeHome) {
-    let (application, repository, home) = built_in_project(label);
-    fs::write(
-        manifest::manifest_path_for(repository.root()),
-        format!("marketplaces:\n  uze:\n    plugins: [{plugins}]\n"),
-    )
-    .unwrap();
-    application
-        .project()
-        .install(repository.root(), &AlwaysTrust)
-        .unwrap();
-    (application, repository, home)
-}
-
-/// A lock another build wrote, on a machine that already holds this
-/// binary's bytes: the lock is rewritten, and the plugin reported.
-#[test]
-fn a_lock_another_build_wrote_is_rewritten_and_reported() {
-    let (application, repository, _home) = built_in_installed("built-in-lock-only", "workspace");
-    let root = repository.root().to_path_buf();
-    let current = lock_of(&root);
-    let mut earlier = current.clone();
-    earlier.uze = Some("0.0.1".to_owned());
-    earlier.plugins.get_mut("workspace").unwrap().integrity = Some("sha256:earlier".to_owned());
-    uze_core::project_lock::save_lock(&root, &earlier).unwrap();
-
+    leave_another_builds_bytes();
     let report = application.project().install(&root, &AlwaysTrust).unwrap();
+    assert!(
+        matches!(&report, InstallReport::Installed(done)
+            if done.plugins.is_empty() && done.updated == ["workspace"]),
+        "{report:?}"
+    );
+    assert!(holds_this_binarys());
 
-    assert_eq!(plugins_installed(&report), ["workspace"], "{report:?}");
-    assert_eq!(lock_of(&root), current);
-}
-
-/// `uze update` on a built-in plugin brings the lock to this binary.
-#[test]
-fn updating_a_built_in_plugin_brings_its_lock_to_this_binary() {
-    let (application, repository, _home) = built_in_installed("built-in-update", "workspace");
-    let root = repository.root().to_path_buf();
-    let current = lock_of(&root);
-    let mut earlier = current.clone();
-    earlier.plugins.get_mut("workspace").unwrap().integrity = Some("sha256:earlier".to_owned());
-    uze_core::project_lock::save_lock(&root, &earlier).unwrap();
-
+    leave_another_builds_bytes();
     let report = application
         .project()
         .update(&root, Some("workspace"), false, &AlwaysTrust)
         .unwrap();
-
     assert!(
-        matches!(
-            report.outcomes.as_slice(),
-            [uze_application::application::UpdateOutcome::Moved { .. }]
-        ),
+        matches!(report.outcomes.as_slice(), [UpdateOutcome::Moved { .. }]),
         "{report:?}"
     );
-    assert_eq!(lock_of(&root), current);
-}
-
-/// The lock's uze version answers for every built-in plugin it pins, or
-/// stays the version that wrote them: one plugin brought to this binary
-/// does not vouch for another it never touched.
-#[test]
-fn the_lock_names_this_version_only_once_it_answers_for_every_built_in() {
-    let (application, repository, _home) = built_in_installed("built-in-partial", "workspace");
-    let root = repository.root().to_path_buf();
-    // An entry an earlier build left beside it, which nothing resolved here.
-    let mut earlier = lock_of(&root);
-    earlier.uze = Some("0.0.1".to_owned());
-    earlier.plugins.insert(
-        "pingpong".to_owned(),
-        uze_core::project_lock::LockedPlugin::resolved("uze", Some("sha256:earlier".to_owned())),
-    );
-    uze_core::project_lock::save_lock(&root, &earlier).unwrap();
-
-    application
-        .project()
-        .update(&root, Some("workspace"), false, &AlwaysTrust)
-        .unwrap();
-    assert_eq!(lock_of(&root).uze.as_deref(), Some("0.0.1"));
-    assert!(application.project().plan(&root).unwrap().has_changes);
-
-    // Once the only other entry is gone, what is left is this binary's.
-    application.project().remove("pingpong", &root).unwrap();
-    application.project().install(&root, &AlwaysTrust).unwrap();
-    assert_eq!(
-        lock_of(&root).uze.as_deref(),
-        Some(env!("CARGO_PKG_VERSION"))
-    );
-}
-
-/// Removing the last built-in plugin takes the uze version off the lock.
-#[test]
-fn removing_the_last_built_in_plugin_takes_the_version_away() {
-    let (application, repository, _home) = built_in_installed("built-in-remove", "workspace");
-    let root = repository.root().to_path_buf();
-    let mut lock = lock_of(&root);
-    lock.plugins.insert(
-        "other".to_owned(),
-        uze_core::project_lock::LockedPlugin::resolved("market", Some("sha256:other".to_owned())),
-    );
-    uze_core::project_lock::save_lock(&root, &lock).unwrap();
-
-    application.project().remove("workspace", &root).unwrap();
-
-    assert_eq!(lock_of(&root).uze, None, "no built-in plugin is locked");
+    assert!(holds_this_binarys());
 }

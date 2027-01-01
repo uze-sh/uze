@@ -35,7 +35,7 @@ pub struct BuildInputs<'a> {
     /// The package's recorded digest: part of the build key.
     pub digest: &'a str,
     /// Whether its bytes came from a checkout the operator develops in
-    /// (`uze market link`) rather than the commit the lock pins.
+    /// (`uze market link`) rather than the commit its marketplace resolved to.
     pub linked: bool,
 }
 
