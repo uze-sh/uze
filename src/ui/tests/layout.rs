@@ -7,8 +7,7 @@ use uze_application::application::MarketplacePluginSummary;
 use crate::ui::hit::Hit;
 use crate::ui::management::render;
 use crate::ui::model::{
-    Confirmation, Focus, ListScreen, Overlay, PluginPane, ROUTES, Remembered, Route, TrustedRetry,
-    TuiModel,
+    Confirmation, Focus, Overlay, ROUTES, Remembered, Route, TrustedRetry, TuiModel,
 };
 
 use super::support::*;
@@ -71,7 +70,10 @@ fn every_overlay_renders_without_panicking() {
             focus: None,
         },
         Overlay::Confirm {
-            kind: Confirmation::ProtectedPlugin("one".to_owned()),
+            kind: Confirmation::RemoveExtension(uze_application::ExtensionIdentity {
+                marketplace: "uze".to_owned(),
+                id: "gsd-band".to_owned(),
+            }),
             focus: None,
         },
         Overlay::AddMarketplace("/home/user/marketplace".to_owned()),
@@ -110,11 +112,11 @@ fn every_overlay_renders_without_panicking() {
 #[test]
 fn empty_marketplace_and_no_harness_states_do_not_panic_rendering() {
     let model = TuiModel {
-        route: Route::Plugins,
+        route: Route::Marketplace,
         ..TuiModel::default()
     };
     assert_eq!(model.list_len(model.route), 0);
-    assert!(model.selected_marketplace_plugin().is_none());
+    assert!(model.selected_plugin().is_none());
     let model = TuiModel {
         route: Route::Harnesses,
         ..TuiModel::default()
@@ -127,7 +129,7 @@ fn empty_marketplace_and_no_harness_states_do_not_panic_rendering() {
 /// what can be done now.
 #[test]
 fn every_drawer_draws_what_its_row_can_do_as_buttons() {
-    for route in [Route::Plugins, Route::Harnesses, Route::Keys] {
+    for route in [Route::Marketplace, Route::Harnesses, Route::Keys] {
         let mut model = model_with_data();
         model.set_route(route);
         model.focus = Focus::Content;
@@ -141,7 +143,7 @@ fn every_drawer_draws_what_its_row_can_do_as_buttons() {
         // current: nothing to do, so nothing is drawn — the buttons a
         // plugin does draw have a test of their own.
         assert!(
-            route == Route::Plugins || !available.is_empty(),
+            route == Route::Marketplace || !available.is_empty(),
             "{route:?} offers nothing to do"
         );
         let (_terminal, hits) = drawn_at(&model, 140, 40);
@@ -163,8 +165,7 @@ fn every_drawer_draws_what_its_row_can_do_as_buttons() {
 fn every_drawer_runs_the_full_height_of_its_screen() {
     let mut rules = Vec::new();
     for route in [
-        Route::Plugins,
-        Route::Extensions,
+        Route::Marketplace,
         Route::Harnesses,
         Route::Keys,
         Route::Settings,
@@ -210,24 +211,15 @@ fn the_drawer_leads_with_the_name_and_leaves_a_gutter() {
     use uze_application::application::{MarketplacePluginDetail, Revision};
 
     let summary = MarketplacePluginSummary {
-        marketplace: "ai".to_owned(),
-        name: "git".to_owned(),
         description: Some(
             "Personal git workflow conventions: a Conventional Commits skill and a \
              pull/merge request skill."
                 .to_owned(),
         ),
         keywords: vec!["git".to_owned(), "conventional-commits".to_owned()],
-        category: None,
-        installed: false,
-        freshness: uze_application::application::Freshness::not_checked(),
-        installed_at_unix: None,
-        is_default: false,
+        ..marketplace_plugin("ai", "git", false)
     };
     let mut model = TuiModel {
-        route: Route::Plugins,
-        focus: Focus::Content,
-        plugin_pane: PluginPane::Plugins,
         marketplace_detail: Some(MarketplacePluginDetail {
             revision: Some(Revision::Commit {
                 short: "f1f00f7".to_owned(),
@@ -238,12 +230,7 @@ fn the_drawer_leads_with_the_name_and_leaves_a_gutter() {
             summary: summary.clone(),
             capabilities: Vec::new(),
         }),
-        remembered: Remembered {
-            plugin_screen: ListScreen::default(),
-            marketplace_plugins: vec![summary],
-            ..TuiModel::default().remembered
-        },
-        ..TuiModel::default()
+        ..offering(Vec::new(), vec![summary])
     };
     let width = 52;
     model.drawer_width = Some(width);

@@ -302,6 +302,7 @@ pub struct MarketplaceSummary {
     /// open, and inventing a link is worse than admitting there is none.
     pub homepage: Option<String>,
     pub plugin_count: usize,
+    pub extension_count: usize,
     /// The checkout this machine reads it from, when its operator
     /// develops it. Said out loud because it changes what every answer
     /// about this marketplace means: its plugins follow a working tree,
@@ -320,6 +321,8 @@ pub struct MarketplacePluginSummary {
     pub name: String,
     pub description: Option<String>,
     pub keywords: Vec<String>,
+    /// How many resources of each kind it brings.
+    pub brings: uze_core::engine::Brings,
     /// The marketplace entry's `category`, as written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,

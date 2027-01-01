@@ -8,7 +8,7 @@ about: |
   toggle preference that says whether the band names each phase. Installed
   without a terminal it is disabled; the workspace offers it, the operator
   enables it, both appear, and turning the preference off in the
-  Extensions screen redraws them without the names.
+  Marketplace redraws them without the names.
 
   The machine is what each scene checks: the consent record in
   `state/extensions/consent.json`, the preference in the operator's
@@ -251,7 +251,7 @@ scenes:
           tree: ["{project}"]
           except: ["demo-app/.git/*", "demo-app/.worktrees/*/.git"]
 
-  - scene: and then the operator turns the preference off in the Extensions screen, and the band and the row are drawn without the names
+  - scene: and then the operator turns the preference off in the Marketplace, and the band and the row are drawn without the names
     when:
       - click: "≡ uze"
         say: cross to the management modal by the bar's own door
@@ -260,7 +260,7 @@ scenes:
         expect_timeout: 20
         pause: 1.0
       - click: "Extensions"
-        say: open its Extensions screen from its tab, the first match from the top
+        say: open its Marketplace from its tab, the first match from the top
         expect: "from plugins"
         expect_timeout: 20
         pause: 1.0

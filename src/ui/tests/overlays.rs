@@ -487,7 +487,7 @@ fn a_text_prompt_is_answered_by_its_buttons_and_a_click_inside_keeps_it() {
 fn clicking_a_footer_hint_is_pressing_its_key() {
     use uze_keys::Action;
     let fresh = || TuiModel {
-        route: Route::Plugins,
+        route: Route::Marketplace,
         focus: Focus::Content,
         overlay: Overlay::None,
         ..model_with_data()
@@ -528,7 +528,7 @@ fn clicking_a_footer_hint_is_pressing_its_key() {
 #[test]
 fn a_hint_beneath_a_dialog_is_no_target() {
     let model = TuiModel {
-        route: Route::Plugins,
+        route: Route::Marketplace,
         overlay: Overlay::HarnessHelp,
         ..model_with_data()
     };

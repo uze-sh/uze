@@ -1,9 +1,6 @@
-//! TUI view — the catalog of cards Integrations and Extensions share.
-//!
-//! One grid and one card, so the two screens that list what UZE works
-//! with cannot drift apart in how they list it: the Extensions copy had
-//! already grown a one-column width, brighter text and a badge glued to
-//! the name on a narrow card before the two were one.
+//! TUI view — the catalog of cards Integrations and the Marketplace share,
+//! so the screens that list what UZE works with cannot drift apart in how
+//! they list it.
 
 use ratatui::{
     layout::Rect,
@@ -21,8 +18,12 @@ use crate::ui::widget::{
 
 const CARD_HEIGHT: u16 = 7;
 
-fn columns(width: u16) -> u16 {
-    if width >= 110 { 3 } else { 2 }
+/// How cards fall over `width` columns.
+pub(crate) fn shape(width: u16) -> Shape {
+    Shape {
+        columns: if width >= 110 { 3 } else { 2 },
+        height: CARD_HEIGHT,
+    }
 }
 
 /// `count` cards laid out over `area` a row at a time, from the row
@@ -35,10 +36,7 @@ pub(crate) fn cards(
     selected: usize,
     scroll: &std::cell::Cell<crate::ui::extension_view::NavigatorScroll>,
 ) -> Grid {
-    let shape = Shape {
-        columns: columns(area.width),
-        height: CARD_HEIGHT,
-    };
+    let shape = shape(area.width);
     let row = shape.row_of(selected);
     let first = super::settle(
         scroll,

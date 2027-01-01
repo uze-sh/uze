@@ -185,15 +185,17 @@ actions! {
 
     // --- Management, things done to a package ---------------------------
     InstallPlugin => "install-plugin", false,
-        "Install", "Install the selected plugin onto this machine";
+        "Install", "Install the selected plugin or extension onto this machine";
     UpdatePlugin => "update-plugin", false,
-        "Update", "Update the selected plugin to what its marketplace offers";
+        "Update", "Update the selected plugin or extension to what its marketplace offers";
     RemovePlugin => "remove-plugin", true,
-        "Remove", "Remove the selected plugin from this machine";
+        "Remove", "Remove the selected plugin or extension from this machine";
     AddMarketplace => "add-marketplace", false,
         "Add marketplace", "Register a marketplace by path or URL";
+    FetchMarketplace => "fetch-marketplace", false,
+        "Fetch", "Read again what the selected marketplace offers";
     RemoveMarketplace => "remove-marketplace", true,
-        "Remove", "Remove the selected marketplace and every plugin it delivered";
+        "Remove", "Remove the selected marketplace with every plugin and extension it delivered";
 
     // --- Management, things done to an extension -----------------------
     EnableExtension => "enable-extension", false,

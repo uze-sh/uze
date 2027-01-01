@@ -226,15 +226,6 @@ pub(crate) fn resource_groups(
         .collect()
 }
 
-pub(crate) fn capability_label(kind: CapabilityKind) -> &'static str {
-    match kind {
-        CapabilityKind::AgentSkill => "Skills",
-        CapabilityKind::Mcp => "MCP",
-        CapabilityKind::Agent => "Agents",
-        CapabilityKind::Hook => "Hooks",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

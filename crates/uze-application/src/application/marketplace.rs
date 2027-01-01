@@ -19,7 +19,7 @@ use uze_core::{
 use crate::bootstrap;
 use uze_platform::redact::redact;
 
-use super::marketplace_catalogue::read_in_place;
+use super::marketplace_catalogue::{Listings, read_in_place};
 use super::services::Marketplace;
 use super::*;
 
@@ -47,6 +47,13 @@ impl MarketplaceRequest {
             ..uze_core::manifest::DeclaredMarketplace::default()
         }
     }
+}
+
+/// What one marketplace offers, as its catalogue stands on this disk.
+pub(crate) struct Offered {
+    pub(crate) marketplace: String,
+    pub(crate) manifest: marketplace::MarketplaceManifest,
+    pub(crate) listings: Listings,
 }
 
 /// Names the marketplace and the URL on an access refusal.
@@ -688,6 +695,18 @@ impl Marketplace<'_> {
         Ok(had)
     }
 
+    /// Reads `name` again from where it is registered, however recently it
+    /// was read.
+    #[tracing::instrument(name = "marketplace.fetch", skip_all, fields(name = %name), err)]
+    pub fn fetch(&self, name: &str) -> Result<()> {
+        let registered = uze_core::state::marketplace_get(&self.0.home, name)?
+            .ok_or_else(|| UzeError::UnknownMarketplace(name.to_owned()))?;
+        self.0
+            .marketplace_catalogues
+            .refresh(name, &registered.source)?;
+        Ok(())
+    }
+
     #[tracing::instrument(name = "marketplace.remove", skip_all, fields(name = %name), err)]
     pub fn remove(&self, name: &str) -> Result<MarketplaceRemovalReport> {
         if name == BUILT_IN_MARKETPLACE {
@@ -772,6 +791,7 @@ impl Marketplace<'_> {
             source: format!("embedded:{BUILT_IN_MARKETPLACE}"),
             homepage: official.homepage(),
             plugin_count: official.manifest.plugins.len(),
+            extension_count: official.manifest.extensions.len(),
             linked_to: None,
         });
         for (name, record) in uze_core::state::marketplace_list(&self.0.home)? {
@@ -780,9 +800,9 @@ impl Marketplace<'_> {
                 .catalogue(&name, &record.source)
                 .ok()
                 .map(|catalogue| catalogue.manifest);
-            let plugin_count = manifest
-                .as_ref()
-                .map_or(0, |manifest| manifest.plugins.len());
+            let (plugin_count, extension_count) = manifest.as_ref().map_or((0, 0), |manifest| {
+                (manifest.plugins.len(), manifest.extensions.len())
+            });
             // What the marketplace says about itself first; its registered
             // source only when that is a URL a browser can open. A local
             // path is where the manifest was read from, not somewhere to
@@ -796,6 +816,7 @@ impl Marketplace<'_> {
                 source,
                 homepage,
                 plugin_count,
+                extension_count,
                 linked_to: record.link,
             });
         }
@@ -811,19 +832,10 @@ impl Marketplace<'_> {
             .map_or((name, None), |(name, marketplace)| {
                 (name, Some(marketplace))
             });
-        let mut manifests = Vec::new();
-        if asked.is_none_or(|asked| asked == BUILT_IN_MARKETPLACE) {
-            manifests.push(bootstrap::entries()?.manifest);
-        }
-        for (marketplace, record) in uze_core::state::marketplace_list(&self.0.home)? {
-            if asked.is_none_or(|asked| asked == marketplace)
-                && let Ok(catalogue) = self.0.catalogue_as_it_stands(&marketplace, &record.source)
-            {
-                manifests.push(catalogue.manifest);
-            }
-        }
-        match manifests
+        let offered = self.offered(|marketplace| asked.is_none_or(|asked| asked == marketplace))?;
+        match offered
             .iter()
+            .map(|offered| &offered.manifest)
             .find(|manifest| manifest.kind_of(name) == Some(Kind::Extension))
         {
             Some(manifest) => Err(UzeError::IsAnExtension {
@@ -930,76 +942,67 @@ impl Marketplace<'_> {
         asked: impl Fn(&str) -> bool,
     ) -> Result<Vec<MarketplacePluginSummary>> {
         let installed_packages = self.0.installed_packages();
+        // Keyed by the whole `plugin@marketplace` identity (ADR-036): by bare
+        // name, a plugin of another marketplace would answer for this one.
         let installed: std::collections::BTreeMap<&str, &StoredPackage> = installed_packages
             .iter()
             .map(|package| (package.id.as_str(), package))
             .collect();
-
         let mut out = Vec::new();
-
-        let (official, mut official_listings) = if asked(BUILT_IN_MARKETPLACE) {
-            let catalog = bootstrap::entries()?;
-            (catalog.manifest.plugins, catalog.listings.plugins)
-        } else {
-            Default::default()
-        };
-        out.extend(official.into_iter().map(|entry| {
-            let listing = official_listings.remove(&entry.name).unwrap_or_default();
-            // `installed` is keyed by the full `plugin@marketplace` identity
-            // (ADR-036); a catalog entry's own `name` is bare, scoped to
-            // *this* marketplace listing, so the lookup must reconstruct the
-            // qualified id it would have installed under — matching by bare
-            // name alone would (and did) also match a same-named plugin
-            // installed from an entirely different marketplace.
-            let installed_package =
-                installed.get(format!("{}@{BUILT_IN_MARKETPLACE}", entry.name).as_str());
-            let freshness = installed_package
-                .map(|package| self.0.freshness_of(package))
-                .unwrap_or_else(Freshness::not_checked);
-            MarketplacePluginSummary {
-                marketplace: BUILT_IN_MARKETPLACE.to_owned(),
-                name: entry.name.clone(),
-                description: listing.description,
-                keywords: listing.keywords,
-                category: entry.category,
-                installed: installed_package.is_some(),
-                freshness,
-                installed_at_unix: installed_package.and_then(|package| package.written_at_unix()),
-                is_default: bootstrap::DEFAULT_PLUGIN_IDS.contains(&entry.name.as_str()),
-            }
-        }));
-
-        for (name, record) in uze_core::state::marketplace_list(&self.0.home)? {
-            if !asked(&name) {
-                continue;
-            }
-            // As it stands: this list is drawn on every refresh of the
-            // plugins screen, and a refill here is a remote inside a
-            // render.
-            let Ok(catalogue) = self.0.catalogue_as_it_stands(&name, &record.source) else {
-                continue;
-            };
-            let mut listings = catalogue.listings.plugins;
-            out.extend(catalogue.manifest.plugins.into_iter().map(|entry| {
-                let listing = listings.remove(&entry.name).unwrap_or_default();
-                let installed_package = installed.get(format!("{}@{name}", entry.name).as_str());
+        for Offered {
+            marketplace,
+            manifest,
+            mut listings,
+        } in self.offered(asked)?
+        {
+            out.extend(manifest.plugins.into_iter().map(|entry| {
+                let listing = listings.plugins.remove(&entry.name).unwrap_or_default();
+                let package = installed.get(format!("{}@{marketplace}", entry.name).as_str());
                 MarketplacePluginSummary {
-                    marketplace: name.clone(),
-                    name: entry.name.clone(),
+                    is_default: marketplace == BUILT_IN_MARKETPLACE
+                        && bootstrap::DEFAULT_PLUGIN_IDS.contains(&entry.name.as_str()),
+                    marketplace: marketplace.clone(),
+                    name: entry.name,
                     description: listing.description,
                     keywords: listing.keywords,
+                    brings: listing.brings,
                     category: entry.category,
-                    installed: installed_package.is_some(),
-                    freshness: installed_package
+                    installed: package.is_some(),
+                    freshness: package
                         .map(|package| self.0.freshness_of(package))
                         .unwrap_or_else(Freshness::not_checked),
-                    installed_at_unix: installed_package
-                        .and_then(|package| package.written_at_unix()),
-                    is_default: false,
+                    installed_at_unix: package.and_then(|package| package.written_at_unix()),
                 }
             }));
         }
+        Ok(out)
+    }
 
+    /// What each marketplace `asked` accepts offers, the built-in one
+    /// first, as its catalogue stands on this disk: what is drawn on every
+    /// refresh never waits on a remote. One whose catalogue cannot be read
+    /// is left out rather than failing the rest.
+    pub(crate) fn offered(&self, asked: impl Fn(&str) -> bool) -> Result<Vec<Offered>> {
+        let mut out = Vec::new();
+        if asked(BUILT_IN_MARKETPLACE) {
+            let official = bootstrap::entries()?;
+            out.push(Offered {
+                marketplace: BUILT_IN_MARKETPLACE.to_owned(),
+                manifest: official.manifest,
+                listings: official.listings,
+            });
+        }
+        for (marketplace, record) in uze_core::state::marketplace_list(&self.0.home)? {
+            if asked(&marketplace)
+                && let Ok(catalogue) = self.0.catalogue_as_it_stands(&marketplace, &record.source)
+            {
+                out.push(Offered {
+                    marketplace,
+                    manifest: catalogue.manifest,
+                    listings: catalogue.listings,
+                });
+            }
+        }
         Ok(out)
     }
 

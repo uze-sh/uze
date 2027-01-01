@@ -412,14 +412,23 @@ pub(crate) fn render_market_list(marketplaces: &[MarketplaceSummary]) -> String 
                 None if market.source.starts_with("embedded:") => progress::label("built in"),
                 None => progress::label(&market.source),
             };
-            vec![
-                progress::title(&market.name),
-                count(market.plugin_count, "plugin"),
-                source,
-            ]
+            vec![progress::title(&market.name), offered(market), source]
         })
         .collect();
     format!("{}\n", progress::aligned_rows(rows))
+}
+
+/// How much of each kind a marketplace offers, a kind it has none of left
+/// out.
+fn offered(market: &MarketplaceSummary) -> String {
+    if market.extension_count == 0 {
+        return count(market.plugin_count, "plugin");
+    }
+    let extensions = count(market.extension_count, "extension");
+    if market.plugin_count == 0 {
+        return extensions;
+    }
+    format!("{} · {extensions}", count(market.plugin_count, "plugin"))
 }
 
 /// The marketplace teardown's answer, in product terms: each package it
@@ -438,11 +447,11 @@ pub(crate) fn render_market_removal(report: &MarketplaceRemovalReport) -> String
         ));
     }
     let outcome = if report.record_removed && report.removed.is_empty() {
-        "1 marketplace removed, no plugins affected".to_owned()
+        "1 marketplace removed, nothing of it was installed".to_owned()
     } else if report.record_removed {
         format!(
-            "1 marketplace removed, {} taken off the machine",
-            count(report.removed.len(), "plugin")
+            "1 marketplace removed, {} of its packages taken off the machine",
+            report.removed.len()
         )
     } else {
         format!(
@@ -485,7 +494,7 @@ pub(crate) fn render_market_detail(detail: &MarketplaceSummary) -> String {
         None => detail.source.clone(),
     };
     let mut text = progress::report_title(&detail.name, Some(&source));
-    text.push_str(&format!("  {}\n", count(detail.plugin_count, "plugin")));
+    text.push_str(&format!("  {}\n", offered(detail)));
     text
 }
 

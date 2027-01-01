@@ -171,10 +171,21 @@ impl OfficialCatalog {
 
 pub fn entries() -> Result<OfficialCatalog> {
     let manifest = embedded_manifest()?;
-    let listings = Listings::of(&manifest, |kind, name, file| {
-        let directory = contained_relative_path(&manifest.entry(kind, name).ok()?.source).ok()?;
-        embedded_file(&directory.join(file)).map(<[u8]>::to_vec)
-    });
+    let listings = Listings::of(
+        &manifest,
+        |kind, name, file| {
+            let directory =
+                contained_relative_path(&manifest.entry(kind, name).ok()?.source).ok()?;
+            embedded_file(&directory.join(file)).map(<[u8]>::to_vec)
+        },
+        |name| {
+            embedded_entry_files(Kind::Plugin, name)
+                .unwrap_or_default()
+                .into_keys()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect()
+        },
+    );
     Ok(OfficialCatalog { manifest, listings })
 }
 

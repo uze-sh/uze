@@ -605,7 +605,7 @@ pub(super) fn render_spec_summary(
 ) -> bool {
     let mut section_hits = Vec::new();
     // Drawn flat, as the sidebar's own sections are: whose it is is the
-    // Extensions screen's and the inspector's to say, not a strip that
+    // Marketplace's and the inspector's to say, not a strip that
     // breaks the sidebar's rhythm (`extension-bar` D8).
     let area = Rect::new(rows.x, rows.y, rows.width, rows.remaining());
     let mut column = Rows::over(area);
@@ -656,7 +656,7 @@ fn render_declared_section(
 ) -> bool {
     let mut section_hits = Vec::new();
     // Drawn flat, as the sidebar's own sections are: whose it is is the
-    // Extensions screen's and the inspector's to say, not a strip that
+    // Marketplace's and the inspector's to say, not a strip that
     // breaks the sidebar's rhythm (`extension-bar` D8).
     let area = Rect::new(rows.x, rows.y, rows.width, rows.remaining());
     let mut column = Rows::over(area);

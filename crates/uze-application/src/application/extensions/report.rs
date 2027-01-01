@@ -1,7 +1,7 @@
 //! Each declared extension as the operator's surfaces report it: whose it
 //! is, what it wants, and where it stands, on the machine or in one
 //! project (`extension-consent`, "The operator can see each extension's
-//! state"). The Extensions screen, `uze status`, `uze inspect` and the
+//! state"). The Marketplace, `uze status`, `uze inspect` and the
 //! workspace's offer all read this one shape, so they say the same thing.
 
 use std::collections::BTreeSet;
@@ -121,7 +121,7 @@ pub struct ExtensionReport {
     pub digest: Option<String>,
 }
 
-/// One preference as the Extensions screen lists and edits it.
+/// One preference as the Marketplace lists and edits it.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct PreferenceRow {
     pub name: String,
@@ -491,14 +491,19 @@ impl Extensions<'_> {
             .collect()
     }
 
+    /// The extensions the project rooted at `root` recommends, and what it
+    /// wrote that names none. Nothing when its file cannot be read, which
+    /// whatever reads that file says.
+    pub fn recommended(&self, root: &Path) -> uze_workspace::declaration::Recommended {
+        uze_workspace::declaration::recommended(root).unwrap_or_default()
+    }
+
     /// What the workspace offers where a project opens, `here` being where an
     /// agent stands in it: each extension the project recommends that is not
     /// enabled there, unless the operator put the offer away there before.
     #[tracing::instrument(name = "extensions.offers", skip_all)]
     pub fn offers(&self, here: &ExtensionPlace) -> Vec<ExtensionReport> {
-        let Ok(recommended) = uze_workspace::declaration::recommended(&here.root) else {
-            return Vec::new();
-        };
+        let recommended = self.recommended(&here.root);
         self.reports(Some(here))
             .into_iter()
             .filter(|report| {
@@ -511,7 +516,7 @@ impl Extensions<'_> {
 
     /// Records that the operator put away the offer to enable `identity`
     /// in the project rooted at `project`: the workspace does not make it
-    /// there again, and the Extensions screen still does.
+    /// there again, and the Marketplace still does.
     #[tracing::instrument(name = "extensions.decline_offer", skip_all, fields(extension = %identity), err)]
     pub fn decline_offer(&self, identity: &Identity, project: &Path) -> uze_core::Result<bool> {
         consent::decline_offer(&self.0.home, &identity.to_string(), project)

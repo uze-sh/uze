@@ -11,7 +11,7 @@ uze add -m showcase@uze
 uze workspace
 ```
 
-Open an agent, and each screen has a door in the bar under it. The plugin's two extensions, `showcase` and `surfaces`, draw as soon as it is installed: they run nothing, so there is nothing to allow or enable. Switch either off on the Extensions screen. From a checkout of this repository, `make try` installs this checkout's uze and makes a project with the showcase in it.
+Open an agent, and each screen has a door in the bar under it. The plugin's two extensions, `showcase` and `surfaces`, draw as soon as it is installed: they run nothing, so there is nothing to allow or enable. Switch either off in the Marketplace. From a checkout of this repository, `make try` installs this checkout's uze and makes a project with the showcase in it.
 
 To record the page again after a change, run `python3 .demo/components/record.py`, or name the recordings to make: `python3 .demo/components/record.py button form`. The agent in the recordings is a stand-in that prints one line.
 
@@ -806,7 +806,7 @@ preferences {
 }
 ```
 
-The person sets them on the Extensions screen, and the view is drawn again as they change.
+The person sets them in the Marketplace, and the view is drawn again as they change.
 
 ## Surfaces
 

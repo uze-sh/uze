@@ -367,7 +367,7 @@ fn prepare(asked: &Asked<'_>, dir: &Path) -> Result<ProgramRun, NotRun> {
             .cloned()
             .ok_or_else(|| {
                 withheld(format!(
-                    "`{name}` not found; resolve it again on the Extensions screen"
+                    "`{name}` not found; resolve it again in the Marketplace"
                 ))
             })?;
         if path.starts_with(&asked.checkout.root) {
@@ -432,7 +432,7 @@ fn prepare(asked: &Asked<'_>, dir: &Path) -> Result<ProgramRun, NotRun> {
         {
             return Err(withheld(
                 "it was allowed to run confined, and this machine does not confine programs now; \
-                 nothing ran — allow it again on the Extensions screen",
+                 nothing ran — allow it again in the Marketplace",
             ));
         }
         None => None,

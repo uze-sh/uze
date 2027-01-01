@@ -1732,7 +1732,7 @@ mod tests {
     }
 
     /// Enabled in every project, an extension answers in a project it was
-    /// never named in, and the Extensions screen's Disable takes it from
+    /// never named in, and the Marketplace's Disable takes it from
     /// all of them while keeping what was accepted.
     #[test]
     fn enabled_everywhere_answers_in_any_project_until_disabled_everywhere() {

@@ -80,7 +80,7 @@ impl ExtensionState {
     }
 }
 
-/// One declared extension in one project, as the Extensions screen and
+/// One declared extension in one project, as the Marketplace and
 /// the CLI report it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExtensionStanding {
@@ -149,7 +149,7 @@ fn needs_consent(manifest: &Manifest) -> bool {
 }
 
 /// One program an extension's `exec:` grants name, as the consent step
-/// and the Extensions screen show it.
+/// and the Marketplace show it.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct ProgramPin {
     pub name: String,
@@ -522,7 +522,7 @@ impl Extensions<'_> {
     }
 
     /// Resolves `identity`'s programs again, as the operator asked on the
-    /// Extensions screen, and records where they are now. Refused from an
+    /// Marketplace, and records where they are now. Refused from an
     /// agent's pane, and before consent.
     #[tracing::instrument(name = "extensions.resolve_again", skip_all, fields(extension = %identity), err)]
     pub fn resolve_again(&self, identity: &Identity, asker: Asker) -> Result<Vec<ProgramPin>> {
@@ -610,7 +610,7 @@ impl Extensions<'_> {
     }
 
     /// Switches `identity` off everywhere, keeping what was accepted:
-    /// the Extensions screen's Disable, which answers for the machine.
+    /// the Marketplace's Disable, which answers for the machine.
     #[tracing::instrument(name = "extensions.disable_everywhere", skip_all, fields(extension = %identity), err)]
     pub fn disable_everywhere(&self, identity: &Identity, project: &Path) -> Result<Switched> {
         let changed = consent::disable_everywhere(&self.0.home, &identity.to_string())?;

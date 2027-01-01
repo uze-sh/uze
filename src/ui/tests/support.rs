@@ -10,7 +10,8 @@ use uze_application::application::{
 
 use crate::ui::hit::Hit;
 use crate::ui::management::render;
-use crate::ui::model::{Focus, PluginPane, Remembered, Route, TuiModel};
+use crate::ui::marketplace::{Kind, MarketScreen, MenuRow, Pane};
+use crate::ui::model::{Focus, Remembered, Route, TuiModel};
 
 pub(super) fn plugin(id: &str) -> PluginSummary {
     PluginSummary {
@@ -43,19 +44,41 @@ pub(super) fn up_to_date() -> uze_application::application::Freshness {
     }
 }
 
-pub(super) fn model_with_plugins(ids: &[&str]) -> TuiModel {
+/// The Marketplace on `kind`, the keys on its cards.
+pub(super) fn on_the_cards(kind: Kind) -> MarketScreen {
+    MarketScreen {
+        kind,
+        pane: Pane::Cards,
+        cursor: MenuRow::Kind(kind),
+        ..MarketScreen::default()
+    }
+}
+
+/// The plugins `plugins` of `marketplaces`, the keys on the first's card.
+pub(super) fn offering(
+    marketplaces: Vec<MarketplaceSummary>,
+    plugins: Vec<MarketplacePluginSummary>,
+) -> TuiModel {
     TuiModel {
         focus: Focus::Content,
-        route: Route::Plugins,
-        // On a plugin rather than on its marketplace's heading: what these
-        // tests act on is the row of a plugin.
-        plugin_pane: PluginPane::Plugins,
+        route: Route::Marketplace,
         remembered: Remembered {
-            plugins: ids.iter().map(|id| plugin(id)).collect(),
+            market: on_the_cards(Kind::Plugins),
+            marketplaces,
+            marketplace_plugins: plugins,
+            resolved_at: Some(std::time::Instant::now()),
             ..TuiModel::default().remembered
         },
         ..TuiModel::default()
     }
+}
+
+/// The plugins `ids`, installed from no marketplace.
+pub(super) fn model_with_plugins(ids: &[&str]) -> TuiModel {
+    let mut model = offering(Vec::new(), Vec::new());
+    model.remembered.plugins = ids.iter().map(|id| plugin(id)).collect();
+    model.offer_plugins(Vec::new());
+    model
 }
 
 /// A model with every route's list populated (plugins, marketplace,
@@ -78,19 +101,16 @@ pub(super) fn model_with_data() -> TuiModel {
         source: "embedded:uze".to_owned(),
         homepage: Some("https://github.com/uze-sh/uze".to_owned()),
         plugin_count: 1,
+        extension_count: 0,
         linked_to: None,
     }];
-    model.remembered.marketplace_plugins = vec![MarketplacePluginSummary {
-        marketplace: "uze".to_owned(),
-        name: "flow".to_owned(),
+    model.offer_plugins(vec![MarketplacePluginSummary {
         description: Some("A flow plugin".to_owned()),
         keywords: vec!["flow".to_owned()],
-        category: None,
-        installed: true,
         freshness: up_to_date(),
-        installed_at_unix: None,
         is_default: true,
-    }];
+        ..marketplace_plugin("uze", "flow", true)
+    }]);
     // Renders the "Updated" badge branch on every route that shows plugin
     // rows, alongside the "Update available" one `plugins[0]` carries.
     model.remembered.update_badges = vec![crate::ui::model::UpdateBadge {
@@ -211,11 +231,20 @@ pub(super) fn marketplace_plugin(
         name: name.to_owned(),
         description: None,
         keywords: Vec::new(),
+        brings: Default::default(),
         category: None,
         installed,
         freshness: uze_application::application::Freshness::not_checked(),
         installed_at_unix: None,
         is_default: false,
+    }
+}
+
+/// An installed plugin its marketplace has something newer of.
+pub(super) fn outdated(marketplace: &str, name: &str) -> MarketplacePluginSummary {
+    MarketplacePluginSummary {
+        freshness: behind(),
+        ..marketplace_plugin(marketplace, name, true)
     }
 }
 
@@ -225,26 +254,20 @@ pub(super) fn registered(name: &str) -> MarketplaceSummary {
         source: format!("https://example.com/{name}"),
         homepage: None,
         plugin_count: 0,
+        extension_count: 0,
         linked_to: None,
     }
 }
 
 pub(super) fn two_market_model() -> TuiModel {
-    TuiModel {
-        route: Route::Plugins,
-        plugin_pane: PluginPane::Plugins,
-        focus: Focus::Content,
-        remembered: Remembered {
-            marketplaces: vec![registered("uze"), registered("ai")],
-            marketplace_plugins: vec![
-                marketplace_plugin("uze", "uze", true),
-                marketplace_plugin("ai", "git", true),
-                marketplace_plugin("ai", "env", false),
-            ],
-            ..TuiModel::default().remembered
-        },
-        ..TuiModel::default()
-    }
+    offering(
+        vec![registered("uze"), registered("ai")],
+        vec![
+            marketplace_plugin("uze", "uze", true),
+            marketplace_plugin("ai", "git", true),
+            marketplace_plugin("ai", "env", false),
+        ],
+    )
 }
 
 /// The buffer a model draws, kept whole — colour included, which

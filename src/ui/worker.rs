@@ -30,6 +30,14 @@ pub(crate) enum TrustGrant {
     Granted,
 }
 
+/// What is done to an extension as a whole, whatever it asks to run.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ExtensionVerb {
+    Install,
+    Update,
+    Remove,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Intent {
     None,
@@ -58,7 +66,7 @@ pub(crate) enum Intent {
         enabled: bool,
     },
     /// Consent to a declared extension, enable it in a project, or disable
-    /// it there: the operator's answer on the Extensions screen.
+    /// it there: the operator's answer in the Marketplace.
     ExtensionHere(super::model::ExtensionHere),
     /// Set one preference of an extension, built-in or declared.
     SetPreference {
@@ -90,8 +98,11 @@ pub(crate) enum Intent {
         grant: TrustGrant,
     },
     Setup(String),
+    Extension(ExtensionVerb, uze_application::ExtensionIdentity),
     AddMarketplace(String),
-    /// Take a marketplace off the machine, and every plugin it delivered.
+    /// Read again what a marketplace offers.
+    FetchMarketplace(String),
+    /// Take a marketplace off the machine, and everything it delivered.
     RemoveMarketplace(String),
     /// Hand a URL to the reader's own browser (the plugin drawer's Source
     /// card). Not a product operation — nothing is read or written — but
@@ -143,7 +154,9 @@ impl Intent {
             Self::Update(..) => "update",
             Self::Install { .. } => "install",
             Self::Setup(_) => "setup",
+            Self::Extension(..) => "extension",
             Self::AddMarketplace(_) => "add_marketplace",
+            Self::FetchMarketplace(_) => "fetch_marketplace",
             Self::RemoveMarketplace(_) => "remove_marketplace",
             Self::OpenLink(_) => "open_link",
             Self::TypeInShell(_) => "type_in_shell",
@@ -354,6 +367,39 @@ pub(crate) fn dispatch(
         } => install(name, marketplace, grant, home, sender, model),
         Intent::Setup(harness) => set_up(harness, home, sender, model),
         Intent::AddMarketplace(source) => add_marketplace(source, home, sender, model),
+        Intent::Extension(verb, identity) => {
+            let doing = match verb {
+                ExtensionVerb::Install => "Installing",
+                ExtensionVerb::Update => "Updating",
+                ExtensionVerb::Remove => "Removing",
+            };
+            spawn_mutation(
+                Mutation::asked(model, format!("{doing} {identity}…"), home, sender),
+                move |app| {
+                    let extensions = app.extensions();
+                    let done = match verb {
+                        ExtensionVerb::Install => {
+                            extensions.install(&identity).map(|()| "Installed")
+                        }
+                        ExtensionVerb::Update => extensions.update(&identity).map(|()| "Updated"),
+                        ExtensionVerb::Remove => extensions.remove(&identity).map(|()| "Removed"),
+                    }?;
+                    // The workspace lists its extensions again once it
+                    // looks again.
+                    crate::ui::extension_switch::plugins_changed();
+                    Ok(format!("{done} {identity}"))
+                },
+            );
+        }
+        Intent::FetchMarketplace(name) => {
+            spawn_mutation(
+                Mutation::asked(model, format!("Fetching {name}…"), home, sender),
+                move |app| {
+                    app.marketplace().fetch(&name)?;
+                    Ok(format!("Read what {name} offers now"))
+                },
+            );
+        }
         Intent::RemoveMarketplace(name) => {
             spawn_mutation(
                 Mutation::asked(model, format!("Removing marketplace {name}…"), home, sender),
@@ -881,8 +927,12 @@ fn load_refresh_data(home: UzeHome, context: &Context) -> Result<RefreshData> {
         doctor: Some(snapshot.doctor),
         marketplace_plugins: snapshot.marketplace_plugins,
         marketplaces: snapshot.marketplaces,
-        declared_extensions: app.extensions().summaries(),
+        declared_extensions: app.extensions().summaries()?,
         extension_standings: app.extensions().reports(here.as_ref()),
+        recommended: here
+            .as_ref()
+            .map(|here| app.extensions().recommended(&here.root))
+            .unwrap_or_default(),
         extension_project: here.map(|here| here.root),
         builtin_preferences: uze_extensions::registry::ExtensionRegistry::builtin()
             .all()
@@ -1137,7 +1187,7 @@ pub(crate) fn drain_worker_results(
             // would report an error about a row nobody is looking at.
             WorkerResult::PluginInspected(asked, _)
             | WorkerResult::MarketplaceInspected(asked, _)
-                if model.marketplace_inspect_intent() != asked =>
+                if model.plugin_inspect_intent() != asked =>
             {
                 if model.inspection_in_flight.as_ref() == Some(&asked) {
                     model.inspection_in_flight = None;
@@ -1705,7 +1755,7 @@ mod tests {
     }
 
     /// What a mutation changed reaches the screen even when the plugins
-    /// moved since it opened: the Extensions screen showed an extension
+    /// moved since it opened: the Marketplace showed an extension
     /// as needing consent after it was allowed, until reopened.
     #[test]
     fn a_mutations_own_refresh_is_never_stale() {
@@ -1970,7 +2020,7 @@ mod tests {
     fn an_answer_for_a_row_left_behind_is_dropped() {
         let current = Intent::InspectPlugin("two".to_owned());
         let mut moved_on = browsing(&["one", "two"]);
-        moved_on.remembered.plugin_screen.selected = 1;
+        moved_on.select_card(1);
         moved_on.inspection_in_flight = Some(current.clone());
         moved_on.status = Status::Working("Inspecting two…".to_owned());
 
@@ -1995,7 +2045,7 @@ mod tests {
         let installing = Status::Working("Installing two…".to_owned());
         let mut model = browsing(&["one", "two"]);
         model.status = installing.clone();
-        let asked = model.marketplace_inspect_intent();
+        let asked = model.plugin_inspect_intent();
         let Intent::InspectPlugin(id) = asked.clone() else {
             panic!("an installed row is inspected as installed: {asked:?}");
         };
@@ -2015,7 +2065,7 @@ mod tests {
     fn browsing(ids: &[&str]) -> TuiModel {
         let mut model = TuiModel {
             focus: crate::ui::model::Focus::Content,
-            route: crate::ui::model::Route::Plugins,
+            route: crate::ui::model::Route::Marketplace,
             ..TuiModel::default()
         };
         model.remembered.plugins = ids
@@ -2033,6 +2083,7 @@ mod tests {
                 requirement_gaps: Vec::new(),
             })
             .collect();
+        model.offer_plugins(Vec::new());
         model
     }
 

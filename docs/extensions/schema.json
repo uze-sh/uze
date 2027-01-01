@@ -1584,7 +1584,7 @@
         },
         "label": {
           "type": "string",
-          "description": "What the Extensions screen calls it."
+          "description": "What the Marketplace calls it."
         },
         "kind": {
           "$ref": "#/$defs/PreferenceKind"

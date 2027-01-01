@@ -38,7 +38,7 @@ source "runs" {
 }
 
 // Read by the Data screen as {pref.team} and {pref.detail}, and set by the
-// operator on the Extensions screen.
+// operator in the Marketplace.
 preferences {
     text "team" label="Team" default="Platform"
     toggle "detail" label="Show who is on call" default=#true

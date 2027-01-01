@@ -7,8 +7,7 @@ use std::{
 };
 
 use ratatui::layout::Rect;
-use uze_application::DeclaredExtensionSummary;
-use uze_application::ManagementLayout;
+use uze_application::{ExtensionSlot, ExtensionSummary, ManagementLayout, RecommendedExtensions};
 use uze_extensions::registry::BuiltinExtension;
 
 use uze_application::application::offers::ActionOffer;
@@ -19,6 +18,7 @@ use uze_application::application::{
 };
 
 use super::hit::Hit;
+use super::marketplace::Kind;
 use super::view::health::{Alert, actionable_alerts};
 
 // --- Routes -----------------------------------------------------------------
@@ -26,14 +26,9 @@ use super::view::health::{Alert, actionable_alerts};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Route {
     Overview,
-    /// The agentic side of the product: skills, agents, MCP — everything
-    /// installable from a marketplace (the embedded `uze` snapshot
-    /// included). Browse the catalog, install, update, remove.
-    Plugins,
-    /// The tool side: extensions of the workspace itself, the official
-    /// ones bundled with uze and those installed plugins declare — as
-    /// opposed to plugins, which are packages delivered *to* harnesses.
-    Extensions,
+    /// What every marketplace offers and what of it runs here: plugins,
+    /// delivered to harnesses, and extensions of the workspace itself.
+    Marketplace,
     Harnesses,
     /// The keyboard itself: every action, the key that reaches it, and
     /// whether this terminal can deliver that key at all. Called
@@ -48,12 +43,11 @@ pub(crate) enum Route {
 }
 
 /// Sidebar order, and it is an argument rather than a list: what UZE
-/// delivers (plugins), then who receives it, then UZE's own surface.
-pub(crate) const ROUTES: [Route; 6] = [
+/// delivers, then who receives it, then UZE's own surface.
+pub(crate) const ROUTES: [Route; 5] = [
     Route::Overview,
-    Route::Plugins,
+    Route::Marketplace,
     Route::Harnesses,
-    Route::Extensions,
     Route::Keys,
     Route::Settings,
 ];
@@ -67,8 +61,7 @@ impl Route {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Route::Overview => "Overview",
-            Route::Plugins => "Marketplace",
-            Route::Extensions => "Extensions",
+            Route::Marketplace => "Marketplace",
             Route::Harnesses => "Integrations",
             Route::Keys => "Shortcuts",
             Route::Settings => "Settings",
@@ -80,8 +73,7 @@ impl Route {
     pub(crate) fn subtitle(self) -> &'static str {
         match self {
             Route::Overview => "resources & usage",
-            Route::Plugins => "plugins & skills",
-            Route::Extensions => "workspace tools",
+            Route::Marketplace => "plugins & extensions",
             Route::Harnesses => "detected agents",
             Route::Keys => "key bindings",
             Route::Settings => "theme & notifications",
@@ -98,8 +90,7 @@ impl Route {
         use uze_keys::Scope;
         match self {
             Route::Overview => &[Scope::Overview],
-            Route::Plugins => &[Scope::Plugins],
-            Route::Extensions => &[Scope::Extensions],
+            Route::Marketplace => &[Scope::Plugins],
             Route::Harnesses => &[Scope::Harnesses],
             Route::Keys => &[Scope::Keys],
             Route::Settings => &[Scope::Settings],
@@ -117,7 +108,7 @@ impl Route {
     /// The screen the modal opens on when it remembers none this build
     /// offers: the first in sidebar order.
     pub(crate) fn first_offered() -> Route {
-        routes().first().copied().unwrap_or(Route::Plugins)
+        routes().first().copied().unwrap_or(Route::Marketplace)
     }
 
     /// Where this screen sits among the ones on offer. A screen this
@@ -147,8 +138,7 @@ impl Route {
     pub(crate) fn id(self) -> &'static str {
         match self {
             Route::Overview => "overview",
-            Route::Plugins => "plugins",
-            Route::Extensions => "extensions",
+            Route::Marketplace => "plugins",
             Route::Harnesses => "integrations",
             Route::Keys => "keys",
             Route::Settings => "settings",
@@ -161,28 +151,6 @@ impl Route {
     pub(crate) fn from_id(id: &str) -> Option<Self> {
         routes().into_iter().find(|route| route.id() == id)
     }
-}
-
-/// Which kind of row of the Marketplace tree the keyboard is on: a
-/// marketplace's own heading, or a plugin (and, under an unfolded one, its
-/// resources). The detail panel describes whichever it is.
-///
-/// A marketplace's heading by default: a first look at the screen is a
-/// look at what is on offer before it is a look at one plugin.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum PluginPane {
-    #[default]
-    Markets,
-    Plugins,
-}
-
-/// One row of the Marketplace tree the keyboard can stand on. A kind's
-/// heading under an unfolded plugin is drawn but never stood on.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum PluginTreeRow {
-    Market(String),
-    Plugin(usize),
-    Resource(usize, String),
 }
 
 /// A content-level divider in the Manage UI, kept separate from the
@@ -380,6 +348,7 @@ pub(crate) enum Confirmation {
         step: ProgramsStep,
     },
     RemovePlugin(String),
+    RemoveExtension(uze_application::ExtensionIdentity),
     RemoveMarketplace(String),
     UpdatePlugin(String),
     InstallPlugin {
@@ -387,9 +356,6 @@ pub(crate) enum Confirmation {
         marketplace: String,
     },
     ApplyContext,
-    /// Why a plugin from the embedded official snapshot cannot be removed.
-    /// Nothing to agree to: it explains a refusal.
-    ProtectedPlugin(String),
     /// A mutation needs consent it wasn't given non-interactively. Confirming
     /// re-runs the *same* action with explicit trust — never a silent
     /// bypass; the operator sees exactly what would newly execute.
@@ -400,7 +366,6 @@ pub(crate) enum Confirmation {
     },
 }
 
-/// A declared extension switched in one project: consented to first when
 /// The programs a consent step asks about.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ProgramsStep {
@@ -418,6 +383,7 @@ impl ProgramsStep {
     }
 }
 
+/// A declared extension switched in one project: consented to first when
 /// `consent`, then enabled or disabled there.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ExtensionHere {
@@ -452,59 +418,59 @@ pub(crate) enum Status {
 
 // --- Model --------------------------------------------------------------
 
-/// One row of the Extensions screen: an extension bundled with uze, or one
-/// an installed plugin declares. Both are switched by the same key.
+/// One extension of the Marketplace: bundled with uze, or declared by a
+/// marketplace. Both are switched by the same key.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ExtensionEntry<'a> {
     Builtin(&'a BuiltinExtension),
-    Declared(&'a DeclaredExtensionSummary),
+    Declared(&'a ExtensionSummary),
 }
 
-impl ExtensionEntry<'_> {
+impl<'a> ExtensionEntry<'a> {
     /// The key it is switched on and off by.
-    pub(crate) fn id(&self) -> String {
+    pub(crate) fn id(self) -> String {
         match self {
             Self::Builtin(extension) => extension.id.to_owned(),
             Self::Declared(summary) => summary.identity.to_string(),
         }
     }
 
-    pub(crate) fn name(&self) -> &str {
+    pub(crate) fn name(self) -> &'a str {
         match self {
             Self::Builtin(extension) => extension.name,
-            Self::Declared(summary) => &summary.name,
+            Self::Declared(summary) => &summary.listing.name,
         }
     }
 
-    pub(crate) fn description(&self) -> &str {
+    pub(crate) fn description(self) -> &'a str {
         match self {
             Self::Builtin(extension) => extension.description,
-            Self::Declared(summary) => &summary.description,
+            Self::Declared(summary) => &summary.listing.description,
         }
     }
 
-    /// Whether `needle`, already lowercased, is in anything the row says.
-    fn matches(&self, needle: &str) -> bool {
-        let said = match self {
-            Self::Builtin(extension) => vec![
-                extension.id.to_owned(),
-                extension.name.to_owned(),
-                extension.description.to_owned(),
-                extension.surface.to_owned(),
-            ],
-            Self::Declared(summary) => [
-                summary.identity.to_string(),
-                summary.name.clone(),
-                summary.description.clone(),
-            ]
-            .into_iter()
-            .chain(summary.views.iter().cloned())
-            .chain(summary.sections.iter().cloned())
-            .chain(summary.drawers.iter().cloned())
-            .collect(),
-        };
-        said.iter().any(|text| text.to_lowercase().contains(needle))
+    /// The places of the workspace its surfaces take.
+    pub(crate) fn slots(self) -> Vec<ExtensionSlot> {
+        match self {
+            Self::Builtin(extension) => extension.slots.to_vec(),
+            Self::Declared(summary) => summary
+                .listing
+                .surfaces
+                .iter()
+                .map(|surface| surface.slot)
+                .collect(),
+        }
     }
+}
+
+/// Whether `summary` is here and draws a row of the sidebar's header.
+fn draws_a_status(summary: &ExtensionSummary) -> bool {
+    summary.installed
+        && summary
+            .listing
+            .surfaces
+            .iter()
+            .any(|surface| surface.slot == ExtensionSlot::Status)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -520,11 +486,13 @@ pub(crate) struct RefreshData {
     pub(crate) doctor: Option<DoctorReport>,
     pub(crate) marketplace_plugins: Vec<MarketplacePluginSummary>,
     pub(crate) marketplaces: Vec<MarketplaceSummary>,
-    pub(crate) declared_extensions: Vec<DeclaredExtensionSummary>,
-    /// Where each declared extension stands, and the place it was judged
-    /// for (`None` over no agent).
+    pub(crate) declared_extensions: Vec<ExtensionSummary>,
+    /// Where each installed one stands, and the place it was judged for
+    /// (`None` over no agent).
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
     pub(crate) extension_project: Option<PathBuf>,
+    /// What that place recommends.
+    pub(crate) recommended: RecommendedExtensions,
     /// Each built-in's preferences as its drawer lists them, by id.
     pub(crate) builtin_preferences: BTreeMap<String, Vec<uze_application::PreferenceRow>>,
     pub(crate) context_status: Option<ProjectContextStatus>,
@@ -544,7 +512,7 @@ pub(crate) struct RefreshData {
 pub(crate) struct UpdateBadge {
     /// The qualified plugin id (`name@marketplace`) the badge belongs to.
     pub(crate) plugin: String,
-    /// When the operator first had the Plugins screen open in front of
+    /// When the operator first had the Marketplace open in front of
     /// them with this badge on it. `None` until then: a badge that timed
     /// out while they were on another route would have told nobody
     /// anything, which is the whole point of raising it.
@@ -561,11 +529,6 @@ pub(crate) struct TuiModel {
     /// The selected extension's preferences while the keys are on them in
     /// its drawer.
     pub(crate) preferences: Option<PreferencesEditor>,
-    /// The Extensions drawer's body scrolled: the selected entry it was
-    /// scrolled for, and its first line in sight. Kept from frame to frame,
-    /// so it moves only as far as the wheel or the keys ask, never under a
-    /// pointer at rest.
-    pub(crate) extension_drawer_scroll: std::cell::Cell<(usize, usize)>,
     pub(crate) status: Status,
     pub(crate) status_expires_at: Option<Instant>,
     /// What each mutation asked for and not yet answered is doing, oldest
@@ -629,41 +592,23 @@ pub(crate) struct TuiModel {
     pub(crate) selection_moved_at: Option<std::time::Instant>,
     /// Whether the active list screen's filter is taking text.
     pub(crate) filtering: bool,
-    /// The marketplace whose group the keyboard is in, by name. A name
-    /// rather than a position, so a refresh that reorders the groups or a
-    /// removal that shortens them cannot move the reader somewhere else.
-    pub(crate) plugin_market: Option<String>,
     /// The order of the extensions whose rows stand in the workspace
     /// sidebar's header, as Move up and Move down left it.
     pub(crate) status_order: Vec<String>,
-    /// Whether the keyboard is on that marketplace's heading or among its
-    /// plugins.
-    pub(crate) plugin_pane: PluginPane,
-    /// Plugins unfolded to show their resources, by qualified id. Session
-    /// only: what was open is a question about this visit.
-    pub(crate) expanded_plugins: BTreeSet<String>,
     /// Every plugin's resources the drawer has been told this session, by
-    /// qualified id — what an unfolded row draws, since the listing itself
-    /// carries none and asking every catalogue for them per frame would put
-    /// a read of every plugin on the render path.
+    /// qualified id: the listing only counts them, and reading every
+    /// plugin for them per frame would put it on the render path.
     pub(crate) plugin_resources: BTreeMap<String, Vec<PluginCapability>>,
-    /// The resource under the selected plugin the keyboard is on, by
-    /// identity; `None` is the plugin's own row. Only honoured while that
-    /// plugin is unfolded and still offers it — see
-    /// [`TuiModel::selected_resource`].
-    pub(crate) selected_resource: Option<String>,
-    /// How far the drawer's preview of that resource is scrolled, in rows.
-    pub(crate) resource_scroll: u16,
 
     /// The official uze extensions catalog, from
     /// `uze_extensions::registry::ExtensionRegistry`.
     pub(crate) extensions: Vec<BuiltinExtension>,
-    /// The extensions installed plugins declare, as the last refresh
-    /// found them, listed after the built-ins.
-    /// An extension to select on the Extensions screen once its list
-    /// holds it: what a click on why it is withheld asked to review.
-    pub(crate) revealing: Option<uze_application::ExtensionIdentity>,
-    pub(crate) declared_extensions: Vec<DeclaredExtensionSummary>,
+    /// What to select in the Marketplace once its list holds it, by its
+    /// kind and id: what another surface asked to be shown.
+    pub(crate) revealing: Option<(Kind, String)>,
+    /// Every extension a marketplace offers or this machine has, as the
+    /// last refresh found them, listed after the built-ins.
+    pub(crate) declared_extensions: Vec<ExtensionSummary>,
     /// Where each of them stands in [`Self::extension_project`]: consent,
     /// enabling, a held update, what of it needs a checkout.
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
@@ -671,6 +616,8 @@ pub(crate) struct TuiModel {
     /// was opened over, or its folder where it is in none. `None` over no
     /// agent.
     pub(crate) extension_project: Option<PathBuf>,
+    /// What that place recommends.
+    pub(crate) recommended: RecommendedExtensions,
     /// The screen stands over a place those were not read for yet: none of
     /// them is known, so nothing of theirs is switched.
     pub(crate) standings_unread: bool,
@@ -685,11 +632,6 @@ pub(crate) struct TuiModel {
     /// Where the agent this was opened over stands, when there is one.
     pub(crate) agent_at: Option<PathBuf>,
 
-    /// Whether the pointer is on the plugin drawer's source address.
-    /// A link in a terminal has no cursor to change shape, so the colour
-    /// is the only thing that can answer the pointer — see the address's
-    /// own style in `view::plugins`.
-    pub(crate) source_link_hovered: bool,
     /// Whether the pointer is on the footer's version, which opens this
     /// release's notes. Colour is the only answer a terminal has to hover.
     pub(crate) version_hovered: bool,
@@ -777,29 +719,21 @@ pub(crate) struct Remembered {
     /// the first refresh. `None` only before the startup worker returns.
     pub(crate) workspace: Option<OverviewWorkspaceSummary>,
     /// Plugins updated automatically this session, badged as "Updated" on
-    /// the Plugins screen until [`UPDATE_BADGE_TTL`] after the operator has
+    /// the Marketplace until [`UPDATE_BADGE_TTL`] after the operator has
     /// actually had that screen in front of them.
     pub(crate) update_badges: Vec<UpdateBadge>,
-    /// The Plugins tree. Its selection indexes the *visible* (filtered,
-    /// group-expanded) sequence — see `marketplace_visible_indices` — not
-    /// `marketplace_plugins`; resolve through `selected_marketplace_plugin`.
-    pub(crate) plugin_screen: ListScreen,
-    /// Whether the keyboard was last on a marketplace's heading or among
-    /// its plugins, so a return visit lands where the last one left off.
-    pub(crate) plugin_pane: PluginPane,
-    /// The Extensions catalog. Its selection is a position within
-    /// `extension_visible_indices`, rather than a raw catalog index, so
-    /// filtered cards and keyboard navigation always agree.
-    pub(crate) extension_screen: ListScreen,
+    /// The Marketplace: what it lists, and where the keyboard was in it.
+    pub(crate) market: super::marketplace::MarketScreen,
     pub(crate) harness_screen: ListScreen,
     /// The plugins' revision the reading on screen began at.
     pub(crate) plugins_revision: u64,
-    /// The plugins' extensions and where they stand, as the last refresh
-    /// read them: a reopening inside [`super::management::RESOLUTION_STANDS_FOR`]
+    /// The extensions and where they stand, as the last refresh read them:
+    /// a reopening inside [`super::management::RESOLUTION_STANDS_FOR`]
     /// asks nothing again, so without these it listed only the built-ins.
-    pub(crate) declared_extensions: Vec<DeclaredExtensionSummary>,
+    pub(crate) declared_extensions: Vec<ExtensionSummary>,
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
     pub(crate) extension_project: Option<PathBuf>,
+    pub(crate) recommended: RecommendedExtensions,
     /// What those standings were read for: over anything else, their place
     /// is not where an extension would be enabled.
     pub(crate) extensions_read_for: Option<super::worker::Context>,
@@ -862,6 +796,7 @@ impl TuiModel {
         let declared_extensions = std::mem::take(&mut remembered.declared_extensions);
         let extension_standings = std::mem::take(&mut remembered.extension_standings);
         let extension_project = remembered.extension_project.take();
+        let recommended = std::mem::take(&mut remembered.recommended);
         let mut model = Self {
             route: layout
                 .route
@@ -872,7 +807,6 @@ impl TuiModel {
             focus: Focus::Sidebar,
             overlay: Overlay::None,
             preferences: None,
-            extension_drawer_scroll: std::cell::Cell::new((0, 0)),
             key_screen: ListScreen::default(),
             drawer_width: layout.drawer_width,
             settings_selected: 0,
@@ -896,13 +830,8 @@ impl TuiModel {
             inspection_in_flight: None,
             selection_moved_at: None,
             filtering: false,
-            plugin_market: layout.plugin_market.clone(),
             status_order: layout.status_order.clone(),
-            plugin_pane: PluginPane::default(),
-            expanded_plugins: BTreeSet::new(),
             plugin_resources: BTreeMap::new(),
-            selected_resource: None,
-            resource_scroll: 0,
             extensions: uze_extensions::registry::ExtensionRegistry::builtin()
                 .all()
                 .to_vec(),
@@ -910,12 +839,12 @@ impl TuiModel {
             revealing: None,
             extension_standings,
             extension_project,
+            recommended,
             standings_unread: false,
             builtin_preferences: BTreeMap::new(),
             disabled_extensions: super::extension_switch::disabled(),
             context_root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             agent_at: None,
-            source_link_hovered: false,
             version_hovered: false,
             health_hovered: false,
             hovered_offer: None,
@@ -931,10 +860,8 @@ impl TuiModel {
             first_steps_closed: false,
             steps_taken: std::collections::BTreeSet::new(),
         };
-        model.plugin_pane = model.remembered.plugin_pane;
         let remembered = &mut model.remembered;
-        remembered.plugin_screen.reopen();
-        remembered.extension_screen.reopen();
+        remembered.market.list.reopen();
         remembered.harness_screen.reopen();
         model
     }
@@ -945,7 +872,6 @@ impl TuiModel {
         ManagementLayout {
             route: Some(self.route.id().to_owned()),
             drawer_width: self.drawer_width,
-            plugin_market: self.plugin_market.clone(),
             status_order: self.status_order.clone(),
         }
     }
@@ -953,10 +879,10 @@ impl TuiModel {
     /// What this visit leaves for the next one.
     pub(crate) fn remember(self) -> Remembered {
         Remembered {
-            plugin_pane: self.plugin_pane,
             declared_extensions: self.declared_extensions,
             extension_standings: self.extension_standings,
             extension_project: self.extension_project,
+            recommended: self.recommended,
             ..self.remembered
         }
     }
@@ -999,7 +925,7 @@ impl TuiModel {
         }
         let before = self.remembered.update_badges.len();
         let now = Instant::now();
-        if self.route == Route::Plugins {
+        if self.route == Route::Marketplace && self.market().kind == Kind::Plugins {
             for badge in &mut self.remembered.update_badges {
                 badge.seen_at.get_or_insert(now);
             }
@@ -1013,9 +939,9 @@ impl TuiModel {
     }
 
     /// Whether this plugin carries a live "Updated" badge. Takes the
-    /// qualified id the tree already resolves for every row
-    /// (`marketplace_plugin_id`), so a local-group row and a catalog row
-    /// for the same package answer identically.
+    /// qualified id every card resolves to (`marketplace_plugin_id`), so a
+    /// direct install and a catalogue's entry of the same package answer
+    /// identically.
     pub(crate) fn was_just_updated(&self, plugin_id: &str) -> bool {
         self.remembered
             .update_badges
@@ -1023,117 +949,8 @@ impl TuiModel {
             .any(|badge| badge.plugin == plugin_id)
     }
 
-    /// Installed plugins from `plugins` that no catalog entry knows about
-    /// (ad-hoc `uze add`/git/local installs) — the merged Plugins tree's
-    /// "local" group, so a direct install never disappears from the TUI
-    /// when the catalog screen absorbs the old installed list.
-    fn local_marketplace_rows(&self) -> Vec<MarketplacePluginSummary> {
-        let catalogued: std::collections::HashSet<String> = self
-            .remembered
-            .marketplace_plugins
-            .iter()
-            .map(|m| format!("{}@{}", m.name, m.marketplace))
-            .collect();
-        self.remembered
-            .plugins
-            .iter()
-            .filter(|plugin| !catalogued.contains(&plugin.id))
-            .map(|plugin| MarketplacePluginSummary {
-                marketplace: "local".to_owned(),
-                name: plugin.active_name.clone(),
-                description: None,
-                keywords: Vec::new(),
-                category: None,
-                installed: true,
-                freshness: plugin.freshness.clone(),
-                installed_at_unix: plugin.installed_at_unix,
-                is_default: false,
-            })
-            .collect()
-    }
-
-    /// Every row the Plugins tree renders: the marketplace catalog
-    /// (official snapshot first, then registered marketplaces) followed by
-    /// the "local" group of ad-hoc installed plugins. All tree logic
-    /// (visible indices, selection, rendering) resolves through this one
-    /// list so the local group is a group like any other.
-    pub(crate) fn marketplace_rows(&self) -> Vec<MarketplacePluginSummary> {
-        let mut rows = self.remembered.marketplace_plugins.clone();
-        rows.extend(self.local_marketplace_rows());
-        rows
-    }
-
-    /// The qualified remove/inspect id for a merged-tree row: `name@market`
-    /// as usual, except local rows, whose real identity lives on the
-    /// installed `PluginSummary` (a path or Git URL), never a
-    /// marketplace-qualified string.
-    pub(crate) fn marketplace_plugin_id(&self, plugin: &MarketplacePluginSummary) -> String {
-        if plugin.marketplace != "local" {
-            return format!("{}@{}", plugin.name, plugin.marketplace);
-        }
-        self.remembered
-            .plugins
-            .iter()
-            .find(|p| p.active_name == plugin.name)
-            .map(|p| p.id.clone())
-            .unwrap_or_else(|| plugin.name.clone())
-    }
-
-    /// Every `marketplace_rows` index that passes the live filter
-    /// (case-insensitive substring of the plugin's name, its marketplace, its
-    /// category or a keyword), grouped by marketplace in the order the tree draws the
-    /// groups — the single source of truth both the tree renderer and
-    /// selection/navigation resolve through, so a hidden row is never
-    /// selectable and vice versa.
-    pub(crate) fn marketplace_visible_indices(&self) -> Vec<usize> {
-        self.visible_indices_in(&self.marketplace_rows())
-    }
-
-    /// [`Self::marketplace_visible_indices`] over rows the caller already
-    /// holds: the merged list is composed on demand, and a frame that
-    /// asks for it once per question composes it several times over.
-    pub(crate) fn visible_indices_in(&self, rows: &[MarketplacePluginSummary]) -> Vec<usize> {
-        let needle = self.remembered.plugin_screen.filter.trim().to_lowercase();
-        let markets = self.plugin_markets(rows);
-        let mut visible: Vec<usize> = rows
-            .iter()
-            .enumerate()
-            .filter(|(_, plugin)| {
-                needle.is_empty()
-                    || plugin.name.to_lowercase().contains(&needle)
-                    || plugin.marketplace.to_lowercase().contains(&needle)
-                    || plugin
-                        .category
-                        .as_deref()
-                        .is_some_and(|category| category.to_lowercase().contains(&needle))
-                    || plugin
-                        .keywords
-                        .iter()
-                        .any(|keyword| keyword.to_lowercase().contains(&needle))
-            })
-            .map(|(index, _)| index)
-            .collect();
-        visible.sort_by_key(|&index| {
-            markets
-                .iter()
-                .position(|market| *market == rows[index].marketplace)
-        });
-        visible
-    }
-
-    /// Resolves the Plugins selection (a position in the visible sequence)
-    /// back to the plugin it points at — an owned clone, since the merged
-    /// row list is computed on demand (`marketplace_rows`).
-    pub(crate) fn selected_marketplace_plugin(&self) -> Option<MarketplacePluginSummary> {
-        let rows = self.marketplace_rows();
-        let raw_index = *self
-            .visible_indices_in(&rows)
-            .get(self.remembered.plugin_screen.selected)?;
-        rows.into_iter().nth(raw_index)
-    }
-
     /// Every extension the screen lists: the built-ins, then the ones
-    /// plugins declare.
+    /// marketplaces offer.
     pub(crate) fn extension_entries(&self) -> Vec<ExtensionEntry<'_>> {
         self.extensions
             .iter()
@@ -1146,35 +963,9 @@ impl TuiModel {
             .collect()
     }
 
-    /// Selects `identity` on the Extensions screen, now if the list holds
-    /// it, else as soon as the list that does arrives.
-    pub(crate) fn reveal_extension(&mut self, identity: uze_application::ExtensionIdentity) {
-        self.revealing = Some(identity);
-        self.reveal_pending();
-    }
-
-    pub(crate) fn reveal_pending(&mut self) {
-        let Some(identity) = &self.revealing else {
-            return;
-        };
-        let entries = self.extension_entries();
-        let found = self
-            .extension_visible_indices()
-            .iter()
-            .position(|index| {
-                matches!(entries.get(*index), Some(ExtensionEntry::Declared(summary)) if summary.identity == *identity)
-            });
-        if let Some(position) = found {
-            self.remembered.extension_screen.selected = position;
-            self.revealing = None;
-        }
-    }
-
-    pub(crate) fn selected_extension(&self) -> Option<ExtensionEntry<'_>> {
-        let index = *self
-            .extension_visible_indices()
-            .get(self.remembered.extension_screen.selected)?;
-        self.extension_entries().get(index).copied()
+    /// Whether the place in front recommends `identity`.
+    pub(crate) fn recommended(&self, identity: &uze_application::ExtensionIdentity) -> bool {
+        self.recommended.extensions.contains(identity)
     }
 
     pub(crate) fn extension_enabled(&self, id: &str) -> bool {
@@ -1232,34 +1023,35 @@ impl TuiModel {
                     !editing && !self.preference_rows(extension).is_empty(),
                 )
             }
-            ExtensionEntry::Declared(_) if self.standings_unread => {
-                uze_application::application::offers::unread_extension_offers()
-            }
             ExtensionEntry::Declared(summary) => {
-                let mut offers = uze_application::application::offers::declared_extension_offers(
-                    switched_on,
-                    self.extension_standing(&summary.identity),
-                    self.extension_project.is_some(),
-                );
+                let mut standing = if self.standings_unread {
+                    uze_application::application::offers::unread_extension_offers()
+                } else {
+                    uze_application::application::offers::standing_offers(
+                        switched_on,
+                        self.extension_standing(&summary.identity),
+                        self.extension_project.is_some(),
+                    )
+                };
                 // With the keys already on its preferences, there is nowhere
                 // further for the button to take them.
                 if self.preferences.as_ref().is_some_and(|editor| {
                     editor.owner == PreferenceOwner::Declared(summary.identity.clone())
                 }) {
-                    offers.retain(|offer| offer.action != uze_keys::Action::EditPreferences);
+                    standing.retain(|offer| offer.action != uze_keys::Action::EditPreferences);
                 }
-                if !summary.statuses.is_empty() {
+                if draws_a_status(summary) {
                     let keys = self.status_keys();
                     let (up, down) = super::status_order::can_move(
                         &self.status_order,
                         keys.iter().map(String::as_str),
                         &extension.id(),
                     );
-                    offers.extend(uze_application::application::offers::status_order_offers(
+                    standing.extend(uze_application::application::offers::status_order_offers(
                         up, down,
                     ));
                 }
-                offers
+                summary.offers(standing)
             }
         }
     }
@@ -1267,10 +1059,10 @@ impl TuiModel {
     /// The extensions that draw a row in the sidebar's header, in the
     /// order they were found: by identity, as the workspace hosts them.
     pub(crate) fn status_keys(&self) -> Vec<String> {
-        let mut drawing: Vec<&DeclaredExtensionSummary> = self
+        let mut drawing: Vec<&ExtensionSummary> = self
             .declared_extensions
             .iter()
-            .filter(|summary| !summary.statuses.is_empty())
+            .filter(|summary| draws_a_status(summary))
             .collect();
         drawing.sort_by(|one, other| one.identity.cmp(&other.identity));
         drawing
@@ -1286,7 +1078,7 @@ impl TuiModel {
         let Some(key) = self
             .selected_extension()
             .filter(|extension| {
-                matches!(extension, ExtensionEntry::Declared(summary) if !summary.statuses.is_empty())
+                matches!(extension, ExtensionEntry::Declared(summary) if draws_a_status(summary))
             })
             .map(|extension| extension.id())
         else {
@@ -1479,66 +1271,17 @@ impl TuiModel {
         }
     }
 
-    pub(crate) fn extension_visible_indices(&self) -> Vec<usize> {
-        let needle = self
-            .remembered
-            .extension_screen
-            .filter
-            .trim()
-            .to_lowercase();
-        self.extension_entries()
-            .iter()
-            .enumerate()
-            .filter(|(_, extension)| needle.is_empty() || extension.matches(&needle))
-            .map(|(index, _)| index)
-            .collect()
-    }
-
-    /// An `Intent` that fetches the currently selected row's detail (the
-    /// drawer's RESOURCES/deliveries sections), or `Intent::None` if it's
-    /// already cached — arrow-key navigation and mouse clicks both open the
-    /// drawer without going through `open_or_act`'s Enter path, so without
-    /// this they'd leave the drawer's body stuck on "loading…" for any
-    /// selection that was never explicitly Entered.
-    pub(crate) fn marketplace_inspect_intent(&self) -> super::worker::Intent {
-        let Some(plugin) = self.selected_marketplace_plugin() else {
-            return super::worker::Intent::None;
-        };
-        let id = self.marketplace_plugin_id(&plugin);
-        if plugin.installed {
-            // Installed rows read deliveries/managed state — that model
-            // comes from the installed-package inspection, not the catalog.
-            if self
-                .plugin_detail
-                .as_ref()
-                .is_some_and(|detail| detail.plugin.id == id)
-            {
-                return super::worker::Intent::None;
-            }
-            return super::worker::Intent::InspectPlugin(id);
-        }
-        if self.marketplace_detail.as_ref().is_some_and(|detail| {
-            detail.summary.name == plugin.name && detail.summary.marketplace == plugin.marketplace
-        }) {
-            return super::worker::Intent::None;
-        }
-        super::worker::Intent::InspectMarketplacePlugin {
-            name: plugin.name.clone(),
-            marketplace: plugin.marketplace.clone(),
-        }
-    }
-
-    /// The fetch the Plugins drawer is missing right now, or
+    /// The fetch the Marketplace drawer is missing right now, or
     /// `Intent::None`. The list arrives from a background refresh, so a
     /// row can be selected without any navigation event having asked for
     /// its detail — this is checked every frame so the drawer never sits
     /// on "loading…" waiting for a click that would only re-request what
     /// it already needs.
     pub(crate) fn drawer_inspect_intent(&self) -> super::worker::Intent {
-        if self.route != Route::Plugins {
+        if self.route != Route::Marketplace {
             return super::worker::Intent::None;
         }
-        let intent = self.marketplace_inspect_intent();
+        let intent = self.plugin_inspect_intent();
         if self.inspection_in_flight.as_ref() == Some(&intent) {
             return super::worker::Intent::None;
         }
@@ -1551,201 +1294,6 @@ impl TuiModel {
         const SETTLE: std::time::Duration = std::time::Duration::from_millis(120);
         self.selection_moved_at
             .is_some_and(|moved| now.saturating_duration_since(moved) < SETTLE)
-    }
-
-    /// The Marketplace tree's groups, top to bottom: every registered
-    /// marketplace in the order the machine lists them, then any group
-    /// only the plugins name — the local one, of installs no catalogue
-    /// knows about.
-    pub(crate) fn plugin_markets(&self, rows: &[MarketplacePluginSummary]) -> Vec<String> {
-        let mut markets: Vec<String> = self
-            .remembered
-            .marketplaces
-            .iter()
-            .map(|market| market.name.clone())
-            .collect();
-        for plugin in rows {
-            if !markets.contains(&plugin.marketplace) {
-                markets.push(plugin.marketplace.clone());
-            }
-        }
-        markets
-    }
-
-    /// Puts the keyboard on a marketplace's heading.
-    pub(crate) fn select_plugin_market(&mut self, market: Option<String>) {
-        self.plugin_market = market;
-        self.plugin_pane = PluginPane::Markets;
-        self.selected_resource = None;
-    }
-
-    /// Puts the keyboard on a plugin, or on one of its resources, and
-    /// starts that resource's preview from its top. The plugin's group
-    /// becomes the active one.
-    pub(crate) fn select_plugin_row(&mut self, position: usize, resource: Option<String>) {
-        if self.remembered.plugin_screen.selected != position || self.selected_resource != resource
-        {
-            self.resource_scroll = 0;
-        }
-        self.remembered.plugin_screen.selected = position;
-        self.selected_resource = resource;
-        self.plugin_pane = PluginPane::Plugins;
-        if let Some(plugin) = self.selected_marketplace_plugin() {
-            self.plugin_market = Some(plugin.marketplace);
-        }
-    }
-
-    /// Every row of the Marketplace tree the keyboard can stand on, top to
-    /// bottom: each group's heading, its visible plugins, and — under an
-    /// unfolded one — each of its resources in the order the tree draws
-    /// them. A group the filter leaves empty is not drawn, so it is not
-    /// stood on either.
-    pub(crate) fn plugin_tree_rows(&self) -> Vec<PluginTreeRow> {
-        let rows = self.marketplace_rows();
-        let visible = self.visible_indices_in(&rows);
-        let filtering = !self.remembered.plugin_screen.filter.trim().is_empty();
-        let mut tree = Vec::new();
-        for market in self.plugin_markets(&rows) {
-            let members: Vec<(usize, usize)> = visible
-                .iter()
-                .enumerate()
-                .filter(|(_, raw)| rows[**raw].marketplace == market)
-                .map(|(position, raw)| (position, *raw))
-                .collect();
-            if members.is_empty() && filtering {
-                continue;
-            }
-            tree.push(PluginTreeRow::Market(market));
-            for (position, raw) in members {
-                tree.push(PluginTreeRow::Plugin(position));
-                let id = self.marketplace_plugin_id(&rows[raw]);
-                if !self.expanded_plugins.contains(&id) {
-                    continue;
-                }
-                for (_, resources) in self
-                    .plugin_resources_of(&id)
-                    .map(super::agent_support::resource_groups)
-                    .unwrap_or_default()
-                {
-                    tree.extend(resources.into_iter().map(|resource| {
-                        PluginTreeRow::Resource(position, resource.identity.clone())
-                    }));
-                }
-            }
-        }
-        tree
-    }
-
-    /// The tree row the keyboard is on.
-    pub(crate) fn plugin_tree_cursor(&self) -> PluginTreeRow {
-        match (self.plugin_pane, self.selected_resource()) {
-            (PluginPane::Markets, _) => {
-                PluginTreeRow::Market(self.cursor_market().unwrap_or_default())
-            }
-            (PluginPane::Plugins, Some(resource)) => {
-                PluginTreeRow::Resource(self.remembered.plugin_screen.selected, resource.identity)
-            }
-            (PluginPane::Plugins, None) => {
-                PluginTreeRow::Plugin(self.remembered.plugin_screen.selected)
-            }
-        }
-    }
-
-    /// Puts the keyboard on one row of the tree.
-    pub(crate) fn select_plugin_tree_row(&mut self, row: PluginTreeRow) {
-        match row {
-            PluginTreeRow::Market(market) => self.select_plugin_market(Some(market)),
-            PluginTreeRow::Plugin(position) => self.select_plugin_row(position, None),
-            PluginTreeRow::Resource(position, identity) => {
-                self.select_plugin_row(position, Some(identity))
-            }
-        }
-    }
-
-    /// Steps the keyboard through [`Self::plugin_tree_rows`], stopping at
-    /// either end the way every other list does.
-    pub(crate) fn move_plugin_row(&mut self, delta: isize) {
-        let tree = self.plugin_tree_rows();
-        let Some(last) = tree.len().checked_sub(1) else {
-            return;
-        };
-        let here = self.plugin_tree_cursor();
-        let current = tree
-            .iter()
-            .position(|row| *row == here)
-            .or_else(|| match &here {
-                PluginTreeRow::Resource(position, _) => tree
-                    .iter()
-                    .position(|row| *row == PluginTreeRow::Plugin(*position)),
-                _ => None,
-            })
-            .unwrap_or(0);
-        let next = tree[current.saturating_add_signed(delta).min(last)].clone();
-        self.select_plugin_tree_row(next);
-    }
-
-    /// The first plugin of a marketplace's group, by visible position.
-    pub(crate) fn first_plugin_of(&self, market: &str) -> Option<usize> {
-        let rows = self.marketplace_rows();
-        self.visible_indices_in(&rows)
-            .iter()
-            .position(|&raw| rows[raw].marketplace == market)
-    }
-
-    /// The resource the keyboard is on, while its plugin is selected,
-    /// unfolded and still offers it.
-    pub(crate) fn selected_resource(&self) -> Option<PluginCapability> {
-        let identity = self.selected_resource.as_deref()?;
-        let plugin = self.selected_marketplace_plugin()?;
-        let id = self.marketplace_plugin_id(&plugin);
-        if !self.expanded_plugins.contains(&id) {
-            return None;
-        }
-        self.plugin_resources_of(&id)?
-            .iter()
-            .find(|resource| resource.identity == identity)
-            .cloned()
-    }
-
-    /// The registered marketplace whose group the keyboard is in; `None`
-    /// on the local group, which no registration describes.
-    pub(crate) fn selected_market_summary(&self) -> Option<&MarketplaceSummary> {
-        let market = self.cursor_market()?;
-        self.remembered
-            .marketplaces
-            .iter()
-            .find(|summary| summary.name == market)
-    }
-
-    /// The marketplace whose heading the keyboard is on: the one chosen,
-    /// while it is still in the tree, and the first group otherwise — a
-    /// screen nobody has chosen anything on yet starts at its top.
-    fn cursor_market(&self) -> Option<String> {
-        let tree = self.plugin_tree_rows();
-        let heading = |row: &PluginTreeRow| match row {
-            PluginTreeRow::Market(market) => Some(market.clone()),
-            _ => None,
-        };
-        self.plugin_market
-            .as_ref()
-            .filter(|chosen| tree.contains(&PluginTreeRow::Market((*chosen).clone())))
-            .cloned()
-            .or_else(|| tree.iter().find_map(heading))
-    }
-
-    /// Unfolds or folds one plugin's resources. Folding takes the keyboard
-    /// off a resource it hid, back to the plugin it belonged to.
-    pub(crate) fn toggle_plugin_expanded(&mut self, plugin: &str) {
-        if !self.expanded_plugins.remove(plugin) {
-            self.expanded_plugins.insert(plugin.to_owned());
-        } else {
-            self.selected_resource = None;
-        }
-    }
-
-    /// What this plugin is known to offer, if it has been asked.
-    pub(crate) fn plugin_resources_of(&self, plugin: &str) -> Option<&[PluginCapability]> {
-        self.plugin_resources.get(plugin).map(Vec::as_slice)
     }
 
     pub(crate) fn harness_visible_indices(&self) -> Vec<usize> {
@@ -1831,20 +1379,18 @@ impl TuiModel {
         self.clamp_list_selection(route);
     }
 
-    fn clamp_list_selection(&mut self, route: Route) {
+    pub(crate) fn clamp_list_selection(&mut self, route: Route) {
         let len = self.list_len(route);
         if let Some(screen) = self.list_mut(route) {
             screen.selected = screen.selected.min(len.saturating_sub(1));
         }
     }
 
-    /// The list screen `route` is, if it is one: the Overview, Plugins,
-    /// Extensions, Integrations and Keys. Settings is a catalogue with
-    /// headings.
+    /// The list screen `route` is, if it is one: every screen but
+    /// Settings, a catalogue nobody searches.
     pub(crate) fn list(&self, route: Route) -> Option<&ListScreen> {
         match route {
-            Route::Plugins => Some(&self.remembered.plugin_screen),
-            Route::Extensions => Some(&self.remembered.extension_screen),
+            Route::Marketplace => Some(&self.remembered.market.list),
             Route::Harnesses => Some(&self.remembered.harness_screen),
             Route::Keys => Some(&self.key_screen),
             Route::Overview => Some(&self.remembered.machine.list),
@@ -1854,8 +1400,7 @@ impl TuiModel {
 
     pub(crate) fn list_mut(&mut self, route: Route) -> Option<&mut ListScreen> {
         match route {
-            Route::Plugins => Some(&mut self.remembered.plugin_screen),
-            Route::Extensions => Some(&mut self.remembered.extension_screen),
+            Route::Marketplace => Some(&mut self.remembered.market.list),
             Route::Harnesses => Some(&mut self.remembered.harness_screen),
             Route::Keys => Some(&mut self.key_screen),
             Route::Overview => Some(&mut self.remembered.machine.list),
@@ -1866,8 +1411,7 @@ impl TuiModel {
     /// How many rows `route`'s list shows as it is filtered now.
     pub(crate) fn list_len(&self, route: Route) -> usize {
         match route {
-            Route::Plugins => self.marketplace_visible_indices().len(),
-            Route::Extensions => self.extension_visible_indices().len(),
+            Route::Marketplace => self.listed().len(),
             Route::Harnesses => self.harness_visible_indices().len(),
             Route::Keys => self.key_rows().len(),
             Route::Overview => self.machine_lines().len(),
@@ -2133,18 +1677,7 @@ impl TuiModel {
     /// disagreeing about whether a plugin can be updated.
     pub(crate) fn selected_offers(&self) -> Vec<ActionOffer> {
         match self.route {
-            Route::Plugins if self.plugin_pane == PluginPane::Markets => self
-                .selected_market_summary()
-                .map(MarketplaceSummary::offers)
-                .unwrap_or_default(),
-            Route::Plugins => self
-                .selected_marketplace_plugin()
-                .map(|plugin| plugin.offers())
-                .unwrap_or_default(),
-            Route::Extensions => self
-                .selected_extension()
-                .map(|extension| self.extension_offers(extension))
-                .unwrap_or_default(),
+            Route::Marketplace => self.market_offers(),
             Route::Harnesses => self
                 .selected_harness()
                 .map(HarnessHealth::offers)
@@ -2252,23 +1785,24 @@ impl TuiModel {
         }
         let here = data.read_for == self.context();
         let same_root = data.read_for.root == self.context_root;
+        let card = self.selected_id();
         self.remembered.plugins_revision = data.plugins_revision;
         self.remembered.plugins = data.plugins;
         self.remembered.doctor = data.doctor;
         self.remembered.resolved_at = Some(Instant::now());
         self.clamp_list_selection(Route::Harnesses);
-        self.remembered.marketplace_plugins = data.marketplace_plugins;
+        self.offer_plugins(data.marketplace_plugins);
         self.remembered.marketplaces = data.marketplaces;
-        self.clamp_list_selection(Route::Plugins);
         self.declared_extensions = data.declared_extensions;
         if here {
             self.extension_standings = data.extension_standings;
             self.extension_project = data.extension_project;
+            self.recommended = data.recommended;
             self.standings_unread = false;
             self.remembered.extensions_read_for = Some(data.read_for);
         }
         self.builtin_preferences = data.builtin_preferences;
-        self.clamp_list_selection(Route::Extensions);
+        self.select_id(card.as_deref());
         // The keys stay on preferences only while the drawer still shows
         // the extension they belong to.
         let still_shown = |editor: &PreferencesEditor| {
@@ -2378,9 +1912,9 @@ impl TuiModel {
     pub(crate) fn set_route(&mut self, route: Route) -> crate::ui::worker::Intent {
         self.filtering = false;
         // Harnesses opens straight onto its first entry's detail — the list
-        // is short and every row *is* the point of the screen, unlike
-        // Marketplace/Plugins, which need typing/browsing before a
-        // selection means anything.
+        // is short and every row *is* the point of the screen, unlike the
+        // Marketplace, which needs browsing before a selection means
+        // anything.
         if route == Route::Harnesses {
             self.remembered.harness_screen.selected = 0;
         }
@@ -2398,7 +1932,7 @@ impl TuiModel {
 
 /// `current` moved by `delta` and held inside a list of `len` rows; `0` for
 /// an empty list.
-fn step_within(current: usize, delta: isize, len: usize) -> usize {
+pub(crate) fn step_within(current: usize, delta: isize, len: usize) -> usize {
     len.checked_sub(1)
         .map_or(0, |last| current.saturating_add_signed(delta).min(last))
 }

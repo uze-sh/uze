@@ -217,7 +217,7 @@ preferences {
 }
 ```
 
-The operator sets them on the Extensions screen, or by hand in
+The operator sets them in the Marketplace, or by hand in
 `~/.uze/config.toml` under `[preferences."<plugin>@<marketplace>/<id>"]`;
 they stay there when the plugin is removed. A view reads `{pref.warn-at}`;
 a source that writes `preferences` inside its block is asked with
@@ -541,7 +541,7 @@ path and recorded (`nvidia-smi → /usr/lib/wsl/lib/nvidia-smi`); a run
 never searches `PATH` again, and a name found only inside the project,
 UZE's home or a temporary directory is refused. A name not found leaves
 its source saying "`gh` not found" until the operator presses **Resolve
-again** on the Extensions screen.
+again** in the Marketplace.
 
 Where the machine confines (Linux with Landlock, macOS), a program reads
 the checkout, its Git directory, its extension's files and the system,
@@ -613,7 +613,7 @@ if runs.status != 200 { return #{ notice: `GitHub said ${runs.status}` }; }
   `https://` on a granted host, follows no redirect and answers
   `#{ status, body, json }` (`json` when the body is JSON). Options:
   `method` (`GET` or `POST`), `headers`, `body`, and `secret`.
-- A `secret` preference is typed once on the Extensions screen into a
+- A `secret` preference is typed once in the Marketplace into a
   masked field and kept in the system's keychain. Nothing reads it back:
   `{pref.*}` and `input.preferences` never hold it, and a script names it
   only in `fetch`'s `secret` option, which sends it as a header. Its value
@@ -985,7 +985,7 @@ its surfaces say `needs consent` or `needs enabling here` where the data
 would be. Consent is recorded per extension, by `plugin@marketplace/id`,
 with the grants and the digest of the files consented to. The workspace's
 offer enables in the project, or everywhere when the operator chooses so;
-the Extensions screen enables and disables everywhere. One wanting an
+the Marketplace enables and disables everywhere. One wanting an
 `agent:*` grant is only ever enabled by name, one place at a time.
 
 - An update that wants the same grants or fewer is applied without
@@ -996,7 +996,7 @@ the Extensions screen enables and disables everywhere. One wanting an
   allowed to run as the operator is asked again on every update, and one
   allowed confined is asked again if the machine stops confining.
 - Both answers are the operator's: they are given on the workspace's
-  Extensions screen, which shows the grants, and asked by `uze add` or
+  Marketplace, which shows the grants, and asked by `uze add` or
   `uze install` on a terminal. From an agent's pane both are refused. An agent writing
   an extension tells the person what to consent to and where, and does
   not try to answer for them.

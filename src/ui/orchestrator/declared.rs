@@ -88,7 +88,7 @@ impl Owner {
     }
 
     /// The key the operator switches it on and off by, the same one the
-    /// Extensions screen switches.
+    /// Marketplace switches.
     pub(super) fn switch_id(&self) -> String {
         match self {
             Self::Builtin(id) => (*id).to_owned(),
@@ -1545,7 +1545,7 @@ impl WorkspaceModel {
             self.dirty = true;
             return;
         }
-        // The Extensions screen is the session's to open, on its next pass.
+        // The Marketplace is the session's to open, on its next pass.
         if outcome == Outcome::Consent {
             self.review_extension = self
                 .remembered

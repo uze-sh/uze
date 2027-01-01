@@ -51,7 +51,7 @@ pub use report::{
 };
 pub use runner::ExtensionRunner;
 pub use runs::{ExtensionCost, ExtensionRun, MEMORY_TARGET, P95_TARGET, RunOutcome};
-pub use summary::DeclaredExtensionSummary;
+pub use summary::ExtensionSummary;
 pub use watch::{WATCH_DEPTH, WATCH_ENTRIES, paths_digest};
 
 impl Extensions<'_> {

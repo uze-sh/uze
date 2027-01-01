@@ -800,8 +800,9 @@ mod tests {
                 // these two; the other is its button and its index row.
                 "install-plugin",
                 "remove-plugin",
-                // Removing a whole marketplace is rare and asked about:
-                // its heading's button and the index carry it.
+                // Done to a whole marketplace, and rare: its drawer's
+                // buttons and the index carry them.
+                "fetch-marketplace",
                 "remove-marketplace",
                 // Enter switches an extension whichever way it is not.
                 "enable-extension",

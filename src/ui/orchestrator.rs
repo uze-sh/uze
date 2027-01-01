@@ -935,7 +935,7 @@ pub(super) enum WorkspaceHit {
     /// opens the question about it.
     ReviewExtensions,
     /// The bar's warning that extensions need the operator: opens the
-    /// Extensions screen on the first of them.
+    /// Marketplace on the first of them.
     ReviewAttention,
     /// The bar's restart into the installed release: what
     /// [`Action::RestartUze`] does.
@@ -2079,7 +2079,7 @@ struct WorkspaceModel {
     /// the operator has seen it here.
     extension_notice: Option<(String, String)>,
     /// The extension a click on why it is withheld asked to review: the
-    /// session opens the Extensions screen on it, on its next pass.
+    /// session opens the Marketplace on it, on its next pass.
     review_extension: Option<uze_application::ExtensionIdentity>,
     /// The spaces minimized to their header row, by id, flipped by the
     /// fold in front of the name. A view of the column, not of the work:

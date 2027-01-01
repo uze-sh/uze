@@ -121,7 +121,6 @@ scopes! {
         seals: false, text: false;
     Overview => "overview", "Overview", Management, seals: false, text: false;
     Plugins => "plugins", "Marketplace", Management, seals: false, text: false;
-    Extensions => "extensions", "Extensions", Management, seals: false, text: false;
     Harnesses => "harnesses", "Integrations", Management, seals: false, text: false;
     /// The Keys screen itself.
     Keys => "keys", "Shortcuts", Management, seals: false, text: false;

@@ -437,13 +437,15 @@ pub struct MarketplaceEntry {
     pub category: Option<String>,
 }
 
-/// What a listing shows about a plugin, from its own `plugin.json`.
+/// What a listing shows about a plugin: what its own `plugin.json` says, and
+/// what it brings.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
 pub struct PluginListing {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<String>,
+    pub brings: crate::engine::Brings,
 }
 
 impl PluginListing {
@@ -476,6 +478,7 @@ impl PluginListing {
         Self {
             description,
             keywords,
+            brings: Default::default(),
         }
     }
 }

@@ -15,13 +15,12 @@ use uze_keys::{Action, Resolution, Scope};
 
 use super::hit::Hit;
 use super::keys;
-use super::model::{
-    self, Confirmation, Focus, Overlay, PluginPane, PluginTreeRow, Route, TuiModel,
-};
+use super::marketplace::Pane;
+use super::model::{self, Confirmation, Focus, Overlay, Route, TuiModel};
 use super::worker::Intent;
 
-/// How far one wheel notch and one page key move a drawer's text: a
-/// resource's preview here, and the space overview's drawer.
+/// How far one wheel notch and one page key move a drawer's text: the
+/// Marketplace's here, and the space overview's.
 pub(super) const PREVIEW_WHEEL: i16 = 3;
 pub(super) const PREVIEW_PAGE: i16 = 12;
 
@@ -167,6 +166,10 @@ impl TuiModel {
             {
                 self.machine_next_field(action == Action::FocusNext)
             }
+            Action::FocusNext | Action::FocusPrevious if self.in_the_marketplace() => {
+                self.market_next_field(action == Action::FocusNext);
+                Intent::None
+            }
             Action::FocusNext | Action::FocusPrevious => self.toggle_focus(),
             // Choosing a screen is wanting to be on it, so the focus lands
             // in the screen rather than on its name.
@@ -188,15 +191,18 @@ impl TuiModel {
             {
                 self.machine_step_in()
             }
-            Action::FocusSidebar if self.in_plugins_content() => {
-                self.step_plugins_back();
+            Action::FocusSidebar if self.in_the_marketplace() => {
+                self.market_step_back();
                 Intent::None
             }
             Action::FocusSidebar => {
                 self.focus = Focus::Sidebar;
                 Intent::None
             }
-            Action::FocusContent if self.in_plugins_content() => self.step_plugins_in(),
+            Action::FocusContent if self.in_the_marketplace() => {
+                self.market_step_in();
+                Intent::None
+            }
             Action::FocusContent => {
                 self.focus = Focus::Content;
                 Intent::None
@@ -206,23 +212,19 @@ impl TuiModel {
                     self.focus = Focus::Content;
                     return Intent::None;
                 }
-                if self.route == Route::Keys {
+                match self.route {
+                    Route::Overview => self.machine_activate(),
+                    Route::Marketplace => self.market_activate(),
                     // The one screen where Enter asks for a key rather
                     // than opening something.
-                    self.keys_capture = true;
-                    self.keys_problem = None;
-                    return Intent::None;
+                    Route::Keys => {
+                        self.keys_capture = true;
+                        self.keys_problem = None;
+                        Intent::None
+                    }
+                    Route::Settings => self.activate_settings(),
+                    Route::Harnesses => Intent::None,
                 }
-                if self.route == Route::Settings {
-                    return self.activate_settings();
-                }
-                if self.route == Route::Overview {
-                    return self.machine_activate();
-                }
-                if self.route == Route::Plugins && self.plugin_pane == PluginPane::Markets {
-                    return self.step_plugins_in();
-                }
-                self.open_or_act()
             }
             Action::ChangeKey => {
                 // A second press puts the screen back, which is the only
@@ -240,79 +242,29 @@ impl TuiModel {
             // key that is broken, which is what this one looked like.
             Action::StartFilter => {
                 if self.has_filter() {
-                    self.filtering = true;
+                    self.start_filter();
                 } else {
                     self.say("Nothing to search on this screen");
                 }
                 Intent::None
             }
             Action::EraseBack => self.erase_character(),
-            Action::InstallPlugin => {
-                if let Some((name, marketplace)) = self
-                    .selected_marketplace_plugin()
-                    .filter(|plugin| !plugin.installed)
-                    .map(|plugin| (plugin.name.clone(), plugin.marketplace.clone()))
-                {
-                    self.overlay = Overlay::Confirm {
-                        kind: Confirmation::InstallPlugin { name, marketplace },
-                        focus: None,
-                    };
-                }
-                Intent::None
+            Action::InstallPlugin | Action::UpdatePlugin | Action::RemovePlugin => {
+                self.act_on_entry(action)
             }
-            Action::UpdatePlugin => {
-                if let Some(id) = self
-                    .selected_marketplace_plugin()
-                    .filter(|plugin| plugin.installed && plugin.freshness.behind())
-                    .map(|plugin| self.marketplace_plugin_id(&plugin))
-                {
-                    self.overlay = Overlay::Confirm {
-                        kind: Confirmation::UpdatePlugin(id),
-                        focus: None,
-                    };
-                }
-                Intent::None
-            }
-            // One letter removes the thing you are on, and on a group's
-            // heading that is a marketplace.
-            Action::RemovePlugin
-                if self.route == Route::Plugins && self.plugin_pane == PluginPane::Markets =>
-            {
-                self.confirm_market_removal();
-                Intent::None
-            }
+            Action::FetchMarketplace => self.fetch_market(),
             Action::RemoveMarketplace => {
                 self.confirm_market_removal();
-                Intent::None
-            }
-            Action::RemovePlugin => {
-                if let Some(plugin) = self.selected_marketplace_plugin().filter(|p| p.installed) {
-                    let id = self.marketplace_plugin_id(&plugin);
-                    self.overlay = if plugin.is_default {
-                        // A bundled plugin re-seeds itself: remove is
-                        // blocked with an explanation instead of offering
-                        // a destructive and pointless operation.
-                        Overlay::Confirm {
-                            kind: Confirmation::ProtectedPlugin(id),
-                            focus: None,
-                        }
-                    } else {
-                        Overlay::Confirm {
-                            kind: Confirmation::RemovePlugin(id),
-                            focus: Some(1),
-                        }
-                    };
-                }
                 Intent::None
             }
             Action::EnableExtension => self.switch_selected_extension(true),
             Action::DisableExtension => self.switch_selected_extension(false),
             Action::ResolvePrograms => self.resolve_selected_programs(),
             Action::EditPreferences => self.edit_selected_preferences(),
-            Action::MoveItemUp if self.route == Route::Extensions => {
+            Action::MoveItemUp if self.route == Route::Marketplace => {
                 self.move_selected_status(true)
             }
-            Action::MoveItemDown if self.route == Route::Extensions => {
+            Action::MoveItemDown if self.route == Route::Marketplace => {
                 self.move_selected_status(false)
             }
             Action::AddMarketplace => {
@@ -346,12 +298,10 @@ impl TuiModel {
                 }
                 Intent::None
             }
-            Action::ScrollPageDown => {
-                self.scroll_resource_preview(PREVIEW_PAGE);
-                Intent::None
-            }
-            Action::ScrollPageUp => {
-                self.scroll_resource_preview(-PREVIEW_PAGE);
+            Action::ScrollPageDown | Action::ScrollPageUp if self.route == Route::Marketplace => {
+                let down = action == Action::ScrollPageDown;
+                self.market()
+                    .scroll_drawer(if down { PREVIEW_PAGE } else { -PREVIEW_PAGE }.into());
                 Intent::None
             }
             // Answered by the surfaces that own them; anywhere else they
@@ -360,9 +310,6 @@ impl TuiModel {
         }
     }
 
-    /// Where the selection goes, which depends on what the screen is a
-    /// list *of* — screens on the tab strip, prompts on the Overview, or
-    /// the ordinary content rows.
     /// Scrolls the screen in front a line, leaving its selection be. A
     /// screen with no page of its own to move walks its selection, as the
     /// keys do.
@@ -383,6 +330,8 @@ impl TuiModel {
         }
     }
 
+    /// Where the selection goes, which depends on what the screen is a
+    /// list *of*: screens on the tab strip, or the content's own rows.
     fn move_by(&mut self, delta: isize) -> Intent {
         if self.focus == Focus::Sidebar {
             return self.set_route(self.route.neighbour(delta));
@@ -404,17 +353,12 @@ impl TuiModel {
                 Intent::None
             }
             Route::Overview => self.machine_move(delta),
-            Route::Plugins => {
-                self.move_plugin_row(delta);
-                self.selection_moved_at = Some(std::time::Instant::now());
+            Route::Marketplace => {
+                self.market_move(delta);
                 Intent::None
             }
-            // The detail is asked for by the per-frame check once the
-            // selection rests: holding an arrow down would otherwise start
-            // an inspection for every row it passes over.
-            _ => {
+            Route::Harnesses => {
                 self.move_selection(delta);
-                self.selection_moved_at = Some(std::time::Instant::now());
                 Intent::None
             }
         }
@@ -428,83 +372,21 @@ impl TuiModel {
         Intent::None
     }
 
-    fn in_plugins_content(&self) -> bool {
-        self.route == Route::Plugins && self.focus == Focus::Content
+    fn in_the_marketplace(&self) -> bool {
+        self.route == Route::Marketplace && self.focus == Focus::Content
     }
 
-    /// Left on the Marketplace tree walks back out one step at a time: a
-    /// resource hands over to its plugin, an unfolded plugin folds, a
-    /// plugin hands over to its marketplace's heading, and the heading to
-    /// the screen tabs.
-    fn step_plugins_back(&mut self) {
-        match self.plugin_tree_cursor() {
-            PluginTreeRow::Resource(position, _) => self.select_plugin_row(position, None),
-            PluginTreeRow::Plugin(_) => match self
-                .selected_marketplace_plugin()
-                .map(|plugin| (self.marketplace_plugin_id(&plugin), plugin.marketplace))
-            {
-                Some((id, _)) if self.expanded_plugins.contains(&id) => {
-                    self.toggle_plugin_expanded(&id)
-                }
-                Some((_, market)) => self.select_plugin_market(Some(market)),
-                None => self.focus = Focus::Sidebar,
-            },
-            PluginTreeRow::Market(_) => self.focus = Focus::Sidebar,
+    /// Takes text for the search of the screen in front, which narrows its
+    /// rows, so that is where the keys are.
+    pub(crate) fn start_filter(&mut self) {
+        self.filtering = true;
+        self.focus = Focus::Content;
+        if self.route == Route::Marketplace {
+            self.remembered.market.pane = Pane::Cards;
         }
     }
 
-    /// Right walks in the same steps the other way: a heading hands over
-    /// to its first plugin, and a plugin unfolds — asking for its
-    /// resources, which is what an unfolded row draws.
-    fn step_plugins_in(&mut self) -> Intent {
-        match self.plugin_tree_cursor() {
-            PluginTreeRow::Market(market) => {
-                if let Some(position) = self.first_plugin_of(&market) {
-                    self.select_plugin_row(position, None);
-                }
-                self.marketplace_inspect_intent()
-            }
-            PluginTreeRow::Plugin(_) => {
-                let Some(plugin) = self.selected_marketplace_plugin() else {
-                    return Intent::None;
-                };
-                let id = self.marketplace_plugin_id(&plugin);
-                self.expanded_plugins.insert(id);
-                self.marketplace_inspect_intent()
-            }
-            PluginTreeRow::Resource(..) => Intent::None,
-        }
-    }
-
-    /// Scrolls the drawer's preview of the selected resource, between its
-    /// top and the row that puts its end at the drawer's bottom.
-    pub(crate) fn scroll_resource_preview(&mut self, rows: i16) {
-        if self.route == Route::Plugins && self.selected_resource().is_some() {
-            self.resource_scroll = self
-                .resource_scroll
-                .saturating_add_signed(rows)
-                .min(super::view::plugins::preview_scroll_limit());
-        }
-    }
-
-    /// Removing a marketplace is asked about, like removing a plugin; the
-    /// built-in one and the local group of ad-hoc installs have nothing to
-    /// remove, and the key says so rather than doing nothing.
-    pub(crate) fn confirm_market_removal(&mut self) {
-        match self.selected_market_summary() {
-            Some(market) if market.offers().iter().any(|offer| offer.is_available()) => {
-                self.overlay = Overlay::Confirm {
-                    kind: Confirmation::RemoveMarketplace(market.name.clone()),
-                    focus: Some(1),
-                };
-            }
-            Some(market) => self.say(format!("{} ships inside uze", market.name)),
-            None => self.say("Select a marketplace to remove"),
-        }
-    }
-
-    /// Closes the innermost thing that is open — a capture, a filter, a
-    /// preview — and, when nothing is, the modal itself: the key that
+    /// Closes the innermost thing that is open — a capture, a filter — and, when nothing is, the modal itself: the key that
     /// backs out of everything else backs out of the surface too, which
     /// is what makes it read as one.
     ///
@@ -524,38 +406,6 @@ impl TuiModel {
             return Intent::None;
         }
         Intent::CloseModal
-    }
-
-    /// Enter's meaning depends on the route: open a plugin row's delivery
-    /// detail (installed) or catalog detail (available), open an
-    /// extension's catalog detail, or (Harnesses) nothing beyond the
-    /// already-visible detail pane, since there is no deeper read model.
-    pub(crate) fn open_or_act(&mut self) -> Intent {
-        match self.route {
-            // The panel's first action: installing what is not there,
-            // removing what is — each asked about before it happens.
-            Route::Plugins => match self
-                .selected_marketplace_plugin()
-                .and_then(|plugin| super::view::plugins::primary_offer(&plugin.offers()))
-            {
-                Some(action) => self.act(action),
-                None => self.marketplace_inspect_intent(),
-            },
-            // Enter switches an extension whichever way it is not: Enable
-            // when it is offered, Disable otherwise — except for one that
-            // waits for an agent, which Enter must not switch off.
-            Route::Extensions => match self.selected_extension() {
-                Some(extension) if self.extension_waits_for_an_agent(extension) => Intent::None,
-                Some(extension) => {
-                    let enable = self.extension_offers(extension).iter().any(|offer| {
-                        offer.action == Action::EnableExtension && offer.is_available()
-                    });
-                    self.switch_selected_extension(enable)
-                }
-                None => Intent::None,
-            },
-            _ => Intent::None,
-        }
     }
 
     /// One mouse event over the surface drawn in `surface` — the inside
@@ -626,35 +476,11 @@ impl TuiModel {
                 Intent::None
             }
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp
-                if self.overlay == Overlay::None
-                    && matches!(
-                        self.hit_at(event.column, event.row),
-                        Some(Hit::ExtensionDrawerBody)
-                    ) =>
+                if self.overlay == Overlay::None && self.in_the_drawer(event.column, event.row) =>
             {
-                let (scrolled_for, first) = self.extension_drawer_scroll.get();
-                let rows = usize::from(PREVIEW_WHEEL.unsigned_abs());
-                let first = if event.kind == MouseEventKind::ScrollDown {
-                    first + rows
-                } else {
-                    first.saturating_sub(rows)
-                };
-                // The drawer holds it within its end when it next draws.
-                self.extension_drawer_scroll.set((scrolled_for, first));
-                Intent::None
-            }
-            MouseEventKind::ScrollDown | MouseEventKind::ScrollUp
-                if self.overlay == Overlay::None
-                    && matches!(
-                        self.hit_at(event.column, event.row),
-                        Some(Hit::ResourcePreview)
-                    ) =>
-            {
-                self.scroll_resource_preview(if event.kind == MouseEventKind::ScrollDown {
-                    PREVIEW_WHEEL
-                } else {
-                    -PREVIEW_WHEEL
-                });
+                let down = event.kind == MouseEventKind::ScrollDown;
+                self.market()
+                    .scroll_drawer(if down { PREVIEW_WHEEL } else { -PREVIEW_WHEEL }.into());
                 Intent::None
             }
             // Over a screen, the wheel moves the page and leaves the
@@ -686,7 +512,6 @@ impl TuiModel {
                 // honest if it lights up for the same rect the click
                 // resolves against.
                 let hovered = self.hit_at(event.column, event.row).cloned();
-                self.source_link_hovered = matches!(hovered, Some(Hit::OpenLink(_)));
                 self.version_hovered = matches!(hovered, Some(Hit::RunningReleaseNotes));
                 self.health_hovered = matches!(hovered, Some(Hit::HealthStatus));
                 self.hovered_offer = match hovered {
@@ -730,11 +555,11 @@ mod tests {
             Rect::new(0, 0, 120, 40),
         );
 
-        model.set_route(Route::Plugins);
+        model.set_route(Route::Marketplace);
         assert_eq!(
             crate::ui::view::drawer_width(ResizablePanel::Drawer, &model, Rect::new(0, 0, 120, 40)),
             40,
-            "the plugins drawer opens at the width dragged on the harnesses screen"
+            "the Marketplace drawer opens at the width dragged on the harnesses screen"
         );
     }
 
@@ -757,27 +582,27 @@ mod tests {
     #[test]
     fn typing_a_search_never_performs_a_screen_action() {
         let mut model = TuiModel {
-            route: Route::Plugins,
+            route: Route::Marketplace,
             filtering: true,
             ..TuiModel::default()
         };
         // `r` removes a plugin on this screen when nobody is typing.
         model.apply_key(press(KeyCode::Char('r'), KeyModifiers::NONE));
-        assert_eq!(model.remembered.plugin_screen.filter, "r");
+        assert_eq!(model.market().list.filter, "r");
         assert_eq!(model.overlay, Overlay::None);
     }
 
     #[test]
     fn a_question_on_screen_answers_before_the_screen_does() {
         let mut model = TuiModel {
-            route: Route::Plugins,
+            route: Route::Marketplace,
             overlay: Overlay::Confirm {
                 kind: Confirmation::ApplyContext,
                 focus: None,
             },
             ..TuiModel::default()
         };
-        // `r` reaches the confirmation, not the plugin list behind it.
+        // `r` reaches the confirmation, not the list behind it.
         model.apply_key(press(KeyCode::Char('r'), KeyModifiers::NONE));
         assert!(matches!(
             model.overlay,

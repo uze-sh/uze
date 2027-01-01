@@ -3,7 +3,7 @@
 // a drawer docked on the right is its Structure and its Runs.
 //
 // An extension of its own so the band and the sidebar rows can be switched
-// off on the Extensions screen and the component screens kept.
+// off in the Marketplace and the component screens kept.
 protocol 1
 id "surfaces"
 name "Surfaces"

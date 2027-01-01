@@ -616,7 +616,7 @@ fn picture_columns(picture: &Picture, rows: u16) -> u16 {
 pub(crate) const AIR_UNDER_DRAWER_TITLE: u16 = 0;
 
 /// Whose a declared extension is, where that is the question (the
-/// Extensions screen, a consent, what it asks an agent): the extension, and
+/// Marketplace, a consent, what it asks an agent): the extension, and
 /// the plugin and marketplace it came from, as the identity spells itself. Never the
 /// name the extension gives itself, which any plugin may choose.
 pub(crate) fn attribution(identity: &uze_contract::Identity) -> String {

@@ -62,6 +62,7 @@ mod input;
 mod keys;
 mod machine;
 mod management;
+mod marketplace;
 mod model;
 mod orchestrator;
 mod overlay;

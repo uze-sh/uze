@@ -3,7 +3,8 @@
 
 use ratatui::layout::{Position, Rect};
 
-use super::model::{Focus, Overlay, PluginPane, ResizablePanel, Route, TuiModel};
+use super::marketplace::{Kind, MenuRow, Shown};
+use super::model::{Focus, Overlay, ResizablePanel, Route, TuiModel};
 use super::worker::Intent;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -20,27 +21,25 @@ pub(crate) enum Hit {
     },
     /// A preference's value: selects it and answers it as Enter does.
     ExtensionPreferenceValue(usize),
-    /// The Extensions drawer's body, under every target in it: what the
+    /// The Marketplace drawer's body, under every target in it: what the
     /// wheel scrolls.
-    ExtensionDrawerBody,
+    DrawerBody,
     /// One of a preference's options side by side (`off`, `on`, or a
     /// choice's values): selects the row and chooses that option.
     ExtensionPreferenceChoice {
         index: usize,
         option: usize,
     },
-    MarketplaceRow(usize),
-    /// A plugin row's chevron, by position in the visible list: unfolds or
-    /// folds its resources without the row's own click behind it.
-    TogglePluginResources(usize),
-    /// A resource row under an unfolded plugin, by the plugin's position
-    /// and the resource's identity.
-    PluginResource(usize, String),
-    /// The drawer's preview of the selected resource: the wheel scrolls it
-    /// rather than the list, and a click on it does nothing.
-    ResourcePreview,
-    /// A marketplace's heading in the Marketplace tree.
-    PluginMarket(Option<String>),
+    /// A row of the Marketplace's menu, and a marketplace's heading over
+    /// its cards, which is the same choice.
+    MarketMenu(MenuRow),
+    /// How far the cards are narrowed by where they stand.
+    MarketShown(Shown),
+    /// A card of the Marketplace, by its position in the list.
+    MarketCard(usize),
+    /// One of the selected plugin's resources, by identity, to be read in
+    /// the drawer; `None` goes back to the plugin.
+    PluginResource(Option<String>),
     /// A marketplace's address in the detail panel, by marketplace name:
     /// opens where the marketplace actually lives, in the reader's own
     /// browser. Carries the name rather than the address so the two can
@@ -50,7 +49,6 @@ pub(crate) enum Hit {
     /// A requirement the machine lacks, in the detail panel: types the
     /// command that installs it into a new shell, for the person to run.
     TypeInShell(String),
-    ExtensionRow(usize),
     HarnessRow(usize),
     /// A section of the Overview's menu.
     MachineSection(crate::ui::machine::Group),
@@ -135,6 +133,14 @@ impl TuiModel {
             editor.selected = index.min(editor.rows.len().saturating_sub(1));
             editor.typing = None;
         }
+    }
+
+    /// Whether the pointer is over the Marketplace drawer's body, or over
+    /// something of it that answers a click.
+    pub(crate) fn in_the_drawer(&self, column: u16, row: u16) -> bool {
+        self.hits
+            .iter()
+            .any(|(rect, hit)| *hit == Hit::DrawerBody && rect.contains(Position::new(column, row)))
     }
 
     pub(crate) fn click(&mut self, column: u16, row: u16) -> Intent {
@@ -235,43 +241,24 @@ impl TuiModel {
                 self.focus = Focus::Content;
                 entering
             }
-            // The first click puts the keyboard on the plugin; a click on
-            // the plugin it is already on opens or folds its resources, so
-            // the whole row answers rather than the chevron alone.
-            Hit::MarketplaceRow(index) => {
-                let again = self.plugin_pane == PluginPane::Plugins
-                    && self.remembered.plugin_screen.selected == index
-                    && self.selected_resource.is_none();
-                self.select_plugin_row(index, None);
-                self.plugin_pane = PluginPane::Plugins;
+            Hit::MarketMenu(row) => {
                 self.focus = Focus::Content;
-                if again && let Some(plugin) = self.selected_marketplace_plugin() {
-                    let id = self.marketplace_plugin_id(&plugin);
-                    self.toggle_plugin_expanded(&id);
-                }
-                self.marketplace_inspect_intent()
-            }
-            Hit::TogglePluginResources(index) => {
-                self.select_plugin_row(index, None);
-                self.plugin_pane = PluginPane::Plugins;
-                self.focus = Focus::Content;
-                if let Some(plugin) = self.selected_marketplace_plugin() {
-                    let id = self.marketplace_plugin_id(&plugin);
-                    self.toggle_plugin_expanded(&id);
-                }
-                self.marketplace_inspect_intent()
-            }
-            Hit::PluginResource(position, identity) => {
-                self.select_plugin_row(position, Some(identity));
-                self.plugin_pane = PluginPane::Plugins;
-                self.focus = Focus::Content;
+                self.choose_menu_row(row);
                 Intent::None
             }
-            Hit::ResourcePreview => Intent::None,
-            Hit::PluginMarket(market) => {
-                self.select_plugin_market(market);
-                self.plugin_pane = PluginPane::Markets;
+            Hit::MarketShown(shown) => {
                 self.focus = Focus::Content;
+                self.show(shown);
+                Intent::None
+            }
+            Hit::MarketCard(position) => {
+                self.focus = Focus::Content;
+                self.select_card(position);
+                Intent::None
+            }
+            Hit::PluginResource(identity) => {
+                self.focus = Focus::Content;
+                self.read_resource(identity);
                 Intent::None
             }
             Hit::OpenLink(marketplace) => self
@@ -282,18 +269,11 @@ impl TuiModel {
                 .and_then(|entry| entry.homepage.clone())
                 .map_or(Intent::None, Intent::OpenLink),
             Hit::TypeInShell(command) => Intent::TypeInShell(command),
-            Hit::ExtensionRow(index) => {
-                // No intent: the drawer's content is static catalog
-                // metadata, nothing to fetch.
-                self.remembered.extension_screen.selected = index;
-                self.focus = Focus::Content;
-                Intent::None
-            }
             Hit::MachineSection(section) => self.machine_choose(section),
             Hit::MachineLine(position) => self.machine_click(position),
             Hit::MachineSort(column) => self.machine_sort(column),
             Hit::MachineField(field, forward) => self.machine_turn(field, forward),
-            Hit::ShowPackage(id) => self.show_package(&id),
+            Hit::ShowPackage(id) => self.reveal(Kind::Plugins, &id),
             Hit::HarnessRow(index) => {
                 self.remembered.harness_screen.selected = index;
                 self.focus = Focus::Content;
@@ -320,7 +300,7 @@ impl TuiModel {
             | Hit::ActionIndexScroll(_)
             | Hit::OverlayBody
             | Hit::Answer(_)
-            | Hit::ExtensionDrawerBody => Intent::None,
+            | Hit::DrawerBody => Intent::None,
             // A click on a preference's row puts the keys on it; on its
             // value or its steps, it is also the key that answers them.
             Hit::ExtensionPreferenceRow(index) => {
@@ -380,8 +360,7 @@ impl TuiModel {
                 self.activate_settings()
             }
             Hit::FocusFilter => {
-                self.filtering = true;
-                self.focus = Focus::Content;
+                self.start_filter();
                 Intent::None
             }
         }

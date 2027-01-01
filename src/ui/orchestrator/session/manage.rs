@@ -1,6 +1,8 @@
 //! The management modal inside the workspace: opening it, and passing it the keys, the pointer and the intents it answers.
 
 use super::*;
+use crate::ui::marketplace::{Kind, MenuRow, Shown};
+use crate::ui::model::Focus;
 
 impl Attach<'_> {
     /// Opens a space, from the pointer or the keyboard alike, and puts it
@@ -80,15 +82,26 @@ impl Attach<'_> {
         }
     }
 
-    /// Opens the Extensions screen on the extension a click on why it is
-    /// withheld asked to review, when one did.
+    /// Opens the Marketplace on the extension a click on why it is withheld
+    /// asked to review, when one did.
     pub(in crate::ui::orchestrator) fn follow_review(&mut self) {
         let Some(identity) = self.model.review_extension.take() else {
             return;
         };
-        self.open_manage_at(Route::Extensions);
+        self.open_manage();
         if let Some(manage) = self.model.manage.as_mut() {
-            manage.reveal_extension(identity);
+            manage.reveal(Kind::Extensions, &identity.to_string());
+        }
+    }
+
+    /// Opens the Marketplace on the plugins with something to update.
+    pub(in crate::ui::orchestrator) fn review_plugin_updates(&mut self) {
+        self.open_manage_at(Route::Marketplace);
+        if let Some(manage) = self.model.manage.as_mut() {
+            manage.choose_menu_row(MenuRow::Kind(Kind::Plugins));
+            manage.show(Shown::Updates);
+            manage.select_card(0);
+            manage.focus = Focus::Content;
         }
     }
 

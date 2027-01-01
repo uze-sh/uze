@@ -93,7 +93,11 @@ fn affordances() -> BTreeMap<Action, Affordance> {
     put(Action::RemovePlugin, Control("the drawer's buttons"));
     put(
         Action::AddMarketplace,
-        Control("the marketplace rail's add row"),
+        Control("the offer on the Marketplace's header"),
+    );
+    put(
+        Action::FetchMarketplace,
+        Control("a marketplace drawer's buttons"),
     );
     put(
         Action::RemoveMarketplace,

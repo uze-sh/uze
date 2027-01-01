@@ -471,7 +471,7 @@ pub(super) fn render_extension_offer(
 
 /// The programs of every row chosen that runs any: where each was found
 /// and what running it means on this machine, the same words the
-/// Extensions screen asks with.
+/// Marketplace asks with.
 fn render_programs(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,

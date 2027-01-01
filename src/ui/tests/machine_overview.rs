@@ -453,7 +453,7 @@ fn enter_on_what_uze_installed_shows_it_in_the_marketplace() {
     let mut model = model();
     on_resource(&mut model, ResourceKind::Skill, "git:commit");
     key(&mut model, KeyCode::Enter);
-    assert_eq!(model.route, Route::Plugins);
+    assert_eq!(model.route, Route::Marketplace);
 }
 
 #[test]
@@ -480,7 +480,7 @@ fn the_search_narrows_the_table_by_name_origin_or_status() {
 #[test]
 fn another_screen_in_front_collects_nothing_and_stops_what_runs() {
     let mut model = model();
-    model.route = Route::Plugins;
+    model.route = Route::Marketplace;
     assert_eq!(
         model.machine_intent(std::time::Instant::now()),
         Intent::None

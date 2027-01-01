@@ -64,7 +64,7 @@ fn answer(input, context) {
     if repo == "" || branch == "" {
         return #{
             data: #{ repo: repo, branch: branch, runs: [], last: #{ name: "CI", state: "unknown" } },
-            notice: "Name the repository on the Extensions screen",
+            notice: "Name the repository in the Marketplace",
         };
     }
 

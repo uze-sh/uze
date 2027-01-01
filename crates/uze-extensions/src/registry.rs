@@ -2,7 +2,7 @@
 //! `uze-integrations::registry::IntegrationRegistry`: the single
 //! composition root that knows which extensions exist, in registration
 //! order. Everything that lists extensions (the management TUI's
-//! Extensions screen) consumes the registry or the catalog entry it
+//! Marketplace) consumes the registry or the catalog entry it
 //! exposes, never a hand-maintained list of its own. Adding an extension
 //! means one module under `crates/uze-extensions/src/` and one entry in
 //! `builtin` — nothing else in the product needs to know it exists.
@@ -18,8 +18,9 @@ pub struct BuiltinExtension {
     pub id: &'static str,
     pub name: &'static str,
     pub description: &'static str,
-    /// Which uze surface the extension extends (`Workspace TUI`, …).
-    pub surface: &'static str,
+    /// The places of the workspace its surfaces take; none for one that
+    /// draws inside a row of the host's own.
+    pub slots: &'static [uze_contract::Slot],
     /// One-line how-to-open hint shown in the detail drawer.
     pub usage: &'static str,
     /// What it lets the operator set, in the order its drawer lists them:
@@ -136,7 +137,6 @@ mod tests {
         for extension in ExtensionRegistry::builtin().all() {
             assert!(!extension.name.is_empty());
             assert!(!extension.description.is_empty());
-            assert!(!extension.surface.is_empty());
             assert!(!extension.usage.is_empty());
         }
     }

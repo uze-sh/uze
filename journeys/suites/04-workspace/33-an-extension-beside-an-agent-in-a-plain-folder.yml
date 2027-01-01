@@ -145,7 +145,7 @@ scenes:
         expect_timeout: 20
         pause: 1.0
       - click: "Extensions"
-        say: open its Extensions screen from its tab, the first match from the top
+        say: open its Marketplace from its tab, the first match from the top
         expect: "from plugins"
         expect_timeout: 20
         pause: 1.0

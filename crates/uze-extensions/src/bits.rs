@@ -32,7 +32,7 @@ pub const CATALOG: BuiltinExtension = BuiltinExtension {
     id: "bits",
     name: "Bits",
     description: "Draws each agent as a small animated creature in the sidebar, beside its name: it works, finishes and greets you when you select it.",
-    surface: "Workspace TUI",
+    slots: &[],
     usage: "Nothing to open: each agent in the sidebar wears its creature while this is on; off, its row keeps the status dot alone.",
     declares: crate::registry::no_preferences,
 };

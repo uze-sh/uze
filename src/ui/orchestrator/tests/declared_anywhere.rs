@@ -1,6 +1,6 @@
 //! One extension with a part that needs a checkout and a part that does
 //! not, drawn for an agent in a plain folder and for one in a checkout
-//! (`extension-anywhere`): what is on the bar, what the Extensions screen
+//! (`extension-anywhere`): what is on the bar, what the Marketplace
 //! says of it, and what an action wanting the checkout answers.
 
 use super::WorkspaceModel;
@@ -500,22 +500,24 @@ fn an_agents_place_is_a_guess_for_the_frame_and_never_for_a_grant() {
 }
 
 #[test]
-fn the_extensions_screen_names_what_needs_a_checkout_and_why_there_is_none() {
+fn the_marketplace_names_what_needs_a_checkout_and_why_there_is_none() {
     let world = World::new("anywhere-screen");
     let mut driven = driven(world.standing_in(&world.folder), &world.home);
     driven.area = Rect::new(0, 0, 160, 48);
     driven.pump();
     driven.press_key(key_event(manage_chord()));
     let modal = driven.attach.model.manage.as_mut().expect("the modal");
-    modal.route = crate::ui::model::Route::Extensions;
+    modal.route = crate::ui::model::Route::Marketplace;
+    modal.choose_menu_row(crate::ui::marketplace::MenuRow::Kind(
+        crate::ui::marketplace::Kind::Extensions,
+    ));
     let folder = world.folder.clone();
     wait_until(&mut driven, |driven| {
         let modal = driven.attach.model.manage.as_ref().expect("the modal");
         modal.extension_project.as_ref() == Some(&folder)
     });
     let modal = driven.attach.model.manage.as_mut().expect("the modal");
-    let last = modal.extension_entries().len().saturating_sub(1);
-    modal.remembered.extension_screen.selected = last;
+    modal.select_card(modal.listed().len().saturating_sub(1));
     let rows = rows_until(&mut driven, |rows| shown(rows, "absent here"));
     for wanted in [
         "Pulse",

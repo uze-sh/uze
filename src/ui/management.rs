@@ -1,5 +1,5 @@
-//! The management surface — Overview, Plugins, Extensions, Harnesses,
-//! Keys and Settings — drawn as a modal over the workspace
+//! The management surface — Overview, Marketplace, Harnesses, Keys
+//! and Settings — drawn as a modal over the workspace
 //! client (`super::orchestrator`) rather than as a mode beside it. The
 //! workspace owns the frame, the event loop and the terminal session; this
 //! module owns what the modal keeps between openings
@@ -97,6 +97,7 @@ impl RecordsStamp {
         Self(vec![
             stamp(home.marketplaces_path()),
             stamp(home.registry_path()),
+            stamp(home.installed_extensions_path()),
         ])
     }
 }
@@ -181,6 +182,7 @@ impl ManagementMemory {
         if model.standings_unread {
             model.extension_standings.clear();
             model.extension_project = None;
+            model.recommended = Default::default();
         }
         // A resolution is an answer about one place, so a different one
         // asks again however recently the last answered — and asks even
@@ -429,9 +431,8 @@ pub(crate) fn render(
 
     match model.route {
         Route::Overview => view::overview::render_overview(frame, layout.content, model, hits),
-        Route::Plugins => view::plugins::render_plugins(frame, layout.content, model, hits),
-        Route::Extensions => {
-            view::extensions::render_extensions(frame, layout.content, model, hits)
+        Route::Marketplace => {
+            view::marketplace::render_marketplace(frame, layout.content, model, hits)
         }
         Route::Harnesses => view::harnesses::render_harnesses(frame, layout.content, model, hits),
         Route::Keys => view::keys::render_keys(frame, layout.content, model, hits),
@@ -482,7 +483,7 @@ pub(crate) fn render(
             area,
             &overlay::TextPrompt {
                 title: "Add marketplace",
-                body: "Registers it on this machine. Its plugins are listed under it, ready to \
+                body: "Registers it on this machine. What it offers is listed here, ready to \
                        install.",
                 placeholder: "Local path or https://... source",
                 confirm: "Add",
@@ -617,7 +618,7 @@ fn health_status(model: &TuiModel) -> Option<Line<'static>> {
 fn hints<'a>(model: &TuiModel, scopes: &'a [uze_keys::Scope]) -> Hints<'a> {
     use uze_keys::Action;
     if let Some(editor) = &model.preferences {
-        return view::extensions::preference_hints(
+        return view::marketplace::preferences::hints(
             Hints::new(scopes).hovered(model.hovered_offer),
             editor,
         );
@@ -625,8 +626,8 @@ fn hints<'a>(model: &TuiModel, scopes: &'a [uze_keys::Scope]) -> Hints<'a> {
     let mut hints = Hints::new(scopes)
         .run(Action::SelectPrevious, Action::SelectNext, "move")
         .hovered(model.hovered_offer);
-    if model.route == Route::Plugins {
-        hints = hints.run(Action::FocusContent, Action::FocusSidebar, "expand");
+    if model.route == Route::Marketplace {
+        hints = view::marketplace::hints(hints, model);
     }
     if model.route == Route::Overview {
         hints = match model.remembered.machine.field {
@@ -648,9 +649,6 @@ fn hints<'a>(model: &TuiModel, scopes: &'a [uze_keys::Scope]) -> Hints<'a> {
     if model.has_filter() {
         hints = hints.named(Action::StartFilter, "filter");
     }
-    if model.route == Route::Plugins {
-        hints = hints.named(Action::AddMarketplace, "add");
-    }
     if model.route == Route::Overview {
         let next = match model.remembered.machine.field {
             crate::ui::machine::Field::List => "harness",
@@ -669,7 +667,7 @@ fn hints<'a>(model: &TuiModel, scopes: &'a [uze_keys::Scope]) -> Hints<'a> {
 /// lies. Mirrors the `Activate` arm of `perform` screen by screen; a screen
 /// that changes what Enter does changes this with it.
 fn activate_label(model: &TuiModel) -> Option<String> {
-    use model::{PluginPane, SettingsRow};
+    use model::SettingsRow;
     if model.focus == Focus::Sidebar {
         return Some("open".to_owned());
     }
@@ -683,28 +681,7 @@ fn activate_label(model: &TuiModel) -> Option<String> {
             ) => Some("choose".to_owned()),
             _ => None,
         },
-        Route::Plugins if model.plugin_pane == PluginPane::Markets => Some("open".to_owned()),
-        Route::Plugins => model
-            .selected_marketplace_plugin()
-            .and_then(|plugin| view::plugins::primary_offer(&plugin.offers()))
-            .map(|action| action.label()),
-        // What Enter does: Enable when it is offered, else Disable when
-        // that is, else nothing to name.
-        Route::Extensions => model.selected_extension().and_then(|extension| {
-            let offers = model.extension_offers(extension);
-            let offered = |action| {
-                offers
-                    .iter()
-                    .any(|offer| offer.action == action && offer.is_available())
-            };
-            if offered(uze_keys::Action::EnableExtension) {
-                Some("enable".to_owned())
-            } else if offered(uze_keys::Action::DisableExtension) {
-                Some("disable".to_owned())
-            } else {
-                None
-            }
-        }),
+        Route::Marketplace => model.market_activate_label(),
         Route::Overview => model.machine_activate_label(),
         Route::Harnesses => None,
     }
@@ -792,13 +769,14 @@ mod tests {
         assert_eq!(activate_label(&model), None, "Enter does nothing here");
         model.route = Route::Keys;
         assert_eq!(activate_label(&model).as_deref(), Some("change key"));
-        model.route = Route::Plugins;
-        model.select_plugin_market(Some("uze".to_owned()));
+        model.route = Route::Marketplace;
         assert_eq!(
-            activate_label(&model).as_deref(),
-            Some("open"),
-            "on a marketplace, Enter steps into it"
+            activate_label(&model),
+            None,
+            "the menu row under the keys is the one already chosen"
         );
+        model.market_move(1);
+        assert_eq!(activate_label(&model).as_deref(), Some("choose"));
         model.focus = Focus::Sidebar;
         assert_eq!(activate_label(&model).as_deref(), Some("open"));
     }

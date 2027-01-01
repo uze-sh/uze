@@ -46,7 +46,7 @@ impl WorkspaceModel {
     /// enabled in the place in front, as its items are. A door to an
     /// extension that runs nothing here was a row of bare titles, one per
     /// surface, with nothing to say what they were; the way to enable it is
-    /// the offer and the Extensions screen.
+    /// the offer and the Marketplace.
     pub(in crate::ui::orchestrator) fn bar_doors(&self) -> Vec<&HostedSlot> {
         self.declared_views()
             .chain(self.declared_drawers())

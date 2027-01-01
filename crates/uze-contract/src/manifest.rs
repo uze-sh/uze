@@ -404,7 +404,7 @@ impl BarAlign {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PreferenceDecl {
     pub name: String,
-    /// What the Extensions screen calls it.
+    /// What the Marketplace calls it.
     pub label: String,
     pub kind: PreferenceKind,
     /// What it holds until the operator says otherwise.

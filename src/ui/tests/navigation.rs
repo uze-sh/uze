@@ -3,8 +3,6 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
-use uze_application::application::MarketplacePluginSummary;
-
 use crate::ui::hit::Hit;
 use crate::ui::model::{Confirmation, Focus, Overlay, ROUTES, Route, TuiModel};
 use crate::ui::worker::Intent;
@@ -32,7 +30,7 @@ fn sidebar_keyboard_navigation_cycles_routes() {
 #[test]
 fn tab_toggles_focus_between_sidebar_and_content() {
     let mut model = TuiModel {
-        route: Route::Plugins,
+        route: Route::Harnesses,
         ..TuiModel::default()
     };
     assert_eq!(model.focus, Focus::Sidebar);
@@ -42,16 +40,15 @@ fn tab_toggles_focus_between_sidebar_and_content() {
     assert_eq!(model.focus, Focus::Sidebar);
 }
 
-/// Down walks the tree past the group's heading onto the next plugin, the
-/// panel asks for that plugin's detail, and Enter performs what the panel
+/// Down walks to the next card, the panel asks for that plugin's detail, and Enter performs what the panel
 /// offers first — asked about before it happens.
 #[test]
 fn content_navigation_and_inspect_intent() {
     let mut model = model_with_plugins(&["one", "two"]);
     model.apply_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-    assert_eq!(model.remembered.plugin_screen.selected, 1);
+    assert_eq!(model.market().list.selected, 1);
     assert_eq!(
-        model.marketplace_inspect_intent(),
+        model.plugin_inspect_intent(),
         Intent::InspectPlugin("two".to_owned())
     );
     assert_eq!(
@@ -66,12 +63,11 @@ fn content_navigation_and_inspect_intent() {
 
 #[test]
 fn a_route_action_key_works_from_the_sidebar_too() {
-    let mut model = model_with_plugins(&["one"]);
-    model.remembered.plugins[0].freshness = behind();
+    let mut model = offering(Vec::new(), vec![outdated("ai", "one")]);
     model.focus = Focus::Sidebar;
     model.apply_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE));
     assert!(
-        matches!(model.overlay, Overlay::Confirm { kind: Confirmation::UpdatePlugin(ref id), .. } if id == "one"),
+        matches!(model.overlay, Overlay::Confirm { kind: Confirmation::UpdatePlugin(ref id), .. } if id == "one@ai"),
         "`u` must not be swallowed just because the sidebar holds focus"
     );
 }
@@ -79,7 +75,7 @@ fn a_route_action_key_works_from_the_sidebar_too() {
 #[test]
 fn mouse_click_on_sidebar_route_switches_route_and_focus() {
     let mut model = TuiModel {
-        hits: vec![(Rect::new(0, 1, 20, 1), Hit::Route(Route::Plugins))],
+        hits: vec![(Rect::new(0, 1, 20, 1), Hit::Route(Route::Marketplace))],
         ..TuiModel::default()
     };
     let intent = model.apply_mouse(
@@ -92,25 +88,14 @@ fn mouse_click_on_sidebar_route_switches_route_and_focus() {
         Rect::new(0, 0, 100, 40),
     );
     assert_eq!(intent, Intent::None);
-    assert_eq!(model.route, Route::Plugins);
+    assert_eq!(model.route, Route::Marketplace);
     assert_eq!(model.focus, Focus::Content);
 }
 
 #[test]
 fn read_only_navigation_never_produces_a_mutating_intent() {
     let mut model = model_with_plugins(&["one", "two"]);
-    model.set_route(Route::Plugins);
-    model.remembered.marketplace_plugins = vec![MarketplacePluginSummary {
-        marketplace: "uze".to_owned(),
-        name: "uze".to_owned(),
-        description: None,
-        keywords: Vec::new(),
-        category: None,
-        installed: true,
-        freshness: up_to_date(),
-        installed_at_unix: None,
-        is_default: true,
-    }];
+    model.offer_plugins(vec![marketplace_plugin("uze", "uze", true)]);
     for key in [
         KeyCode::Down,
         KeyCode::Up,
@@ -118,17 +103,7 @@ fn read_only_navigation_never_produces_a_mutating_intent() {
         KeyCode::Char('k'),
     ] {
         let intent = model.apply_key(KeyEvent::new(key, KeyModifiers::NONE));
-        // Plugins navigation may dispatch a read-only inspect fetch
-        // (keeps the drawer's revision and the row's resources populated as
-        // selection moves) — that's not a mutation, so only reject the
-        // intents that actually write something.
-        assert!(
-            matches!(
-                intent,
-                Intent::None | Intent::InspectMarketplacePlugin { .. } | Intent::InspectPlugin(..)
-            ),
-            "navigation must never produce a mutating intent, got {intent:?}"
-        );
+        assert_eq!(intent, Intent::None, "navigation never mutates");
     }
 }
 
@@ -215,10 +190,10 @@ fn a_number_chooses_the_screen_from_wherever_you_are() {
             focus,
             ..model_with_data()
         };
-        let plugins = Route::Plugins.index() + 1;
+        let plugins = Route::Marketplace.index() + 1;
         let digit = char::from_digit(plugins as u32, 10).expect("one digit");
         model.apply_key(KeyEvent::new(KeyCode::Char(digit), KeyModifiers::NONE));
-        assert_eq!(model.route, Route::Plugins);
+        assert_eq!(model.route, Route::Marketplace);
         assert_eq!(
             model.focus,
             Focus::Content,

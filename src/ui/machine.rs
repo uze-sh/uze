@@ -548,7 +548,8 @@ pub(crate) fn tokens(count: u32) -> String {
 
 // --- Gestures -----------------------------------------------------------
 
-use super::model::{Focus, Overlay, Route, TuiModel};
+use super::marketplace::Kind;
+use super::model::{Focus, Overlay, TuiModel};
 use super::worker::Intent;
 
 impl TuiModel {
@@ -652,7 +653,7 @@ impl TuiModel {
                 Intent::None
             }
             Some(Line::Resource(index)) => match self.machine_offer(index) {
-                Some(MachineOffer::ShowPackage(package)) => self.show_package(&package),
+                Some(MachineOffer::ShowPackage(package)) => self.reveal(Kind::Plugins, &package),
                 Some(MachineOffer::TypeRemoval(command)) => Intent::TypeInShell(command),
                 None => Intent::None,
             },
@@ -691,23 +692,6 @@ impl TuiModel {
             Origin::Uze { .. } => None,
             _ => resource.removal.clone().map(MachineOffer::TypeRemoval),
         }
-    }
-
-    /// The Marketplace, on the installed package `id` (`name@market`).
-    pub(crate) fn show_package(&mut self, id: &str) -> Intent {
-        self.remembered.plugin_screen.filter.clear();
-        let _ = self.set_route(Route::Plugins);
-        self.focus = Focus::Content;
-        let rows = self.marketplace_rows();
-        let Some(position) = self
-            .visible_indices_in(&rows)
-            .iter()
-            .position(|&raw| self.marketplace_plugin_id(&rows[raw]) == id)
-        else {
-            return Intent::None;
-        };
-        self.select_plugin_row(position, None);
-        self.marketplace_inspect_intent()
     }
 
     /// A click on a section of the menu: it is chosen, the keys on the menu.

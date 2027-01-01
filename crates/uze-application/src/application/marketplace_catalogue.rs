@@ -49,6 +49,7 @@ use uze_core::{
     },
     anchor::MARKETPLACE_MANIFEST_NAME,
     capability::extension,
+    engine::{self, Brings},
 };
 
 /// How long a catalogue stands for before a read clones the remote again.
@@ -98,20 +99,24 @@ pub struct Listings {
 }
 
 impl Listings {
-    /// The listings of everything `manifest` offers, each from the file
-    /// `read` finds for it: an entry's kind, its name and the name of its
-    /// own manifest.
+    /// The listings of everything `manifest` offers, each from the files
+    /// `read` opens for it by an entry's kind and name, and `paths`, every
+    /// file of a plugin from its own root.
     pub(crate) fn of(
         manifest: &MarketplaceManifest,
         read: impl Fn(Kind, &str, &str) -> Option<Vec<u8>>,
+        paths: impl Fn(&str) -> Vec<String>,
     ) -> Self {
         Self {
             plugins: manifest
                 .plugins
                 .iter()
                 .map(|entry| {
-                    let bytes = read(Kind::Plugin, &entry.name, PLUGIN_MANIFEST);
-                    (entry.name.clone(), PluginListing::read(bytes.as_deref()))
+                    let read = |file: &str| read(Kind::Plugin, &entry.name, file);
+                    let mut listing = PluginListing::read(read(PLUGIN_MANIFEST).as_deref());
+                    listing.brings =
+                        Brings::count(paths(&entry.name).iter().map(String::as_str), read);
+                    (entry.name.clone(), listing)
                 })
                 .collect(),
             extensions: manifest
@@ -758,11 +763,25 @@ pub(crate) fn read_in_place(root: &Path) -> Result<Catalogue> {
     let path = root.join(MARKETPLACE_MANIFEST_NAME);
     let bytes = fs::read(&path).map_err(UzeError::read(&path))?;
     let manifest = acquisition::marketplace::parse_manifest(&bytes)?;
-    let listings = Listings::of(&manifest, |kind, name, file| {
-        let directory =
-            acquisition::marketplace::resolve_entry_source(&manifest, kind, name, root).ok()?;
-        fs::read(directory.join(file)).ok()
-    });
+    let directory = |kind, name: &str| {
+        acquisition::marketplace::resolve_entry_source(&manifest, kind, name, root).ok()
+    };
+    let listings = Listings::of(
+        &manifest,
+        |kind, name, file| fs::read(directory(kind, name)?.join(file)).ok(),
+        |name| {
+            directory(Kind::Plugin, name)
+                .and_then(|plugin| {
+                    let found = engine::discover_files(&plugin, |_| true).ok()?;
+                    let within = |path: PathBuf| {
+                        let path = path.strip_prefix(&plugin).ok()?;
+                        Some(path.to_string_lossy().into_owned())
+                    };
+                    Some(found.into_iter().filter_map(within).collect())
+                })
+                .unwrap_or_default()
+        },
+    );
     Ok(Catalogue {
         manifest,
         reach: Reach::InPlace {
@@ -772,23 +791,39 @@ pub(crate) fn read_in_place(root: &Path) -> Result<Catalogue> {
     })
 }
 
-/// Each entry's listing, from its own manifest at `commit` — one read per
-/// entry against blobs the fetch already brought.
+/// Each entry's listing, from its own manifest at `commit` — a read or two
+/// per entry against blobs the fetch already brought, and one of the tree.
 fn mirrored_listings(
     repository: &Path,
     commit: &str,
     subpath: &MarketplaceSubpath,
     manifest: &MarketplaceManifest,
 ) -> Listings {
-    Listings::of(manifest, |kind, name, file| {
+    // From the repository's root to an entry's own, as Git spells it.
+    let prefix = |kind, name: &str| {
         let directory = subpath.entry_path(manifest, kind, name).ok()?;
-        let path = if directory == "." {
-            file.to_owned()
+        Some(if directory == "." {
+            String::new()
         } else {
-            format!("{directory}/{file}")
-        };
-        acquisition::mirror::read_file(repository, commit, &path).ok()
-    })
+            format!("{directory}/")
+        })
+    };
+    let tree = acquisition::mirror::paths(repository, commit).unwrap_or_default();
+    Listings::of(
+        manifest,
+        |kind, name, file| {
+            let path = prefix(kind, name)? + file;
+            acquisition::mirror::read_file(repository, commit, &path).ok()
+        },
+        |name| {
+            let Some(prefix) = prefix(Kind::Plugin, name) else {
+                return Vec::new();
+            };
+            tree.iter()
+                .filter_map(|path| path.strip_prefix(&prefix).map(str::to_owned))
+                .collect()
+        },
+    )
 }
 
 /// Where `name`'s mirror lives under `home`.
