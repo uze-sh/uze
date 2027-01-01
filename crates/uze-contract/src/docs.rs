@@ -935,7 +935,8 @@ fn regions(line: &mut impl FnMut(&str)) {
          lays them out: a node there takes none of {}, a `Text` or a `Badge` is at most \
          {HEADER_NODE_MAX} cells, a header has one `Tabs` and at most \
          {HEADER_TRAILING_MAX} nodes at its end, and a `Button` names an action with a \
-         `key` a drawer answers (a function key, or a character with ctrl or alt, that UZE does \
+         `key` a drawer answers (a function key, or a character with ctrl or alt and no symbol \
+         with both, that UZE does \
          not bind) and takes no `item`, since it is handed the row chosen in the surface. With \
          `title #false` and no `trailing` there is no row.",
         code_list(HEADER_REFUSED_PROPS.iter().copied())

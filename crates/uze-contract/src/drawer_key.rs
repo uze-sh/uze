@@ -50,12 +50,15 @@ impl KeySuggestion {
         let key = self.key.to_ascii_lowercase();
         let function = key.len() > 1 && key.starts_with('f');
         let held = self.ctrl || self.alt;
+        // A Windows console reports AltGr as Ctrl+Alt, so a symbol under
+        // both is one a layout types (`uze_keys::Mods::alt_graph_types`).
+        let alt_graph = self.ctrl && self.alt && !key.chars().all(|ch| ch.is_ascii_alphanumeric());
         match key.as_str() {
             "esc" | "tab" | "enter" | "up" | "down" | "left" | "right" | "pageup" | "pagedown" => {
                 Some(KeptKey::Moves)
             }
             "space" | "backspace" | "delete" | "insert" | "home" | "end" => Some(KeptKey::Typed),
-            _ if !function && !held => Some(KeptKey::Typed),
+            _ if alt_graph || (!function && !held) => Some(KeptKey::Typed),
             key if self.ctrl && !self.alt && ALIASED.contains(&key) => Some(KeptKey::Aliased),
             _ if self.is_bound() => Some(KeptKey::Bound),
             _ => None,
@@ -115,6 +118,12 @@ mod tests {
             "ctrl-up",
         ] {
             assert_eq!(kept(moves), Some(KeptKey::Moves), "{moves}");
+        }
+        for alt_graph in ["ctrl-alt-/", "ctrl-alt-@", "ctrl-alt-{", "ctrl-alt-shift-/"] {
+            assert_eq!(kept(alt_graph), Some(KeptKey::Typed), "{alt_graph}");
+        }
+        for chord in ["ctrl-alt-r", "ctrl-alt-5", "ctrl-alt-f5"] {
+            assert_eq!(kept(chord), None, "{chord}");
         }
         for aliased in ["ctrl-m", "ctrl-i", "ctrl-["] {
             assert_eq!(kept(aliased), Some(KeptKey::Aliased), "{aliased}");

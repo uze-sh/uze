@@ -268,6 +268,24 @@ mod tests {
         assert!(read("ctrl-m").is_err(), "Enter on a terminal is no chord");
     }
 
+    /// The contract names no other crate, so it holds a copy of what AltGr
+    /// types: both answer alike for every key a manifest can write.
+    #[test]
+    fn what_alt_graph_types_is_one_rule() {
+        let held = uze_keys::Mods {
+            ctrl: true,
+            alt: true,
+            shift: false,
+        };
+        for character in ('!'..='~').chain("ç€ñ²".chars()) {
+            let Some(key) = KeySuggestion::parse(&format!("ctrl-alt-{character}")) else {
+                continue;
+            };
+            let typed = key.kept_from_a_drawer() == Some(KeptKey::Typed);
+            assert_eq!(typed, held.alt_graph_types(character), "{key}");
+        }
+    }
+
     /// What the check refuses by default is exactly what the keyboard takes
     /// before a drawer's action, and what no keymap can hold.
     #[test]

@@ -2025,7 +2025,18 @@ fn a_key_that_types_is_never_a_drawers_action() {
         owner: &owner,
         surface: &surface,
     };
-    for key in ["s", "shift+s", "space", "backspace", "delete", "home", "f7"] {
+    for key in [
+        "s",
+        "shift+s",
+        "space",
+        "backspace",
+        "delete",
+        "home",
+        "ctrl+alt+/",
+        "ctrl+alt+@",
+        "ctrl+alt+{",
+        "f7",
+    ] {
         let mut table = model.registered_keys[&owner].clone();
         for offered in &mut table.offered {
             offered.suggested = Some(Ok(chord(key)));
