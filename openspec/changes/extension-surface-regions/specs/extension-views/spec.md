@@ -1,12 +1,13 @@
 ## MODIFIED Requirements
 
 ### Requirement: Surfaces occupy a view, a sidebar section or a drawer
-A surface SHALL declare the slot `view` (the full frame), `section` (a
-collapsible sidebar block) or `drawer` (docked on the right of the agent
-area, opened by a gesture, laid beside the pane so no pane cell is covered).
-The host SHALL own the geometry, fold a section that does not fit, and head
-a `view` and a `drawer` by the surface's title, which no body can cover.
-Other slots SHALL be refused as not supported by this version.
+A surface SHALL declare the slot `view` (full frame), `section` (collapsible
+sidebar block) or `drawer` (docked right of the agent area, opened by a
+gesture, covering no pane cell). The host SHALL own the geometry, fold a
+section that does not fit, and head a `view` and a `drawer` by a header row
+no body can cover, holding the surface's title unless its view's `header`
+replaces or hides it (see `extension-surface-regions`). Other slots SHALL be
+refused as not supported by this version.
 
 #### Scenario: A section joins the sidebar
 - **WHEN** an enabled extension declares a `section` surface

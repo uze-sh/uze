@@ -16,29 +16,33 @@ fill, and which are the host's whatever anyone writes.
   is region because `slot=` already says where a surface stands.
 - One table in the contract says, per surface kind, which regions it has,
   what each may hold and whether it may be hidden. The check, the binder,
-  the editor and the reference all read that table, so a surface adopts a
-  region by gaining a row in it, never by a new syntax.
+  the editor and the reference read that table, so a surface adopts a region
+  by gaining a row in it, never by a new syntax.
 - A view gains one directive, `header { … }`, beside `template` and
   `lookup`. What stands outside it is the body, as today.
 - This change puts the model to its first use, the **drawer's header**:
-  - `trailing { … }` holds compact controls at the title's right: `Tabs`,
-    `Button`, `Toggle`, `Text`, `Badge`, `Icon`, `Pips`, `Kbd`, `Elapsed`,
-    `Activity`;
-  - `title "GSD {version}"` replaces the title's text, `title { Tabs … }`
-    puts a segmented control where the title stood, and `title #false`
-    takes it away, giving the row back when nothing else is on it.
-- When the row is too narrow, things leave it in a fixed order, whole and
-  never half drawn, with the chosen tab last.
-- A region no surface of the view has is refused by the check, naming the
-  surfaces that have it.
+  - `trailing { … }` holds compact nodes at the title's right: `Tabs`,
+    `Button`, `Text`, `Badge`, `Icon`, `Pips`, `Elapsed`, `Activity`;
+  - `title "Milestone"` replaces the title's text, `title { Tabs … }` puts a
+    segmented control where the title stood, and `title #false` takes it
+    away, giving the row back when nothing else is on it.
+- When the row is too narrow, things leave it in a fixed order, whole, with
+  the chosen tab last.
+- A drawer that holds the keys offers its surface's own actions to their
+  keys and to the action index, which today only a view and an overlay do.
+  It is what keeps a button that did not fit within reach.
+- A body's `Tabs` that do not all fit keep the chosen one in sight, by the
+  same rule as a header's. Today the first ones are drawn, and the chosen
+  one may not be among them.
 
-An extension that writes no `header` draws exactly as it does now.
+An extension that writes no `header` draws as it does now, but for those
+overflowing tabs.
 
-Not in this change, and placed in order in the design: what the *operator*
-may override (a drawer's side, floating, header and remembered size), the
-header of a view, an overlay and a section, a foot, and regions filled by a
-composed or resident answer. Density and hiding arbitrary parts of somebody
-else's surface are argued out.
+Not in this change, and placed in order in the design: the operator's
+arrangement of a drawer (the change after this one), the header of a view,
+an overlay and a section, a foot, and regions filled by a composed or
+resident answer. Density and hiding arbitrary parts of somebody else's
+surface are argued out.
 
 This supersedes one line of `extension-view-layout`: its non-goal "controls
 in the drawer's title and `header=#false`: decided against". Its `sticky`
@@ -65,9 +69,10 @@ stands, and covers what a header does not: the top of the body.
 - `crates/uze-core/src/capability/extension/`: the `header` directive and
   its refusals, with line, column and what to write.
 - `crates/uze-extensions/src/declared/`: a header bound in the view's own id
-  space, before its body.
+  space, before its body, and how many rows it takes as the surface stands.
 - `src/ui/extension_view/`: one function that draws and measures a header,
   used by the drawer and by the author's harness.
+- `src/ui/orchestrator/`: a focused drawer's actions.
 - `src/cli/lsp/`: completion, hover and diagnostics inside `header`.
 - The author Skill, `web/content/docs/workspace/extensions.mdx`, the
   design-system skill and `docs/architecture/invariants.md`.
