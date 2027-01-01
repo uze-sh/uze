@@ -94,7 +94,9 @@ pub(super) fn deliver_locked(
                 *state = WorkState::Ready;
                 return Err(DeliveryFailure::Overlap { files: overlap });
             }
-            fast_forward(primary, &isolation.target, &isolation.branch).map_err(|reason| {
+            let landing = signed(&slot, &isolation.branch, &tip, SIGNATURE_WAIT)
+                .inspect_err(|_| *state = WorkState::Ready)?;
+            fast_forward(primary, &isolation.target, &landing).map_err(|reason| {
                 *state = WorkState::Ready;
                 DeliveryFailure::Git(format!("fast-forward refused: {reason}"))
             })?;
@@ -104,7 +106,9 @@ pub(super) fn deliver_locked(
             })
         }
         CompletionBehavior::Push => {
-            let published = publish(primary, isolation, policy.vocabulary, &carried)?;
+            let landing = signed(&slot, &isolation.branch, &tip, SIGNATURE_WAIT)
+                .inspect_err(|_| *state = WorkState::Ready)?;
+            let published = publish(primary, isolation, policy.vocabulary, &carried, landing)?;
             *state = WorkState::Ready;
             Ok(published)
         }
@@ -207,6 +211,9 @@ pub(super) fn target_tip(
 
 /// Rebases the task's branch onto `tip` in its checkout, and says whether
 /// anything moved: a branch already on `tip` only records it as its base.
+///
+/// Never signed: a key that fails halfway would leave the rebase paused
+/// with nothing for the agent to resolve. [`signed`] does it at delivery.
 pub(super) fn rebase_in_slot(
     primary: &Path,
     slot: &Path,
@@ -226,11 +233,12 @@ pub(super) fn rebase_in_slot(
     let delivered_below = !base.is_empty()
         && is_ancestor(primary, &base, &isolation.branch)
         && !is_ancestor(primary, &base, tip);
-    let rebase = if delivered_below {
-        vec!["rebase", "--quiet", "--onto", tip, "--", base.as_str()]
+    let mut rebase = vec!["rebase", "--no-gpg-sign", "--quiet"];
+    if delivered_below {
+        rebase.extend(["--onto", tip, "--", base.as_str()]);
     } else {
-        vec!["rebase", "--quiet", "--", tip]
-    };
+        rebase.extend(["--", tip]);
+    }
     match crate::git::write(slot, &rebase) {
         Ok(output) if output.is_success() => {
             isolation.base_commit = tip.to_owned();

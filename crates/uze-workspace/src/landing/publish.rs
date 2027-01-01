@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// Publishes the branch and says whether the forge already has a request
+/// Publishes `landing`, the branch's commit this delivery checked and
+/// signed, and says whether the forge already has a request
 /// open for it.
 ///
 /// The push is all UZE does here. Opening the request is deliberately not
@@ -17,6 +18,7 @@ pub(super) fn publish(
     isolation: &mut Isolation,
     vocabulary: &crate::worktree::BranchVocabulary,
     carried: &str,
+    landing: String,
 ) -> Result<Delivered, DeliveryFailure> {
     let published = publication(primary, isolation);
     let name = published
@@ -38,8 +40,7 @@ pub(super) fn publish(
                 isolation.branch.clone()
             }
         });
-    let refspec = format!("{}:refs/heads/{name}", isolation.branch);
-    let tip = checkout::tip_of(primary, &isolation.branch);
+    let refspec = format!("{landing}:refs/heads/{name}");
     // A branch already on the remote is one a delivery has since rebased,
     // so its history no longer descends from what the remote holds and a
     // plain push is refused. It is overwritten under a lease naming a
@@ -77,14 +78,13 @@ pub(super) fn publish(
             reason
         })
     })?;
-    isolation.published_tip = (!tip.is_empty()).then_some(tip);
     isolation.published_as = Some(name.clone());
     isolation.forget_request_unless_for(Some(&name));
     if isolation.published_request.is_none() {
-        isolation.published_request =
-            discover_request(primary, &checkout::tip_of(primary, &isolation.branch));
+        isolation.published_request = discover_request(primary, &landing);
         isolation.request_branch = isolation.published_request.map(|_| name.clone());
     }
+    isolation.published_tip = Some(landing);
     Ok(Delivered::Published {
         branch: name,
         request: isolation.published_request,

@@ -8,6 +8,8 @@ use crate::{
 use std::fs;
 use uze_testkit::git::Repository;
 
+mod signing;
+
 const TARGET: &str = "main";
 
 /// [`super::deliver`] with the gate's portable lines started from this

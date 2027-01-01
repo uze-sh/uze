@@ -3611,6 +3611,19 @@ asked, and the last name given is the one that stands.
 > `crates/uze-workspace/src/task.rs::only_a_branch_outside_uzes_namespace_reads_as_named`
 > `crates/uze-application/src/application/services/tasks/tests.rs::naming_again_renames_and_the_last_name_stands`
 
+### Where the person signs, nothing is delivered unsigned
+
+A delivery signs, right before it pushes or merges, each commit that has no
+signature, and writes nothing else of it again. It works on objects and one
+ref, never on the checkout: a key that fails leaves the branch as it was, and
+what an agent does meanwhile is kept.
+
+> `crates/uze-workspace/src/landing/tests/signing.rs::unsigned_commits_already_on_the_target_are_signed_before_they_land`
+> `crates/uze-workspace/src/landing/tests/signing.rs::a_merge_keeps_what_only_it_holds`
+> `crates/uze-workspace/src/landing/tests/signing.rs::a_key_that_fails_delivers_nothing_and_leaves_the_branch_as_it_was`
+> `crates/uze-workspace/src/landing/tests/signing.rs::a_branch_moved_while_the_key_was_waited_for_is_not_delivered`
+> `crates/uze-workspace/src/landing/tests/signing.rs::what_an_agent_leaves_in_its_checkout_meanwhile_is_kept`
+
 ### The checkout's HEAD is the truth about a task's branch
 
 `task.branch` is a cache of a Git fact, re-read on every evaluation. A branch
