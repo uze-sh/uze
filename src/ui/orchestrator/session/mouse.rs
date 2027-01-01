@@ -231,7 +231,7 @@ impl Attach<'_> {
         // being typed there; the form's own targets leave it themselves,
         // knowing which row they land on, and so does a hint: it is a key
         // the typing scope offers, and "cancel" must not save first.
-        if !matches!(
+        let leaves_the_form = !matches!(
             over,
             Some(
                 WorkspaceHit::OverviewPick(_)
@@ -240,7 +240,9 @@ impl Attach<'_> {
                     | WorkspaceHit::OverviewChoice(..)
                     | WorkspaceHit::HintAction(_)
             )
-        ) {
+        );
+        // A press on what stands over the overview is no press beside it.
+        if leaves_the_form && !self.model.something_is_over_the_workspace() {
             self.finish_editing();
         }
         // A footer's keys, and the inspector beside a declared view, are
@@ -1249,6 +1251,13 @@ impl Attach<'_> {
             .pane
             .contains(ratatui::layout::Position::new(mouse.column, mouse.row))
             || on_content_scrollbar;
+        // As they are drawn: the menu of agents over the whole column, then
+        // a drawer, then what stands in the pane.
+        let at = Position::new(mouse.column, mouse.row);
+        let on_menu = self.model.menu_open && layout.sidebar.contains(at);
+        let drawer = self.model.dock_drawn.get();
+        let on_drawer = !on_menu && drawer.is_some_and(|drawer| drawer.contains(at));
+        let on_sidebar = on_menu || (!on_drawer && mouse.column < layout.sidebar.right());
         let front = self.model.front();
         match mouse {
             _ if front == Front::ReleaseNotes => {
@@ -1354,13 +1363,50 @@ impl Attach<'_> {
             // Recent has the column while it is open, so the wheel over it
             // scrolls its list, and the selection stays where the keys
             // left it.
-            _ if self.model.recent.open && mouse.column < layout.sidebar.right() => {
+            _ if self.model.recent.open && on_sidebar => {
                 self.scroll_recent(if mouse.kind == MouseEventKind::ScrollUp {
                     ScrollDirection::Up
                 } else {
                     ScrollDirection::Down
                 });
             }
+            // The drawer scrolls under the pointer, wherever the keys are:
+            // where its card was drawn, a fitted one being shorter than the
+            // room it was given.
+            _ if on_drawer => {
+                self.model
+                    .scroll_drawer(if mouse.kind == MouseEventKind::ScrollUp {
+                        ScrollDirection::Up
+                    } else {
+                        ScrollDirection::Down
+                    });
+            }
+            _ if self.model.chrome_answers()
+                && self.model.over_timeline(mouse.column, mouse.row) =>
+            {
+                scroll_timeline(
+                    &mut self.model,
+                    if mouse.kind == MouseEventKind::ScrollUp {
+                        ScrollDirection::Up
+                    } else {
+                        ScrollDirection::Down
+                    },
+                );
+            }
+            // Anywhere else in the sidebar scrolls the space tree — the
+            // timeline section took the wheel over itself in the branch
+            // above, and the tree is the rest of that column.
+            _ if on_sidebar && self.model.chrome_answers() => {
+                scroll_tree(
+                    &mut self.model,
+                    if mouse.kind == MouseEventKind::ScrollUp {
+                        ScrollDirection::Up
+                    } else {
+                        ScrollDirection::Down
+                    },
+                );
+            }
+            _ if on_sidebar => {}
             // An open list of options is walked, as a dropdown is; the
             // section under it only scrolls, leaving the selection where
             // the keys put it.
@@ -1402,22 +1448,6 @@ impl Attach<'_> {
                     overview.scroll[section] = overview.scroll[section].scrolled(direction);
                     self.model.dirty = true;
                 }
-            }
-            // The drawer scrolls under the pointer, wherever the keys are:
-            // where its card was drawn, a fitted one being shorter than the
-            // room it was given.
-            _ if self
-                .model
-                .dock_drawn
-                .get()
-                .is_some_and(|drawer| drawer.contains(Position::new(mouse.column, mouse.row))) =>
-            {
-                self.model
-                    .scroll_drawer(if mouse.kind == MouseEventKind::ScrollUp {
-                        ScrollDirection::Up
-                    } else {
-                        ScrollDirection::Down
-                    });
             }
             _ if self.model.inspecting
                 && matches!(
@@ -1466,31 +1496,6 @@ impl Attach<'_> {
                     }
                     None => {}
                 }
-            }
-            _ if self.model.chrome_answers()
-                && self.model.over_timeline(mouse.column, mouse.row) =>
-            {
-                scroll_timeline(
-                    &mut self.model,
-                    if mouse.kind == MouseEventKind::ScrollUp {
-                        ScrollDirection::Up
-                    } else {
-                        ScrollDirection::Down
-                    },
-                );
-            }
-            // Anywhere else in the sidebar scrolls the space tree — the
-            // timeline section took the wheel over itself in the branch
-            // above, and the tree is the rest of that column.
-            _ if self.model.chrome_answers() && mouse.column < layout.sidebar.right() => {
-                scroll_tree(
-                    &mut self.model,
-                    if mouse.kind == MouseEventKind::ScrollUp {
-                        ScrollDirection::Up
-                    } else {
-                        ScrollDirection::Down
-                    },
-                );
             }
             _ if self.model.pane_answers() => {
                 forward_scroll(&mut self.stream, &self.model, layout.pane, mouse);

@@ -1011,6 +1011,41 @@ fn a_drawer_under_the_spaces_card_answers_neither_a_key_nor_a_press() {
     }
 }
 
+/// The wheel over a floating drawer is the drawer's, whatever it floats
+/// over: the space's overview and a view of the pane stay where they were.
+#[test]
+fn the_wheel_over_a_floating_drawer_scrolls_it_and_nothing_under() {
+    for over_the_overview in [true, false] {
+        let root = uze_testkit::temp::scratch("gestures-wheel-floating");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let mut drawer = beside_a_view_that_asks(" float=#true", &root, &home);
+        if over_the_overview {
+            drawer.driven.attach.toggle_space_overview();
+            drawer.driven.frame();
+            assert!(drawer.driven.attach.model.space_overview.is_some());
+        }
+        let first = drawer.at("Subject 0");
+        let scrolls = |drawer: &Drawer<'_>| {
+            let model = &drawer.driven.attach.model;
+            let overview = model
+                .space_overview
+                .as_ref()
+                .map(|overview| overview.scroll);
+            (overview, model.navigator_scroll)
+        };
+        let before = scrolls(&drawer);
+        for _ in 0..6 {
+            let down = MouseEventKind::ScrollDown;
+            drawer.driven.mouse(first.0, first.1, down);
+        }
+        assert_eq!(scrolls(&drawer), before, "{over_the_overview}");
+        drawer.driven.frame();
+        let gone = on_screen(&mut drawer.driven, "Subject 0 ").is_none();
+        assert!(gone, "{over_the_overview}: the drawer scrolled");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
 /// A question the view in the pane asks is drawn over a scrim, and nothing
 /// under it answers the pointer or keeps the keys: only its own answers do.
 #[test]
