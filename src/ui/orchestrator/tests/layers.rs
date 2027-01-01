@@ -20,7 +20,7 @@ use uze_keys::Action;
 /// The layers as it was decided they stand, from the bottom up: every popup
 /// over an overlay, the index over the popup whose actions it lists, and a
 /// question over whatever is not one.
-const DECIDED: [Layer; 18] = [
+pub(super) const DECIDED: [Layer; 18] = [
     Layer::Workspace,
     Layer::Overlay,
     Layer::ViewQuestion,
@@ -591,4 +591,16 @@ fn what_was_held_when_a_question_came_is_let_go_of() {
         assert!(model.selection.is_none(), "{question:?}");
         assert_eq!(model.front_layer(), question, "and it stands unanswered");
     }
+}
+
+/// The release notes' way to the changelog asks for that page, and under
+/// test nothing opens it.
+#[test]
+fn the_release_notes_link_is_asked_for_and_opened_by_nothing() {
+    let stage = Stage::new("layers-link");
+    let mut driven = stage.workspace();
+    stage.only(&mut driven, &[Layer::ReleaseNotes]);
+    driven.press_key(key_event(uze_keys::Chord::parse("enter").unwrap()));
+    let changelog = crate::self_update::changelog_entry("1.0.0");
+    assert_eq!(crate::ui::worker::opened::taken(), [changelog]);
 }
