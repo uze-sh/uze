@@ -2715,44 +2715,6 @@ impl WorkspaceModel {
         });
         if belongs { remembered } else { agent }
     }
-    /// None of the modal overlays that own mouse input while they're open
-    /// (rename buffer, new agent's directory step, agent picker, support
-    /// dropdown, status catalog, isolation tip,
-    /// context menu, Git overlay) are
-    /// currently up — the precondition for forwarding a drag/release/scroll
-    /// that isn't already claimed by one of them straight into the focused
-    /// pane's PTY instead of dropping it.
-    fn no_modal_open(&self) -> bool {
-        self.chrome_answers() && self.open_slot.is_none()
-    }
-
-    /// Whether the sidebar and the strip answer the pointer: nothing is
-    /// drawn over them. An open extension is not — it stands where the
-    /// pane is, and only the pane is covered.
-    fn chrome_answers(&self) -> bool {
-        self.action_index.is_none() && self.nothing_over_but_the_index()
-    }
-
-    /// [`Self::chrome_answers`], whether or not the action index is open.
-    fn nothing_over_but_the_index(&self) -> bool {
-        self.renaming.is_none()
-            && self.directory_step.is_none()
-            && self.agent_picker.is_none()
-            && self.status_catalog.is_none()
-            && !self.recent.has_keys()
-            && self.context_menu.is_none()
-            && self.approval.is_none()
-            && self.extension_offer.is_none()
-            && self.agent_write.is_none()
-            && self.interrupt.is_none()
-            && self.proposal.is_none()
-            && !self.asks_overview_question()
-            && self.release_notes.is_none()
-            && self.manage.is_none()
-            && !self.commit_detail_open()
-            && self.open_overlay.is_none()
-    }
-
     /// Takes hold of the foot of the sidebar by the section header at
     /// `header`, whose own click is `fold`. Answers whether it took hold.
     ///
@@ -3096,27 +3058,6 @@ impl WorkspaceModel {
                 })
         });
         Some((session.selected_space().label.clone(), attention))
-    }
-
-    /// Whether something drawn over the workspace answers a press before
-    /// the workspace does: a dialog, a popup, a menu, a question. What
-    /// such a thing answers is its own, and moves nothing beneath it.
-    pub(in crate::ui::orchestrator) fn something_is_over_the_workspace(&self) -> bool {
-        self.approval.is_some()
-            || self.extension_offer.is_some()
-            || self.agent_write.is_some()
-            || self.interrupt.is_some()
-            || self.proposal.is_some()
-            || self.asks_overview_question()
-            || self.shows_space_issues()
-            || self.release_notes.is_some()
-            || self.action_index.is_some()
-            || self.renaming.is_some()
-            || self.directory_step.is_some()
-            || self.agent_picker.is_some()
-            || self.context_menu.is_some()
-            || self.commit_detail_open()
-            || self.status_catalog.is_some()
     }
 
     /// Puts the sidebar away: the pane takes its columns and the agents are

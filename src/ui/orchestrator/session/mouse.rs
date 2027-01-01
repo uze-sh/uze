@@ -1,6 +1,7 @@
 //! The pointer: pressing, dragging, releasing, hovering, the wheel, clicks and the context menu, each resolved against the hits the frame recorded.
 
 use super::*;
+use crate::ui::orchestrator::front::{Asked, Front};
 
 impl Attach<'_> {
     /// A gesture on a toast, asked before anything that is open: a toast
@@ -134,7 +135,6 @@ impl Attach<'_> {
     fn under_the_views_question(&mut self, mouse: MouseEvent) -> bool {
         let model = &mut self.model;
         if !model.view_asks()
-            || model.open_overlay.is_some()
             || model.something_is_over_the_workspace()
             || matches!(mouse.kind, MouseEventKind::Drag(_) | MouseEventKind::Up(_))
         {
@@ -152,6 +152,18 @@ impl Attach<'_> {
             model.dirty = true;
         }
         !answers
+    }
+
+    fn question_press(&mut self, asked: Asked, column: u16, row: u16) {
+        match asked {
+            Asked::Approval => self.approval_press(column, row),
+            Asked::Offer => self.extension_offer_press(column, row),
+            Asked::AgentWrite => self.agent_write_press(column, row),
+            Asked::Proposal => self.proposal_press(column, row),
+            Asked::Interrupt => self.interrupt_press(column, row),
+            Asked::Overview => self.overview_question_press(column, row),
+            Asked::SpaceIssues => self.space_issues_press(column, row),
+        }
     }
 
     /// A left button going down.
@@ -243,32 +255,18 @@ impl Attach<'_> {
                 self.model.inspector.keys = false;
             }
         }
+        let front = self.model.front();
         match mouse {
-            _ if self.model.approval.is_some() => {
-                self.approval_press(mouse.column, mouse.row);
+            _ if let Front::Question(asked) = front => {
+                self.question_press(asked, mouse.column, mouse.row);
             }
-            _ if self.model.extension_offer.is_some() => {
+            _ if front == Front::OfferChoice => {
                 self.extension_offer_press(mouse.column, mouse.row);
             }
-            _ if self.model.agent_write.is_some() => {
-                self.agent_write_press(mouse.column, mouse.row);
-            }
-            _ if self.model.proposal.is_some() => {
-                self.proposal_press(mouse.column, mouse.row);
-            }
-            _ if self.model.interrupt.is_some() => {
-                self.interrupt_press(mouse.column, mouse.row);
-            }
-            _ if self.model.asks_overview_question() => {
-                self.overview_question_press(mouse.column, mouse.row);
-            }
-            _ if self.model.shows_space_issues() => {
-                self.space_issues_press(mouse.column, mouse.row);
-            }
-            _ if self.model.open_overlay.is_some() && self.model.action_index.is_none() => {
+            _ if matches!(front, Front::Overlay(_)) => {
                 return self.overlay_press(mouse.column, mouse.row, viewport);
             }
-            _ if self.model.release_notes.is_some() && self.model.action_index.is_none() => {
+            _ if front == Front::ReleaseNotes => {
                 match self.model.hit_at(mouse.column, mouse.row) {
                     // Its mark and its keys are the keys they name.
                     Some(WorkspaceHit::HintAction(action)) => return self.act(action, viewport),
@@ -279,7 +277,7 @@ impl Attach<'_> {
                     }
                 }
             }
-            _ if self.model.action_index.is_some() => {
+            _ if front == Front::ActionIndex => {
                 match hit_at(&self.model, mouse.column, mouse.row) {
                     // Its keys are the keys they name.
                     Some(WorkspaceHit::HintAction(action)) => {
@@ -320,23 +318,14 @@ impl Attach<'_> {
                     return self.act(action, viewport);
                 }
             }
-            _ if self.model.renaming.is_some() => {
+            _ if front == Front::Rename => {
                 // Same rule the management modal's dialogs use: a click
                 // outside the thing being edited discards it rather
                 // than silently confirming or acting on the click.
                 self.model.renaming = None;
                 self.model.dirty = true;
             }
-            // A source's input being edited: its keys' hints are pressed,
-            // and any other click puts the edit away, as a rename's does.
-            _ if self.model.inspector.edit.is_some() => {
-                if let Some(WorkspaceHit::HintAction(action)) = over {
-                    return self.act(action, viewport);
-                }
-                self.model.inspector.edit = None;
-                self.model.dirty = true;
-            }
-            _ if self.model.directory_step.is_some() => {
+            _ if matches!(front, Front::Directory { .. }) => {
                 match hit_at(&self.model, mouse.column, mouse.row) {
                     Some(WorkspaceHit::PickDirectory(index)) => {
                         if let Some(step) = self.model.directory_step.as_mut() {
@@ -394,7 +383,7 @@ impl Attach<'_> {
                 }
                 self.model.dirty = true;
             }
-            _ if self.model.agent_picker.is_some() => {
+            _ if front == Front::AgentPicker => {
                 // `hit_at`, not the tree's own first-rect search: the
                 // picker is drawn last and hangs over whatever asked for
                 // it — the sidebar row a "resume" was clicked on, with
@@ -436,7 +425,7 @@ impl Attach<'_> {
             // Only its own hits: a click anywhere else reaches what it
             // was aimed at, and recent stays open beside it.
             _ if self.model.recent.open
-                && self.model.context_menu.is_none()
+                && front != Front::ContextMenu
                 && self
                     .model
                     .hit_at(mouse.column, mouse.row)
@@ -457,7 +446,7 @@ impl Attach<'_> {
                     _ => self.close_recent(),
                 }
             }
-            _ if self.model.context_menu.is_some() => {
+            _ if front == Front::ContextMenu => {
                 // `.rev()`: the popup renders last, so its own rows sit
                 // at the tail of `hits` — searching forward could match
                 // an older, now visually-covered sidebar row underneath
@@ -507,6 +496,15 @@ impl Attach<'_> {
                     }
                     _ => {}
                 }
+            }
+            // A source's input being edited: its keys' hints are pressed,
+            // and any other click puts the edit away, as a rename's does.
+            _ if front == Front::InspectorInput => {
+                if let Some(WorkspaceHit::HintAction(action)) = over {
+                    return self.act(action, viewport);
+                }
+                self.model.inspector.edit = None;
+                self.model.dirty = true;
             }
             _ if on_surface && self.presses_on_line_number(mouse.column, mouse.row) => {
                 let extend = carries_the_mark(mouse.modifiers);
@@ -1229,8 +1227,9 @@ impl Attach<'_> {
             .pane
             .contains(ratatui::layout::Position::new(mouse.column, mouse.row))
             || on_content_scrollbar;
+        let front = self.model.front();
         match mouse {
-            _ if self.model.release_notes.is_some() && self.model.action_index.is_none() => {
+            _ if front == Front::ReleaseNotes => {
                 if let Some(modal) = &mut self.model.release_notes {
                     modal.wheel(mouse.kind == MouseEventKind::ScrollDown);
                     self.model.dirty = true;
@@ -1239,7 +1238,7 @@ impl Attach<'_> {
             // The index is nothing but a long list, so the wheel walks it
             // the way the arrows do. It sits ahead of every surface below
             // because it is drawn over all of them.
-            _ if self.model.action_index.is_some() => {
+            _ if front == Front::ActionIndex => {
                 let action = if mouse.kind == MouseEventKind::ScrollUp {
                     Action::SelectPrevious
                 } else {
@@ -1249,7 +1248,7 @@ impl Attach<'_> {
             }
             // The offer's list scrolls under the wheel; its cursor stays
             // where the keys left it.
-            _ if self.model.extension_offer.is_some() => {
+            _ if matches!(front, Front::OfferChoice | Front::Question(Asked::Offer)) => {
                 self.extension_offer_wheel(mouse.kind == MouseEventKind::ScrollDown);
             }
             _ if self.model.commit_detail.is_some() => {
@@ -1269,7 +1268,7 @@ impl Attach<'_> {
             }
             // The wheel over the overrides list scrolls it, and leaves
             // what is marked alone.
-            _ if self.model.directory_step.is_some()
+            _ if matches!(front, Front::Directory { .. })
                 && matches!(
                     hit_at(&self.model, mouse.column, mouse.row),
                     Some(WorkspaceHit::OverrideRow(_) | WorkspaceHit::OverridesScroll)
@@ -1294,7 +1293,7 @@ impl Attach<'_> {
             // The wheel over the directory step walks the directories it
             // offers — the same move the arrow keys make, and what keeps a
             // listing taller than the popup reachable by pointer.
-            _ if self.model.directory_step.is_some()
+            _ if matches!(front, Front::Directory { .. })
                 && matches!(
                     hit_at(&self.model, mouse.column, mouse.row),
                     Some(WorkspaceHit::PickDirectory(_))
@@ -1314,12 +1313,9 @@ impl Attach<'_> {
                     self.model.dirty = true;
                 }
             }
-            // Whatever else stands over the workspace has nothing to scroll,
-            // and nothing behind it answers for it.
-            _ if self.model.something_is_over_the_workspace() => {}
             // An overlay is modal: over its card the wheel is its, with
             // somewhere to scroll or not, and beside it nobody's.
-            _ if self.model.overlay_slot().is_some() => {
+            _ if matches!(front, Front::Overlay(_)) && !self.model.sealed() => {
                 let card = render::overlay_card(Rect::new(0, 0, size.width, size.height));
                 if card.contains(Position::new(mouse.column, mouse.row)) {
                     self.model
@@ -1330,6 +1326,9 @@ impl Attach<'_> {
                         });
                 }
             }
+            // Whatever else stands over the workspace has nothing to scroll,
+            // and nothing behind it answers for it.
+            _ if self.model.something_is_over_the_workspace() => {}
             // Recent has the column while it is open, so the wheel over it
             // scrolls its list, and the selection stays where the keys
             // left it.

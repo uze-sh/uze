@@ -1,7 +1,7 @@
 //! Keys: which scopes are live, what a chord means in them, and performing the action it names.
 
 use super::*;
-use crate::ui::orchestrator::front::{Front, Typed};
+use crate::ui::orchestrator::front::{Asked, Front, Typed};
 
 impl Attach<'_> {
     /// What is open, outermost first.
@@ -20,7 +20,7 @@ impl Attach<'_> {
             Front::ActionIndex => Scope::ActionIndex,
             Front::ReleaseNotes => Scope::ReleaseNotes,
             Front::OfferChoice => Scope::Choose,
-            Front::Question => Scope::Confirm,
+            Front::Question(_) => Scope::Confirm,
             // A plugin's overlay is modal: what it declares and the moves
             // every declared surface answers, and nothing behind it.
             Front::Overlay(_) if self.model.overlay_typing() => Scope::CodeEditing,
@@ -172,35 +172,22 @@ impl Attach<'_> {
     /// pane's; with a picker or a menu open it dismisses, which is that
     /// surface's own "anything else means no".
     pub(super) fn unclaimed(&mut self, key: KeyEvent, chord: Chord) {
-        if self.model.approval.is_some()
-            || self.model.extension_offer.is_some()
-            || self.model.agent_write.is_some()
-            || self.model.interrupt.is_some()
-            || self.model.proposal.is_some()
-            || self.model.asks_overview_question()
-            || self.model.shows_space_issues()
-        {
-            // Nothing the question did not ask for reaches anything: not
-            // the pane behind it, and not an answer.
-        } else if self.model.action_index.is_some() {
-            self.model.action_index = None;
-            self.model.dirty = true;
-        } else if self.model.agent_picker.is_some() {
-            self.model.agent_picker = None;
-            self.model.dirty = true;
-        } else if self.model.context_menu.is_some() {
-            self.model.context_menu = None;
-            self.model.dirty = true;
-        } else if self.model.recent.has_keys() {
+        match self.model.front() {
+            Front::ActionIndex => self.model.action_index = None,
+            Front::AgentPicker => self.model.agent_picker = None,
+            Front::ContextMenu => self.model.context_menu = None,
             // A key that is not the confirmation withdraws the question.
-            self.model.recent.asking = false;
-            self.model.dirty = true;
-        } else if self.model.space_overview.is_some() {
-            // Standing where the pane is, it is what a stray key would
-            // have reached: nothing behind it may answer one.
-        } else if self.model.no_modal_open() {
-            self.pane_key(key, chord);
+            Front::Recent => self.model.recent.asking = false,
+            Front::Pane if !self.model.sealed() => {
+                self.pane_key(key, chord);
+                return;
+            }
+            // Nothing it did not ask for reaches anything: not the pane
+            // behind it, and not an answer. What stands where the pane is
+            // is what a stray key would have reached.
+            _ => return,
         }
+        self.model.dirty = true;
     }
 
     /// Types one character into whichever surface is taking text.
@@ -253,7 +240,6 @@ impl Attach<'_> {
     /// wherever they were asked from — which is what makes sealing a
     /// surface safe.
     pub(super) fn perform(&mut self, action: Action, viewport: &Viewport) -> Flow {
-        let Viewport { columns, rows, .. } = *viewport;
         match action {
             Action::SwitchMode => {
                 self.open_manage();
@@ -290,75 +276,53 @@ impl Attach<'_> {
             }
             _ => {}
         }
-        if self.model.action_index.is_some() {
-            return self.action_index_action(action, viewport);
-        }
-        if let Some(modal) = &mut self.model.release_notes {
-            use crate::ui::release_notes::Outcome;
-            match modal.act(action) {
-                Outcome::None => {}
-                Outcome::Close => self.model.release_notes = None,
-                Outcome::OpenLink(url) => crate::ui::worker::open_link(url, |_, _| {}),
+        match self.model.front() {
+            Front::ActionIndex => return self.action_index_action(action, viewport),
+            Front::ReleaseNotes => self.release_notes_action(action),
+            Front::OfferChoice => self.extension_offer_action(action),
+            Front::Question(asked) => self.question_action(asked, action),
+            Front::Overlay(_) => self.overlay_action(action),
+            Front::Directory { .. } => self.directory_step_action(action),
+            Front::Rename => self.rename_action(action),
+            Front::AgentPicker => self.agent_picker_action(action),
+            Front::ContextMenu => self.context_menu_action(action),
+            Front::Recent => self.recent_action(action),
+            Front::InspectorInput => self.inspector_edit_action(action),
+            Front::View(_) | Front::Overview | Front::Pane => {
+                return self.perform_in_the_workspace(action, viewport);
             }
-            self.model.dirty = true;
-            return Flow::Continue;
         }
-        if self.model.approval.is_some() {
-            self.approval_action(action);
-            return Flow::Continue;
+        Flow::Continue
+    }
+
+    fn release_notes_action(&mut self, action: Action) {
+        use crate::ui::release_notes::Outcome;
+        let Some(modal) = &mut self.model.release_notes else {
+            return;
+        };
+        match modal.act(action) {
+            Outcome::None => {}
+            Outcome::Close => self.model.release_notes = None,
+            Outcome::OpenLink(url) => crate::ui::worker::open_link(url, |_, _| {}),
         }
-        if self.model.extension_offer.is_some() {
-            self.extension_offer_action(action);
-            return Flow::Continue;
+        self.model.dirty = true;
+    }
+
+    fn question_action(&mut self, asked: Asked, action: Action) {
+        match asked {
+            Asked::Approval => self.approval_action(action),
+            Asked::Offer => self.extension_offer_action(action),
+            Asked::AgentWrite => self.agent_write_action(action),
+            Asked::Proposal => self.proposal_action(action),
+            Asked::Interrupt => self.interrupt_action(action),
+            Asked::Overview => self.overview_question_action(action),
+            Asked::SpaceIssues => self.space_issues_action(action),
         }
-        if self.model.agent_write.is_some() {
-            self.agent_write_action(action);
-            return Flow::Continue;
-        }
-        if self.model.proposal.is_some() {
-            self.proposal_action(action);
-            return Flow::Continue;
-        }
-        if self.model.interrupt.is_some() {
-            self.interrupt_action(action);
-            return Flow::Continue;
-        }
-        if self.model.asks_overview_question() {
-            self.overview_question_action(action);
-            return Flow::Continue;
-        }
-        if self.model.shows_space_issues() {
-            self.space_issues_action(action);
-            return Flow::Continue;
-        }
-        if self.model.open_overlay.is_some() {
-            self.overlay_action(action);
-            return Flow::Continue;
-        }
-        if self.model.directory_step.is_some() {
-            self.directory_step_action(action);
-            return Flow::Continue;
-        }
-        if self.model.renaming.is_some() {
-            self.rename_action(action);
-            return Flow::Continue;
-        }
-        if self.model.inspector.edit.is_some() {
-            self.inspector_edit_action(action);
-            return Flow::Continue;
-        }
-        if self.model.agent_picker.is_some() {
-            self.agent_picker_action(action);
-            return Flow::Continue;
-        }
-        if self.model.context_menu.is_some() {
-            self.context_menu_action(action);
-            return Flow::Continue;
-        }
-        if self.model.recent.has_keys() {
-            self.recent_action(action);
-            return Flow::Continue;
-        }
+    }
+
+    /// [`Self::perform`], with nothing in front but what stands in the pane.
+    fn perform_in_the_workspace(&mut self, action: Action, viewport: &Viewport) -> Flow {
+        let Viewport { columns, rows, .. } = *viewport;
         // Asked for from the index over the drawer, or by its own key.
         if let Action::Extension(_) = action
             && self.model.drawer_in_keys().is_some()

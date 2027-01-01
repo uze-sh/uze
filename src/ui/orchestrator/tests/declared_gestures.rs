@@ -975,6 +975,42 @@ pub(super) fn on_screen(driven: &mut Driven<'_>, text: &str) -> Option<(u16, u16
     })
 }
 
+/// The space's "to check" card stands over the whole client: no key under
+/// it, and no press on what it dims, reaches a drawer, which neither closes
+/// nor takes the keys.
+#[test]
+fn a_drawer_under_the_spaces_card_answers_neither_a_key_nor_a_press() {
+    for place in [" float=#true", ""] {
+        let root = uze_testkit::temp::scratch("gestures-under-the-card");
+        let home = uze_application::UzeHome::at(root.join("uze"));
+        let declared = MANIFEST.replace("slot=\"drawer\"", &format!("slot=\"drawer\"{place}"));
+        let model = hosting_declared(&root, &home, &declared, &[("inbox.uze", MAIL)], &mail(30));
+        let mut drawer = Drawer::open(model, &home, 30);
+        let row = drawer.at("Subject 0");
+        drawer.driven.attach.toggle_space_overview();
+        drawer.driven.attach.model.set_space_issues(true);
+        drawer.driven.frame();
+        assert!(
+            on_screen(&mut drawer.driven, "To check").is_some(),
+            "{place}"
+        );
+
+        drawer.key("esc");
+        let model = &drawer.driven.attach.model;
+        assert!(!model.shows_space_issues(), "{place}: esc is the card's");
+        assert!(model.open_drawer().is_some(), "{place}: and only its");
+
+        drawer.driven.attach.model.set_space_issues(true);
+        drawer.driven.frame();
+        drawer.driven.press(row.0, row.1);
+        let model = &drawer.driven.attach.model;
+        assert!(!model.drawer_focused(), "{place}: the keys are not lent");
+        assert!(model.dock_lent.is_none(), "{place}");
+        assert!(drawer.recorded().is_empty(), "{place}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
 /// A question the view in the pane asks is drawn over a scrim, and nothing
 /// under it answers the pointer or keeps the keys: only its own answers do.
 #[test]

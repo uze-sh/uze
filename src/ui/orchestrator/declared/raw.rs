@@ -10,6 +10,7 @@
 //! takes it back.
 
 use super::*;
+use crate::ui::orchestrator::front::Front;
 use uze_extensions::contract::RawInput;
 
 impl WorkspaceModel {
@@ -17,11 +18,13 @@ impl WorkspaceModel {
     /// the operator let go of it: the overlay standing with nothing over
     /// it, or the view in the pane with nothing over it.
     pub(in crate::ui::orchestrator) fn resident_slot(&self) -> Option<SlotId> {
-        let id = match self.open_overlay {
-            Some(_) if self.anything_over_the_overlay() => return None,
-            Some(id) => id,
-            None if !self.chrome_answers() || self.drawer_focused() => return None,
-            None => self.open_slot?,
+        if self.sealed() {
+            return None;
+        }
+        let id = match self.front() {
+            Front::Overlay(id) => id,
+            Front::View(id) if !self.drawer_focused() => id,
+            _ => return None,
         };
         let slot = self.remembered.declared.slot(id)?;
         self.remembered
@@ -34,26 +37,6 @@ impl WorkspaceModel {
     /// The resident surface reading raw input now.
     pub(in crate::ui::orchestrator) fn raw_input_slot(&self) -> Option<SlotId> {
         self.resident_slot().filter(|_| !self.resident_released)
-    }
-
-    /// What stands over an overlay and takes its keys first: every
-    /// question, popup and modal the host draws above it.
-    fn anything_over_the_overlay(&self) -> bool {
-        self.action_index.is_some()
-            || self.release_notes.is_some()
-            || self.approval.is_some()
-            || self.extension_offer.is_some()
-            || self.agent_write.is_some()
-            || self.interrupt.is_some()
-            || self.proposal.is_some()
-            || self.asks_overview_question()
-            || self.shows_space_issues()
-            || self.manage.is_some()
-            || self.directory_step.is_some()
-            || self.agent_picker.is_some()
-            || self.context_menu.is_some()
-            || self.status_catalog.is_some()
-            || self.commit_detail_open()
     }
 
     /// Esc on a focused resident surface: its keys are the host's again.

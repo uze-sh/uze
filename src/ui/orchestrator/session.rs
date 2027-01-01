@@ -19,11 +19,9 @@
 //! match a key, and every mouse arm tested exactly one `MouseEventKind`.
 //! Splitting by event kind is therefore exact rather than a judgement
 //! call, and it leaves the thing the guards *do* encode legible — modal
-//! precedence. In [`Attach::key`] and [`Attach::press`] the order of the
-//! guards is the order overlays stack in, and each overlay's own keys
-//! live in a method named after it, so those two lists are the precedence
-//! and nothing else. `WorkspaceModel::no_modal_open` names the same set
-//! from one place.
+//! precedence. Which overlay is in front of which is `WorkspaceModel::front`'s
+//! to say, for a key and for a press alike; each overlay's own keys and
+//! clicks live in a method named after it.
 
 use super::*;
 

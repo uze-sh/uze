@@ -15,7 +15,7 @@ pub(super) enum Front {
     /// A plugin's extension offered, several to choose from.
     OfferChoice,
     /// Something asked of the person, which only its own keys answer.
-    Question,
+    Question(Asked),
     /// A plugin's overlay: modal.
     Overlay(SlotId),
     Directory {
@@ -31,6 +31,18 @@ pub(super) enum Front {
     Overview,
     /// Nothing of uze's: the program in the pane.
     Pane,
+}
+
+/// Which question it is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Asked {
+    Approval,
+    Offer,
+    AgentWrite,
+    Proposal,
+    Interrupt,
+    Overview,
+    SpaceIssues,
 }
 
 /// What takes a letter, and what is pasted, as text.
@@ -81,41 +93,41 @@ impl Typed<'_> {
 
 impl WorkspaceModel {
     pub(super) fn front(&self) -> Front {
-        if self.action_index.is_some() {
-            return Front::ActionIndex;
+        match self.action_index {
+            Some(_) => Front::ActionIndex,
+            None => self.front_under_the_index(),
         }
+    }
+
+    /// [`Self::front`], the action index looked through: what it was opened
+    /// over, whose actions it lists and runs.
+    pub(super) fn front_under_the_index(&self) -> Front {
         if self.release_notes.is_some() {
             return Front::ReleaseNotes;
         }
         if self.extension_offer_chooses() {
             return Front::OfferChoice;
         }
-        if self.approval.is_some()
-            || self.extension_offer.is_some()
-            || self.agent_write.is_some()
-            || self.interrupt.is_some()
-            || self.proposal.is_some()
-            || self.asks_overview_question()
-            || self.shows_space_issues()
-        {
-            return Front::Question;
-        }
-        if let Some(overlay) = self.open_overlay {
-            return Front::Overlay(overlay);
+        if let Some(asked) = self.asked() {
+            return Front::Question(asked);
         }
         if let Some(step) = &self.directory_step {
             return Front::Directory {
                 overrides: step.overrides.is_some(),
             };
         }
-        if self.renaming.is_some() {
-            return Front::Rename;
-        }
         if self.agent_picker.is_some() {
             return Front::AgentPicker;
         }
         if self.context_menu.is_some() {
             return Front::ContextMenu;
+        }
+        // Under every popup, as it is drawn.
+        if let Some(overlay) = self.open_overlay {
+            return Front::Overlay(overlay);
+        }
+        if self.renaming.is_some() {
+            return Front::Rename;
         }
         if self.recent.has_keys() {
             return Front::Recent;
@@ -132,11 +144,65 @@ impl WorkspaceModel {
         }
     }
 
+    fn asked(&self) -> Option<Asked> {
+        if self.approval.is_some() {
+            Some(Asked::Approval)
+        } else if self.extension_offer.is_some() {
+            Some(Asked::Offer)
+        } else if self.agent_write.is_some() {
+            Some(Asked::AgentWrite)
+        } else if self.proposal.is_some() {
+            Some(Asked::Proposal)
+        } else if self.interrupt.is_some() {
+            Some(Asked::Interrupt)
+        } else if self.asks_overview_question() {
+            Some(Asked::Overview)
+        } else if self.shows_space_issues() {
+            Some(Asked::SpaceIssues)
+        } else {
+            None
+        }
+    }
+
     /// Whether a notice stands over everything, which the next key puts
     /// away and does nothing else, or the management modal, whose every key
     /// is its own.
-    fn sealed(&self) -> bool {
+    pub(super) fn sealed(&self) -> bool {
         self.manage.is_some() || self.commit_detail_open() || self.status_catalog.is_some()
+    }
+
+    /// Whether the sidebar, the strip and a drawer answer: nothing is in
+    /// front but what stands in the pane, which covers only the pane.
+    pub(super) fn chrome_answers(&self) -> bool {
+        self.action_index.is_none() && self.nothing_over_but_the_index()
+    }
+
+    /// [`Self::chrome_answers`], the action index open or not.
+    pub(super) fn nothing_over_but_the_index(&self) -> bool {
+        let in_the_pane = matches!(
+            self.front_under_the_index(),
+            Front::View(_) | Front::Overview | Front::Pane
+        );
+        in_the_pane && !self.sealed()
+    }
+
+    /// Whether the pane's program is in front but for the space's overview:
+    /// what a drag, a release or a scroll nothing else claimed goes to.
+    pub(super) fn no_modal_open(&self) -> bool {
+        !self.sealed() && matches!(self.front(), Front::Overview | Front::Pane)
+    }
+
+    /// Whether something drawn over the workspace answers a press before
+    /// the workspace does: a dialog, a popup, a menu, a question. What
+    /// such a thing answers is its own, and moves nothing beneath it. What
+    /// has the keys in a place of its own, recent in the sidebar or an
+    /// input of the inspector, is beside the rest and not over it.
+    pub(super) fn something_is_over_the_workspace(&self) -> bool {
+        let beside = matches!(
+            self.front(),
+            Front::Recent | Front::InspectorInput | Front::View(_) | Front::Overview | Front::Pane
+        );
+        self.sealed() || !beside
     }
 
     /// Who takes text now: what a letter is typed into is what a paste goes
@@ -169,7 +235,7 @@ impl WorkspaceModel {
             }
             Front::ReleaseNotes
             | Front::OfferChoice
-            | Front::Question
+            | Front::Question(_)
             | Front::AgentPicker
             | Front::ContextMenu
             | Front::Pane => None,

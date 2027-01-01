@@ -14,6 +14,7 @@
 //! data that were good: a compile or a fixture that fails is never handed
 //! to it, so it keeps drawing what it drew, and the error is said over it.
 
+use super::front::Front;
 use super::*;
 use uze_application::{
     CompiledExtension, ExtensionConsent, ExtensionDiagnostic, ExtensionIdentity,
@@ -1099,13 +1100,18 @@ impl WorkspaceModel {
         }
     }
 
-    /// The surface in front of the keyboard: the overlay, else the drawer
-    /// holding the keys, else the view in the pane.
+    /// The surface in front of the keyboard, the action index looked
+    /// through: the overlay, else the drawer holding the keys, else the view
+    /// in the pane. None under anything else of uze's.
     fn in_keys(&self) -> Option<InKeys<'_>> {
-        self.overlay_slot()
-            .map(InKeys::Overlay)
-            .or_else(|| self.drawer_in_keys().map(InKeys::Drawer))
-            .or_else(|| self.slot_in_pane().map(InKeys::View))
+        match self.front_under_the_index() {
+            Front::Overlay(_) => self.overlay_slot().map(InKeys::Overlay),
+            Front::View(_) | Front::Overview | Front::Pane => self
+                .drawer_in_keys()
+                .map(InKeys::Drawer)
+                .or_else(|| self.slot_in_pane().map(InKeys::View)),
+            _ => None,
+        }
     }
 
     /// The declared extension and surface in front of the keyboard: its
