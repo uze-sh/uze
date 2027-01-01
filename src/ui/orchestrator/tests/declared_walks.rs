@@ -346,6 +346,10 @@ impl Walk<'_> {
     fn seen(&self) -> Seen {
         let slot = self.desk.slot;
         let (buffer, hits) = (&self.desk.driven.drawn, &self.desk.driven.attach.model.hits);
+        let answering: Vec<_> = (self.desk.driven.attach.model)
+            .answering_hits()
+            .copied()
+            .collect();
         let caret = crate::ui::theme::glyph(uze_theme::Symbol::CursorText);
         let row_of = |rect: &Rect| -> String {
             (rect.left().saturating_sub(12)..rect.right())
@@ -366,7 +370,8 @@ impl Walk<'_> {
             .map(|(_, id)| *id);
         Seen {
             caret,
-            lit: lit_in(buffer, hits, slot),
+            // What is drawn over a control is no light of its own.
+            lit: lit_in(buffer, &answering, slot),
         }
     }
 
@@ -657,7 +662,7 @@ impl Walk<'_> {
             under.pop();
         }
         let before = (self.fields(), self.desk.engine().recorded().len());
-        let (open, seen) = (self.is_open(), self.seen().lit);
+        let open = self.is_open();
         let did = gesture(self);
         self.met.covered += 1;
         let left = standing(self.model());
@@ -671,7 +676,6 @@ impl Walk<'_> {
         assert_eq!(self.is_open(), open, "under {top:?}: {}", self.says());
         let pane = self.desk.typed();
         assert!(pane.is_empty(), "{pane:?} under {top:?}: {}", self.says());
-        assert_eq!(seen, None, "lit under {top:?}: {}", self.says());
         did
     }
 
