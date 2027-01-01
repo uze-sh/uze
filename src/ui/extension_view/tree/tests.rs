@@ -3003,35 +3003,160 @@ fn a_head_that_grew_out_of_the_room_is_shown_whole() {
     assert_eq!(said(&was_not_kept)[0], "item 14");
 }
 
-/// As many items as a view may hold nodes, in a drawer 40 rows tall.
-const MOST_ITEMS: usize = 2_000;
+thread_local! {
+    /// The nodes measured on this thread: what a frame costs, as a number
+    /// no machine changes.
+    pub(super) static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
-/// Ten times and more what a frame takes, so only one that draws the rows it
-/// does not show fails, on a loaded machine too.
-const FRAME_TARGET: std::time::Duration =
-    std::time::Duration::from_millis(if cfg!(debug_assertions) { 10 } else { 2 });
+/// The nodes measured to draw `root` as content `rows` tall.
+fn measured(root: &Node, rows: u16, asked: Asked) -> usize {
+    MEASURED.set(0);
+    content(root, rows, asked, at(0));
+    MEASURED.get()
+}
 
-#[test]
-fn a_frame_under_a_head_costs_what_it_shows() {
-    let mut parted = headed(2, MOST_ITEMS, Some(1));
+/// `rows` rows of three cells each, in a table whose rows are chosen.
+fn rows_of_three(rows: usize) -> Node {
+    let cells = |id| (1..4).map(move |nth| words(id + nth, "cell", Role::Default));
+    let kind = NodeKind::Table {
+        columns: vec!["a".into(), "b".into(), "c".into()],
+        empty: None,
+        choosable: true,
+        selected: None,
+    };
+    let rows = (0..rows).map(|nth| {
+        row(2_000 + nth * 4, 0, Align::Start, {
+            cells(2_000 + nth * 4).collect()
+        })
+    });
+    holding(node(UNDER, kind), rows.collect())
+}
+
+/// As many nodes as a view may hold, near enough, under a head of two rows:
+/// loose in the stack, in a list, in a list parted as far as a gap goes, and
+/// in a table. Each with the nodes one of its rows is measured by.
+fn as_much_as_a_view_holds() -> [(&'static str, Node, usize); 4] {
+    let mut loose = headed(2, 0, None);
+    loose.children.pop();
+    loose
+        .children
+        .extend((0..1_990).map(|nth| words(UNDER + nth, "line", Role::Default)));
+    let mut parted = headed(2, 1_990, None);
     parted.children[2].kind = NodeKind::List {
-        selected: Some(1),
+        selected: None,
         empty: None,
         gap: u16::MAX,
     };
-    for (what, root) in [
-        ("packed", headed(2, MOST_ITEMS, Some(1))),
-        ("as far apart as a gap goes", parted),
-    ] {
-        let fastest = (0..9)
-            .map(|_| {
-                let began = std::time::Instant::now();
-                let drawn = content(&root, 40, from(0), at(0));
-                assert!(drawn.tree.head.kept);
-                began.elapsed()
-            })
-            .min()
-            .unwrap();
-        assert!(fastest < FRAME_TARGET, "{what}: {fastest:?}");
+    let mut table = headed(2, 0, None);
+    table.children[2] = rows_of_three(495);
+    [
+        ("loose", loose, 1),
+        ("a list", headed(2, 1_990, None), 1),
+        ("a parted list", parted, 1),
+        ("a table", table, 3),
+    ]
+}
+
+#[test]
+fn a_frame_measures_the_tree_once_and_then_only_down_to_its_last_row() {
+    for (what, root, each) in as_much_as_a_view_holds() {
+        MEASURED.set(0);
+        height(&root, 18);
+        let once = MEASURED.get();
+        for scroll in [0, 100] {
+            let taken = measured(&root, 40, from(scroll));
+            // Every row over the window's foot, twice where a stack places
+            // the next by it, the three children, and a handful of slack.
+            let down_to_the_foot = (scroll + 40) * each + 20;
+            assert!(
+                taken <= once + down_to_the_foot,
+                "{what} from {scroll}: {taken} measured, {once} to measure it all"
+            );
+        }
     }
+}
+
+#[test]
+fn a_head_costs_its_own_rows() {
+    for (what, root, _) in as_much_as_a_view_holds() {
+        for scroll in [0, 100] {
+            let headed = measured(&root, 40, from(scroll));
+            let without = measured(&loose(root.clone()), 40, from(scroll));
+            assert!(
+                headed <= without + 20,
+                "{what} from {scroll}: {headed} with a head, {without} without"
+            );
+        }
+    }
+}
+
+/// A box of a fixed height does not cut what it holds, so a list in a head
+/// can have a row that starts there and ends under it.
+#[test]
+fn a_chosen_row_that_starts_in_the_head_neither_scrolls_nor_is_hidden() {
+    let layout = BoxLayout {
+        height: Some(2),
+        ..BoxLayout::default()
+    };
+    let lines = |id: usize, rows: usize| {
+        let lines = (0..rows).map(|nth| words(id + 1 + nth, "line", Role::Default));
+        stack(id, 0, lines.collect())
+    };
+    for (what, items) in [
+        ("across its edge", vec![lines(510, 3)]),
+        ("wholly in it", vec![lines(510, 1), lines(520, 1)]),
+        ("wholly under it", vec![lines(510, 2), lines(520, 2)]),
+    ] {
+        let chosen = items.len() - 1;
+        let top = list_of(500, Some(chosen), 0, items);
+        let mut root = headed(0, 40, None);
+        let held = holding(node(499, NodeKind::Box(layout)), vec![top]);
+        root.children.insert(0, sticky(held));
+        for scroll in [0, 7] {
+            let asked = Asked {
+                bring: Some(500),
+                ..from(scroll)
+            };
+            let drawn = content(&root, 10, asked, at(0));
+            assert!(drawn.tree.head.kept, "{what}");
+            let first = drawn.tree.bar.expect("it overflows").1;
+            match what {
+                "wholly under it" => assert_eq!(first, 0, "{what}"),
+                _ => assert_eq!(first, scroll, "{what}: it is in sight"),
+            }
+            assert!(!drawn.tree.chosen_hidden, "{what} from {scroll}");
+        }
+    }
+}
+
+/// Measured at the width its cells are drawn at: a row counted short would
+/// leave the last ones past the end of the scroll.
+#[test]
+fn a_choosable_tables_last_row_is_reached_where_its_cells_wrap() {
+    // The content's columns hold it on one line, and what is left of them
+    // once the rows are inset does not.
+    let cell = |nth: usize| {
+        let mut cell = words(2_000 + nth * 2, "nine cell eight", Role::Default);
+        cell.kind = NodeKind::Text {
+            spans: vec![Span::new(format!("row {nth:02} wraps on"), Role::Default)],
+            truncate: false,
+            still: false,
+        };
+        cell
+    };
+    let kind = NodeKind::Table {
+        columns: vec!["said".into()],
+        empty: None,
+        choosable: true,
+        selected: None,
+    };
+    let rows = (0..30).map(|nth| row(2_001 + nth * 2, 0, Align::Start, vec![cell(nth)]));
+    let table = holding(node(UNDER, kind), rows.collect());
+    let columns = 20 - 2 * PROSE_INSET;
+    assert_eq!(tree_height(&table, columns), 2 + 30 * 2);
+    let drawn = content(&table, 10, from(usize::MAX), at(0));
+    let rows = said(&drawn);
+    assert_eq!(rows[8..], ["row 29 wraps", "on"], "{rows:#?}");
+    assert_eq!(drawn.hit_at(3, 9), Some(on_row(UNDER, 29)));
 }

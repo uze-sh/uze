@@ -33,7 +33,8 @@ passes: it is proved by the mutation beside it, which must turn it red. -->
 - [x] 4.7 RED `declared_gestures.rs::a_drawers_head_stays_while_its_list_is_scrolled_paged_and_dragged`, in a side drawer, a bottom drawer of 8 rows, a view and an overlay: wheel over the head and over the body, PageDown and PageUp, the bar dragged to both ends (but in an overlay, whose bar takes no drag today), a tab of the head clicked while scrolled
 - [x] 4.8 RED `declared_gestures.rs::a_fitted_drawer_cut_short_by_the_frame_keeps_its_head`; its card as tall as without `sticky` when it fits is the GUARD in it, by adding `h` to `content_rows`
 - [x] 4.9 RED `tests/packages/authoring.rs::a_head_a_size_does_not_keep_is_noted_and_fails_nothing`: the author's harness notes it, and `plugin check` prints the note
-- [x] 4.10 RED `tree/tests.rs::a_frame_under_a_head_costs_what_it_shows`: `NODE_CAP` items under a head, and `List gap=65535` of as many, drawn within 10 ms in a debug build and 2 ms in a release one; `stacked` and `list` stop past the window. `crates/uze-extensions/tests/budget.rs`: binding the same tree costs what it does without the head
+- [x] 4.10 RED `tree/tests.rs::a_head_costs_its_own_rows` and `a_frame_measures_the_tree_once_and_then_only_down_to_its_last_row`, in nodes measured, over `NODE_CAP` nodes loose in the stack, in a list, in a `List gap=65535` and in a table, at the top and scrolled: `stacked`, `list` and `table` stop past the window. `crates/uze-extensions/tests/budget.rs`: binding the same tree costs what it does without the head
+- [x] 4.11 RED `tree/tests.rs::a_chosen_row_that_starts_in_the_head_neither_scrolls_nor_is_hidden`
 
 ## 5. Icons
 

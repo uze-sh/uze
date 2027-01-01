@@ -203,29 +203,30 @@ fn head_rows(root: &Node, width: u16) -> usize {
     }
 }
 
-/// A child of a stack, by its index, and the rows it takes from the stack's
-/// first.
+/// A child of a stack, by its index, and the row it stands on, counted from
+/// the stack's first.
 struct Laid<'n> {
     index: usize,
     child: &'n Node,
     at: usize,
-    rows: usize,
 }
 
-/// The drawn children of a stack where it lays them, one above another.
+/// The drawn children of a stack where it lays them, one above another. A
+/// child is measured only to place the next one, so stopping at one costs
+/// what stands over it.
 fn stack_rows(children: &[Node], gap: u16, width: u16) -> impl Iterator<Item = Laid<'_>> {
     children
         .iter()
         .enumerate()
         .filter(|(_, child)| !draws_nothing(child))
-        .scan(0, move |next, (index, child)| {
-            let (at, rows) = (*next, height(child, width));
-            *next = at + rows + usize::from(gap);
+        .scan((0, None), move |(at, over), (index, child)| {
+            if let Some(over) = over.replace(child) {
+                *at += height(over, width) + usize::from(gap);
+            }
             Some(Laid {
                 index,
                 child,
-                at,
-                rows,
+                at: *at,
             })
         })
 }
@@ -240,22 +241,22 @@ pub(super) fn render_tree(
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
-    render_tree_seeking(frame, area, scroll, (root, 0), None, held, hits)
+    let total = height(root, area.width);
+    render_tree_seeking(frame, area, scroll, (root, total, 0), None, held, hits)
 }
 
-/// [`render_tree`], saying whether the chosen row of the list `sought`
-/// came out on screen, the `over` rows of the tree's head being drawn
-/// apart, over `area`.
+/// [`render_tree`] of a `root` of `total` rows, saying whether the chosen
+/// row of the list `sought` came out on screen, the `over` rows of the
+/// tree's head being drawn apart, over `area`.
 fn render_tree_seeking(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     scroll: usize,
-    (root, over): (&Node, usize),
+    (root, total, over): (&Node, usize, usize),
     sought: Option<usize>,
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
-    let total = height(root, area.width);
     let room = usize::from(area.height);
     let scroll = scroll.min(total.saturating_sub(room));
     let overflows = total.saturating_sub(scroll) > room;
@@ -286,11 +287,11 @@ fn render_tree_seeking(
     }
     let sliding = painter.sliding;
     // A list below the window is not even reached, so its row is not found;
-    // one wholly over it stands in the head, which is on screen.
+    // one that starts in the head is on screen there.
     let chosen_hidden = painter.sought.is_some_and(|sought| {
         sought
             .row
-            .is_none_or(|row| row.end > over && nearest_showing(&row, scroll, room) != scroll)
+            .is_none_or(|row| row.start >= over && nearest_showing(&row, scroll, room) != scroll)
     });
     // A cut line's target only reads the pointer: behind every target that
     // answers a press, so a row whose text is cut is still what a click on
@@ -314,12 +315,12 @@ fn render_tree_seeking(
 }
 
 /// The rows the chosen row of the list `list` takes, counted from the first
-/// of `root` drawn in `area`. Read from a drawing with no column to draw
+/// of `root`, of `total` rows, drawn in `area`. Read from a drawing with no column to draw
 /// in, so where a row stands is said in one place.
 fn chosen_row(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    root: &Node,
+    (root, total): (&Node, usize),
     list: usize,
     held: TreeFrame,
 ) -> Option<Range<usize>> {
@@ -327,7 +328,7 @@ fn chosen_row(
         frame,
         area: Rect { width: 0, ..area },
         scroll: 0,
-        rows: height(root, area.width),
+        rows: total,
         held,
         hits: &mut Vec::new(),
         folded: None,
@@ -428,20 +429,20 @@ pub(super) fn render_tree_content(
     };
     let scroll = sight
         .filter(|sight| sight.bring)
-        .and_then(|sight| chosen_row(frame, content, root, sight.list, held))
-        .filter(|row| row.end > over)
+        .and_then(|sight| chosen_row(frame, content, (root, total), sight.list, held))
+        // One that starts in the head is in sight, whatever it runs under.
+        .filter(|row| row.start >= over)
         .map_or(scroll, |row| {
             let under_the_head = row.start - over..row.end - over;
             nearest_showing(&under_the_head, scroll, room - over)
         });
     let list = sight.map(|sight| sight.list);
     let (kept, under) = content_under(content, cells_of(over));
-    let mut drawn =
-        render_tree_seeking(frame, under, scroll + over, (root, over), list, held, hits);
+    let tree = (root, total, over);
+    let mut drawn = render_tree_seeking(frame, under, scroll + over, tree, list, held, hits);
     drawn.head = head;
     if head.kept {
-        let above = render_tree_seeking(frame, kept, 0, (root, 0), None, held, hits);
-        drawn.animates |= above.animates;
+        render_tree_seeking(frame, kept, 0, (root, total, 0), None, held, hits);
     }
     let track = match head.kept {
         true => Rect::new(
@@ -782,6 +783,8 @@ fn natural(node: &Node) -> u16 {
 
 /// The rows a node takes at `width`.
 fn height(node: &Node, width: u16) -> usize {
+    #[cfg(test)]
+    tests::MEASURED.with(|measured| measured.set(measured.get() + 1));
     match &node.kind {
         NodeKind::Box(layout) => box_height(node, layout, own_width(layout, width)),
         NodeKind::Stack { gap } => {
@@ -2238,7 +2241,7 @@ impl Painter<'_, '_> {
             if self.past_the_window(at) {
                 break;
             }
-            if self.held.fold && !self.fits(at, laid.rows) {
+            if self.held.fold && !self.fits(at, height(laid.child, width)) {
                 return self.fold_at(at, drawn(&children[laid.index..]));
             }
             if !self.node(laid.child, x, width, at) {

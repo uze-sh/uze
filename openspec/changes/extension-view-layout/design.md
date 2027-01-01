@@ -101,14 +101,15 @@ What one frame answers with is merged from the two paints, field by field:
 | Answer | With a head kept |
 |---|---|
 | `at_end` | the body's |
-| `animates` | either paint's, a cut line sliding in the head included |
-| `chosen_hidden` | the body's, and false when the chosen row is in the head |
+| `animates` | the body's, whose walk passes over the head's nodes |
+| `chosen_hidden` | the body's, and false when the chosen row starts in the head |
 | `bar` | `Scrollbar::measure(rows beside the body window, room - h, total - h)` |
 
 so the handle and a drag are honest about what moves.
 
-`chosen_row` answers in rows of the whole tree. In the head it is always in
-sight; otherwise `h` is taken off before `nearest_showing`, with the
+`chosen_row` answers in rows of the whole tree. A row that starts in the head
+is in sight, also one a box of a fixed height lets run on under it: it neither
+scrolls the view nor counts as hidden. Otherwise `h` is taken off before `nearest_showing`, with the
 window's rows as the room. That is what keeps an arrow going up from
 landing a row behind the head.
 
@@ -343,12 +344,15 @@ did, with no new protocol number.
 
 ## Risks / Trade-offs
 
-- [Painting the root twice when a head is kept] → Only the head's rows and
-  the window's are drawn, and `stacked` and `list` stop at the first child
-  past the window; the walk over the rest is `height`, already paid for the
-  total. A frame of a head over the largest tree a view may hold
-  (`NODE_CAP`), and of a `List gap=65535` of as many items, stays under
-  10 ms in a debug build and 2 ms in a release one.
+- [Painting the root twice when a head is kept] → A frame measures the tree
+  once, for its total, and hands that to both paints; `stacked`, `list` and
+  `table` stop at the first child past the window, and a stack measures a
+  child only to place the next. So a head costs its own rows, counted in
+  nodes measured rather than in time. What is left is the one measure of the
+  whole tree, which every frame paid before this change too: a view of
+  `NODE_CAP` texts that each wrap to a dozen lines takes some 16 ms of a
+  release build with or without a head. Wrapping was that dear before, and
+  this change does not make it cheap.
 - [A sticky head taller than half the drawer looks as if `sticky` were
   ignored] → The reference says when a head is kept, and `plugin check`
   notes each test whose size does not keep it.
