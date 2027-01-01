@@ -229,6 +229,16 @@ impl IntegrationPort for CodexIntegration {
     /// `.codex/agents`, in a trusted project only), so its launcher hands
     /// the project's agents over as a `-c` configuration layer; see
     /// `runtime`.
+    fn configuration_in_a_directory(&self) -> &'static [&'static str] {
+        &[
+            ".codex",
+            ".agents/plugins",
+            ".agents/skills",
+            // Handed to it by the launcher.
+            ".agents/agents",
+        ]
+    }
+
     fn project_resource_route(&self, resource: AgentsDirectoryResource) -> ProjectResourceRoute {
         match resource {
             AgentsDirectoryResource::Skills => ProjectResourceRoute::Native,

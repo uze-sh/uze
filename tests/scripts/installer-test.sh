@@ -435,6 +435,19 @@ env UZE_BIN_DIR="$work/bin-un" UZE_HOME="$work/home-un" sh "$keyed" --uninstall 
 grep -qx "uninstall --yes" "$work/uninstall-args"
 check "the default uninstall runs uze uninstall --yes" $?
 
+# A purge uze refuses is refused by the installer too, in uze's own words.
+mkdir -p "$work/bin-refused" "$work/home-refused/dots"
+printf '#!/bin/sh\necho "→ uze uninstall --purge --force" >&2\nexit 3\n' >"$work/bin-refused/uze"
+chmod +x "$work/bin-refused/uze"
+refused=0
+env UZE_BIN_DIR="$work/bin-refused" UZE_HOME="$work/home-refused" sh "$keyed" --uninstall --purge >"$work/out-refused.log" 2>&1 || refused=$?
+[ "$refused" -eq 3 ]
+check "a refused purge exits as uze did" $?
+grep -q "uze uninstall --purge --force" "$work/out-refused.log"
+check "and shows how to force it" $?
+[ -d "$work/home-refused/dots" ] && [ -x "$work/bin-refused/uze" ]
+check "and removes nothing" $?
+
 # Without the binary, only the installer's own record goes, never ~/.uze.
 mkdir -p "$work/home-gone/state" "$work/bin-gone"
 printf '{}\n' >"$work/home-gone/state/install.json"

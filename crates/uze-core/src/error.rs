@@ -130,6 +130,13 @@ pub enum UzeError {
     /// it, for presentation to print under the reason.
     #[error("{reason}")]
     UninstallRefused { reason: String, next: String },
+    /// Something about a dots a person has to settle, with the command that
+    /// answers it when one does.
+    #[error("{reason}")]
+    Dots {
+        reason: String,
+        next: Option<String>,
+    },
     /// A lifecycle mutation the safety check refused (ADR-009): drift or a
     /// conflicting receipt stopped it and nothing was removed or updated.
     /// Its own variant for the same reason `ProvisioningIncomplete` has

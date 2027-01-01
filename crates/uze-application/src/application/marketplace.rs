@@ -33,6 +33,19 @@ pub(crate) struct MarketplaceRequest {
     pub(crate) declared_ref: Option<DeclaredRef>,
 }
 
+impl MarketplaceRequest {
+    /// How a manifest declares this source: the repository another machine
+    /// resolves it by, at the ref it was read at.
+    pub(crate) fn declaration(&self) -> uze_core::manifest::DeclaredMarketplace {
+        uze_core::manifest::DeclaredMarketplace {
+            git: Some(self.repository.identity.clone()),
+            r#ref: self.reference.clone(),
+            subdirectory: self.repository.subpath.as_path(),
+            ..uze_core::manifest::DeclaredMarketplace::default()
+        }
+    }
+}
+
 /// Names the marketplace and the URL on an access refusal.
 ///
 /// Git says "could not read from remote repository"; only this layer knows

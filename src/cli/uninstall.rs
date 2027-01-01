@@ -7,10 +7,10 @@
 use crate::*;
 use uze::size::bytes_to_say;
 use uze_application::application::{
-    BinaryOutcome, BinaryPlan, ReceiptFate, UninstallMode, UninstallPlan, UninstallReport,
+    BinaryOutcome, BinaryPlan, MayLose, ReceiptFate, UninstallMode, UninstallPlan, UninstallReport,
 };
 
-pub(crate) fn run_uninstall(home: UzeHome, yes: bool, purge: bool) -> Result<()> {
+pub(crate) fn run_uninstall(home: UzeHome, yes: bool, purge: bool, force: bool) -> Result<()> {
     refuse_while_running(&home)?;
     let app = UzeApplication::from_env(home.clone())?;
     let interactive = prompt::interactive();
@@ -34,10 +34,19 @@ pub(crate) fn run_uninstall(home: UzeHome, yes: bool, purge: bool) -> Result<()>
         progress::success("nothing of uze's is on this machine");
         return Ok(());
     }
+    // `--yes` answers the plan unread, so it agrees to lose nothing of the
+    // dots; a person who reads it is shown each file Git says nothing of.
+    let may_lose = match (force, yes) {
+        (true, _) => MayLose::Everything,
+        (false, true) => MayLose::Nothing,
+        (false, false) => MayLose::Ignored,
+    };
+    plan.keeps_the_dots(may_lose)?;
     print!("{}", progress::for_terminal(&render_plan(&plan)));
     if !yes {
         let again = match mode {
             UninstallMode::Program => "uze uninstall --yes",
+            UninstallMode::Purge if force => "uze uninstall --yes --purge --force",
             UninstallMode::Purge => "uze uninstall --yes --purge",
         };
         if !interactive {
@@ -60,7 +69,9 @@ pub(crate) fn run_uninstall(home: UzeHome, yes: bool, purge: bool) -> Result<()>
     // Asked again under the lock: an agent or an update may have started
     // while the plan was read or the question was open.
     let still_clear = || refuse_while_running(&home);
-    let report = with_spinner("Uninstalling", || app.uninstall(&plan, &still_clear))?;
+    let report = with_spinner("Uninstalling", || {
+        app.uninstall(&plan, may_lose, &still_clear)
+    })?;
     print!("{}", progress::for_terminal(&render_report(&report)));
     if report.needs_the_person() {
         EXIT_CODE.store(1, std::sync::atomic::Ordering::Relaxed);
@@ -196,6 +207,23 @@ pub(crate) fn render_plan(plan: &UninstallPlan) -> String {
         }
     }
     section(&mut text, "Remove", remove);
+    let lost = plan
+        .dots
+        .iter()
+        .flat_map(|dots| {
+            dots.said().into_iter().map(|said| {
+                vec![
+                    format!(
+                        "{} {}",
+                        progress::warning_icon(),
+                        progress::path(&dots.path)
+                    ),
+                    progress::label(said),
+                ]
+            })
+        })
+        .collect();
+    section(&mut text, "Lost with it, and nobody else has it", lost);
     let keep = plan
         .entries
         .iter()
@@ -430,6 +458,12 @@ pub(crate) fn render_report(report: &UninstallReport) -> String {
         notes.push(vec![
             progress::path(&running.path),
             progress::label(binary_left_to_say(running.remove_with.as_deref())),
+        ]);
+    }
+    if let Some(dots) = &report.dots_kept {
+        notes.push(vec![
+            progress::path(dots),
+            progress::label("your dots, as they were"),
         ]);
     }
     notes.extend(work_rows(&report.projects));

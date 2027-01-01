@@ -249,6 +249,18 @@ impl IntegrationPort for OpenCodeIntegration {
     /// OpenCode reads `./.agents/skills` itself; `./.agents/agents` it
     /// never reads, and UZE's plugin registers them for each project the
     /// shared service serves.
+    fn configuration_in_a_directory(&self) -> &'static [&'static str] {
+        &[
+            "opencode.json",
+            "opencode.jsonc",
+            ".opencode",
+            ".agents/skills",
+            ".claude/skills",
+            // Registered by UZE's plugin.
+            ".agents/agents",
+        ]
+    }
+
     fn project_resource_route(&self, resource: AgentsDirectoryResource) -> ProjectResourceRoute {
         match resource {
             AgentsDirectoryResource::Skills => ProjectResourceRoute::Native,

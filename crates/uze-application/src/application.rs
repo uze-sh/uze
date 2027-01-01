@@ -70,6 +70,11 @@ mod theme;
 mod uninstall;
 
 pub use agent_context::{AgentContextStatus, ResourceDelivery, UndeliveredReason};
+pub use dots::{
+    CarriedFile, CarriedFiles, ClonesAuthority, Dots, DotsInstalled, DotsMade, DotsProject,
+    DotsSummary, DotsToLose, MayLose, Moved, ProjectDots, ProjectOutcome, ProjectPlace,
+    ProjectPlaced, UnsharedWork, follow,
+};
 pub use extensions::{
     Asker, CheckedExtension, Consented, DeclaredExtensionSummary, ExtensionCheckout,
     ExtensionCondition, ExtensionConsent, ExtensionCost, ExtensionLoad, ExtensionPlace,

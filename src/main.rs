@@ -196,6 +196,7 @@ fn hint_for(error: &uze_application::UzeError) -> Option<String> {
     match error {
         UzeError::UnknownMarketplace(_) => Some("uze market list".to_owned()),
         UzeError::UninstallRefused { next, .. } => Some(next.clone()),
+        UzeError::Dots { next, .. } => next.clone(),
         UzeError::Upgrade(reason) if reason.starts_with("not upgraded") => {
             Some("curl -fsSL https://uze.sh/i | sh".to_owned())
         }
@@ -223,6 +224,8 @@ fn argv_lossy() -> Vec<String> {
 /// answered the same way rather than reaching clap's bare error — or, for
 /// a first word clap does not know, the shorthand's "did you mean".
 fn removed_spelling(argv: &[String]) -> Option<String> {
+    const DOTS_IS_A_REPOSITORY: &str = "a dots is a Git repository: pull and push it with Git in \
+                                        its directory, which `uze dots list` names";
     const REMOVED: &[(&[&str], &str)] = &[
         (
             &["plugin"],
@@ -237,6 +240,8 @@ fn removed_spelling(argv: &[String]) -> Option<String> {
             &["theme"],
             "appearance is this machine's configuration now: use `uze config theme`",
         ),
+        (&["dots", "pull"], DOTS_IS_A_REPOSITORY),
+        (&["dots", "push"], DOTS_IS_A_REPOSITORY),
         (
             &["terminal", "attach"],
             "the workspace opens with `uze workspace`",
@@ -515,9 +520,9 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
         return run_upgrade(&home);
     }
     // The same, for the way off the machine: nothing is seeded on it.
-    if let Command::Uninstall { yes, purge } = command {
+    if let Command::Uninstall { yes, purge, force } = command {
         die_quietly_on_a_closed_pipe();
-        return run_uninstall(home, yes, purge);
+        return run_uninstall(home, yes, purge, force);
     }
     // And for the way back: what it repairs may be what a bootstrap trips
     // over.
@@ -537,6 +542,9 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
     // `ensure_default_plugins()` and heals its attachment after a binary update.
     // Best-effort: failures here must not block `doctor`/`list` etc.
     let _ = app.ensure_default_plugins();
+    if let Ok(here) = std::env::current_dir() {
+        uze_application::application::follow(&home, &here);
+    }
     match command {
         Command::Add(add) => add_package(&app, add, verbose)?,
         Command::Install {
@@ -544,7 +552,11 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             trust,
             format,
         } => {
-            let authority = trust_authority(trust);
+            let here = context_path(project.as_ref().map(PathBuf::from));
+            if let Some(dots) = app.dots().here(&here)? {
+                return install_dots(&app, &dots, trust, format);
+            }
+            let authority = trust_authority(trust, DeclaredBy::Project);
             let path = install_target(&app, project);
             let report = with_spinner("Installing project environment...", || {
                 app.project()
@@ -554,20 +566,7 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             if matches!(format, OutputFormat::Text)
                 && let uze_application::application::InstallReport::Installed(done) = &report
             {
-                print!(
-                    "{}",
-                    progress::for_terminal(&render_requirement_gaps_of(
-                        &app,
-                        done.plugins.iter().chain(&done.updated).map(String::as_str)
-                    ))
-                );
-            }
-            if matches!(format, OutputFormat::Text)
-                && let uze_application::application::InstallReport::Installed(done) = &report
-            {
-                let placed: Vec<String> =
-                    done.plugins.iter().chain(&done.updated).cloned().collect();
-                ask_about_extensions(&app, &placed);
+                follow_up_on_installed(&app, done);
             }
             if let Some(failure) = undelivered_failure(report.undelivered()) {
                 return Err(failure);
@@ -580,14 +579,11 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             machine,
             format,
         } => {
-            let authority = trust_authority(trust);
+            let path = context_path(path);
+            let authority = trust_authority(trust, DeclaredBy::at(&app, &path)?);
             let report = with_spinner("Updating...", || {
-                app.project().update(
-                    &context_path(path),
-                    plugin.as_deref(),
-                    machine,
-                    authority.as_ref(),
-                )
+                app.project()
+                    .update(&path, plugin.as_deref(), machine, authority.as_ref())
             })?;
             emit(format, &report, |report| {
                 if verbose {
@@ -639,7 +635,12 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                 return Ok(());
             }
             let current_dir = cwd()?;
-            let report = with_spinner(&format!("Removing {plugin} from this project..."), || {
+            let dots = app.dots().here(&current_dir)?;
+            let place = match &dots {
+                Some(dots) => format!("the dots {dots}"),
+                None => "this project".to_owned(),
+            };
+            let report = with_spinner(&format!("Removing {plugin} from {place}..."), || {
                 app.project().remove(&plugin, &current_dir)
             })?;
             match report {
@@ -651,7 +652,7 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                             progress::change(progress::Change::Removed, &plugin, None),
                             render_rule_copies(rules.as_slice(), Declaration::Removed)
                         ),
-                        "1 plugin removed from this project",
+                        &format!("1 plugin removed from {place}"),
                     );
                     emit(
                         format,
@@ -666,6 +667,12 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                 // same `uze: {error}` path every other failure uses.
                 RemoveProjectPluginReport::NothingDeclared => {
                     return Err(uze_application::UzeError::NoProjectEnvironment { plugin });
+                }
+                RemoveProjectPluginReport::NotDeclared { .. } if dots.is_some() => {
+                    return Err(uze_application::UzeError::Dots {
+                        reason: format!("`{plugin}` is not declared by {place}"),
+                        next: Some(format!("uze remove {plugin} -m")),
+                    });
                 }
                 RemoveProjectPluginReport::NotDeclared { .. } => {
                     return Err(uze_application::UzeError::PluginNotUsedByProject { plugin });
@@ -694,6 +701,10 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             // instead of the project's own report with the project absent.
             // `-m` states the machine read model even inside a project.
             if !machine {
+                if let Some(dots) = app.dots().here(&root)? {
+                    emit(format, &app.dots().status(&dots)?, render_dots_status);
+                    return Ok(());
+                }
                 match app.health().project_status(&root) {
                     Ok(status) => {
                         emit(format, &status, render_status);
@@ -715,6 +726,7 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
         Command::Agent { action } => run_agent(&app, action)?,
         Command::Config { action } => run_config(&app, &home, action, verbose)?,
         Command::Market { action } => run_market(&app, action)?,
+        Command::Dots { action } => run_dots(&app, action)?,
         Command::Doctor { format, .. } => {
             let spinner = progress::spinner("Running diagnostics");
             let mut report = app.health().report();
@@ -1044,6 +1056,7 @@ mod status_output_tests {
         ProjectStatus {
             report,
             steps_not_spelled_here: Vec::new(),
+            dots: None,
             steps_only_in_sh: Vec::new(),
             commands_awaiting_approval: None,
             extensions: Vec::new(),

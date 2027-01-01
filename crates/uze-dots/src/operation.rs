@@ -45,16 +45,16 @@ impl Operation<'_> {
         self.solution
     }
 
+    /// Whether [`declare_project`](Self::declare_project) would accept the
+    /// name, asked before a repository is cloned for it.
+    pub fn admits_project(&self, name: &Name, remote: &Remote) -> Result<()> {
+        declares(&self.solution.read()?, name, remote).map(|_| ())
+    }
+
     pub fn declare_project(&self, name: &Name, remote: &Remote) -> Result<bool> {
         self.edit(|declaration, document| {
-            if let Some(declared) = declaration.projects.get(name) {
-                if declared.same_repository(remote) {
-                    return Ok(());
-                }
-                return Err(DotsError::ProjectDeclared {
-                    project: name.clone(),
-                    remote: declared.as_str().to_owned(),
-                });
+            if declares(declaration, name, remote)? {
+                return Ok(());
             }
             document.set_in(
                 "projects",
@@ -161,6 +161,19 @@ impl Operation<'_> {
         }
         document.save()?;
         Ok(true)
+    }
+}
+
+/// Whether `name` is declared as `remote` already. One declared as another
+/// repository is refused.
+fn declares(declaration: &Declaration, name: &Name, remote: &Remote) -> Result<bool> {
+    match declaration.projects.get(name) {
+        None => Ok(false),
+        Some(declared) if declared.same_repository(remote) => Ok(true),
+        Some(declared) => Err(DotsError::ProjectDeclared {
+            project: name.clone(),
+            remote: declared.as_str().to_owned(),
+        }),
     }
 }
 

@@ -33,7 +33,10 @@ impl Solution {
     ) -> Result<BTreeMap<String, String>> {
         let directory = canonical(directory).map_err(UzeError::read(directory))?;
         let top = self.top_of(&directory)?;
-        let mut found = Found::default();
+        let mut found = Found {
+            ignored: self.ignored_among(&top, &directory, loaded)?,
+            ..Found::default()
+        };
         for level in directory
             .ancestors()
             .take_while(|level| is_within(level, &top))
@@ -42,11 +45,9 @@ impl Solution {
                 found.collect(&level.join(relative))?;
             }
         }
-        let ignored = self.ignored_among(&top, &directory, loaded)?;
         found
             .files
             .into_iter()
-            .filter(|path| !ignored.contains(path))
             .map(|path| {
                 let bytes = fs::read(&path).map_err(UzeError::read(&path))?;
                 let shown = path.strip_prefix(&top).unwrap_or(&path);
@@ -79,6 +80,7 @@ impl Solution {
             "-z",
             "--others",
             "--ignored",
+            "--directory",
             "--exclude-standard",
             "--",
         ]
@@ -107,6 +109,8 @@ impl Solution {
 
 #[derive(Default)]
 struct Found {
+    /// Files, and directories whole, that are passed over.
+    ignored: BTreeSet<PathBuf>,
     files: BTreeSet<PathBuf>,
     bytes: u64,
     /// Everything looked at, so directories that link to each other end.
@@ -116,7 +120,10 @@ struct Found {
 impl Found {
     /// Follows links, as a harness does.
     fn collect(&mut self, path: &Path) -> Result<()> {
-        let Ok(metadata) = fs::metadata(path) else {
+        let Some(metadata) = fs::metadata(path)
+            .ok()
+            .filter(|_| !self.ignored.contains(path))
+        else {
             return Ok(());
         };
         self.seen += 1;
@@ -196,6 +203,15 @@ mod tests {
         write(acme.root().join(".tools.json"), "{}");
         write(acme.root().join(".git/info/exclude"), ".tools.json\n");
         assert!(names(&acme, acme.root()).is_empty());
+        write(acme.root().join(".vendor/skills/.gitignore"), "modules/\n");
+        for module in 0..=MOST_FILES {
+            write(
+                acme.root().join(format!(".vendor/skills/modules/{module}")),
+                "",
+            );
+        }
+        assert_eq!(names(&acme, acme.root()), [".vendor/skills/.gitignore"]);
+        fs::remove_dir_all(acme.root().join(".vendor")).unwrap();
         isolated_git_in(acme.root(), &["add", "-f", ".tools.json"]);
         assert_eq!(names(&acme, acme.root()), [".tools.json"]);
     }

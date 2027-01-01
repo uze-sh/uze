@@ -76,6 +76,7 @@ pub(crate) fn render_update_summary(report: &uze_application::application::Updat
     let outcome = if report.outcomes.is_empty() {
         match report.scope {
             UpdateScope::Project => "this project declares no plugins".to_owned(),
+            UpdateScope::Dots => "this dots declares no plugins".to_owned(),
             UpdateScope::Machine => "no plugins installed on this machine".to_owned(),
         }
     } else if moved.is_empty() {
@@ -126,6 +127,7 @@ pub(crate) fn render_update_report(report: &uze_application::application::Update
             "What this project declares",
             "This project declares no plugins",
         ),
+        UpdateScope::Dots => ("What this dots declares", "This dots declares no plugins"),
         UpdateScope::Machine => (
             "Packages on this machine",
             "No packages installed on this machine",
@@ -676,7 +678,9 @@ pub(crate) fn render_add_summary(report: &AddPluginReport) -> String {
         lines.push_str(&issues);
     }
     let noun = kind_noun(report.plugin.kind);
-    let scope = if report.declared {
+    let scope = if let Some(dots) = &report.dots {
+        format!("1 {noun} added to the dots {dots}")
+    } else if report.declared {
         format!("1 {noun} added to this project")
     } else {
         format!("1 {noun} installed on this machine only")
@@ -1081,8 +1085,7 @@ pub(crate) fn render_remove(report: &RemovePluginReport) -> String {
 /// is at, and one it could not reach named with why — never merely absent,
 /// since an environment missing a plugin that says nothing looks complete.
 pub(crate) fn render_install(report: &uze_application::application::InstallReport) -> String {
-    use progress::Change;
-    use uze_application::application::{InstallReport, InstalledProject};
+    use uze_application::application::InstallReport;
     match report {
         InstallReport::NoChanges => progress::change_report(
             "install",
@@ -1099,77 +1102,88 @@ pub(crate) fn render_install(report: &uze_application::application::InstallRepor
             "no project here, so nothing was declared to install",
         ),
         InstallReport::Installed(done) => {
-            let InstalledProject {
-                plugins,
-                updated,
-                revisions,
-                already_installed,
-                skipped,
-                held_differently,
-                unread_files,
-                reconciled,
-                rules,
-                extensions,
-                ..
-            } = &**done;
-            let revision = |plugin: &String| revisions.get(plugin).map(|at| short_commit(at));
-            let mut lines = String::new();
-            for plugin in plugins {
-                lines.push_str(&progress::change(Change::Added, plugin, revision(plugin)));
-            }
-            for plugin in updated {
-                lines.push_str(&progress::change(Change::Updated, plugin, revision(plugin)));
-            }
-            for one in skipped {
-                lines.push_str(&progress::change(
-                    Change::Attention,
-                    &one.plugin,
-                    Some(&one.reason),
-                ));
-            }
-            for held in held_differently {
-                lines.push_str(&progress::change(
-                    Change::Attention,
-                    &held.plugin,
-                    Some(&format!("{}; {}", held.summary(), held.action())),
-                ));
-            }
-            lines.push_str(&render_rule_copies(rules, Declaration::Kept));
-            if *reconciled {
-                lines.push_str(&progress::change(
-                    Change::Updated,
-                    "AGENTS.md",
-                    Some("reconciled"),
-                ));
-            }
-            for file in unread_files {
-                lines.push_str(&progress::change(
-                    Change::Attention,
-                    file,
-                    Some(uze_application::application::UNREAD_FILE),
-                ));
-            }
-            let mut outcome: Vec<String> = [(plugins, "installed"), (updated, "updated")]
-                .into_iter()
-                .filter(|(names, _)| !names.is_empty())
-                .map(|(names, done)| {
-                    let names = names.iter().map(String::as_str);
-                    format!("{} {done}", counted_by_kind(names, extensions))
-                })
-                .collect();
-            if outcome.is_empty() {
-                outcome.push(format!("{} up to date", progress::success_icon()));
-            }
-            let mut outcome = outcome.join(", ");
-            if *already_installed > 0 {
+            let mut outcome = installed_outcome(done)
+                .unwrap_or_else(|| format!("{} up to date", progress::success_icon()));
+            if done.already_installed > 0 {
                 outcome.push_str(&format!(
                     " {}",
-                    progress::label(format!("· {already_installed} already here"))
+                    progress::label(format!("· {} already here", done.already_installed))
                 ));
             }
-            progress::change_report("install", &lines, &outcome)
+            progress::change_report("install", &installed_plugins(done), &outcome)
         }
     }
+}
+
+/// A line per plugin an install placed, skipped, or found held otherwise
+/// than declared.
+pub(crate) fn installed_plugins(done: &uze_application::application::InstalledProject) -> String {
+    use progress::Change;
+    use uze_application::application::InstalledProject;
+    let InstalledProject {
+        plugins,
+        updated,
+        revisions,
+        skipped,
+        held_differently,
+        unread_files,
+        reconciled,
+        rules,
+        ..
+    } = done;
+    let revision = |plugin: &String| revisions.get(plugin).map(|at| short_commit(at));
+    let mut lines = String::new();
+    for plugin in plugins {
+        lines.push_str(&progress::change(Change::Added, plugin, revision(plugin)));
+    }
+    for plugin in updated {
+        lines.push_str(&progress::change(Change::Updated, plugin, revision(plugin)));
+    }
+    for one in skipped {
+        lines.push_str(&progress::change(
+            Change::Attention,
+            &one.plugin,
+            Some(&one.reason),
+        ));
+    }
+    for held in held_differently {
+        lines.push_str(&progress::change(
+            Change::Attention,
+            &held.plugin,
+            Some(&format!("{}; {}", held.summary(), held.action())),
+        ));
+    }
+    lines.push_str(&render_rule_copies(rules, Declaration::Kept));
+    if *reconciled {
+        lines.push_str(&progress::change(
+            Change::Updated,
+            "AGENTS.md",
+            Some("reconciled"),
+        ));
+    }
+    for file in unread_files {
+        lines.push_str(&progress::change(
+            Change::Attention,
+            file,
+            Some(uze_application::application::UNREAD_FILE),
+        ));
+    }
+    lines
+}
+
+/// How many plugins an install placed or brought up; nothing when none.
+pub(crate) fn installed_outcome(
+    done: &uze_application::application::InstalledProject,
+) -> Option<String> {
+    let outcome: Vec<String> = [(&done.plugins, "installed"), (&done.updated, "updated")]
+        .into_iter()
+        .filter(|(names, _)| !names.is_empty())
+        .map(|(names, did)| {
+            let names = names.iter().map(String::as_str);
+            format!("{} {did}", counted_by_kind(names, &done.extensions))
+        })
+        .collect();
+    (!outcome.is_empty()).then(|| outcome.join(", "))
 }
 
 #[cfg(test)]

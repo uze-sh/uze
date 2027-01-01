@@ -356,6 +356,21 @@ impl IntegrationPort for AntigravityIntegration {
     /// `context-project-skill-reaches-model`), which also reads
     /// `./.agents/agents`, `./.agents/mcp_config.json` and
     /// `./.agents/hooks.json` there.
+    fn configuration_in_a_directory(&self) -> &'static [&'static str] {
+        &[
+            ".agents/agents",
+            ".agents/hooks.json",
+            ".agents/mcp_config.json",
+            ".agents/plugins",
+            ".agents/skills",
+            ".agents/workflows",
+            // The spellings it read before `.agents`.
+            ".agent",
+            "_agent",
+            "_agents",
+        ]
+    }
+
     fn project_resource_route(&self, _resource: AgentsDirectoryResource) -> ProjectResourceRoute {
         ProjectResourceRoute::Native
     }

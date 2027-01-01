@@ -749,6 +749,17 @@ pub trait IntegrationPort: Send + Sync {
         ProjectResourceRoute::Unsupported
     }
 
+    /// What this harness loads from a directory it is started in, or from one
+    /// above it in the repository, that can run something or lift a question:
+    /// hooks, servers, plugins, permissions, and what declares any of them.
+    /// Files and directories, relative to that directory. Instructions are
+    /// not among them. What a harness loads and does not say here is loaded
+    /// unseen from a repository a person was sent, so every registered one
+    /// answers, and the Lab proves each answer.
+    fn configuration_in_a_directory(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Why what setup delivered for a [`ProjectResourceRoute::SetupDelivered`]
     /// resource does not reach the harness now; `None` when it does.
     fn project_resource_shortfall(

@@ -167,6 +167,7 @@ pub(crate) const ROOT_COMMANDS: &[(progress::CommandGroup, &[RootCommand])] = &[
             ),
             ("inspect", "<plugin>", "How your agents receive a plugin"),
             ("market", "<command>", "Where plugins come from"),
+            ("dots", "<command>", "Plugins and projects a team shares"),
         ],
     ),
     (
@@ -326,6 +327,14 @@ pub(crate) const COMMAND_EXAMPLES: &[(&str, &[&str])] = &[
         &[
             "uze market add acme/plugins",
             "uze market link acme ~/src/acme-plugins",
+        ],
+    ),
+    (
+        "dots",
+        &[
+            "uze dots init acme",
+            "uze dots add git@github.com:acme/dots.git ~/src/acme",
+            "uze dots project add ~/src/site --dots acme",
         ],
     ),
     (

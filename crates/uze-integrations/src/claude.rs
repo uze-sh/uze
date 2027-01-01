@@ -381,6 +381,26 @@ impl IntegrationPort for ClaudeIntegration {
 
     /// Claude Code reads neither `.agents/` kind; its launcher links both
     /// into the `--add-dir` target (see `runtime::project_resource_projection`).
+    fn configuration_in_a_directory(&self) -> &'static [&'static str] {
+        &[
+            ".mcp.json",
+            ".claude/settings.json",
+            ".claude/settings.local.json",
+            ".claude/agents",
+            ".claude/commands",
+            // Where the scripts its settings run are kept.
+            ".claude/hooks",
+            ".claude/launch.json",
+            ".claude/routines",
+            ".claude/scheduled_tasks.json",
+            ".claude/skills",
+            ".claude/workflows",
+            // Handed to it by the launcher.
+            ".agents/agents",
+            ".agents/skills",
+        ]
+    }
+
     fn project_resource_route(&self, _resource: AgentsDirectoryResource) -> ProjectResourceRoute {
         ProjectResourceRoute::RuntimeProjection
     }

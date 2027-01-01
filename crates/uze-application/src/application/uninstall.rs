@@ -29,7 +29,10 @@ use uze_core::{
     state,
 };
 
-use crate::application::UzeApplication;
+use crate::application::{
+    DotsToLose, MayLose, UzeApplication,
+    dots::{dots_to_lose, refuse_to_lose},
+};
 
 /// Which of the two ways off the machine.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -53,6 +56,8 @@ pub struct UninstallPlan {
     pub harnesses: Vec<HarnessUninstall>,
     /// Each top-level entry of the home, and its fate.
     pub entries: Vec<HomeEntry>,
+    /// What of this machine's dots a purge would lose.
+    pub dots: Vec<DotsToLose>,
     /// Per project UZE knows, the work and links it holds.
     pub projects: Vec<ProjectWork>,
     /// Harnesses `setup` installed through the vendor's route: theirs to
@@ -78,6 +83,12 @@ impl UninstallPlan {
         !self.home_present
             && self.projects.iter().all(|project| project.links.is_empty())
             && !matches!(self.binary, BinaryPlan::Placed { .. })
+    }
+
+    /// Refuses a purge that loses more of the dots than the person said it
+    /// may.
+    pub fn keeps_the_dots(&self, may_lose: MayLose) -> Result<()> {
+        refuse_to_lose(&self.dots, &self.dots, may_lose)
     }
 
     /// The receipts a purge leaves, with the harness they belong to.
@@ -198,6 +209,9 @@ pub struct UninstallReport {
     pub links_removed: Vec<PathBuf>,
     pub removed: Vec<PathBuf>,
     pub kept: Vec<PathBuf>,
+    /// Where the dots are, when they stay.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dots_kept: Option<PathBuf>,
     pub home_removed: bool,
     pub binary: BinaryOutcome,
     /// The running `uze`, left because the installer did not place it.
@@ -264,6 +278,10 @@ impl UzeApplication {
             home_present,
             harnesses,
             entries: self.home_entries(mode),
+            dots: match mode {
+                UninstallMode::Program => Vec::new(),
+                UninstallMode::Purge => dots_to_lose(&self.home),
+            },
             projects: self.projects_work(),
             provisioned: self.provisioned_harnesses(),
             binary,
@@ -279,6 +297,10 @@ impl UzeApplication {
     /// A purge stops before the binary when a detach fails, so the run can
     /// be repeated; everything left by inspection is listed, not retried.
     ///
+    /// What a purge would lose of the dots is read again too, and it stops
+    /// before anything is detached when that is more than `may_lose`, or
+    /// than `plan` named.
+    ///
     /// `still_clear` is asked once the lock is held, right before anything
     /// is removed: what runs (an agent, an update) may have started since
     /// the plan was shown, and its refusal removes nothing.
@@ -286,6 +308,7 @@ impl UzeApplication {
     pub fn uninstall(
         &self,
         plan: &UninstallPlan,
+        may_lose: MayLose,
         still_clear: &dyn Fn() -> Result<()>,
     ) -> Result<UninstallReport> {
         let lock = if self.home.root().is_dir() {
@@ -299,7 +322,9 @@ impl UzeApplication {
         }
         // What the installer recorded is read before anything is removed:
         // `state/` goes with a purge, and the binary is removed after it.
+        let shown = &plan.dots;
         let plan = self.uninstall_plan(plan.mode);
+        refuse_to_lose(&plan.dots, shown, may_lose)?;
         let mut report = UninstallReport {
             mode: plan.mode,
             home: plan.home.clone(),
@@ -318,6 +343,11 @@ impl UzeApplication {
             links_removed: Vec::new(),
             removed: Vec::new(),
             kept: Vec::new(),
+            dots_kept: plan
+                .entries
+                .iter()
+                .find(|entry| !entry.remove && entry.path == self.home.dots_dir())
+                .map(|entry| entry.path.clone()),
             home_removed: false,
             binary: BinaryOutcome::Unknown,
             running: plan.running.clone(),
@@ -674,6 +704,7 @@ impl UzeApplication {
             (home.cache_dir(), "cache", true),
             (home.sources_dir(), "packages", false),
             (home.store_dir(), "delivered plugins", false),
+            (home.dots_dir(), "your dots", false),
             (home.state_dir(), "records", false),
             (home.config_path(), "settings", false),
             (home.keymap_path(), "settings", false),
@@ -1042,6 +1073,8 @@ mod tests {
         router::{CompatibilityRoute, HarnessCapabilities},
     };
 
+    use uze_testkit::git::{commit_everything_in, isolated_git_in};
+
     use super::*;
 
     /// What a scripted harness answers, and what it was asked, in order.
@@ -1210,12 +1243,12 @@ mod tests {
 
         fn purge(&self) -> Result<UninstallReport> {
             let plan = self.app.uninstall_plan(UninstallMode::Purge);
-            self.app.uninstall(&plan, &|| Ok(()))
+            self.app.uninstall(&plan, MayLose::Nothing, &|| Ok(()))
         }
 
         fn program(&self) -> Result<UninstallReport> {
             let plan = self.app.uninstall_plan(UninstallMode::Program);
-            self.app.uninstall(&plan, &|| Ok(()))
+            self.app.uninstall(&plan, MayLose::Nothing, &|| Ok(()))
         }
     }
 
@@ -1305,7 +1338,7 @@ mod tests {
         let app = UzeApplication::new(home.clone(), Vec::new());
         let plan = app.uninstall_plan(UninstallMode::Program);
 
-        let refused = app.uninstall(&plan, &|| {
+        let refused = app.uninstall(&plan, MayLose::Nothing, &|| {
             Err(UzeError::UninstallRefused {
                 reason: "still running in the workspace: 1 agent".to_owned(),
                 next: "end the agents, then uze workspace stop".to_owned(),
@@ -1631,7 +1664,10 @@ mod tests {
             .find(|entry| entry.path == foreign)
             .unwrap();
         assert_eq!((notes.holds, notes.remove), ("not uze's", false));
-        let report = machine.app.uninstall(&plan, &|| Ok(())).unwrap();
+        let report = machine
+            .app
+            .uninstall(&plan, MayLose::Nothing, &|| Ok(()))
+            .unwrap();
 
         assert!(machine.asked(0).is_empty(), "{:?}", machine.asked(0));
         assert!(!machine.home.runtime_dir().exists());
@@ -1665,6 +1701,180 @@ mod tests {
             "{:?}",
             plan.entries
         );
+    }
+
+    impl Machine {
+        /// A dots all of which is pushed.
+        fn dots(&self, name: &str) -> PathBuf {
+            let at = self.home.dots_dir().join(name);
+            fs::create_dir_all(&at).unwrap();
+            fs::write(at.join("dots.yaml"), "projects: {}\n").unwrap();
+            fs::write(at.join(".gitignore"), ".env\n").unwrap();
+            commit_everything_in(&at);
+            let origin = self.root.join("served").join(name);
+            let origin = origin.to_str().unwrap();
+            isolated_git_in(&at, &["init", "--quiet", "--bare", origin]);
+            isolated_git_in(&at, &["remote", "add", "origin", origin]);
+            isolated_git_in(&at, &["push", "--quiet", "origin", "HEAD"]);
+            at
+        }
+
+        fn purge_losing(&self, may_lose: MayLose) -> Result<UninstallReport> {
+            let plan = self.app.uninstall_plan(UninstallMode::Purge);
+            self.app.uninstall(&plan, may_lose, &|| Ok(()))
+        }
+    }
+
+    type Hold = fn(&Path);
+
+    /// Each way a dots holds what nobody else has.
+    const HELD: &[(&str, Hold)] = &[
+        ("changed", |dots| {
+            fs::write(dots.join("dots.yaml"), "marketplaces: {}\n").unwrap();
+        }),
+        ("untracked", |dots| {
+            fs::write(dots.join("draft.md"), "x").unwrap();
+        }),
+        ("unpushed", |dots| {
+            fs::write(dots.join("more"), "x").unwrap();
+            commit_everything_in(dots);
+        }),
+        ("stashed", |dots| {
+            fs::write(dots.join("dots.yaml"), "marketplaces: {}\n").unwrap();
+            isolated_git_in(dots, &["stash", "--quiet"]);
+        }),
+        ("branch", |dots| {
+            isolated_git_in(dots, &["checkout", "--quiet", "-b", "aside"]);
+            fs::write(dots.join("more"), "x").unwrap();
+            commit_everything_in(dots);
+            isolated_git_in(dots, &["checkout", "--quiet", "-"]);
+        }),
+        ("remoteless", |dots| {
+            isolated_git_in(dots, &["remote", "remove", "origin"]);
+        }),
+        ("ignored", |dots| {
+            fs::write(dots.join(".env"), "x").unwrap();
+        }),
+        ("no-repository", |dots| {
+            fs::remove_dir_all(dots.join(".git")).unwrap();
+        }),
+        ("not a name", |_| {}),
+    ];
+
+    /// A plugin edited since, which a purge leaves, and the store it reads:
+    /// the home is then removed entry by entry, and not whole.
+    fn leaves_a_store(machine: &Machine) {
+        let store = machine.home.store_dir().join("alpha");
+        fs::create_dir_all(&store).unwrap();
+        let left = machine.deliver(plugin_reading("alpha", "demo@uze", &store));
+        machine
+            .script(0)
+            .states
+            .insert(left.artifact.location(), AttachmentState::Drifted);
+    }
+
+    #[test]
+    fn a_purge_stops_before_anything_when_a_dots_holds_what_nobody_else_has() {
+        for whole in [true, false] {
+            for (held, hold) in HELD {
+                let machine = Machine::new("uninstall-dots-held", &[("alpha", "Alpha", true)]);
+                machine.dots("shared");
+                let dots = if *held == "not a name" {
+                    let at = machine.home.dots_dir().join(held);
+                    fs::create_dir_all(&at).unwrap();
+                    at
+                } else {
+                    machine.dots(held)
+                };
+                hold(&dots);
+                machine.deliver(plugin("alpha", "flow@acme"));
+                if !whole {
+                    leaves_a_store(&machine);
+                }
+                let receipts = machine.receipts().len();
+
+                let refused = machine.purge_losing(MayLose::Nothing);
+
+                let Err(UzeError::UninstallRefused { reason, next }) = &refused else {
+                    panic!("{held}: {refused:?}");
+                };
+                assert!(reason.contains(held), "{reason}");
+                assert!(!reason.contains("shared:"), "{reason}");
+                assert_eq!(next, "uze uninstall --purge --force");
+                assert!(dots.is_dir(), "{held}");
+                assert_eq!(machine.receipts().len(), receipts, "{held}");
+                assert!(
+                    !machine.asked(0).iter().any(|ask| ask.starts_with("detach")),
+                    "{held}"
+                );
+
+                let report = machine.purge_losing(MayLose::Everything).unwrap();
+
+                assert_eq!(report.home_removed, whole);
+                assert!(!machine.home.dots_dir().exists(), "{held}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_purge_takes_a_dots_that_is_all_pushed() {
+        let machine = Machine::new("uninstall-dots-pushed", &[]);
+        machine.dots("pushed");
+
+        assert!(machine.purge().unwrap().home_removed);
+    }
+
+    #[test]
+    fn a_person_who_read_the_plan_loses_the_ignored_files_it_named_and_no_other() {
+        let machine = Machine::new("uninstall-dots-ignored", &[]);
+        let dots = machine.dots("acme");
+        fs::write(dots.join(".env"), "x").unwrap();
+        let plan = machine.app.uninstall_plan(UninstallMode::Purge);
+        assert!(plan.keeps_the_dots(MayLose::Ignored).is_ok());
+        assert!(plan.keeps_the_dots(MayLose::Nothing).is_err());
+
+        let since = dots.join("sub");
+        fs::create_dir_all(&since).unwrap();
+        fs::write(since.join(".env"), "y").unwrap();
+        let purge = |plan| machine.app.uninstall(plan, MayLose::Ignored, &|| Ok(()));
+        purge(&plan).unwrap_err();
+        assert!(since.join(".env").is_file());
+
+        purge(&machine.app.uninstall_plan(UninstallMode::Purge)).unwrap();
+        assert!(!dots.exists());
+    }
+
+    // A symbolic link, which Windows lets an ordinary account make only in
+    // developer mode.
+    #[cfg(unix)]
+    #[test]
+    fn a_dots_that_is_a_link_loses_only_the_link() {
+        let machine = Machine::new("uninstall-dots-link", &[]);
+        let elsewhere = machine.root.join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(elsewhere.join("dots.yaml"), "projects: {}\n").unwrap();
+        fs::create_dir_all(machine.home.dots_dir()).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, machine.home.dots_dir().join("acme")).unwrap();
+
+        machine.purge().unwrap();
+
+        assert!(elsewhere.join("dots.yaml").is_file());
+    }
+
+    #[test]
+    fn taking_the_program_away_keeps_the_dots_and_says_where() {
+        let machine = Machine::new("uninstall-dots-program", &[]);
+        let dots = machine.dots("acme");
+        fs::write(dots.join("draft.md"), "x").unwrap();
+
+        let plan = machine.app.uninstall_plan(UninstallMode::Program);
+        assert!(plan.entries.iter().any(|entry| {
+            entry.path == machine.home.dots_dir() && !entry.remove && entry.holds == "your dots"
+        }));
+        let report = machine.program().unwrap();
+
+        assert_eq!(report.dots_kept, Some(machine.home.dots_dir()));
+        assert!(dots.join("draft.md").is_file());
     }
 
     /// A harness still pointed at a marketplace under the generated tree.
@@ -1831,6 +2041,7 @@ mod tests {
             home_present: false,
             harnesses: Vec::new(),
             entries: Vec::new(),
+            dots: Vec::new(),
             projects: Vec::new(),
             provisioned: Vec::new(),
             binary: BinaryPlan::Unknown,
@@ -1878,6 +2089,7 @@ mod tests {
             links_removed: Vec::new(),
             removed: Vec::new(),
             kept: Vec::new(),
+            dots_kept: None,
             home_removed: false,
             binary: BinaryOutcome::Unknown,
             running: None,

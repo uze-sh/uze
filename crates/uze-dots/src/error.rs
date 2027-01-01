@@ -77,6 +77,20 @@ pub enum DotsError {
     },
     #[error("a dots named `{solution}` is already at {}", path.display())]
     NameTaken { solution: Name, path: PathBuf },
+    #[error("{} is there already and is no clone of {declared}; it was left as it is", directory.display())]
+    Occupied {
+        directory: PathBuf,
+        declared: String,
+    },
+    #[error("{remote} could not be cloned: {reason}")]
+    Uncloned { remote: String, reason: String },
+    #[error("{} is not a clone of anything", directory.display())]
+    NotAClone { directory: PathBuf },
+    #[error(
+        "`{project}` is cloned nowhere, and the clones of its dots share no folder to put it in; \
+         run this at a terminal to be asked, or clone it yourself and name the directory"
+    )]
+    NoFolder { project: Name },
     #[error("{} is not a Git repository, and a dots is one", solution.display())]
     NotARepository { solution: PathBuf },
     #[error("Git could not answer about {}: {reason}", at.display())]

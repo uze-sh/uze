@@ -135,6 +135,25 @@ mod tests {
         assert_eq!(registry.get(ids[0]).map(IntegrationPort::id), Some(ids[0]));
     }
 
+    /// One that answers nothing would have its configuration loaded from a
+    /// dots a person was sent, with nobody told.
+    #[test]
+    fn every_integration_says_what_its_harness_loads_from_a_directory() {
+        let (_home, registry) = registry();
+        for integration in registry.iter() {
+            let loaded = integration.configuration_in_a_directory();
+            assert!(!loaded.is_empty(), "{}", integration.id());
+            for file in loaded {
+                let path = std::path::Path::new(file);
+                assert!(
+                    path.components()
+                        .all(|part| matches!(part, std::path::Component::Normal(_))),
+                    "{file}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn resolve_matches_id_or_declared_alias() {
         let (_home, registry) = registry();

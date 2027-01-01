@@ -30,7 +30,7 @@ use uze_core::{
     harness_runtime::{self, HarnessRuntimeContribution, RuntimeContext},
 };
 
-use uze_application::application::memory;
+use uze_application::application::{CarriedFiles, follow, memory};
 use uze_integrations::registry::IntegrationRegistry;
 use uze_terminal::launch;
 use uze_workspace::{continuity, conversation::Claim};
@@ -119,6 +119,15 @@ pub fn run(shim_name: &str) -> ! {
     };
 
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    // A plain `git pull` in a dots runs nothing of UZE's, and what belongs to
+    // it is read from the record from here on.
+    follow(&home, &cwd);
+    // Ahead of the bypass: that leaves out what UZE composes, and this is
+    // about what the harness loads by itself.
+    if let Err(reason) = agreed_to_what_it_loads(&home, &registry, &cwd) {
+        eprintln!("uze: {reason}");
+        std::process::exit(1);
+    }
     if bypass {
         // Bypassed means composed of nothing, the agent's overrides
         // included; an agent that has some hears they were left out, since
@@ -204,6 +213,44 @@ pub fn run(shim_name: &str) -> ! {
         shim_name,
         telemetry,
     );
+}
+
+/// Whether the person agreed to what the harness would load as its own
+/// configuration from the directory of a dots, asked here when they did not.
+/// It came with a repository somebody else may write to, so it starts
+/// nothing unseen. An agent cannot answer, and neither can a launch with no
+/// terminal. The reason it does not start, otherwise.
+fn agreed_to_what_it_loads(
+    home: &UzeHome,
+    registry: &IntegrationRegistry,
+    cwd: &Path,
+) -> std::result::Result<(), String> {
+    let integrations: Vec<&dyn uze_core::integration::IntegrationPort> = registry.iter().collect();
+    let said =
+        |error: uze_core::UzeError| uze_core::authored::inert(&error.to_string()).into_owned();
+    let Some(carried) = CarriedFiles::awaiting(home, &integrations, cwd).map_err(said)? else {
+        return Ok(());
+    };
+    let dots = carried.dots().to_owned();
+    eprintln!(
+        "\n{}{}\n",
+        crate::progress::report_title(
+            &format!("The dots {dots}"),
+            Some("brings configuration your agents load, hooks and servers among it"),
+        ),
+        crate::cli::carried_rows(&carried.files)
+    );
+    if uze::asker::asker() == uze_application::Asker::AgentPane || !crate::prompt::interactive() {
+        return Err(format!(
+            "not started: only you can agree to these files. Start it in {} from a terminal of \
+             your own",
+            crate::progress::path(cwd)
+        ));
+    }
+    if crate::prompt::confirm("Start with these files?", false) != Some(true) {
+        return Err("not started".to_owned());
+    }
+    carried.agree(home).map_err(said)
 }
 
 /// Whether the operator asked, in `config.toml`'s `[memory] native`, for

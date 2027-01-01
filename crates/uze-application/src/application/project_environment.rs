@@ -48,12 +48,7 @@ fn declared_marketplace_for(
             path: Some(declared_path(source, project_root)),
             ..DeclaredMarketplace::default()
         },
-        None => DeclaredMarketplace {
-            git: Some(request.repository.identity.clone()),
-            r#ref: request.reference.clone(),
-            subdirectory: request.repository.subpath.as_path(),
-            ..DeclaredMarketplace::default()
-        },
+        None => request.declaration(),
     }
 }
 
@@ -88,14 +83,22 @@ enum SettledBuiltIn {
 
 /// What an install's phases did, gathered for its report.
 #[derive(Default)]
-struct InstallProgress {
+pub(super) struct InstallProgress {
     installed: Vec<String>,
     updated: Vec<String>,
-    skipped: Vec<SkippedPlugin>,
+    pub(super) skipped: Vec<SkippedPlugin>,
     undelivered: Vec<(String, HarnessDeliveryReport)>,
 }
 
 impl InstallProgress {
+    /// Adds what one more install did.
+    pub(super) fn join(&mut self, other: Self) {
+        self.installed.extend(other.installed);
+        self.updated.extend(other.updated);
+        self.skipped.extend(other.skipped);
+        self.undelivered.extend(other.undelivered);
+    }
+
     fn record_undelivered(&mut self, plugin: &str, deliveries: &[HarnessDeliveryReport]) {
         self.undelivered.extend(
             deliveries
@@ -106,16 +109,33 @@ impl InstallProgress {
     }
 }
 
+/// A plugin installed to be declared, with the lock held until it is.
+pub(super) struct ToDeclare {
+    pub(super) report: AddPluginReport,
+    /// What was asked of its marketplace; none for the one built into UZE.
+    pub(super) request: Option<MarketplaceRequest>,
+    linked_source: Option<PathBuf>,
+    _mutation: uze_core::persistence::MutationLock,
+}
+
 impl Project<'_> {
+    /// The project `root` is in. The directory of a dots is a repository and
+    /// no project: what acts there acts on its `dots.yaml`.
+    fn project_at(&self, root: &Path) -> Result<Option<PathBuf>> {
+        if self.0.dots().holding(root)?.is_some() {
+            return Ok(None);
+        }
+        project_root::resolve_project_root(root)
+    }
+
     /// Read-only: what the project declares and this machine does not hold,
     /// and what an earlier release left in it. Answered from the project's
     /// own files and the Store, with nothing acquired.
     #[tracing::instrument(name = "project.plan", skip_all, fields(root = %root.display()), err)]
     pub fn plan(&self, root: &Path) -> Result<ProjectEnvironmentPlan> {
-        let canonical =
-            project_root::resolve_project_root(root)?.ok_or_else(|| UzeError::NoProject {
-                hint: "a plan is about a project; stand inside one".to_owned(),
-            })?;
+        let canonical = self.project_at(root)?.ok_or_else(|| UzeError::NoProject {
+            hint: "a plan is about a project; stand inside one".to_owned(),
+        })?;
         let manifest = manifest::load(&canonical)?.unwrap_or_default();
         let stale_projection = self.stale_projection(&canonical);
         let missing: Vec<String> = self
@@ -155,7 +175,10 @@ impl Project<'_> {
     }
 
     /// Each declared plugin, and whether this machine's Store holds it.
-    fn declared_health(&self, manifest: &manifest::ProjectManifest) -> Vec<DeclaredPluginHealth> {
+    pub(super) fn declared_health(
+        &self,
+        manifest: &manifest::ProjectManifest,
+    ) -> Vec<DeclaredPluginHealth> {
         let installed: BTreeSet<String> = self
             .0
             .installed_packages()
@@ -183,7 +206,7 @@ impl Project<'_> {
     /// The ref is compared as declared, whatever commit is installed: two
     /// refs that name one commit today are still two answers to what moves
     /// the plugin. One read from a linked checkout has neither to compare.
-    fn held_differently(
+    pub(super) fn held_differently(
         &self,
         canonical: &Path,
         manifest: &manifest::ProjectManifest,
@@ -299,6 +322,12 @@ impl Project<'_> {
         // and the report says nothing was declared.
         let bundled = marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE
             && uze_core::manifest::BUNDLED_PLUGINS.contains(&plugin);
+        if !bundled && let Some(dots) = self.0.dots().holding(root)? {
+            return self
+                .0
+                .dots()
+                .add_plugin(&dots, plugin, marketplace, authority, name_authority);
+        }
         let Some(canonical) = canonical.filter(|_| !bundled) else {
             // No mutation lock taken here: the call below takes it, and it
             // is not re-entrant.
@@ -315,51 +344,80 @@ impl Project<'_> {
         // a copy matching it is the plugin's and follows the new revision.
         let previous = self.installed_rules(plugin, marketplace);
 
-        // Declared only once the Store holds it, so no declaration names a
-        // package this machine failed to install.
-        let (report, declaration, _mutation) =
-            if marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE {
-                let report = self.install_built_in(plugin, authority)?;
-                let mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
-                Self::declarable(&canonical, plugin, marketplace)?;
-                (report, DeclaredMarketplace::default(), mutation)
-            } else {
-                let mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
-                let manifest = Self::declarable(&canonical, plugin, marketplace)?;
-                let registered = uze_core::state::marketplace_get(&self.0.home, marketplace)?
-                    .ok_or_else(|| UzeError::UnknownMarketplace(marketplace.to_owned()))?;
-                let request = Self::request_to_add(
-                    marketplace,
-                    &registered,
-                    manifest.marketplaces.get(marketplace),
-                )?;
-                let report = self.resolve_and_install(
-                    plugin,
-                    marketplace,
-                    &request,
-                    authority,
-                    name_authority,
-                    registered.origin(),
-                )?;
-                let linked_source = registered.link.map(|link| {
-                    request
-                        .repository
-                        .subpath
-                        .directory_in(&link)
-                        .unwrap_or(link)
-                });
-                (
-                    report,
-                    declared_marketplace_for(&request, linked_source, &canonical),
-                    mutation,
-                )
-            };
+        let placed = self.install_to_declare(
+            plugin,
+            marketplace,
+            &|| Self::declarable(&canonical, plugin, marketplace),
+            authority,
+            name_authority,
+        )?;
+        let declaration = placed
+            .request
+            .as_ref()
+            .map_or_else(DeclaredMarketplace::default, |request| {
+                declared_marketplace_for(request, placed.linked_source.clone(), &canonical)
+            });
         manifest::declare_plugin(&canonical, plugin, marketplace, &declaration)?;
         let rules = self.follow_rules(&checkout_of(&canonical), plugin, marketplace, previous)?;
         Ok(AddPluginReport {
             declared: true,
             rules,
-            ..report
+            ..placed.report
+        })
+    }
+
+    /// The machine half of declaring a plugin: declared only once the Store
+    /// holds it, so no declaration names a package this machine failed to
+    /// install. `declaring` is the declaration as it is, or why it cannot
+    /// take the plugin, and is asked under the lock the answer is kept under.
+    pub(super) fn install_to_declare(
+        &self,
+        plugin: &str,
+        marketplace: &str,
+        declaring: &dyn Fn() -> Result<manifest::ProjectManifest>,
+        authority: &dyn TrustAuthority,
+        name_authority: &dyn NameCollisionAuthority,
+    ) -> Result<ToDeclare> {
+        if marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE {
+            let report = self.install_built_in(plugin, authority)?;
+            let mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
+            declaring()?;
+            return Ok(ToDeclare {
+                report,
+                request: None,
+                linked_source: None,
+                _mutation: mutation,
+            });
+        }
+        let mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
+        let manifest = declaring()?;
+        let registered = uze_core::state::marketplace_get(&self.0.home, marketplace)?
+            .ok_or_else(|| UzeError::UnknownMarketplace(marketplace.to_owned()))?;
+        let request = Self::request_to_add(
+            marketplace,
+            &registered,
+            manifest.marketplaces.get(marketplace),
+        )?;
+        let report = self.resolve_and_install(
+            plugin,
+            marketplace,
+            &request,
+            authority,
+            name_authority,
+            registered.origin(),
+        )?;
+        let linked_source = registered.link.map(|link| {
+            request
+                .repository
+                .subpath
+                .directory_in(&link)
+                .unwrap_or(link)
+        });
+        Ok(ToDeclare {
+            report,
+            request: Some(request),
+            linked_source,
+            _mutation: mutation,
         })
     }
 
@@ -468,6 +526,9 @@ impl Project<'_> {
     /// declares.
     #[tracing::instrument(name = "project.remove", skip_all, fields(plugin = %plugin, root = %root.display()), err)]
     pub fn remove(&self, plugin: &str, root: &Path) -> Result<RemoveProjectPluginReport> {
+        if let Some(dots) = self.0.dots().holding(root)? {
+            return self.0.dots().remove_plugin(&dots, plugin);
+        }
         let canonical = project_root::resolve_project_root(root)?.ok_or_else(|| {
             UzeError::NoProjectEnvironment {
                 plugin: plugin.to_owned(),
@@ -538,7 +599,6 @@ impl Project<'_> {
         authority: &dyn TrustAuthority,
     ) -> Result<UpdateReport> {
         self.0.begin_operation();
-        let canonical = project_root::resolve_project_root(root)?;
         // `-m` states machine scope even inside a project; and where there
         // is no project, the machine half alone is all there is. Either
         // way: every installed package re-resolved from its own source, and
@@ -547,16 +607,39 @@ impl Project<'_> {
         if machine {
             return self.update_machine(plugin, authority);
         }
-        let Some(canonical) = canonical else {
+        if let Some(dots) = self.0.dots().holding(root)? {
+            let manifest = self.0.dots().manifest(&dots)?;
+            let scope = UpdateScope::Dots;
+            return self.update_declared(dots.root(), &manifest, scope, plugin, authority);
+        }
+        let Some(canonical) = project_root::resolve_project_root(root)? else {
             return self.update_machine(plugin, authority);
         };
         let manifest = manifest::load(&canonical)?.unwrap_or_default();
+        self.update_declared(
+            &canonical,
+            &manifest,
+            UpdateScope::Project,
+            plugin,
+            authority,
+        )
+    }
 
+    /// Moves what `manifest`, read at `root`, declares. Only a project keeps
+    /// copies of its plugins' rules, which follow them.
+    fn update_declared(
+        &self,
+        root: &Path,
+        manifest: &manifest::ProjectManifest,
+        scope: UpdateScope,
+        plugin: Option<&str>,
+        authority: &dyn TrustAuthority,
+    ) -> Result<UpdateReport> {
         let declared: Vec<_> = manifest
             .declared_plugins()
             .filter(|(name, _)| plugin.is_none_or(|wanted| wanted == *name))
             .map(|(name, marketplace)| {
-                let request = Self::declared_request(&canonical, &manifest, name, marketplace);
+                let request = Self::declared_request(root, manifest, name, marketplace);
                 (name.to_owned(), marketplace.to_owned(), request)
             })
             .collect();
@@ -587,12 +670,16 @@ impl Project<'_> {
         // it is not reentrant.
         let mut outcomes = Vec::new();
         let mut rules = Vec::new();
-        let checkout = checkout_of(&canonical);
+        let checkout = (scope == UpdateScope::Project).then(|| checkout_of(root));
+        let follow = |name: &str, marketplace: &str, previous| match &checkout {
+            Some(checkout) => self.follow_rules(checkout, name, marketplace, previous),
+            None => Ok(None),
+        };
         for (name, marketplace, request) in declared {
             let previous_rules = self.installed_rules(&name, &marketplace);
             if marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE {
                 outcomes.push(self.update_built_in(name.clone(), authority)?);
-                rules.extend(self.follow_rules(&checkout, &name, &marketplace, previous_rules)?);
+                rules.extend(follow(&name, &marketplace, previous_rules)?);
                 continue;
             }
             let (fetch_source, request) = request?;
@@ -676,11 +763,11 @@ impl Project<'_> {
             };
 
             outcomes.push(self.outcome_of_update(name.clone(), &installed_id, &before, deliveries));
-            rules.extend(self.follow_rules(&checkout, &name, &marketplace, previous_rules)?);
+            rules.extend(follow(&name, &marketplace, previous_rules)?);
         }
 
         Ok(UpdateReport {
-            scope: UpdateScope::Project,
+            scope,
             extensions: self
                 .0
                 .extensions_among(outcomes.iter().map(UpdateOutcome::plugin)),
@@ -908,7 +995,7 @@ impl Project<'_> {
     #[tracing::instrument(name = "project.install", skip_all, fields(root = %root.display()), err)]
     pub fn install(&self, root: &Path, authority: &dyn TrustAuthority) -> Result<InstallReport> {
         self.0.begin_operation();
-        let canonical = project_root::resolve_project_root(root)?;
+        let canonical = self.project_at(root)?;
         // No project here: there is nothing declared to bring about, and
         // creating an `agents.yaml` would turn the directory into a project
         // by being stood in — the exact thing the resolution above refuses.
@@ -924,15 +1011,7 @@ impl Project<'_> {
         manifest::ensure_exists(&canonical)?;
         let manifest = manifest::load(&canonical)?.unwrap_or_default();
 
-        let mut progress = self.restore_declared_pins(&manifest, authority)?;
-        self.install_missing(&canonical, &manifest, authority, &mut progress)?;
-        self.settle_built_ins(&manifest, authority, &mut progress)?;
-        let InstallProgress {
-            installed,
-            updated,
-            skipped,
-            undelivered,
-        } = progress;
+        let progress = self.install_declared(&canonical, &manifest, authority)?;
 
         // The declared plugins' rules, which live in the checkout rather
         // than on the machine: a copy missing is restored from the installed
@@ -950,26 +1029,51 @@ impl Project<'_> {
             self.0.context().reconcile(&canonical)?;
         }
 
-        // A skip is not "nothing to do": it is something this machine
-        // could not do, and it has to be said even when everything else
-        // already agreed. So is what it holds differently, and a file a
-        // person can delete.
-        if installed.is_empty()
-            && updated.is_empty()
-            && skipped.is_empty()
-            && rules.is_empty()
-            && !reconciled
-            && plan.held_differently.is_empty()
-            && plan.unread_files.is_empty()
-        {
-            return Ok(InstallReport::NoChanges);
-        }
+        let done = InstalledProject {
+            held_differently: plan.held_differently,
+            unread_files: plan.unread_files,
+            reconciled,
+            rules,
+            ..self.installed(&manifest, progress)
+        };
+        Ok(if done.is_quiet() {
+            InstallReport::NoChanges
+        } else {
+            InstallReport::Installed(Box::new(done))
+        })
+    }
+
+    /// Brings about the plugins `manifest`, read at `root`, declares.
+    pub(super) fn install_declared(
+        &self,
+        root: &Path,
+        manifest: &manifest::ProjectManifest,
+        authority: &dyn TrustAuthority,
+    ) -> Result<InstallProgress> {
+        let mut progress = self.restore_declared_pins(manifest, authority)?;
+        self.install_missing(root, manifest, authority, &mut progress)?;
+        self.settle_built_ins(manifest, authority, &mut progress)?;
+        Ok(progress)
+    }
+
+    /// What `progress` did for `manifest`, as its report says it.
+    pub(super) fn installed(
+        &self,
+        manifest: &manifest::ProjectManifest,
+        progress: InstallProgress,
+    ) -> InstalledProject {
+        let InstallProgress {
+            installed,
+            updated,
+            skipped,
+            undelivered,
+        } = progress;
         let moved: Vec<&str> = installed
             .iter()
             .chain(&updated)
             .map(String::as_str)
             .collect();
-        Ok(InstallReport::Installed(Box::new(InstalledProject {
+        InstalledProject {
             extensions: self.0.extensions_among(moved.iter().copied()),
             revisions: moved
                 .iter()
@@ -980,19 +1084,16 @@ impl Project<'_> {
                 })
                 .collect(),
             already_installed: self
-                .declared_health(&manifest)
+                .declared_health(manifest)
                 .iter()
                 .filter(|plugin| plugin.installed && !moved.contains(&plugin.plugin.as_str()))
                 .count(),
             plugins: installed,
             updated,
             skipped,
-            held_differently: plan.held_differently,
-            unread_files: plan.unread_files,
-            reconciled,
             undelivered,
-            rules,
-        })))
+            ..InstalledProject::default()
+        }
     }
 
     /// What a person compares an installed plugin's revision by: its commit,
@@ -1319,7 +1420,7 @@ impl Project<'_> {
     /// parse is `Malformed`, since both exist to diagnose exactly that.
     #[tracing::instrument(name = "project.declared_plugins", skip_all, fields(root = %root.display()))]
     pub fn declared_plugins(&self, root: &Path) -> DeclaredPlugins {
-        let Ok(Some(canonical)) = project_root::resolve_project_root(root) else {
+        let Ok(Some(canonical)) = self.project_at(root) else {
             return DeclaredPlugins::Absent;
         };
         match manifest::load(&canonical) {
@@ -1381,12 +1482,12 @@ impl HeldDifferently {
     pub fn summary(&self) -> String {
         match &self.difference {
             Difference::Ref { held, declared } => format!(
-                "kept at {}, and agents.yaml declares {}",
+                "kept at {}, and declared at {}",
                 named_ref(held.as_deref()),
                 named_ref(declared.as_deref())
             ),
             Difference::Source { held, declared } => {
-                format!("installed from {held}, and agents.yaml declares {declared}")
+                format!("installed from {held}, and declared from {declared}")
             }
         }
     }
@@ -1538,12 +1639,13 @@ pub enum UpdateOutcome {
     Blocked { plugin: String, reason: String },
 }
 
-/// Which plugins an update considered: a project's declared ones, or every
-/// package this machine holds.
+/// Which plugins an update considered: the ones a project or a dots declares,
+/// or every package this machine holds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UpdateScope {
     Project,
+    Dots,
     Machine,
 }
 
@@ -1655,7 +1757,7 @@ pub enum InstallReport {
 }
 
 /// What an install did, and what it found and left for the person.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct InstalledProject {
     /// Declared plugins the machine lacked.
     pub plugins: Vec<String>,
@@ -1694,6 +1796,22 @@ pub struct InstalledProject {
     /// workspace extensions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<String>,
+}
+
+impl InstalledProject {
+    /// Whether there is nothing to say. A skip is not "nothing to do": it is
+    /// something this machine could not do, and it has to be said even when
+    /// everything else already agreed. So is what it holds differently, and
+    /// a file a person can delete.
+    fn is_quiet(&self) -> bool {
+        self.plugins.is_empty()
+            && self.updated.is_empty()
+            && self.skipped.is_empty()
+            && self.rules.is_empty()
+            && !self.reconciled
+            && self.held_differently.is_empty()
+            && self.unread_files.is_empty()
+    }
 }
 
 impl InstallReport {

@@ -124,6 +124,16 @@ pub(crate) enum Command {
         #[command(subcommand)]
         action: MarketAction,
     },
+    /// Share a team's plugins and projects, and have them here
+    ///
+    /// A dots is a Git repository in ~/.uze/dots that declares the plugins
+    /// and the projects a team has in common, in dots.yaml. Committing,
+    /// pulling and pushing it is Git's. In its directory `uze add`,
+    /// `remove`, `install`, `update` and `status` act on it.
+    Dots {
+        #[command(subcommand)]
+        action: DotsAction,
+    },
     /// Run diagnostics
     ///
     /// Every check of uze's own state on this machine, and what it already
@@ -172,7 +182,8 @@ pub(crate) enum Command {
     /// what uze generated, while every plugin it delivered keeps working
     /// and a reinstall picks up where it stopped. `--purge` also uninstalls
     /// every plugin it delivered and removes ~/.uze. The plan is shown
-    /// first, and nothing changes until it is confirmed.
+    /// first, and nothing changes until it is confirmed. A purge stops when
+    /// a dots holds work that was not committed or not pushed.
     Uninstall {
         /// Act without asking
         #[arg(long)]
@@ -180,6 +191,9 @@ pub(crate) enum Command {
         /// Remove every trace, the delivered plugins included
         #[arg(long)]
         purge: bool,
+        /// Lose what your dots hold and nobody else has
+        #[arg(long, requires = "purge")]
+        force: bool,
     },
     /// Provision harness integrations, or inspect their readiness
     Setup {
@@ -619,6 +633,65 @@ pub(crate) enum ContextAction {
     /// project's AGENTS.md, and reconciles the harness bridges it implies.
     Reconcile {
         path: Option<PathBuf>,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum DotsAction {
+    /// Make a dots, declaring the project here if there is one
+    ///
+    /// Nothing is committed, and the project is left as it is.
+    Init {
+        name: String,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+    /// Bring a dots somebody shared
+    ///
+    /// Clones it into ~/.uze/dots, installs the plugins it declares and
+    /// clones its projects into FOLDER. A clone you have already is used
+    /// where it is.
+    Add {
+        /// Its Git address
+        git: String,
+        /// Where its projects are cloned; omitted, a folder named after it
+        folder: Option<PathBuf>,
+        /// Call it something else on this machine
+        #[arg(long)]
+        name: Option<String>,
+        /// Authorize executable capabilities
+        #[arg(long)]
+        trust: bool,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+    /// List the dots of this machine and where their projects are
+    List {
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+    /// Declare the projects of a dots
+    Project {
+        #[command(subcommand)]
+        action: DotsProjectAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum DotsProjectAction {
+    /// Declare one more project
+    ///
+    /// A directory is a clone you have, used where it is. An address is
+    /// cloned beside the other projects.
+    Add {
+        /// A clone's directory, or a Git address
+        #[arg(value_name = "GIT|DIRECTORY")]
+        what: String,
+        /// The dots; omitted, the one this directory belongs to
+        #[arg(long, value_name = "NAME")]
+        dots: Option<String>,
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
     },

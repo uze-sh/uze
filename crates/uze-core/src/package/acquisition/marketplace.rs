@@ -271,16 +271,39 @@ pub fn checkout_is_vacant(checkout: &Path) -> bool {
 /// answers.
 pub fn clone_checkout(source: &PackageSource, checkout: &Path) -> Result<()> {
     let fetch = repository_of(source)?.fetch;
-    let parent = checkout
-        .parent()
-        .ok_or_else(|| UzeError::MissingPath(checkout.to_path_buf()))?;
-    std::fs::create_dir_all(parent).map_err(UzeError::write(parent))?;
+    clone_by_any(&fetch, reachable_at(&fetch)?, checkout)
+}
+
+/// Clones the repository at `address` into `checkout` for a person to work
+/// in. The address is tried as it is written first, because it is the remote
+/// they will push to.
+pub fn clone_repository(address: &str, checkout: &Path) -> Result<()> {
+    let mut urls = vec![address.to_owned()];
+    urls.extend(
+        reachable_at(address)?
+            .into_iter()
+            .filter(|url| url != address),
+    );
+    clone_by_any(address, urls, checkout)
+}
+
+/// Every address this machine may reach the repository at, each once.
+fn reachable_at(fetch: &str) -> Result<Vec<String>> {
     let mut urls: Vec<String> = Vec::new();
-    for transport in super::forge::transports(&fetch)? {
+    for transport in super::forge::transports(fetch)? {
         if !urls.contains(&transport.url) {
             urls.push(transport.url);
         }
     }
+    Ok(urls)
+}
+
+fn clone_by_any(named: &str, urls: Vec<String>, checkout: &Path) -> Result<()> {
+    let parent = checkout
+        .parent()
+        .ok_or_else(|| UzeError::MissingPath(checkout.to_path_buf()))?;
+    std::fs::create_dir_all(parent).map_err(UzeError::write(parent))?;
+    tracing::info!(target: super::git::STEP, step = "clone", repository = %super::git::redact(named));
     let target = checkout.to_string_lossy();
     let mut failures = Vec::new();
     for url in &urls {
@@ -297,7 +320,7 @@ pub fn clone_checkout(source: &PackageSource, checkout: &Path) -> Result<()> {
         }
     }
     Err(UzeError::AcquisitionFailed(format!(
-        "could not clone {fetch} into {}:\n  {}",
+        "could not clone {named} into {}:\n  {}",
         checkout.display(),
         failures.join("\n  ")
     )))
