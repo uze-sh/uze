@@ -91,10 +91,10 @@ the case that failed. -->
 ## 9. In the real terminal
 
 - [x] 9.1 A browser in every world of `journeys/journey.py`: `journey-browser`, among the stand-ins `uze-fake-harness` writes (`crates/uze-testkit`), an executable on Unix and on Windows, appending its arguments to `{world}/opened.jsonl`; said in `journeys/README.md`
-- [ ] 9.2 A journey, `journeys/suites/04-workspace/38-a-link-opens-the-page-it-names.yml` (renumber if taken), tagged `gate`: allow an extension naming its host, open its drawer, press a link by click, the same by key, then its button. It checks `opened.jsonl`: three starts, each with exactly one argument, the address byte for byte. A row whose address is refused adds none. Three runs in the `uze-journeys` container. It must fail with the link's target not registered
+- [x] 9.2 A journey, `journeys/suites/04-workspace/38-a-link-opens-the-page-it-names.yml` (renumber if taken), tagged `gate`: allow an extension naming its host, open its drawer, press a link by click, the same by key, then its button. It checks `opened.jsonl`: three starts, each with exactly one argument, the address byte for byte. A row whose address is refused adds none. Three runs in the `uze-journeys` container. It must fail with the link's target not registered
 - [ ] 9.3 LOOK in a real terminal, both themes, at 80 and 200 columns: Windows Terminal, and one of kitty, WezTerm or GNOME Terminal for the preview and the terminal's own gesture; one without OSC 8; and inside tmux. Say which gesture each one follows a link with while the mouse is captured
 - [ ] 9.4 One journey already tagged `gate` that runs in the Windows world is run with links on its screen (9.2's extension added to its world): it passes unchanged, so the sequences disturb nothing a ConPTY reads back
-- [ ] 9.5 GUARD `every_plugin_of_the_repositorys_marketplace_checks_clean`; `git diff --stat -- '*.snap'` lists new files only
+- [x] 9.5 GUARD `every_plugin_of_the_repositorys_marketplace_checks_clean`; `git diff --stat -- '*.snap'` lists new files only
 - [ ] 9.6 `make check` and `openspec validate --all --strict`
 
 ## 10. The browser comes to the front (a pull request of its own)
