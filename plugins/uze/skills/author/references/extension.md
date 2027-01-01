@@ -773,15 +773,21 @@ header {
 - `trailing` holds `Text`, `Badge`, `Icon`, `Pips`, `Elapsed`, `Activity`,
   `Tabs` and `Button`. UZE lays them out, spaces them and cuts them: `each`,
   `grow`, `sticky`, `truncate`, `marquee` and `primary` are refused there,
-  and a `Text` or a `Badge` is at most 24 cells.
+  a `Text` or a `Badge` is at most 24 cells, and the region holds eight nodes.
 - A header's `Tabs` take the tab keys, one `Tabs` per header. `Tabs` in the
   body under them are then reached by pointer alone.
 - A header's `Button` names an action with a `key`, and takes no `item`:
-  clicked or by its key, it is handed the row chosen in the drawer. The key
-  answers while the drawer holds the keys, after a click in it.
+  clicked or by its key, it is handed the row chosen in the drawer. Its key is
+  a function key or a character with `ctrl` or `alt`, and none the workspace
+  holds.
+- In a drawer, an action answers its key only while the view holds a control
+  for it: a `Button` with `when` or `show` takes its key along. A control that
+  hands over its own `item` counts once a row is chosen. The drawer takes keys
+  after a click in it.
 - On a narrow drawer things leave in one order: the title's end, the texts
   and marks from the last written, the tabs around the chosen one (`+2` says
-  how many), the title, the buttons, so write what matters most first. A
+  how many), the title, the buttons, so write what matters most first. What fits
+  the room a wide one left comes back, the title first. A
   test at a size that drops a node says so in the check, as a note, and
   `expect-absent "Text" because="no room"` asserts it.
 - Until the source answers, the title and tabs written literally are drawn;

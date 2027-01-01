@@ -194,10 +194,15 @@ and `CompiledView.regions: BTreeMap<Region, Fill>` with `#[serde(default)]`.
 The table is keyed by region *and* slot, so the view's header is a new line,
 and a section's may hold less than a drawer's. The decoder, the binder, the
 language server and the generated reference read `REGIONS`; a list of nodes
-written anywhere else is the defect task 5.4 tests for.
+written anywhere else is the defect task 5.4 tests for. The painter's match
+on a node is exhaustive, and a test draws every node the table allows, so one
+it allows is never drawn as nothing. A `Region` also says the directive it is
+written in, which the state key, the inspector and the editor read, so a
+later `foot { trailing }` shares no name with the header's.
 
 `compile_view` is handed the surfaces that name the file, and the manifest's
-actions. A region is refused unless **every** one of those surfaces has it.
+actions. A region is refused unless **every** one of those surfaces has it,
+and what it may hold is what all of them take.
 Accepting it where one has it and ignoring it elsewhere, as `sticky` does,
 would change that other surface's drawing the day it gains the region; a
 refusal can be relaxed without changing anything drawn. For the same reason
@@ -224,8 +229,12 @@ What `trailing` holds, and what it refuses on it:
   under where it sits, and a header's first is where the body's first is.
   The binder also prefixes that key by region (`#header.trailing.0`), so the
   two cannot meet even where the check was not run.
-- **A `Button`'s action** is declared on the surface and has a `key` that is
-  not a bare letter, which the keymap leaves to the agent. `item` is refused:
+- **At most eight nodes**: the row is one line.
+- **A `Button`'s action** is declared on the surface and has a `key` a
+  drawer may answer: a function key, or a character with ctrl or alt, and
+  none the workspace holds. What types or edits is the agent's, and the
+  moves, Enter and Esc are the drawer's. One predicate in `uze-contract`
+  says which, for the check, the workspace and a test that presses a key. `item` is refused:
   a key hands an action the row chosen in the surface, so a button handing
   it something else would do a second thing. A click on a header's button
   goes through the same call as the key.
@@ -262,6 +271,15 @@ are pressed on the drawer's engine. Three things follow in the routing:
 - with a view in the pane and a drawer holding the keys, the drawer's action
   answers, since its hairline is the one that is lit.
 
+**No control, no key.** In a drawer an action answers, and is in the index,
+only while a control for it is present in the view as bound: not one removed
+by `when`, `unless` or `show`, and none while the surface waits, needs review,
+does not apply or failed. One with no room on the row is present. A control
+that hands over its own item (`Button item=`, a row's `action`) is one for the
+key only while a row is chosen, since the key has nothing else to hand over.
+The engine answers it, and refuses a press that fails it, so the keyboard,
+the index and a test cannot disagree.
+
 This reaches every drawer, `focus` among them, whose `ctrl-s` and `ctrl-x`
 were declared and answered nothing.
 
@@ -278,8 +296,10 @@ stands on the close mark, which is on the hairline above.
 
 **The layout is made from the rest state.** Which nodes stand, where each
 starts and how wide it is are computed without the hover, without any slide,
-and with a clock at its widest: `Elapsed` takes the six cells of `99d23h`,
-or its own width once longer, right-aligned in them, and `Activity` its wider
+and with a clock in cells that are its own: `Elapsed` takes the six of
+`99d23h`, or seven counting down to `until` (`9:59:59`), right-aligned in
+them, and a time past those cells is said by its coarser form, hours and
+minutes, then days, rather than by growing. `Activity` takes its wider
 symbol. Everything is measured in cells, never characters. Hits are those
 rects, and hover only changes ink inside one. What a header animates is
 OR-ed into what the drawer answers, so a clock ticks over a still body.
@@ -293,6 +313,10 @@ and a segmented control already stands for a title in a popover. Its leading
 space is the row's inset, so its first letter is under the title's.
 `segmented` counts characters today and has to count cells.
 
+What a row costs is bounded by the row: a label is read as far as it could be
+drawn, tabs are measured outward from the chosen one until the room is spent,
+and a node wider than the row is not laid out.
+
 When the row is short, in this order, stopping as soon as it fits. Before
 it, a `Text` or a `Badge` longer than 24 cells is cut there at its end.
 
@@ -304,6 +328,15 @@ it, a `Text` or a `Badge` longer than 24 cells is cut there at its end.
 4. a text title goes;
 5. a `Button` goes whole, the last written first;
 6. the chosen tab is cut at its end.
+
+What a node too wide gave up is not left blank: **what still fits comes
+back**, the title first, then the others in the reverse of the order they
+left. So the order is a rank (chosen tab, buttons, title down to 12 cells,
+the other tabs, quiet nodes, the rest of the title), and each takes its room
+if what ranks over it leaves that. A row one column narrower never ranks
+higher: reading what stands in that order, the first difference is something
+lost. Something lower may therefore return, and only where something over it
+has just left.
 
 Quiet nodes go before controls because they can be read elsewhere and a
 control may be the one way to something. What leaves is still reachable: the
@@ -450,7 +483,7 @@ Argued out, and why:
 - [A header crowded with controls] → one row, compact nodes only, no
   `primary`, a fixed order of leaving, and the check's note of what left.
 - [A focused drawer takes chords such as `ctrl-x` from the agent] → only
-  those its own surface declares, only while its hairline is lit, and typing
+  those whose control it shows, only while its hairline is lit, and typing
   puts it out.
 - [A suggested key already in use is left unbound] → the index still lists
   the action, which is why both paths are built here.

@@ -38,8 +38,8 @@ kinds that have the region.
 ### Requirement: The trailing region holds compact nodes
 `trailing` SHALL hold only `Tabs`, `Button`, `Text`, `Badge`, `Icon`,
 `Pips`, `Elapsed` and `Activity`, directly or through a template made of
-them, drawn in the order written against the row's right end, with at most
-one `Tabs` in a header. Any other node, and a property that would repeat a
+them, at most eight, drawn in the order written against the row's right end,
+with at most one `Tabs` in a header. Any other node, and a property that would repeat a
 node, stretch it or make it slide, SHALL be refused by name.
 
 #### Scenario: Tabs on the title's row
@@ -106,12 +106,17 @@ manifest's title until then.
 A `Text` or `Badge` SHALL take at most 24 cells. In a row too narrow for all
 of it, a header SHALL first shorten its title, then drop its quiet nodes
 last written first, then the tabs away from the chosen one, then the title,
-then its buttons last written first. What is drawn SHALL be whole but for a
-text cut at its end.
+then its buttons last written first. What of these fits the room a wider one
+gave up SHALL be drawn. What is drawn SHALL be whole but for a text cut at
+its end.
 
 #### Scenario: A narrow drawer
 - **WHEN** a header with a title, a `Badge` and three tabs is drawn narrower than all of them
 - **THEN** the title shortens, then the `Badge` is absent, and every tab drawn is whole
+
+#### Scenario: A wide button leaves
+- **WHEN** a header holds a title, two tabs and a button too wide for the row beside them
+- **THEN** the button is absent and the title and both tabs are drawn
 
 #### Scenario: Only room for some tabs
 - **WHEN** the row holds one tab and a little more out of four
@@ -134,6 +139,10 @@ SHALL stand where nothing is drawn.
 - **WHEN** an `Elapsed` in `trailing` goes from `59s` to `1m00s`
 - **THEN** every other node and target stays where it was
 
+#### Scenario: A countdown loses a digit
+- **WHEN** an `Elapsed` with `until` goes from ten hours left to `9:59:59`
+- **THEN** every other node and target stays where it was, and before it the clock read `10h00m`
+
 ### Requirement: A header answers the pointer and the keys
 A control in a header SHALL hold its state under the same `ui.<id>` as one
 in the body, never under another's. The keys that change tabs SHALL act on
@@ -153,13 +162,19 @@ scroll the body.
 - **THEN** the check fails, asking for an `id`
 
 ### Requirement: A focused drawer offers its actions to the keyboard
-While a drawer holds the keys, the actions its surface declares SHALL answer
-their keys and be listed in the action index. Any other keystroke SHALL
-still go to the pane.
+While a drawer holds the keys, an action its surface declares SHALL answer
+its key and be listed in the action index only while the view as bound holds
+a control for it, drawn or left out for want of room. A control that hands
+over its own item SHALL count only while a row is chosen. Any other keystroke
+SHALL still go to the pane.
 
 #### Scenario: The action's key
 - **WHEN** a drawer holds the keys and the key of an action declared on its surface is pressed
 - **THEN** the action runs once, on the row chosen in the drawer if there is one
+
+#### Scenario: The control is not there
+- **WHEN** a drawer shows `start` only while no session runs, one runs, and the key of `start` is pressed
+- **THEN** nothing runs, the key goes to the pane, and the index does not list it
 
 #### Scenario: Typing to the agent
 - **WHEN** a drawer holds the keys and the operator types a letter
@@ -167,7 +182,8 @@ still go to the pane.
 
 ### Requirement: A header's button always has a key
 The check SHALL refuse a `Button` in `trailing` whose action is not declared
-on the surface, has no `key`, or has a bare letter for one, and SHALL refuse
+on the surface, has no `key`, or has one a drawer never answers: a key that
+types, edits or moves, or one the workspace holds. It SHALL refuse
 `item` on it. A click on it and its key SHALL do the same thing, whether or
 not the button has room to be drawn.
 
@@ -193,7 +209,7 @@ it by its manifest title, whatever its header says.
 
 #### Scenario: A door keeps its name
 - **WHEN** an extension titled `Focus` writes `title "UZE settings"`
-- **THEN** its button on the bar and its entry in the action index read `focus`
+- **THEN** its button on the bar reads `focus`
 
 #### Scenario: Waiting for a review
 - **WHEN** an extension whose drawer hides its title needs review

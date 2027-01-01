@@ -453,6 +453,9 @@ on "cancel" must not save first.
   the client cannot know what its program did with it. A key the drawer does
   not answer, a paste, a click elsewhere (a toast included), or another
   agent, view or question in front gives them back.
+- No control, no key: an action of a plugin's drawer answers its key, and is
+  in the index, only while the drawer holds a control for it, and what types,
+  edits or moves is never one's key.
 - Whichever holds the keys is visible: a drawer's hairline is the accent
   while it does, and at rest while the pane does. One the terminal has no
   room to draw holds none, not even a floating one's Esc.
@@ -912,8 +915,11 @@ operator rather than assume.
 - What does not fit leaves a header in one order, whole: the title's end
   down to 12 cells, the quiet nodes from the last, the tabs around the
   chosen one (`+N` says how many), the title, the buttons from the last, and
-  only then the chosen tab's end. Which stand is read from the row at rest:
-  the pointer and the clock move nothing on it.
+  only then the chosen tab's end. What fits the room a wide one gave up
+  comes back, the title first, so no blank run is left that something could
+  fill. Which stand is read from the row at rest: the pointer and the clock
+  move nothing on it, and a clock past its cells (`9:59:59`, `99d23h`) is
+  said by its hours or days instead of growing.
 - A screen's figures about all it holds (the Overview's tokens per session,
   sessions, since when, last sync) stand at the foot of its menu's column
   on `SurfaceRecessed` with a `Rule` down its left and a row of air over
