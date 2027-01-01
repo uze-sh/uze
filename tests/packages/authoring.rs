@@ -1462,3 +1462,99 @@ fn a_table_an_icon_reads_fails_the_check_at_the_entry() {
     );
     let _ = fs::remove_dir_all(root);
 }
+
+/// A drawer named `board` with the action `refresh`, scaffolded and then
+/// given `view`, `data` and `tests`.
+struct Drawer {
+    root: std::path::PathBuf,
+    plugin: std::path::PathBuf,
+    extension: std::path::PathBuf,
+}
+
+impl Drawer {
+    fn new(name: &str, view: &str, data: &str, tests: &str) -> Self {
+        let root = uze_testkit::temp::scratch(name);
+        let at = root.join("my-market");
+        let made = |command: &mut Command| assert!(command.output().unwrap().status.success());
+        made(&mut create_marketplace(&root, &at));
+        made(uze(&root).args([
+            "agent",
+            "plugin",
+            "create",
+            "greet",
+            "--market",
+            "tools",
+            "--extension",
+            "board",
+        ]));
+        let plugin = at.join("plugins/greet");
+        let extension = plugin.join("extensions/board");
+        fs::write(
+            extension.join("extension.kdl"),
+            "protocol 1\nid \"board\"\nname \"Board\"\ndescription \"A board.\"\n\
+             surface \"board\" slot=\"drawer\" view=\"board.uze\" source=\"board\" title=\"Board\"\n\
+             source \"board\" { fixture \"fixtures/board.json\"; }\n\
+             action \"refresh\" label=\"Refresh\" on=\"board\" key=\"ctrl-r\" { refresh \"board\"; }\n",
+        )
+        .unwrap();
+        fs::write(extension.join("fixtures/board.json"), data).unwrap();
+        fs::write(extension.join("tests/board.test.kdl"), tests).unwrap();
+        let drawer = Self {
+            root,
+            plugin,
+            extension,
+        };
+        drawer.write(view);
+        drawer
+    }
+
+    fn write(&self, view: &str) {
+        fs::write(
+            self.extension.join("board.uze"),
+            format!("<view>\n{view}\n</view>\n"),
+        )
+        .unwrap();
+    }
+
+    fn check(&self) -> (bool, String) {
+        check(&self.root, &self.plugin)
+    }
+}
+
+impl Drop for Drawer {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// A test drawing the drawer at `size`, and nothing else unless `steps`
+/// says so.
+fn drawn_at(name: &str, size: &str, steps: &str) -> String {
+    format!("test \"{name}\" {{\n    surface \"board\"\n    size {size}\n{steps}\n}}\n")
+}
+
+#[test]
+fn a_header_row_that_may_be_empty_is_warned_about() {
+    let header = |badge: &str| {
+        format!(
+            "header {{\n    title #false\n    trailing {{\n        {badge}\n        Text \"{{n}}\" when=\"n\"\n    }}\n}}\nText \"body\""
+        )
+    };
+    let drawer = Drawer::new(
+        "authoring-header-empty",
+        &header("Badge \"late\" when=\"late\""),
+        r#"{ "n": 3, "late": true }"#,
+        &drawn_at("drawn", "46 30", "    expect-text \"body\""),
+    );
+    let (passed, output) = drawer.check();
+    assert!(passed, "a warning fails nothing: {output}");
+    assert!(
+        output.contains("board.uze:5:9: this header hides its title"),
+        "{output}"
+    );
+
+    drawer.write(&header("Badge \"late\""));
+    let (passed, output) = drawer.check();
+    assert!(passed, "{output}");
+    assert!(!output.contains("this header hides"), "{output}");
+}

@@ -11,13 +11,13 @@ red. FIXTURE, DOCS and LOOK are neither. -->
 
 ## 2. The check
 
-- [ ] 2.1 RED `crates/uze-core/src/capability/extension/tests.rs::a_header_is_read_apart_from_the_body`: the three forms of `title`, `trailing`, a header after the body, a view of a header alone ("draws nothing")
-- [ ] 2.2 RED `tests.rs::a_header_refuses_what_it_does_not_hold`, each with line, column and what to write: a `List`, a `Toggle`, a `Kbd`, a `Chart` behind a `use`, a `Text` in `title`, `each`/`grow`/`sticky`/`truncate`/`marquee`/`primary`, a `min-width` on `Tabs` and one over 24
-- [ ] 2.3 RED `tests.rs::a_header_is_written_one_way`: `title` bare, `title ""`, `title "x" { … }`, a reference in a title, a property on `header`, `title` and `trailing`, `trailing #false` and an empty one, a second `Tabs` in either place, `title` at the top level, an unknown word, `header` twice, `Header`
-- [ ] 2.4 RED `tests.rs::a_region_is_refused_unless_every_surface_of_the_view_has_it`: a band, a drawer with a view, a composed and a resident source. Hand `compile_view` the surfaces that name the file and the actions
-- [ ] 2.5 RED `tests.rs::a_headers_button_needs_an_action_with_a_key`: no `key`, a bare letter, an action on another surface, `item`
-- [ ] 2.6 RED `tests.rs::ids_icons_and_lookups_of_a_header_are_the_views`: a stateful node with no `id`, a duplicate `id` across header and body, an unknown icon in `trailing`, a `show` in the body on the header's tabs accepted
-- [ ] 2.7 RED `tests/packages/authoring.rs::a_header_row_that_may_be_empty_is_warned_about`: `title #false` over a `trailing` whose every node is conditional, and no warning once one is not
+- [x] 2.1 RED `crates/uze-core/src/capability/extension/tests.rs::a_header_is_read_apart_from_the_body`: the three forms of `title`, `trailing`, a header after the body, a view of a header alone ("draws nothing")
+- [x] 2.2 RED `tests.rs::a_header_refuses_what_it_does_not_hold`, each with line, column and what to write: a `List`, a `Toggle`, a `Kbd`, a `Chart` behind a `use`, a `Text` in `title`, `each`/`grow`/`sticky`/`truncate`/`marquee`/`primary`, a `min-width` on `Tabs` and one over 24
+- [x] 2.3 RED `tests.rs::a_header_is_written_one_way`: `title` bare, `title ""`, `title "x" { … }`, a reference in a title, a property on `header`, `title` and `trailing`, `trailing #false` and an empty one, a second `Tabs` in either place, `title` at the top level, an unknown word, `header` twice, `Header`
+- [x] 2.4 RED `tests.rs::a_region_is_refused_unless_every_surface_of_the_view_has_it`: a band, a drawer with a view, a composed and a resident source. Hand `compile_view` the surfaces that name the file and the actions
+- [x] 2.5 RED `tests.rs::a_headers_button_needs_an_action_with_a_key`: no `key`, a bare letter, an action on another surface, `item`
+- [x] 2.6 RED `tests.rs::ids_icons_and_lookups_of_a_header_are_the_views`: a stateful node with no `id`, a duplicate `id` across header and body, an unknown icon in `trailing`, a `show` in the body on the header's tabs accepted
+- [x] 2.7 RED `tests/packages/authoring.rs::a_header_row_that_may_be_empty_is_warned_about`: `title #false` over a `trailing` whose every node is conditional, and no warning once one is not
 
 ## 3. The binding
 
