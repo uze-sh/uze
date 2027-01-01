@@ -49,7 +49,9 @@ See proposal.md for the motivation. What the code does today:
   staying in sight. The second is worth its own request: it needs a pinned
   part in the middle of the tree.
 - `gap` and `filter` on `Table`, `padding-y` on `Stack` (a `Box` has it).
-- Controls in the drawer's title and `header=#false`: decided against.
+- Controls in the drawer's title and `header=#false`: decided against here.
+  Superseded by `extension-surface-regions`, which gives a drawer's header
+  a `title` and a `trailing` region.
 
 ## Decisions
 

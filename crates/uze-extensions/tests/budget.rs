@@ -185,6 +185,48 @@ fn binding_a_head_over_a_full_view_costs_what_the_same_view_does_without_one() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// A header with as many tabs as an author's data may hold, over a body
+/// that fills what is left of the view.
+#[test]
+fn binding_a_header_of_many_tabs_keeps_to_the_budget_and_the_cap() {
+    let root = uze_testkit::temp::scratch("budget-header");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("extension.kdl"),
+        "protocol 1\nid \"full\"\nname \"Full\"\ndescription \"Full\"\nsurface \"full\" slot=\"drawer\" view=\"full.uze\" source=\"rows\"\nsource \"rows\" { fixture \"rows.json\"; }\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("rows.json"), "{}").unwrap();
+    std::fs::write(
+        root.join("full.uze"),
+        "<view>\nheader { trailing { Tabs id=\"t\" { Tab each=\"tabs\" \"{.}\"; } } }\nText each=\"rows\" \"{.}\"\n</view>\n",
+    )
+    .unwrap();
+    let identity = Identity {
+        marketplace: "gallery".to_owned(),
+        plugin: "full".to_owned(),
+        id: "full".to_owned(),
+    };
+    let compiled = uze_core::capability::extension::compile(identity, &root)
+        .unwrap_or_else(|diagnostics| panic!("{diagnostics:?}"));
+    let mut engine = DeclaredExtension::new(compiled, "en");
+    let many = |count: usize| (0..count).map(|n| format!("n{n}")).collect::<Vec<_>>();
+    let mut over = |rows: usize| {
+        let data = serde_json::json!({ "tabs": many(500), "rows": many(rows) });
+        engine.set_data("rows".to_owned(), Ok(data));
+        let size = Size {
+            width: 46,
+            height: 30,
+        };
+        format!("{:?}", engine.view("full", size)).contains("Folded")
+    };
+    assert!(over(1_800), "its tabs count towards the view's nodes");
+    assert!(!over(10));
+    let best = best_build(&engine, "full");
+    assert!(best > Duration::ZERO && best < BINDING_TARGET, "{best:?}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn a_loaded_gallery_extension_holds_under_a_mebibyte() {
     for dir in gallery() {

@@ -57,9 +57,9 @@ red. FIXTURE, DOCS and LOOK are neither. -->
 
 ## 6. What does not change
 
-- [ ] 6.1 GUARD `every_plugin_of_the_repositorys_marketplace_checks_clean` and `uze agent plugin check` on each plugin of `tests/_fixtures/canonical`, by moving the title one cell. `git diff --stat -- '*.snap'` lists new files only
-- [ ] 6.2 GUARD `crates/uze-extensions/tests/budget.rs`: a view with no header binds in what it did, and a header with a `Tab each=` of 500 binds and draws within the budget, by leaving regions out of `NODE_CAP`'s count
-- [ ] 6.3 DOCS in `extension-view-layout`'s design, wherever it then is, say that its non-goal "Controls in the drawer's title and `header=#false`" is superseded by this change
+- [x] 6.1 GUARD `every_plugin_of_the_repositorys_marketplace_checks_clean` and `uze agent plugin check` on each plugin of `tests/_fixtures/canonical`, by moving the title one cell. `git diff --stat -- '*.snap'` lists new files only
+- [x] 6.2 GUARD `crates/uze-extensions/tests/budget.rs`: a view with no header binds in what it did, and a header with a `Tab each=` of 500 binds and draws within the budget, by leaving regions out of `NODE_CAP`'s count
+- [x] 6.3 DOCS in `extension-view-layout`'s design, wherever it then is, say that its non-goal "Controls in the drawer's title and `header=#false`" is superseded by this change
 
 ## 7. In the real terminal
 
