@@ -652,6 +652,23 @@ fn a_projection_in_use_is_kept_however_old() {
     assert!(!left.exists(), "a projection of a gone project was kept");
 }
 
+/// Stops `server` where it is, without ending it: it keeps its locks and its
+/// endpoint, and writes nothing until it is ended.
+// Unix only: it stops by signal, for the one test that is Unix only too.
+#[cfg(unix)]
+fn freeze(server: &std::process::Child) {
+    let pid = libc::pid_t::try_from(server.id()).unwrap();
+    let mut status = 0;
+    // SAFETY: a positive pid naming this test's own child, not yet reaped;
+    // `status` outlives the call, which returns once every thread stopped.
+    let stopped = unsafe {
+        assert_eq!(libc::kill(pid, libc::SIGSTOP), 0);
+        libc::waitpid(pid, &mut status, libc::WUNTRACED)
+    };
+    assert_eq!(stopped, pid);
+    assert!(libc::WIFSTOPPED(status), "the server ended: {status}");
+}
+
 /// While a workspace runs, its terminal server's state — record, lock,
 /// operator key, endpoint — is live: repair, plain `doctor` and the
 /// collectors leave every byte of it as it is, even what would otherwise
@@ -699,6 +716,10 @@ fn the_terminal_runtime_is_untouched_while_a_workspace_runs() {
     fs::create_dir_all(terminal.join("empty")).unwrap();
     fs::write(terminal.join("workspace.json.unreadable-1700000000"), "x").unwrap();
     fs::write(terminal.join("unknown"), "x").unwrap();
+    // The running server replaces its own documents whenever it likes, and
+    // puts back one that is taken: still, whatever changes is the doctor's
+    // doing.
+    freeze(&server);
     let before = snapshot(&terminal);
 
     for args in [
@@ -714,19 +735,12 @@ fn the_terminal_runtime_is_untouched_while_a_workspace_runs() {
     let _ = server.kill();
     let _ = server.wait();
     assert!(answers, "the running server's endpoint was taken");
-    // The running server persists its own documents whenever it likes, so
-    // what is compared is that nothing was taken away, and that what this
-    // test planted is byte for byte what it planted.
     for (path, bytes) in &before {
         let kept = after.iter().find(|(found, _)| found == path);
         assert!(kept.is_some(), "{} was removed", path.display());
-        if path
-            .file_name()
-            .is_some_and(|name| name == "unknown" || name == "workspace.json.unreadable-1700000000")
-        {
-            assert_eq!(&kept.unwrap().1, bytes, "{} changed", path.display());
-        }
+        assert_eq!(&kept.unwrap().1, bytes, "{} changed", path.display());
     }
+    assert_eq!(after.len(), before.len(), "something was added: {after:?}");
     assert!(terminal.join("empty").is_dir());
 }
 
