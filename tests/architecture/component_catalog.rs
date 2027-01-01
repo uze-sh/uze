@@ -141,31 +141,53 @@ fn every_snippet_of_the_catalog_page_is_the_showcases_source() {
     }
 }
 
+/// The page's `###` sections, each as its heading and its body.
+fn sections(page: &str) -> Vec<(&str, &str)> {
+    page.split("\n### ")
+        .skip(1)
+        .map(|section| section.split("\n## ").next().unwrap_or_default())
+        .filter_map(|section| section.split_once('\n'))
+        .collect()
+}
+
 #[test]
-fn every_component_has_a_section_in_the_catalog_page() {
+fn every_component_has_a_section_that_shows_it() {
     let page = read(&repository_root().join(PAGE));
-    let headings: String = page
-        .lines()
-        .filter(|line| line.starts_with("### "))
-        .collect();
+    let sections = sections(&page);
     for spec in CATALOG {
         let name = spec.name.as_str();
+        let (_, body) = sections
+            .iter()
+            .find(|(heading, _)| heading.contains(&format!("`{name}`")))
+            .unwrap_or_else(|| panic!("{PAGE} has no section for `{name}`"));
         assert!(
-            headings.contains(&format!("`{name}`")),
-            "{PAGE} has no section for `{name}`"
+            recordings(body)
+                .iter()
+                .any(|file| repository_root().join(MEDIA).join(file).is_file()),
+            "{PAGE}: the section of `{name}` shows no recording of it"
+        );
+        assert!(
+            snippets(body)
+                .iter()
+                .any(|snippet| nodes_named(snippet).contains(name)),
+            "{PAGE}: the section of `{name}` shows no KDL that uses it"
         );
     }
+}
+
+/// The files of [`MEDIA`] `page` shows.
+fn recordings(page: &str) -> BTreeSet<String> {
+    page.split("(media/")
+        .skip(1)
+        .filter_map(|rest| rest.split(')').next())
+        .map(str::to_owned)
+        .collect()
 }
 
 #[test]
 fn the_catalog_page_shows_every_recording_and_no_other() {
     let page = read(&repository_root().join(PAGE));
-    let shown: BTreeSet<String> = page
-        .split("(media/")
-        .skip(1)
-        .filter_map(|rest| rest.split(')').next())
-        .map(str::to_owned)
-        .collect();
+    let shown = recordings(&page);
     let recorded: BTreeSet<String> = std::fs::read_dir(repository_root().join(MEDIA))
         .unwrap()
         .map(|file| file.unwrap().file_name().into_string().unwrap())
