@@ -19,10 +19,10 @@ use uze_application::{
     CompiledExtension, ExtensionConsent, ExtensionDiagnostic, ExtensionIdentity,
     InstalledExtension, SourceData,
 };
-use uze_contract::Clean;
+use uze_contract::{Clean, HEADER};
 use uze_extensions::contract::{Entry, Extension, Opaque, Outcome, SurfaceInfo, SurfaceSlot};
 use uze_extensions::declared::{
-    Absence, DataState, DeclaredExtension, NODE_CAP, RecordedAction, TraceEntry, TraceNode,
+    Absence, DataState, DeclaredExtension, NO_ROOM, NODE_CAP, RecordedAction, TraceEntry, TraceNode,
 };
 use uze_extensions::view::{Command, Role, ScrollTarget, Section, SectionRow, Size, View};
 
@@ -230,6 +230,12 @@ impl Hosted for DeclaredExtension {
                 DataState::Withheld(reason) => nodes.push(format!("not asked: {reason}")),
                 DataState::NotHere(reason) => nodes.push(format!("absent here: {reason}")),
             }
+            for (region, held) in &trace.regions {
+                if !held.is_empty() {
+                    nodes.push(format!("{HEADER} {}", region.name()));
+                    outline(held, 1, &mut nodes);
+                }
+            }
             outline(&trace.items, 0, &mut nodes);
             for (name, body) in &trace.templates {
                 nodes.push(format!("template {}", Clean::label(name).as_str()));
@@ -378,6 +384,7 @@ fn absence_text(absence: &Absence) -> String {
         Absence::UnknownTemplate => "no template of that name".to_owned(),
         Absence::UnknownIcon { name } => format!("there is no icon `{name}`"),
         Absence::Misplaced => "it only means something inside another node".to_owned(),
+        Absence::NoRoom => NO_ROOM.to_owned(),
     };
     Clean::label(&said).into_string()
 }

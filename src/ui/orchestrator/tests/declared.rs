@@ -88,6 +88,7 @@ impl Extension for Board {
                 scroll: 0,
                 head: 0,
                 sight: None,
+                header: Some(Default::default()),
                 root,
             },
             footer: vec![Command::Close],

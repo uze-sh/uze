@@ -79,7 +79,7 @@ pub use input::FIELD_MAX;
 pub use media::{IMAGE_FILE_MAX, MEDIA_BYTES_MAX};
 pub use notify::{INTERVAL as NOTIFY_INTERVAL, PER_HOUR as NOTIFY_PER_HOUR};
 pub use resident::{INPUT_QUEUED, RENDERS_PER_SECOND};
-pub use trace::{Absence, DataState, Trace, TraceEntry, TraceNode};
+pub use trace::{Absence, DataState, NO_ROOM, Trace, TraceEntry, TraceNode};
 
 /// What a source answered: its data, or why there is none.
 pub type SourceData = Result<serde_json::Value, String>;
@@ -190,6 +190,8 @@ pub struct DeclaredExtension {
     /// The rows each surface's content was last drawn in. Behind a cell
     /// because the host tells it while drawing, through `&self`.
     rows: RefCell<BTreeMap<String, ContentRows>>,
+    /// The nodes of each surface's header its last frame had no room for.
+    left_out: RefCell<BTreeMap<String, Vec<usize>>>,
     locale: String,
     /// The operator's preferences, each admitted against its declaration:
     /// what `{pref.<name>}` reads.
@@ -240,6 +242,9 @@ struct SourceAnswer {
     number: u64,
     answer: Answer,
 }
+
+/// What a surface says until its source first answers.
+const WAITING: &str = "Waiting for data";
 
 /// How long after a composed answer changed a click on its surface is
 /// ignored.
@@ -325,6 +330,7 @@ impl DeclaredExtension {
             scroll: RefCell::default(),
             seeking: RefCell::default(),
             rows: RefCell::default(),
+            left_out: RefCell::default(),
             locale: locale.into(),
             preferences,
             recorded: Vec::new(),
@@ -929,13 +935,24 @@ impl DeclaredExtension {
             .filter(|action| action.surface == surface)
             .cloned()
             .collect();
-        self.with_built(surface, space, |built| Trace {
+        let mut trace = self.with_built(surface, space, |built| Trace {
             data,
+            regions: built.regions.clone(),
             items: built.items.clone(),
             templates: built.templates.clone(),
             folded: built.folded,
             recorded,
-        })
+        })?;
+        if let Some(left) = self.left_out.borrow().get(surface) {
+            for nodes in trace
+                .regions
+                .values_mut()
+                .chain(trace.templates.values_mut())
+            {
+                TraceNode::left_out(nodes, left);
+            }
+        }
+        Some(trace)
     }
 
     fn declaration(&self, surface: &str) -> Option<(&SurfaceDecl, &CompiledView)> {
@@ -1067,9 +1084,9 @@ impl DeclaredExtension {
             return Built::withheld(view, reason);
         }
         let data = match self.data.get(&decl.source) {
-            None => return Built::notice(view, "Waiting for data", Role::Muted),
+            None => None,
             Some(Err(reason)) => return Built::notice(view, reason, Role::Danger),
-            Some(Ok(data)) => data,
+            Some(Ok(data)) => Some(data),
         };
         let ui = bind::effective_ui(view, held);
         let context = serde_json::json!({
@@ -1091,14 +1108,13 @@ impl DeclaredExtension {
             before,
             now: self.now,
         };
-        // A composed source answered the tree itself: its view file is
-        // what draws while it has not, and the tree replaces it once it has.
-        let composed = self
-            .compiled
-            .manifest
-            .source(&decl.source)
-            .is_some_and(|source| source.output == uze_contract::Output::View)
-            || self.is_resident(&decl.source);
+        let composed = self.answers_its_view(&decl.source);
+        let Some(data) = data else {
+            return match composed {
+                true => Built::notice(view, WAITING, Role::Muted),
+                false => bind::waiting(view, env, lookup, WAITING),
+            };
+        };
         if composed {
             return match compose::compose(data, &self.compiled.manifest, &view.file) {
                 Ok(tree) => bind::build(&tree, &serde_json::Value::Null, env, lookup),
@@ -1106,6 +1122,17 @@ impl DeclaredExtension {
             };
         }
         bind::build(view, data, env, lookup)
+    }
+
+    /// Whether `source` answers the tree itself: the view file is what draws
+    /// while it has not, and the tree replaces it once it has.
+    fn answers_its_view(&self, source: &str) -> bool {
+        let composed = self
+            .compiled
+            .manifest
+            .source(source)
+            .is_some_and(|source| source.output == uze_contract::Output::View);
+        composed || self.is_resident(source)
     }
 
     /// What a gesture on node `node` means at the last build.
@@ -1321,8 +1348,9 @@ impl Extension for DeclaredExtension {
             return None;
         }
         let title = self.clean_title(decl);
-        let (root, sight) = self.with_built(surface, space, |built| {
-            (built.root.clone(), self.sight(surface, built))
+        let (header, root, sight) = self.with_built(surface, space, |built| {
+            let header = built.header.clone();
+            (header, built.root.clone(), self.sight(surface, built))
         })?;
         self.frames.set(self.frames.get() + 1);
         Some(View {
@@ -1335,6 +1363,7 @@ impl Extension for DeclaredExtension {
                 scroll: self.first_row(surface),
                 head: self.rows_drawn(surface).head,
                 sight,
+                header,
                 root,
             },
             footer: vec![Command::Close],
@@ -1452,6 +1481,26 @@ impl Extension for DeclaredExtension {
             self.scroll
                 .borrow_mut()
                 .insert(surface.to_owned(), rows.first);
+        }
+    }
+
+    fn header_rows(&self, surface: &str) -> u16 {
+        let Some((decl, view)) = self.declaration(surface) else {
+            return 1;
+        };
+        let as_written = self.not_here_on(surface).is_none()
+            && !self.withheld.contains_key(&decl.source)
+            && !matches!(self.data.get(&decl.source), Some(Err(_)))
+            && !self.answers_its_view(&decl.source);
+        u16::from(!as_written || view.has_header_row())
+    }
+
+    fn header_left_out(&self, surface: &str, nodes: &[usize]) {
+        let mut left = self.left_out.borrow_mut();
+        if nodes.is_empty() {
+            left.remove(surface);
+        } else {
+            left.insert(surface.to_owned(), nodes.to_vec());
         }
     }
 

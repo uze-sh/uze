@@ -9,9 +9,13 @@
 use std::collections::BTreeMap;
 
 use uze_contract::compiled::Span;
-use uze_contract::{Item, NodeName};
+use uze_contract::{CompiledView, Item, NodeName, Region};
 
 use super::RecordedAction;
+
+/// What [`Absence::NoRoom`] reads as, in the inspector and in a test's
+/// `because=`.
+pub const NO_ROOM: &str = "no room";
 
 /// The most distinct reasons one entry keeps. Reasons repeat per item, and
 /// the first few already say what the matter is.
@@ -21,6 +25,8 @@ const REASONS_MAX: usize = 8;
 pub struct Trace {
     /// What the surface was bound to.
     pub data: DataState,
+    /// What the view puts in its surface's regions.
+    pub regions: BTreeMap<Region, Vec<TraceNode>>,
     /// The view's top-level nodes.
     pub items: Vec<TraceNode>,
     /// Each template's body, by name.
@@ -29,6 +35,17 @@ pub struct Trace {
     pub folded: bool,
     /// The actions pressed on this surface, oldest first.
     pub recorded: Vec<RecordedAction>,
+}
+
+impl Trace {
+    /// Every list of entries it holds, in the order the view is bound.
+    pub fn lists(&self) -> impl Iterator<Item = &[TraceNode]> {
+        self.regions
+            .values()
+            .chain(std::iter::once(&self.items))
+            .chain(self.templates.values())
+            .map(Vec::as_slice)
+    }
 }
 
 /// Whether there was data to bind.
@@ -57,6 +74,9 @@ pub struct TraceNode {
     /// Why it was not drawn, or, for a `List` or `Table` repeating its
     /// rows, why it has none.
     pub absent: Vec<Absence>,
+    /// The nodes it put on the header's row, by node id: what the host
+    /// answers it left out.
+    pub(super) heads: Vec<usize>,
     pub children: Vec<TraceNode>,
 }
 
@@ -100,6 +120,8 @@ pub enum Absence {
     /// A node that only means something inside another (a `Mark` outside
     /// `Marks`, a `Segment` outside `Progress`, a `Tab` outside `Tabs`).
     Misplaced,
+    /// The header's row was too narrow for it at the last frame.
+    NoRoom,
 }
 
 impl TraceNode {
@@ -123,7 +145,26 @@ impl TraceNode {
             reached: 0,
             drawn: 0,
             absent: Vec::new(),
+            heads: Vec::new(),
             children,
+        }
+    }
+
+    /// What each region of `view` holds, with nothing reached yet.
+    pub(super) fn regions(view: &CompiledView) -> BTreeMap<Region, Vec<TraceNode>> {
+        view.regions
+            .iter()
+            .map(|(region, fill)| (*region, Self::skeleton(fill.items())))
+            .collect()
+    }
+
+    /// Says of each entry that put one of `left` on the header's row that
+    /// the row had no room for it.
+    pub(super) fn left_out(nodes: &mut [TraceNode], left: &[usize]) {
+        for node in nodes {
+            if node.heads.iter().any(|id| left.contains(id)) {
+                node.absent(Absence::NoRoom);
+            }
         }
     }
 

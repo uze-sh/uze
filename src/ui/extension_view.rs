@@ -239,6 +239,7 @@ pub(crate) fn render_docked(
             head,
             sight,
             root,
+            header: _,
         } => {
             let drawn = tree::render_tree_content(
                 frame,
@@ -358,6 +359,7 @@ fn render_surface(
             head,
             sight,
             root,
+            header: _,
         } => {
             rendered.heading = heading.clone();
             let drawn = tree::render_tree_content(
@@ -602,6 +604,7 @@ fn render_board(
             head,
             sight,
             root,
+            header: _,
         } => {
             rendered.heading = heading.clone();
             let drawn = tree::render_tree_content(

@@ -316,6 +316,16 @@ pub trait Extension: Send {
     /// where the chosen row brought into sight left it.
     fn measured(&self, _surface: &str, _rows: ContentRows) {}
 
+    /// The rows `surface`'s header takes now: none for one its author left
+    /// without, which a fitted card asks before it knows its size.
+    fn header_rows(&self, _surface: &str) -> u16 {
+        1
+    }
+
+    /// The nodes of `surface`'s header the frame just drawn had no room
+    /// for, by node id.
+    fn header_left_out(&self, _surface: &str, _nodes: &[usize]) {}
+
     /// `surface` is opening full-frame on `checkout`, before any place is
     /// handed back to it.
     fn open(&mut self, _surface: &str, _checkout: &Checkout) {}

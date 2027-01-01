@@ -72,6 +72,14 @@ impl CompiledView {
             .chain(std::iter::once((None, self.items.as_slice())))
     }
 
+    /// Every list of items the view is written in: its regions', its
+    /// body's and its templates'.
+    pub fn lists(&self) -> impl Iterator<Item = &[Item]> {
+        self.parts()
+            .map(|(_, items)| items)
+            .chain(self.templates.values().map(Vec::as_slice))
+    }
+
     /// Whether the header has a row: one whose title is hidden and that
     /// holds nothing else has none.
     pub fn has_header_row(&self) -> bool {

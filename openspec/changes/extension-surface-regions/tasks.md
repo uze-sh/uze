@@ -21,13 +21,13 @@ red. FIXTURE, DOCS and LOOK are neither. -->
 
 ## 3. The binding
 
-- [ ] 3.1 RED `crates/uze-extensions/src/declared/tests.rs::a_header_is_bound_before_its_body_in_one_id_space`. Bind regions, carry them in `Content::Tree`, list them in the inspector
-- [ ] 3.2 RED `declared/tests.rs::an_idless_control_in_a_header_never_shares_state_with_the_bodys_first`, on a view compiled by hand. Prefix the cursor by region
-- [ ] 3.3 GUARD `declared/tests.rs::a_written_title_never_reaches_the_surfaces_name`: `SurfaceInfo.title` is the manifest's with each form of `title`, control characters and a 4,000-character one included; by answering the header's
-- [ ] 3.4 RED `declared/tests.rs::a_headers_rows_follow_the_view_and_its_state_and_never_the_data`: absent controls, `title #false` with and without `trailing`, waiting, withheld, not applying here, failed with no good draw. Add `Extension::header_rows(surface)`, which builds nothing (`builds()` unchanged)
-- [ ] 3.5 RED `declared/input_tests.rs::the_tab_keys_move_the_headers_tabs_first`; with no header they move the body's (GUARD, by binding the body first)
-- [ ] 3.6 RED `declared/tests.rs::literal_tabs_draw_and_answer_before_the_first_answer`, the choice kept when it arrives; `Tab each=` in the title's place gives the manifest's title, and a literal `Button` is absent until then
-- [ ] 3.7 RED `declared/tests.rs::a_preference_decides_what_a_region_draws`: `{pref.x}` and `when="pref.x"` in `trailing`
+- [x] 3.1 RED `crates/uze-extensions/src/declared/tests.rs::a_header_is_bound_before_its_body_in_one_id_space`. Bind regions, carry them in `Content::Tree`, list them in the inspector
+- [x] 3.2 RED `declared/tests.rs::an_idless_control_in_a_header_never_shares_state_with_the_bodys_first`, on a view compiled by hand. Prefix the cursor by region
+- [x] 3.3 GUARD `declared/tests.rs::a_written_title_never_reaches_the_surfaces_name`: `SurfaceInfo.title` is the manifest's with each form of `title`, control characters and a 4,000-character one included; by answering the header's
+- [x] 3.4 RED `declared/tests.rs::a_headers_rows_follow_the_view_and_its_state_and_never_the_data`: absent controls, `title #false` with and without `trailing`, waiting, withheld, not applying here, failed with no good draw. Add `Extension::header_rows(surface)`, which builds nothing (`builds()` unchanged)
+- [x] 3.5 RED `declared/input_tests.rs::the_tab_keys_move_the_headers_tabs_first`; with no header they move the body's (GUARD, by binding the body first)
+- [x] 3.6 RED `declared/tests.rs::literal_tabs_draw_and_answer_before_the_first_answer`, the choice kept when it arrives; `Tab each=` in the title's place gives the manifest's title, and a literal `Button` is absent until then
+- [x] 3.7 RED `declared/tests.rs::a_preference_decides_what_a_region_draws`: `{pref.x}` and `when="pref.x"` in `trailing`
 
 ## 4. Drawing and the keys
 

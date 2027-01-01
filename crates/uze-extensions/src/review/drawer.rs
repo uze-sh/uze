@@ -218,6 +218,7 @@ fn tree(heading: String, root: Node) -> View {
             scroll: 0,
             head: 0,
             sight: None,
+            header: Some(Default::default()),
             root,
         },
         footer: Vec::new(),

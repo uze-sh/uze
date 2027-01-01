@@ -526,3 +526,27 @@ fn enter_acts_on_the_row_chosen_after_an_input_was_focused() {
     assert!(engine.typing(VIEW));
     assert_eq!(opened(&engine).len(), 3);
 }
+
+#[test]
+fn the_tab_keys_move_the_headers_tabs_first() {
+    use super::tests::{headed, tabs};
+    use uze_contract::{Fill, Region};
+    let chosen = |engine: &DeclaredExtension, id: &str| -> Option<String> {
+        engine.ui(VIEW).and_then(|ui| ui.get(id)).cloned()
+    };
+    let body = || vec![tabs(Some("body"), &["a", "b"]).item()];
+    let in_header = || Fill::Nodes(vec![tabs(Some("head"), &["a", "b"]).item()]);
+    for region in [Region::HeaderTitle, Region::HeaderTrailing] {
+        let mut engine = headed(vec![(region, in_header())], body());
+        engine.set_data(super::tests::SOURCE, Ok(json!({})));
+        engine.command(VIEW, Command::NextView, SPACE);
+        assert_eq!(chosen(&engine, "head").as_deref(), Some("b"));
+        assert_eq!(chosen(&engine, "body"), None);
+        engine.command(VIEW, Command::PreviousView, SPACE);
+        assert_eq!(chosen(&engine, "head").as_deref(), Some("a"));
+    }
+    let mut engine = headed(Vec::new(), body());
+    engine.set_data(super::tests::SOURCE, Ok(json!({})));
+    engine.command(VIEW, Command::NextView, SPACE);
+    assert_eq!(chosen(&engine, "body").as_deref(), Some("b"));
+}

@@ -12,13 +12,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use uze_contract::binding::is_present;
 use uze_contract::compiled::Node as Compiled;
-use uze_contract::{Clean, CompiledView, Condition, EXPANSION_MAX, Item, NodeName};
+use uze_contract::{
+    Binding, Clean, CompiledView, Condition, EXPANSION_MAX, Fill, HEADER, Item, NodeName, Path,
+    Region, Scope, TextPart,
+};
 
 use super::media::{Held, Lookup, MediaKey, Playing};
 use super::time::since_ms;
 use super::trace::{Absence, TraceNode};
 use super::value::{Env, Scopes, as_count, as_flag, as_number, as_role, path_text, scalar_text};
-use crate::view::{self, Align, CellGlyph, CellRegion, ChartKind, NodeKind, Role, Segment, Tab};
+use crate::view::{
+    self, Align, CellGlyph, CellRegion, ChartKind, Header, Heading, NodeKind, Role, Segment, Tab,
+};
 
 /// The most nodes one tree holds. Past it the build stops and says so:
 /// two nested `each` over a large answer would otherwise draw (and cost)
@@ -110,8 +115,10 @@ pub(super) const LAST_LIST: &str = "#list";
 /// One build of a surface.
 #[derive(Clone, Debug)]
 pub(super) struct Built {
+    pub header: Option<Header>,
     pub root: view::Node,
     pub acts: BTreeMap<usize, Act>,
+    pub regions: BTreeMap<Region, Vec<TraceNode>>,
     pub items: Vec<TraceNode>,
     pub templates: BTreeMap<String, Vec<TraceNode>>,
     pub folded: bool,
@@ -141,18 +148,26 @@ impl Built {
             .map(|(node, act, _)| (node, act))
     }
 
-    /// A tree that is only something the engine has to say, such as that
-    /// the data has not arrived.
+    /// A tree that is only something the engine has to say, such as why
+    /// there is no data. Headed by the surface's own title, whatever the
+    /// view says: what is said needs its subject.
     pub fn notice(view: &CompiledView, text: &str, role: Role) -> Self {
+        Self::said(view, notice_kind(text, role))
+    }
+
+    /// [`Self::notice`], for why its source is told nothing: with the way to
+    /// where that is answered.
+    pub fn withheld(view: &CompiledView, text: &str) -> Self {
+        let text = Clean::label(text).into_string();
+        Self::said(view, NodeKind::Withheld { text })
+    }
+
+    fn said(view: &CompiledView, kind: NodeKind) -> Self {
         Self {
-            root: view::Node::new(
-                0,
-                NodeKind::Notice {
-                    text: Clean::label(text).into_string(),
-                    role,
-                },
-            ),
+            header: Some(Header::default()),
+            root: view::Node::new(0, kind),
             acts: BTreeMap::new(),
+            regions: TraceNode::regions(view),
             items: TraceNode::skeleton(&view.items),
             templates: skeletons(view),
             folded: false,
@@ -161,25 +176,12 @@ impl Built {
             playing: BTreeMap::new(),
         }
     }
+}
 
-    /// [`Self::notice`], for why its source is told nothing: with the way to
-    /// where that is answered.
-    pub fn withheld(view: &CompiledView, text: &str) -> Self {
-        Self {
-            root: view::Node::new(
-                0,
-                NodeKind::Withheld {
-                    text: Clean::label(text).into_string(),
-                },
-            ),
-            acts: BTreeMap::new(),
-            items: TraceNode::skeleton(&view.items),
-            templates: skeletons(view),
-            folded: false,
-            count: 1,
-            media: BTreeSet::new(),
-            playing: BTreeMap::new(),
-        }
+fn notice_kind(text: &str, role: Role) -> NodeKind {
+    NodeKind::Notice {
+        text: Clean::label(text).into_string(),
+        role,
     }
 }
 
@@ -199,7 +201,7 @@ pub(super) fn effective_ui(
 ) -> BTreeMap<String, String> {
     let mut ui = held.cloned().unwrap_or_default();
     let mut defaults = Vec::new();
-    for items in std::iter::once(&view.items).chain(view.templates.values()) {
+    for items in view.lists() {
         tab_defaults(items, &mut defaults);
     }
     for (id, value) in defaults {
@@ -231,7 +233,7 @@ pub(super) fn tab_value(tab: &Compiled) -> Option<String> {
         return None;
     }
     literal(tab, "value").or_else(|| match tab.args.first()? {
-        uze_contract::Binding::Literal(value) => value
+        Binding::Literal(value) => value
             .as_str()
             .map(|label| Clean::label(label).into_string()),
         _ => None,
@@ -249,7 +251,7 @@ pub(super) fn declared_ids(view: &CompiledView) -> Vec<String> {
         }
     }
     let mut ids = Vec::new();
-    for items in std::iter::once(&view.items).chain(view.templates.values()) {
+    for items in view.lists() {
         walk(items, &mut ids);
     }
     ids
@@ -258,48 +260,127 @@ pub(super) fn declared_ids(view: &CompiledView) -> Vec<String> {
 /// An identity property: always a literal, checked by the compiler.
 fn literal(node: &Compiled, prop: &str) -> Option<String> {
     match node.props.get(prop)? {
-        uze_contract::Binding::Literal(value) => value.as_str().map(str::to_owned),
+        Binding::Literal(value) => value.as_str().map(str::to_owned),
         _ => None,
     }
 }
 
-/// Binds `view` to `data` under `env`.
+/// Binds `view` to `data` under `env`: its header first and its body
+/// after, in one id space, so the first `Tabs` the keys move is a header's.
 pub(super) fn build<'a>(
     view: &'a CompiledView,
     data: &'a Value,
     env: Env<'a>,
     lookup: Lookup<'a>,
 ) -> Built {
-    let mut builder = Builder {
-        env,
-        lookup,
-        media: BTreeSet::new(),
-        playing: BTreeMap::new(),
-        view,
-        next_id: 0,
-        count: 0,
-        steps: 0,
-        folded: false,
-        spent: false,
-        acts: BTreeMap::new(),
-        cursor: Vec::new(),
-        depth: 0,
-        templates: skeletons(view),
-        forms: Vec::new(),
-    };
-    let mut items = TraceNode::skeleton(&view.items);
+    let mut builder = Builder::new(view, env, lookup);
+    let mut regions = TraceNode::regions(view);
     let mut scopes = vec![data];
+    let header = builder.header(&mut scopes, &mut regions, make_heading);
+    let mut items = TraceNode::skeleton(&view.items);
     let nodes = builder.expand(&view.items, &mut scopes, &mut items, make_node);
     let root = builder.root(nodes);
-    Built {
-        root,
-        acts: builder.acts,
-        items,
-        templates: builder.templates,
-        folded: builder.folded,
-        count: builder.count,
-        media: builder.media,
-        playing: builder.playing,
+    builder.built(header, root, regions, items)
+}
+
+/// `view` before its source has answered anything: `text` in the body's
+/// place, under a header of what no answer changes. Its tabs already
+/// answer, since their choice is the host's and not the data's.
+pub(super) fn waiting<'a>(
+    view: &'a CompiledView,
+    env: Env<'a>,
+    lookup: Lookup<'a>,
+    text: &str,
+) -> Built {
+    let mut builder = Builder::new(view, env, lookup);
+    let mut regions = TraceNode::regions(view);
+    let mut scopes = vec![&Value::Null];
+    let mut header = builder.header(&mut scopes, &mut regions, make_literal_tabs);
+    if let Some(header) = &mut header
+        && matches!(view.regions.get(&Region::HeaderTitle), Some(Fill::Nodes(_)))
+        && header.title == Heading::Hidden
+    {
+        header.title = Heading::Surface;
+    }
+    let root = view::Node::new(builder.id(), notice_kind(text, Role::Muted));
+    let items = TraceNode::skeleton(&view.items);
+    builder.built(header, root, regions, items)
+}
+
+impl<'a> Builder<'a> {
+    fn new(view: &'a CompiledView, env: Env<'a>, lookup: Lookup<'a>) -> Self {
+        Self {
+            env,
+            lookup,
+            media: BTreeSet::new(),
+            playing: BTreeMap::new(),
+            view,
+            next_id: 0,
+            count: 0,
+            steps: 0,
+            folded: false,
+            spent: false,
+            acts: BTreeMap::new(),
+            region: None,
+            cursor: Vec::new(),
+            depth: 0,
+            templates: skeletons(view),
+            forms: Vec::new(),
+        }
+    }
+
+    fn built(
+        self,
+        header: Option<Header>,
+        root: view::Node,
+        regions: BTreeMap<Region, Vec<TraceNode>>,
+        items: Vec<TraceNode>,
+    ) -> Built {
+        Built {
+            header,
+            root,
+            acts: self.acts,
+            regions,
+            items,
+            templates: self.templates,
+            folded: self.folded,
+            count: self.count,
+            media: self.media,
+            playing: self.playing,
+        }
+    }
+
+    /// The view's header, or `None` when it is written to have no row.
+    fn header(
+        &mut self,
+        scopes: &mut Scopes<'a>,
+        traces: &mut BTreeMap<Region, Vec<TraceNode>>,
+        make: Make<'a, view::Node>,
+    ) -> Option<Header> {
+        let view = self.view;
+        if !view.has_header_row() {
+            return None;
+        }
+        let mut header = Header::default();
+        for (region, fill) in &view.regions {
+            self.region = Some(*region);
+            let mut none = Vec::new();
+            let traces = traces.get_mut(region).unwrap_or(&mut none);
+            let mut nodes = self.expand(fill.items(), scopes, traces, make);
+            match region {
+                Region::HeaderTitle => {
+                    header.title = match fill {
+                        Fill::Hidden => Heading::Hidden,
+                        Fill::Text(text) => Heading::Text(Clean::label(text).into_string()),
+                        Fill::Nodes(_) if nodes.is_empty() => Heading::Hidden,
+                        Fill::Nodes(_) => Heading::Node(Box::new(nodes.swap_remove(0))),
+                    }
+                }
+                Region::HeaderTrailing => header.trailing = nodes,
+            }
+        }
+        self.region = None;
+        Some(header)
     }
 }
 
@@ -320,6 +401,8 @@ struct Builder<'a> {
     folded: bool,
     spent: bool,
     acts: BTreeMap<usize, Act>,
+    /// The region being built, `None` in the body.
+    region: Option<Region>,
     /// Where in the compiled view the walk is, as child indexes: the key a
     /// `Tabs`, `Toggle` or `List` without an `id` keeps its state under.
     cursor: Vec<usize>,
@@ -469,11 +552,7 @@ impl<'a> Builder<'a> {
     }
 
     /// The items of the list `each` names, or why there are none.
-    fn list(
-        &self,
-        scopes: &[&'a Value],
-        each: &uze_contract::Path,
-    ) -> Result<&'a [Value], Absence> {
+    fn list(&self, scopes: &[&'a Value], each: &Path) -> Result<&'a [Value], Absence> {
         let field = || path_text(each);
         match self.env.resolve(scopes, each) {
             None => Err(Absence::EachMissing { field: field() }),
@@ -569,7 +648,11 @@ impl<'a> Builder<'a> {
     fn key(&self, node: &Compiled) -> String {
         literal(node, "id").unwrap_or_else(|| {
             let at: Vec<String> = self.cursor.iter().map(usize::to_string).collect();
-            format!("#{}", at.join("."))
+            let at = at.join(".");
+            match self.region {
+                Some(region) => format!("#{HEADER}.{}.{at}", region.name()),
+                None => format!("#{at}"),
+            }
         })
     }
 
@@ -838,6 +921,52 @@ fn make_node<'a>(
     built.sticky = builder.scrolls() && builder.flag_prop(node, scopes, "sticky");
     built.children = children;
     Some(built)
+}
+
+/// A node of the header's row, noted by the entry that put it there.
+fn make_heading<'a>(
+    builder: &mut Builder<'a>,
+    node: &'a Compiled,
+    scopes: &mut Scopes<'a>,
+    trace: &mut TraceNode,
+) -> Option<view::Node> {
+    let made = make_node(builder, node, scopes, trace)?;
+    trace.heads.push(made.id);
+    Some(made)
+}
+
+/// A `Tabs` no answer changes; anything else waits for one.
+fn make_literal_tabs<'a>(
+    builder: &mut Builder<'a>,
+    node: &'a Compiled,
+    scopes: &mut Scopes<'a>,
+    trace: &mut TraceNode,
+) -> Option<view::Node> {
+    let literal = node.name == NodeName::Tabs
+        && !reads_data(node)
+        && node.children.iter().all(|child| match child {
+            Item::Node(tab) => !reads_data(tab),
+            Item::Use { .. } => false,
+        });
+    literal.then(|| make_node(builder, node, scopes, trace))?
+}
+
+/// Whether anything written on `node` itself is the data's to decide.
+fn reads_data(node: &Compiled) -> bool {
+    let from_data = |path: &Path| matches!(path.scope, Scope::Item | Scope::Parent);
+    let bound = |binding: &Binding| match binding {
+        Binding::Literal(_) | Binding::Label { .. } => false,
+        Binding::Ref(path) | Binding::Lookup { path, .. } => from_data(path),
+        Binding::Text(parts) => parts.iter().any(|part| match part {
+            TextPart::Ref(path) | TextPart::Lookup { path, .. } => from_data(path),
+            TextPart::Literal(_) | TextPart::Label { .. } => false,
+        }),
+    };
+    let condition = match &node.condition {
+        Some(Condition::When(path) | Condition::Unless(path)) => from_data(path),
+        Some(Condition::Show { .. } | Condition::ShowAny(_)) | None => false,
+    };
+    node.each.is_some() || condition || node.args.iter().chain(node.props.values()).any(bound)
 }
 
 /// One pair of a `Details`; anything else there is misplaced.
