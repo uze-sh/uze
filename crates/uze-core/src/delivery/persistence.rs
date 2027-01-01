@@ -384,8 +384,7 @@ pub fn temporary_path(path: &Path, parent: &Path) -> PathBuf {
 /// it, which also keeps the guard out of the PID-namespace hole a
 /// bind-mounted `$UZE_HOME` in a container opens, and out of PID reuse.
 pub struct MutationLock {
-    /// Closing this is what releases the `flock`.
-    _file: File,
+    _lock: FileLock,
 }
 
 impl MutationLock {
@@ -417,7 +416,9 @@ impl MutationLock {
         // is who to go and look at, and no process outlives the page cache.
         let _ = file.set_len(0);
         let _ = writeln!(file, "pid={}", std::process::id());
-        let lock = Self { _file: file };
+        let lock = Self {
+            _lock: FileLock { file },
+        };
         // Every mutation passes here, so this is where a machine still on
         // the layout before `sources/` is carried across: once, held.
         crate::package::earlier::carry_into_sources(home)?;
@@ -434,13 +435,11 @@ fn recorded_pid(path: &Path) -> Option<u32> {
 
 /// How long a contended lock is retried before it is reported as held.
 ///
-/// A `flock` belongs to the open file description, and a `fork` on any
-/// thread of this process copies every descriptor into the child until its
-/// `exec` closes them — so a guard this thread just dropped can still be
-/// "held", by nobody, for the microseconds another thread's spawn is
-/// between the two calls. Detection spawns harness binaries constantly. A
-/// genuine holder is another UZE process that keeps the lock for the whole
-/// command, which this budget never masks.
+/// A holder killed outright never unlocks, and a child it was spawning may
+/// carry a copy of the descriptor until its `exec` closes it. A genuine
+/// holder is another UZE process that keeps the lock for the whole command,
+/// which this budget never masks. A guard that was dropped needs no grace:
+/// see [`FileLock`].
 const CONTENTION_GRACE: Duration = Duration::from_millis(25);
 const CONTENTION_POLL: Duration = Duration::from_millis(2);
 
@@ -462,8 +461,18 @@ fn try_lock_exclusive_briefly(file: &File) -> std::io::Result<()> {
 /// read-modify-write of something two processes rewrite. Releasing it is
 /// dropping this; a process that dies releases it with its descriptors.
 pub struct FileLock {
-    /// Closing this is what releases the lock.
-    _file: File,
+    file: File,
+}
+
+/// Unlocked rather than left to the close: a `flock` belongs to the open
+/// file description, and a `fork` on any thread copies every descriptor into
+/// the child until its `exec` closes them. Closing ours alone leaves the lock
+/// held by that child for as long as a loaded machine keeps it from running;
+/// unlocking ends it through every copy.
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        uze_platform::lock::unlock(&self.file);
+    }
 }
 
 impl FileLock {
@@ -499,7 +508,7 @@ impl FileLock {
             }
             std::thread::sleep(retry);
         }
-        Ok(Self { _file: file })
+        Ok(Self { file })
     }
 }
 
@@ -715,6 +724,61 @@ mod tests {
         ));
         drop(first);
         MutationLock::acquire(&home).unwrap();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// A child between its `fork` and its `exec` carries a copy of every
+    /// descriptor of this process, and close-on-exec has not fired yet. One
+    /// forked while a guard was held must not keep the lock past the guard.
+    // Forks a process, as only Unix does.
+    #[cfg(unix)]
+    #[test]
+    fn a_dropped_guard_is_free_while_a_child_forked_under_it_has_not_execed() {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::process::CommandExt;
+
+        let root = uze_testkit::temp::scratch("lock-forked");
+        let home = UzeHome::at(&root);
+        let file_lock = root.join("record.lock");
+        let (mut forked, says_forked) = std::io::pipe().unwrap();
+        let (may_exec, lets_exec) = std::io::pipe().unwrap();
+
+        let mutation = MutationLock::acquire(&home).unwrap();
+        let record = FileLock::acquire(&file_lock, Duration::ZERO, Duration::ZERO).unwrap();
+        let (says, waits, lets) = (
+            says_forked.as_raw_fd(),
+            may_exec.as_raw_fd(),
+            lets_exec.as_raw_fd(),
+        );
+        let mut command = std::process::Command::new("true");
+        // SAFETY: only `write`, `close` and `read`, all async-signal-safe.
+        unsafe {
+            command.pre_exec(move || {
+                let mut byte = 0u8;
+                libc::write(says, (&raw const byte).cast(), 1);
+                // The child's own copy of the writing end, without which the
+                // read below would never see it closed.
+                libc::close(lets);
+                libc::read(waits, (&raw mut byte).cast(), 1);
+                Ok(())
+            });
+        }
+        let (mutation_again, record_again) = std::thread::scope(|scope| {
+            let child = scope.spawn(move || command.status());
+            std::io::Read::read_exact(&mut forked, &mut [0u8; 1]).unwrap();
+            drop(mutation);
+            drop(record);
+            let answers = (
+                MutationLock::acquire(&home).map(drop),
+                FileLock::acquire(&file_lock, Duration::ZERO, Duration::ZERO).map(drop),
+            );
+            drop(lets_exec);
+            assert!(child.join().unwrap().unwrap().success());
+            answers
+        });
+
+        mutation_again.expect("the mutation lock its guard let go of");
+        record_again.expect("the file lock its guard let go of");
         let _ = fs::remove_dir_all(root);
     }
 
