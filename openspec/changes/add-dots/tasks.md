@@ -15,6 +15,10 @@
 - [ ] 2.8 Every command that runs for a solution brings its entry in step (`ClonesRecord::bring_in_step`)
 - [ ] 2.9 The offer to clone again where D4 refuses. Tests: accepted, declined, and with no terminal
 - [ ] 2.10 That lock's path in `UzeHome`, in `state/`, held by every command that changes a solution or clones for it
+- [x] 2.11 A clone is accepted only with the declared remote, and a project declared for another repository is not given the one it had
+- [x] 2.12 Making a solution: the repository with its `dots.yaml` (`Operation::create`), and an empty one prepared (`Operation::prepare`)
+- [x] 2.13 The solutions of the machine, where each project is, and what is not committed or not pushed, for `list`, `status` and the purge
+- [x] 2.14 Whether a clone may be recorded, asked before anything is written, for the offer of 2.9
 
 ## 3. `uze dots`
 

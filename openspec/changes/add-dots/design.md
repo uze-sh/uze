@@ -221,12 +221,29 @@ The plan was silent on these. Each can be changed without moving data.
   written or at an older commit. A project it stops declaring moves to `undeclared`, beside
   `projects` in the solution's entry, and belongs to nothing there: whoever asks where a checkout
   belongs, the rules engine included, reads `projects` alone. It returns when the project is
-  declared again. Any solution may take the clone meanwhile, which removes it from there.
+  declared again and the clone is of the repository declared. Any solution may take the clone meanwhile, which removes it from there.
 - **One directory has one name.** Another name for a recorded solution, by a link or by case, is
   refused and names the first. When the first no longer leads there, the directory was renamed
   and the clones follow it.
 - **No clone is recorded inside the directory of the solutions**, whether or not the solution it
   is in was ever recorded.
+
+- **A clone is its project's by its remote, not by its name.** Any remote of the clone may be the
+  declared one, so a person who works from a fork keeps the team's as a second. It is compared as
+  the clone spells it, and after this machine's `insteadOf`. A project declared for another
+  repository loses its clone to `undeclared`, whether its `git` was edited or it left and came
+  back. Once the clone's remote is corrected, the next command or launch gives it back. A clone
+  that is not there to be asked stays as it was.
+- **A project is declared by `origin`**, or by the only remote there is. A credential in the clone's
+  address is left out of `dots.yaml`.
+- **Each project is in one of four places**: cloned, gone from where it was, a clone of another
+  repository, or not cloned. A caller asks whether a clone may be recorded before it writes
+  `dots.yaml` (`ClonesRecord::admits`), and a clone another solution holds is the one refusal a
+  second clone answers.
+- **`init` makes the repository beside its place and renames it**, so a failure leaves no solution.
+  An empty repository is prepared in place, and one with commits and no `dots.yaml` is refused.
+- **Not shared** is a change not committed, or a commit on any branch, detached or stashed, that no
+  remote is known to hold. Tags do not count, and neither does what Git ignores.
 
 ## Open requirements
 
