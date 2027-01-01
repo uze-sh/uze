@@ -181,7 +181,7 @@ fn skip_string(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
 /// zero-width spaces and joiners outside an emoji, bidirectional marks,
 /// overrides and isolates, the byte-order mark, interlinear annotation and
 /// Unicode tags.
-fn is_invisible(ch: char) -> bool {
+pub(crate) fn is_invisible(ch: char) -> bool {
     matches!(ch,
         '\u{ad}'
         | '\u{61c}'

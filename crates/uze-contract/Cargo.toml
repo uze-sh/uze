@@ -17,6 +17,10 @@ serde_json = { version = "1", features = ["preserve_order"] }
 # the host measures it; already in the tree through the client and the
 # theme.
 unicode-width = "0.2"
+# How a browser reads an address (the Servo project's, MIT/Apache): what an
+# extension asks to open is judged by the reading it will be given. Already
+# in the shipped binary through `uze-core`; no C.
+url = "2"
 # The JSON Schema of the manifest and of a composed answer
 # (`docs/extensions/schema.json`). Already in the tree for the MCP fixture;
 # a feature so it reaches no shipped build: only the `extension-docs`
