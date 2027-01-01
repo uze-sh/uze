@@ -16,6 +16,11 @@ const LOCK_PATIENCE: Duration = Duration::from_secs(2);
 struct InstalledRecord {
     schema_version: u32,
     extensions: BTreeMap<String, Provenance>,
+    /// Whose each extension is: the repository its marketplace's name meant
+    /// when something was last kept for it, installed or not. What a person
+    /// allowed is theirs to give to a repository, and the name can come to
+    /// mean another.
+    repositories: BTreeMap<String, String>,
 }
 
 impl Default for InstalledRecord {
@@ -23,6 +28,7 @@ impl Default for InstalledRecord {
         Self {
             schema_version: <Self as uze_document::Shaped>::SHAPE,
             extensions: BTreeMap::new(),
+            repositories: BTreeMap::new(),
         }
     }
 }
@@ -48,21 +54,45 @@ pub fn installed(home: &UzeHome) -> Vec<(Identity, Provenance)> {
         .collect()
 }
 
-/// Records `extension` as installed from `provenance`.
-pub fn record(home: &UzeHome, extension: &Identity, provenance: Provenance) -> Result<()> {
-    rewrite(home, |extensions| {
-        extensions.insert(extension.to_string(), provenance);
+/// The repository each extension anything is kept for belongs to, its bytes
+/// here or not.
+pub fn repositories(home: &UzeHome) -> Result<BTreeMap<Identity, String>> {
+    let record = match uze_document::read::<InstalledRecord>(&home.installed_extensions_path()) {
+        Ok(carried) => carried.or_default(),
+        Err(reason) if uze_document::may_be_set_aside(&reason) => InstalledRecord::default(),
+        Err(reason) => return Err(reason.into()),
+    };
+    Ok(record
+        .repositories
+        .into_iter()
+        .filter_map(|(key, repository)| Some((Identity::parse(&key)?, repository)))
+        .collect())
+}
+
+/// Records `extension` as installed from `provenance`, out of `repository`.
+pub fn record(
+    home: &UzeHome,
+    extension: &Identity,
+    repository: &str,
+    provenance: Provenance,
+) -> Result<()> {
+    rewrite(home, |record| {
+        record.extensions.insert(extension.to_string(), provenance);
+        record
+            .repositories
+            .insert(extension.to_string(), repository.to_owned());
     })
 }
 
 /// Takes `extension` off the list.
 pub fn forget(home: &UzeHome, extension: &Identity) -> Result<()> {
-    rewrite(home, |extensions| {
-        extensions.remove(&extension.to_string());
+    rewrite(home, |record| {
+        record.extensions.remove(&extension.to_string());
+        record.repositories.remove(&extension.to_string());
     })
 }
 
-fn rewrite(home: &UzeHome, change: impl FnOnce(&mut BTreeMap<String, Provenance>)) -> Result<()> {
+fn rewrite(home: &UzeHome, change: impl FnOnce(&mut InstalledRecord)) -> Result<()> {
     let _held =
         crate::file_lock::Held::acquire(&home.installed_extensions_lock_path(), LOCK_PATIENCE)?;
     let path = home.installed_extensions_path();
@@ -78,7 +108,7 @@ fn rewrite(home: &UzeHome, change: impl FnOnce(&mut BTreeMap<String, Provenance>
         }
         Err(reason) => return Err(reason.into()),
     };
-    change(&mut record.extensions);
+    change(&mut record);
     write_atomic(
         &path,
         &serde_json::to_vec_pretty(&record).expect("the installed extensions serialize"),

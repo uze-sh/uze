@@ -370,6 +370,22 @@ pub fn disable(home: &UzeHome, key: &str, project: &Path) -> Result<bool> {
     })
 }
 
+/// Every extension anything was answered about.
+pub(super) fn answered(home: &UzeHome) -> Vec<Identity> {
+    uze_document::read::<ExtensionsRecord>(&home.consent_path())
+        .ok()
+        .and_then(uze_document::Carried::record)
+        .map(|record| {
+            record
+                .extensions
+                .keys()
+                .chain(record.offers_declined.keys())
+                .filter_map(|key| Identity::parse(key))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Forgets what was answered about `key`, as its extension leaves the
 /// machine: the consent, and the offers put away.
 pub(super) fn forget(home: &UzeHome, key: &str) -> Result<()> {

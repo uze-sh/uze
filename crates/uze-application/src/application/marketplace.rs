@@ -717,6 +717,10 @@ impl Marketplace<'_> {
             return Err(UzeError::ReservedMarketplace(name.to_owned()));
         }
         let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
+        // Everything kept of its extensions, and not only the installed: its
+        // name can be another repository's next. Read before anything goes, so
+        // a record this build cannot read refuses the removal whole.
+        let kept = uze_workspace::extensions::kept_from(&self.0.home, name)?;
         // Removal changes vendor-visible state; cached inspection verdicts
         // must not outlive it (ADR 018).
         self.0.inspection_cache.invalidate();
@@ -758,14 +762,15 @@ impl Marketplace<'_> {
             self.0.republish_all_reporting();
         }
         let extensions = self.0.extensions();
-        for installed in extensions.installed() {
-            if installed.identity.marketplace != name {
-                continue;
-            }
-            match extensions.remove_held(&installed.identity) {
-                Ok(()) => removed.push(installed.identity.to_string()),
+        let installed = extensions.installed();
+        for extension in kept {
+            match extensions.remove_held(&extension) {
+                Ok(()) if installed.iter().any(|here| here.identity == extension) => {
+                    removed.push(extension.to_string());
+                }
+                Ok(()) => {}
                 Err(error) => blocked.push(BlockedPackageRemoval {
-                    package: installed.identity.to_string(),
+                    package: extension.to_string(),
                     reason: error.to_string(),
                 }),
             }

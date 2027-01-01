@@ -58,6 +58,22 @@ pub fn set_enabled(home: &UzeHome, id: &str, enabled: bool) -> Result<()> {
     config::set_bool(home, SECTION, id, enabled)
 }
 
+/// Every extension of `marketplace` this machine keeps anything about,
+/// installed or not.
+pub fn kept_from(home: &UzeHome, marketplace: &str) -> Result<BTreeSet<Identity>> {
+    let mut kept: BTreeSet<Identity> = installed::repositories(home)?.into_keys().collect();
+    kept.extend(consent::answered(home));
+    kept.extend(
+        std::fs::read_dir(home.extensions_state_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| Identity::parse(&entry.file_name().to_string_lossy())),
+    );
+    kept.retain(|extension| extension.marketplace == marketplace);
+    Ok(kept)
+}
+
 /// Forgets everything kept about `extension`, as it leaves the machine:
 /// what was answered for it, its secrets and what it remembered. Its
 /// preferences stay, being the operator's own text in `config.toml`.

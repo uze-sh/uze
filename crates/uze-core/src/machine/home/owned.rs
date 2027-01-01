@@ -400,6 +400,12 @@ const OWNED: &[OwnedPath] = &[
     owned("launches_path", Record, Document, UzeHome::launches_path),
     owned("consent_path", Record, Document, UzeHome::consent_path),
     owned(
+        "extensions_state_dir",
+        Record,
+        Directory,
+        UzeHome::extensions_state_dir,
+    ),
+    owned(
         "installed_extensions_path",
         Record,
         Document,

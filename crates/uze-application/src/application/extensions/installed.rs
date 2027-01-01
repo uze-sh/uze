@@ -68,8 +68,12 @@ impl Extensions<'_> {
         let record = uze_core::state::marketplace_get(&self.0.home, &identity.marketplace)
             .ok()
             .flatten()?;
-        repository_of(&record.source)
-            .ok()?
+        let repository = repository_of(&record.source).ok()?;
+        let recorded = installed::repositories(&self.0.home).ok()?;
+        if !repository.is(recorded.get(identity)?) {
+            return None;
+        }
+        repository
             .subpath
             .linked_entry_dir(record.link.as_ref()?, Kind::Extension, &identity.id)
             .ok()
@@ -103,6 +107,24 @@ mod tests {
         assert!(!installed.linked);
         assert_eq!(installed.dir, world.app.home.extension_dir(&world.band()));
         assert!(installed.dir.join("extension.kdl").is_file());
+    }
+
+    /// A link reads what it is installed from as its author saves it, and
+    /// only that: the same name over another repository is another extension.
+    #[test]
+    fn a_link_to_another_repository_is_not_where_an_installed_one_is_read() {
+        let world = World::new("installed-linked-other");
+        let other = world.scratch.join("other-market");
+        uze_testkit::marketplace::stage_extensions(&other, "studio", &["gsd-band"]);
+        std::fs::remove_file(world.app.home.marketplaces_path()).unwrap();
+        let marketplace = world.app.marketplace();
+        marketplace.add(&other.display().to_string()).unwrap();
+        marketplace.link("studio", &other).unwrap();
+
+        let found = world.app.extensions().installed_as(&world.band()).unwrap();
+
+        assert!(!found.linked);
+        assert_eq!(found.dir, world.app.home.extension_dir(&world.band()));
     }
 
     /// A working tree that no longer holds it falls back to the copy

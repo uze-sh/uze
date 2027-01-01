@@ -51,6 +51,28 @@ pub struct MarketplaceRepository {
     pub subpath: MarketplaceSubpath,
 }
 
+impl MarketplaceRepository {
+    /// What stands for the marketplace built into UZE, which is in no
+    /// repository: its reserved name.
+    pub fn built_in() -> Self {
+        let name = crate::manifest::BUILT_IN_MARKETPLACE.to_owned();
+        Self {
+            fetch: name.clone(),
+            identity: name,
+            subpath: MarketplaceSubpath::root(),
+        }
+    }
+
+    /// Whether this is the repository once recorded as `identity`. A
+    /// directory is recorded by its path until it has an `origin`, and
+    /// gaining one does not make it another.
+    pub fn is(&self, identity: &str) -> bool {
+        [&self.identity, &self.fetch]
+            .into_iter()
+            .any(|known| super::forge::same_repository(known, identity))
+    }
+}
+
 /// The directory of a repository a marketplace's catalogue sits in: its
 /// root, or a relative path below it.
 ///

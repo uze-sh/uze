@@ -312,6 +312,7 @@ pub const CATALOGUE: &[HealthCheck] = &[
             "launches_path",
             "consent_path",
             "installed_extensions_path",
+            "extensions_state_dir",
             "extension_state_dir",
             "extension_store_path",
             "extension_secret_path",

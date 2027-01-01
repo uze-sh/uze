@@ -448,13 +448,19 @@ impl UzeHome {
         )
     }
 
+    /// What the workspace records about extensions: which are installed, what
+    /// was accepted for each, and a directory of what each keeps.
+    pub fn extensions_state_dir(&self) -> PathBuf {
+        self.state_dir().join("extensions")
+    }
+
     /// The operator's consent to each declared extension, by identity:
     /// the grants accepted, the digest of the code they were accepted for
     /// and the projects it is enabled in. A record: only a person's answer
     /// says it, and nothing on the machine derives it again.
     pub fn consent_path(&self) -> PathBuf {
         self.where_it_is(
-            self.state_dir().join("extensions").join("consent.json"),
+            self.extensions_state_dir().join("consent.json"),
             self.retired_consent_path(),
         )
     }
@@ -462,7 +468,7 @@ impl UzeHome {
     /// Which extensions are installed and where each came from, by identity.
     /// A record: the bytes say neither. Bytes it does not name are inert.
     pub fn installed_extensions_path(&self) -> PathBuf {
-        self.state_dir().join("extensions").join("installed.json")
+        self.extensions_state_dir().join("installed.json")
     }
 
     /// The lock a change of that record holds, beside it.
@@ -473,9 +479,7 @@ impl UzeHome {
     /// What one extension keeps on this machine: its stores and its
     /// secrets. A record, removed with the extension.
     pub fn extension_state_dir(&self, extension: &Identity) -> PathBuf {
-        self.state_dir()
-            .join("extensions")
-            .join(extension.to_string())
+        self.extensions_state_dir().join(extension.to_string())
     }
 
     /// What `extension` keeps between answers for the project whose id is
@@ -523,12 +527,12 @@ impl UzeHome {
     /// `plugin@marketplace/id`: read by the step that forgets them, and by
     /// nothing else.
     pub fn retired_extension_stores_dir(&self) -> PathBuf {
-        self.state_dir().join("extensions").join("store")
+        self.extensions_state_dir().join("store")
     }
 
     /// Their secrets, as [`Self::retired_extension_stores_dir`].
     pub fn retired_extension_secrets_dir(&self) -> PathBuf {
-        self.state_dir().join("extensions").join("secrets")
+        self.extensions_state_dir().join("secrets")
     }
 
     /// Every agent's corner of the runtime tree: a tenant, so the runtime
@@ -602,7 +606,7 @@ impl UzeHome {
         Self::its_lock(
             &self.consent_path(),
             &self.retired_consent_path(),
-            self.state_dir().join("extensions").join("consent.lock"),
+            self.extensions_state_dir().join("consent.lock"),
             self.retired_consent_lock_path(),
         )
     }
