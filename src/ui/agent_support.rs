@@ -88,6 +88,7 @@ fn describe(delivery: &ResourceDelivery) -> (State, &'static str) {
                 (State::Warning, "run uze setup")
             }
             UndeliveredReason::Blocked => (State::Warning, "blocked"),
+            UndeliveredReason::LaunchStopped => (State::Warning, "see uze status"),
             UndeliveredReason::Unsupported => (State::Error, "not supported"),
         },
     }

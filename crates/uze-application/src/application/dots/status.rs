@@ -7,7 +7,7 @@ use uze_core::{Result, home::UzeHome};
 use uze_dots::{Dots, DotsError, Place};
 
 use super::{DotsService, clones_record, manifest_of, refused};
-use crate::application::{DeclaredPluginHealth, HeldDifferently};
+use crate::application::{DeclaredPluginHealth, HeldDifferently, RulesReport};
 
 /// A dots, as `uze dots list` and `uze status` say it.
 #[derive(Clone, Debug, Serialize)]
@@ -21,6 +21,9 @@ pub struct DotsSummary {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub held_differently: Vec<HeldDifferently>,
     pub projects: Vec<DotsProject>,
+    /// The rules an agent in its directory gets; absent from a list of dots.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules: Option<RulesReport>,
     pub unshared: UnsharedWork,
 }
 
@@ -84,7 +87,11 @@ impl DotsService<'_> {
     /// The dots called `name`.
     #[tracing::instrument(name = "dots.status", skip_all, fields(name = %name), err)]
     pub fn status(&self, name: &str) -> Result<DotsSummary> {
-        self.summary(&self.named(name)?)
+        let dots = self.named(name)?;
+        Ok(DotsSummary {
+            rules: Some(self.0.project().rules(dots.root())?),
+            ..self.summary(&dots)?
+        })
     }
 
     fn summary(&self, dots: &Dots) -> Result<DotsSummary> {
@@ -110,6 +117,7 @@ impl DotsService<'_> {
                     place: placed(&places[name]),
                 })
                 .collect(),
+            rules: None,
             unshared: unshared(dots, self.0.home.root()),
         })
     }

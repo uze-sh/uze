@@ -838,7 +838,7 @@ pub(crate) fn render_status(status: &ProjectStatus) -> String {
     if let Some(rules) = report
         .rules
         .as_ref()
-        .filter(|rules| rules.present || !report.plugin_rules.plugins.is_empty())
+        .filter(|rules| rules.is_about_any() || !report.plugin_rules.plugins.is_empty())
     {
         text.push('\n');
         text.push_str(&render_status_rules(
@@ -953,6 +953,13 @@ fn status_label_width(report: &StatusReport, context: &[Vec<String>]) -> usize {
                 .plugins
                 .iter()
                 .map(|plugin| progress::width(&plugin.plugin)),
+        )
+        .chain(
+            report
+                .rules
+                .iter()
+                .flat_map(|rules| &rules.handed.from)
+                .map(|from| progress::width(&from.name)),
         )
         .max()
         .unwrap_or_default()
@@ -1170,12 +1177,8 @@ pub(crate) fn render_status_rules(
     harnesses: &[uze_application::application::StatusHarness],
     label: usize,
 ) -> String {
-    let by_trigger = rules.by_trigger();
-    let own = rules.own().count();
-    let summary = if own == 0 {
-        progress::label("none")
-    } else {
-        std::iter::once(count(own, "rule"))
+    let summary = |rules: usize, by_trigger: Vec<uze_application::application::TriggerCount>| {
+        std::iter::once(count(rules, "rule"))
             .chain(
                 by_trigger
                     .iter()
@@ -1184,8 +1187,18 @@ pub(crate) fn render_status_rules(
             .collect::<Vec<_>>()
             .join(&progress::label(" · "))
     };
+    let own = match rules.own().count() {
+        0 => progress::label("none"),
+        own => summary(own, rules.by_trigger()),
+    };
     let mut text = progress::report_section("Rules");
-    let mut rows = vec![vec![progress::label(rules.directory), summary]];
+    let mut rows = vec![vec![progress::label(rules.directory), own]];
+    rows.extend(rules.handed.from.iter().map(|from| {
+        vec![
+            uze_application::inert(&from.name).into_owned(),
+            summary(from.rules.len(), from.by_trigger()),
+        ]
+    }));
     rows.extend(plugin_rules.plugins.iter().map(|plugin| {
         let state = match (&plugin.unverified, plugin.files.is_empty()) {
             (Some(_), _) => format!(
@@ -1229,7 +1242,40 @@ pub(crate) fn render_status_rules(
     }));
     text.push_str(&progress::aligned_rows_from(rows, label));
     text.push('\n');
-    for file in &rules.not_rules {
+    let only_with_the_launch =
+        !rules.handed.from.is_empty() || rules.rules.iter().any(|rule| rule.trigger == "glob");
+    for harness in harnesses {
+        if let Some(route) = harness
+            .rules
+            .as_ref()
+            .filter(|route| route.in_part_with_the_launch && only_with_the_launch)
+        {
+            let mark = if harness.agent_context.is_some() {
+                progress::warning_icon()
+            } else {
+                progress::label("·")
+            };
+            text.push_str(&format!("{mark} {}\n", route.reason));
+        }
+    }
+    for left in &rules.handed.left_out {
+        use uze_application::application::LeftOutBecause;
+        let said = match left.because {
+            LeftOutBecause::NobodyAddedIt => format!(
+                "its rules do not reach this project; `uze add {} -m` brings them",
+                left.plugin
+            ),
+            LeftOutBecause::NotOfTheDots => {
+                "its rules are left out, since the dots does not declare it".to_owned()
+            }
+        };
+        text.push_str(&format!(
+            "{} {}: {said}\n",
+            progress::label("·"),
+            left.plugin
+        ));
+    }
+    for file in rules.not_rules.iter().chain(&rules.handed.not_rules) {
         text.push_str(&format!(
             "{} {}: {}\n",
             progress::warning_icon(),

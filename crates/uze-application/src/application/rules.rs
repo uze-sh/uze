@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use uze_core::integration::{CarriedRule, LaunchRules};
 use uze_core::rules::{self, Activation, Trigger};
-use uze_core::{Result, UzeHome};
+use uze_core::{Result, UzeHome, store::PackageId};
 
 use super::dots::clones_record;
 use super::services::Project;
@@ -50,6 +50,25 @@ pub struct HandedReport {
     /// not this checkout's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_rules: Vec<NotARuleSummary>,
+    /// The installed plugins that ship rules, none of which reach here.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<LeftOut>,
+}
+
+/// An installed plugin whose rules do not reach a checkout.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct LeftOut {
+    pub plugin: String,
+    pub because: LeftOutBecause,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LeftOutBecause {
+    /// No person added it to this machine.
+    NobodyAddedIt,
+    /// The person added it, and the dots here does not declare it.
+    NotOfTheDots,
 }
 
 /// One dots' or plugin's rules, each by its absolute path.
@@ -129,7 +148,7 @@ impl RulesReport {
 
     /// The rules the project wrote itself, as opposed to the copies a
     /// declared plugin gave it.
-    pub fn own(&self) -> impl Iterator<Item = &RuleSummary> {
+    pub fn own(&self) -> impl Iterator<Item = &RuleSummary> + Clone {
         self.rules.iter().filter(|rule| rule.plugin.is_none())
     }
 
@@ -137,18 +156,34 @@ impl RulesReport {
     /// the order the format lists them; a trigger no rule uses is left out.
     /// A plugin's copies are counted with their plugin instead.
     pub fn by_trigger(&self) -> Vec<TriggerCount> {
-        Trigger::ALL
-            .into_iter()
-            .map(|trigger| TriggerCount {
-                trigger: trigger.as_str(),
-                rules: self
-                    .own()
-                    .filter(|rule| rule.trigger == trigger.as_str())
-                    .count(),
-            })
-            .filter(|count| count.rules > 0)
-            .collect()
+        by_trigger(self.own())
     }
+
+    /// Whether the checkout has rules, is handed any, or misses some.
+    pub fn is_about_any(&self) -> bool {
+        self.present || !self.handed.from.is_empty() || !self.handed.left_out.is_empty()
+    }
+}
+
+impl HandedFrom {
+    /// The triggers its rules use, as [`RulesReport::by_trigger`] says it.
+    pub fn by_trigger(&self) -> Vec<TriggerCount> {
+        by_trigger(self.rules.iter())
+    }
+}
+
+fn by_trigger<'a>(rules: impl Iterator<Item = &'a RuleSummary> + Clone) -> Vec<TriggerCount> {
+    Trigger::ALL
+        .into_iter()
+        .map(|trigger| TriggerCount {
+            trigger: trigger.as_str(),
+            rules: rules
+                .clone()
+                .filter(|rule| rule.trigger == trigger.as_str())
+                .count(),
+        })
+        .filter(|count| count.rules > 0)
+        .collect()
 }
 
 impl From<rules::Rule> for RuleSummary {
@@ -211,8 +246,10 @@ impl Project<'_> {
     #[tracing::instrument(name = "project.rules", skip_all, fields(path = %path.display()), err)]
     pub fn rules(&self, path: &Path) -> Result<RulesReport> {
         let (own, handed) = read_at(&self.0.home, path)?;
+        let left_out = self.left_out(path, &own);
         let mut report: RulesReport = own.into();
         report.handed = HandedReport {
+            left_out,
             from: handed
                 .from
                 .into_iter()
@@ -233,6 +270,43 @@ impl Project<'_> {
                 .collect(),
         };
         Ok(report)
+    }
+
+    /// None while the record or the `dots.yaml` does not read, which is said
+    /// where each is reported.
+    fn left_out(&self, path: &Path, own: &rules::ProjectRules) -> Vec<LeftOut> {
+        let Ok(declared) = self.0.dots().declared_over(path) else {
+            return Vec::new();
+        };
+        let held_as_copies = |id: &PackageId| {
+            own.rules.iter().any(|rule| {
+                rules::plugin::Namespace::owner_of(&rule.path)
+                    .is_some_and(|(owner, _)| owner.to_string() == id.as_str())
+            })
+        };
+        self.0
+            .store
+            .packages()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|package| package.ships_rules() && !held_as_copies(&package.id))
+            .filter_map(|package| {
+                let because = match (&declared, package.asked_by_person) {
+                    (None, false) => LeftOutBecause::NobodyAddedIt,
+                    (Some(dots), true)
+                        if dots.marketplace_of(package.id.plugin_name())
+                            != Some(package.id.marketplace()) =>
+                    {
+                        LeftOutBecause::NotOfTheDots
+                    }
+                    _ => return None,
+                };
+                Some(LeftOut {
+                    plugin: package.id.as_str().to_owned(),
+                    because,
+                })
+            })
+            .collect()
     }
 
     /// Whether the rules of the plugin `id` reach the checkout at `root`
@@ -269,6 +343,11 @@ pub fn launch_rules(home: &UzeHome, path: &Path) -> Option<LaunchRules> {
         })
         .collect();
     (by_glob || !carried.is_empty()).then_some(LaunchRules { carried, by_glob })
+}
+
+/// Whether an agent in `path` is handed a rule from outside its checkout.
+pub(super) fn reached_from_outside(home: &UzeHome, path: &Path) -> bool {
+    read_at(home, path).is_ok_and(|(_, handed)| !handed.from.is_empty())
 }
 
 /// The rules of the checkout `path` is in, and those it is handed. As for the

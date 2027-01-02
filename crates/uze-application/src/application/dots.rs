@@ -149,13 +149,24 @@ impl DotsService<'_> {
     /// The dots a command run in `directory` is about: the one it is in, or
     /// the one its project belongs to.
     pub fn about(&self, directory: &Path) -> Result<Option<String>> {
-        if let Some(name) = self.here(directory)? {
-            return Ok(Some(name));
+        Ok(self
+            .concerning(directory)?
+            .map(|dots| dots.name().to_string()))
+    }
+
+    fn concerning(&self, directory: &Path) -> Result<Option<Dots>> {
+        if let Some(dots) = self.holding(directory)? {
+            return Ok(Some(dots));
         }
         let clones = self.record().read().map_err(refused)?;
-        Ok(clones
-            .belonging(directory)
-            .map(|belonging| belonging.dots.name().to_string()))
+        Ok(clones.belonging(directory).map(|belonging| belonging.dots))
+    }
+
+    /// What the dots that `directory` is in, or is a project of, declares.
+    pub(super) fn declared_over(&self, directory: &Path) -> Result<Option<Declaration>> {
+        self.concerning(directory)?
+            .map(|dots| dots.read().map_err(refused))
+            .transpose()
     }
 
     fn named(&self, name: &str) -> Result<Dots> {
@@ -402,6 +413,7 @@ impl DotsService<'_> {
         operation
             .declare_plugin(marketplace, &source, plugin)
             .map_err(refused)?;
+        follow(&self.0.home, dots.root());
         Ok(AddPluginReport {
             declared: true,
             dots: Some(dots.name().to_string()),
@@ -455,6 +467,7 @@ impl DotsService<'_> {
         operation
             .undeclare_plugin(marketplace, name)
             .map_err(refused)?;
+        follow(&self.0.home, dots.root());
         Ok(RemoveProjectPluginReport::Removed {
             plugin: plugin.to_owned(),
             rules: None,

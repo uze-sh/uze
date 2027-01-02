@@ -11,6 +11,8 @@ use uze_core::exposure::ManagedArtifact;
 use uze_core::integration::{AttachmentInspection, AttachmentReceipt, RulesRoute};
 use uze_core::requirement::Requirement;
 use uze_core::requirement_check::RequirementChecker;
+use uze_core::router::CompatibilityRoute;
+use uze_dots::Dots;
 
 /// What one `setup` did about a harness's rules.
 #[derive(Clone, Debug, Serialize)]
@@ -158,7 +160,50 @@ impl UzeApplication {
             let status = RequirementChecker::new(&self.home).status(&engine_dependency());
             concerns.splice(0..0, unmet_dependency(&status, &delivered_to));
         }
+        concerns.extend(self.rules_from_outside_unreached());
         concerns
+    }
+
+    /// The harnesses here that no rule from outside a checkout reaches,
+    /// while this machine has some to hand over.
+    fn rules_from_outside_unreached(&self) -> Vec<MachineConcern> {
+        let unreached: Vec<MachineConcern> = self
+            .integrations
+            .iter()
+            .filter_map(|integration| {
+                let route = integration.rules_route();
+                let why = match route.route {
+                    CompatibilityRoute::Unsupported => route.reason,
+                    _ if integration.takes_rules_with_the_launch() => {
+                        integration.context_channel_unavailable()?
+                    }
+                    _ => return None,
+                };
+                self.detect_cached(integration.as_ref())
+                    .present
+                    .then(|| MachineConcern {
+                        subject: "rules".to_owned(),
+                        detail: format!(
+                            "{}: no rule of a plugin or a dots reaches it: {why}",
+                            integration.display_name()
+                        ),
+                    })
+            })
+            .collect();
+        if unreached.is_empty() || !self.has_rules_from_outside() {
+            return Vec::new();
+        }
+        unreached
+    }
+
+    fn has_rules_from_outside(&self) -> bool {
+        self.installed_packages()
+            .iter()
+            .any(StoredPackage::ships_rules)
+            || Dots::all(&self.home.dots_dir())
+                .unwrap_or_default()
+                .iter()
+                .any(|dots| uze_core::rules::has_rules(dots.root()))
     }
 }
 
@@ -291,7 +336,7 @@ mod tests {
     use std::collections::BTreeMap;
     use uze_core::capability::Resource;
     use uze_core::exposure::{ExposureMechanism, ExposurePlan};
-    use uze_core::router::{CompatibilityRoute, HarnessCapabilities};
+    use uze_core::router::HarnessCapabilities;
 
     /// A harness whose rules route needs the engine, and which hands back
     /// one artifact for the engine and one of setup's own.

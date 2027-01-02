@@ -1131,6 +1131,9 @@ pub struct StatusRulesRoute {
     /// `native`, `engine` (the rules engine setup delivers) or
     /// `unsupported`.
     pub route: &'static str,
+    /// Whether the glob rules, and every one from outside the checkout, come
+    /// only with an agent the workspace launches.
+    pub in_part_with_the_launch: bool,
     pub reason: String,
 }
 
