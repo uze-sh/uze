@@ -432,6 +432,7 @@ impl WorkspaceModel {
             return;
         };
         let space = self.dock_space.get();
+        let reached = self.reached_by_enter(id);
         let gesture = self.gesture.take();
         let outcome = self
             .remembered
@@ -439,7 +440,7 @@ impl WorkspaceModel {
             .slot_engine_mut(id)
             .map(|(surface, engine)| engine.command(&surface, command, space, gesture))
             .unwrap_or(Outcome::Stay);
-        let outcome = self.once_seen(id, Reached::ByKey, outcome);
+        let outcome = self.once_seen(id, reached, outcome);
         self.follow_drawer(outcome);
     }
 

@@ -105,6 +105,7 @@ impl WorkspaceModel {
             return;
         };
         let space = self.overlay_space();
+        let reached = self.reached_by_enter(id);
         let gesture = self.gesture.take();
         let outcome = self
             .remembered
@@ -112,7 +113,7 @@ impl WorkspaceModel {
             .slot_engine_mut(id)
             .map(|(surface, engine)| engine.command(&surface, command, space, gesture))
             .unwrap_or(Outcome::Stay);
-        let outcome = self.once_seen(id, Reached::ByKey, outcome);
+        let outcome = self.once_seen(id, reached, outcome);
         self.follow_overlay(outcome);
     }
 

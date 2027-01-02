@@ -258,8 +258,39 @@ Stack {
     linked.desk.click("visit");
     assert_eq!(linked.opened(), [ONE]);
     linked.desk.click("row 1");
+    linked.waits(0);
+    linked.waits(301);
     linked.desk.key("o");
     assert_eq!(linked.opened(), [TWO], "the chosen row's");
+}
+
+/// The page an action's key would open waits to be read even where nothing
+/// drawn says which it is.
+#[test]
+fn an_actions_key_opens_what_it_would_have_for_long_enough() {
+    let view = r#"<view>
+Stack { Text "the top"; List id="mail" each="mail" { Text "{subject}"; } }
+</view>
+"#;
+    for slot in ["view", "overlay"] {
+        let scratch = Scratch::new("link-key-alone");
+        let mut linked = linked(slot, &scratch, view, &mail(&[ONE]));
+        linked.desk.click("the top");
+        linked.desk.key("down");
+        linked.waits(0);
+        linked.waits(301);
+        linked.desk.told(mail(&[TWO]));
+        linked.desk.key_before_the_frame("o");
+        assert!(linked.asked().is_empty(), "{slot}: no frame had it");
+        linked.desk.driven.frame();
+        linked.waits(0);
+        linked.waits(299);
+        linked.desk.key_before_the_frame("o");
+        assert!(linked.asked().is_empty(), "{slot}: too new to be read");
+        linked.waits(2);
+        linked.desk.key_before_the_frame("o");
+        assert_eq!(linked.asked(), [TWO], "{slot}");
+    }
 }
 
 #[test]

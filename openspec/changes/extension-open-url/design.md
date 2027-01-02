@@ -497,9 +497,15 @@ as it is then, and the ring's rule does not apply.
 **What the rule leaves out**: an address that a form's own field is part of
 changes because the person types, so that part alone is left out: the address
 with its form's values blank, and its site, have to have settled. A
-question that showed the whole address has its own 300 ms. An action pressed by
-its key opens what it names even where no control of it is drawn, but not where
-one is drawn and showed another page. It is the clock and the constant of a
+question that showed the whole address has its own 300 ms.
+
+**A key with nothing drawn for it.** An action pressed by its key opens what it
+names even where no control of it is drawn. So the host keeps, for each surface,
+the page each such action (and Enter) would open now and since when, and the same
+300 ms hold: a key pressed before the page it would open has been drawn and stood
+opens nothing. Choosing another row changes that page too, so the key that
+follows waits as well, unless the row itself is what opens it and was showing it.
+It is the clock and the constant of a
 question that arrives (`RELAYOUT_GUARD`), not one of its own.
 
 Over that, the terminal's own gesture works where it has one that passes a

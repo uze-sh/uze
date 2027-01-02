@@ -141,6 +141,26 @@ impl DeclaredExtension {
         self.page_at(surface, hit)
     }
 
+    /// The page each action of `surface` would open now if its key were
+    /// pressed, by the action, for those that would open one.
+    pub fn pages_of_keys(&self, surface: &str) -> Vec<(String, WebAddress)> {
+        if self.sites.is_empty() {
+            return Vec::new();
+        }
+        self.compiled
+            .manifest
+            .actions
+            .iter()
+            .filter(|action| matches!(action.does, Does::OpenUrl(_)))
+            .filter(|action| self.answers(surface, &action.id))
+            .filter_map(|action| {
+                let item = self.selected_item(surface).unwrap_or_default();
+                let address = self.page_of(surface, &action.id, &item, &Value::Null)?;
+                Some((action.id.clone(), address))
+            })
+            .collect()
+    }
+
     /// The template of the address `action` opens, when it opens one.
     fn opens_a_page(&self, action: &str) -> Option<(&ActionDecl, &str)> {
         let declared = self.compiled.manifest.action(action)?;

@@ -32,6 +32,7 @@ pub(in crate::ui::orchestrator) struct Pages {
     /// The clock every engine is told, as of the last pass.
     now: Option<Instant>,
     drawn: Vec<Drawn>,
+    keyed: Vec<Keyed>,
     opening: Option<Underway>,
     /// What a toast's `Copy` copies, by the number its hit carries.
     offered: VecDeque<(u64, String)>,
@@ -52,6 +53,24 @@ struct Drawn {
     since: Option<Instant>,
 }
 
+/// The page a key would open on a surface the last frame drew, whether or
+/// not something drawn there shows it.
+#[derive(Debug)]
+struct Keyed {
+    slot: SlotId,
+    key: PageKey,
+    address: WebAddress,
+    since: Option<Instant>,
+}
+
+/// A key that may open a page of the surface it is pressed on.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::ui::orchestrator) enum PageKey {
+    Enter,
+    /// The one of an action, by the action's id.
+    Of(String),
+}
+
 /// The address last pressed.
 #[derive(Debug)]
 struct Underway {
@@ -62,12 +81,13 @@ struct Underway {
 }
 
 /// How what opens a page was reached.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(in crate::ui::orchestrator) enum Reached {
     /// By the pointer, on this.
     At(ViewHit),
-    /// By a key: the control's that has the keys, or an action's own.
-    ByKey,
+    By(PageKey),
+    /// By the answer to the question that stood there.
+    Answered,
 }
 
 /// A page to open, once the operator's record says it may.
@@ -86,26 +106,36 @@ pub(in crate::ui::orchestrator) struct PageNamed {
 
 impl Drawn {
     fn settled(&self, now: Instant) -> bool {
-        self.since
-            .is_some_and(|since| now.saturating_duration_since(since) >= RELAYOUT_GUARD)
+        settled(self.since, now)
     }
+}
+
+/// Whether what was first seen at `since` has been seen for long enough to
+/// be read.
+fn settled(since: Option<Instant>, now: Instant) -> bool {
+    since.is_some_and(|since| now.saturating_duration_since(since) >= RELAYOUT_GUARD)
 }
 
 impl Pages {
     /// The clock every engine is told, once a turn.
     pub(in crate::ui::orchestrator) fn pass(&mut self, now: Instant) {
         self.now = Some(now);
-        for drawn in &mut self.drawn {
-            drawn.since.get_or_insert(now);
+        for since in self.sinces() {
+            since.get_or_insert(now);
         }
+    }
+
+    fn sinces(&mut self) -> impl Iterator<Item = &mut Option<Instant>> {
+        let drawn = self.drawn.iter_mut().map(|drawn| &mut drawn.since);
+        drawn.chain(self.keyed.iter_mut().map(|keyed| &mut keyed.since))
     }
 
     /// Has everything drawn stood where it is for as long as it takes.
     #[cfg(test)]
     pub(in crate::ui::orchestrator) fn look(&mut self) {
         let now = *self.now.get_or_insert_with(Instant::now);
-        for drawn in &mut self.drawn {
-            drawn.since = now.checked_sub(RELAYOUT_GUARD);
+        for since in self.sinces() {
+            *since = now.checked_sub(RELAYOUT_GUARD);
         }
     }
 
@@ -168,7 +198,41 @@ impl WorkspaceModel {
                 })
             })
             .collect();
+        let keyed = self.keyed_pages();
         self.pages.drawn = drawn;
+        self.pages.keyed = keyed;
+    }
+
+    /// The pages the keys would open now on each surface that may have them.
+    fn keyed_pages(&self) -> Vec<Keyed> {
+        let declared = &self.remembered.declared;
+        [self.open_overlay, self.open_drawer(), self.open_slot]
+            .into_iter()
+            .flatten()
+            .filter_map(|slot| {
+                let hosted = declared.slot(slot)?;
+                let engine = declared.engine(&hosted.owner)?.declared()?;
+                let surface = &hosted.surface.id;
+                let enter = engine.page_of_enter(surface);
+                let enter = enter.map(|page| (PageKey::Enter, page.address));
+                let actions = engine.pages_of_keys(surface).into_iter();
+                let actions = actions.map(|(action, address)| (PageKey::Of(action), address));
+                Some((slot, enter.into_iter().chain(actions).collect::<Vec<_>>()))
+            })
+            .flat_map(|(slot, pages)| {
+                pages.into_iter().map(move |(key, address)| Keyed {
+                    since: self
+                        .pages
+                        .keyed
+                        .iter()
+                        .find(|was| was.slot == slot && was.key == key && was.address == address)
+                        .and_then(|was| was.since),
+                    slot,
+                    key,
+                    address,
+                })
+            })
+            .collect()
     }
 
     /// Hands every plugin's engine the sites it may link to where the agent
@@ -252,28 +316,46 @@ impl WorkspaceModel {
         };
         match reached {
             // A question showed the whole address, and waited itself.
-            Reached::At(ViewHit::Answer(_)) => true,
-            Reached::At(hit) => self
-                .pages
-                .drawn_at(slot, hit)
-                .any(|drawn| drawn.settled(now) && self.opens_still(drawn, address)),
-            Reached::ByKey => {
-                let mut here = self.pages.drawn.iter().filter(|drawn| drawn.slot == slot);
-                let mut shown = here
-                    .clone()
-                    .filter(|drawn| self.opens_still(drawn, address))
-                    .peekable();
-                match shown.peek() {
-                    Some(_) => shown.any(|drawn| drawn.settled(now)),
-                    // An action's key opens what no control shows, save
-                    // where one that showed another page now gives this one.
-                    None => !here.any(|drawn| {
-                        self.page_now(slot, drawn.page.hit)
-                            .is_some_and(|page| page.address == *address)
-                    }),
-                }
+            Reached::Answered | Reached::At(ViewHit::Answer(_)) => true,
+            Reached::At(hit) => self.was_shown_at(slot, hit, address, now),
+            Reached::By(key) => {
+                let stood_for = self.page_of_enter(slot).map(|page| page.hit);
+                stood_for.is_some_and(|hit| self.was_shown_at(slot, hit, address, now))
+                    || self.pages.keyed.iter().any(|keyed| {
+                        keyed.slot == slot
+                            && keyed.key == key
+                            && keyed.address == *address
+                            && settled(keyed.since, now)
+                    })
             }
         }
+    }
+
+    /// Whether what was drawn for `hit` has shown `address` for long enough.
+    fn was_shown_at(&self, slot: SlotId, hit: ViewHit, address: &WebAddress, now: Instant) -> bool {
+        self.pages
+            .drawn_at(slot, hit)
+            .any(|drawn| drawn.settled(now) && self.opens_still(drawn, address))
+    }
+
+    /// How a command told to the surface in `slot` reaches what it opens.
+    pub(in crate::ui::orchestrator) fn reached_by_enter(&self, slot: SlotId) -> Reached {
+        let declared = &self.remembered.declared;
+        let asks = declared.slot(slot).is_some_and(|hosted| {
+            let engine = declared.engine(&hosted.owner);
+            engine.is_some_and(|engine| engine.asks(&hosted.surface.id))
+        });
+        match asks {
+            true => Reached::Answered,
+            false => Reached::By(PageKey::Enter),
+        }
+    }
+
+    /// The page Enter would open now on the surface in `slot`.
+    fn page_of_enter(&self, slot: SlotId) -> Option<Page> {
+        let hosted = self.remembered.declared.slot(slot)?;
+        let engine = self.remembered.declared.engine(&hosted.owner)?.declared()?;
+        engine.page_of_enter(&hosted.surface.id)
     }
 
     /// Whether `address` is the page `drawn` showed, as it was drawn or with
@@ -310,9 +392,7 @@ impl WorkspaceModel {
         };
         pointed.or_else(|| {
             let slot = self.surface_with_the_keys()?;
-            let hosted = self.remembered.declared.slot(slot)?;
-            let engine = self.remembered.declared.engine(&hosted.owner)?.declared()?;
-            let page = engine.page_of_enter(&hosted.surface.id)?;
+            let page = self.page_of_enter(slot)?;
             Some(PageNamed {
                 slot,
                 address: page.address,

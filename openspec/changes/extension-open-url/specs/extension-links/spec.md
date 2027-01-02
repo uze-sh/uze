@@ -148,10 +148,10 @@ one.
 - **THEN** nothing opens
 
 ### Requirement: What opens is what was on screen
-The address opened SHALL be the one bound to the control when the last frame
-drew it. A link whose address changed SHALL be another link: focus on the one
-before it SHALL end, and the Enter that follows SHALL do nothing. A press on a
-link that appeared, or whose address changed, within the last 300 milliseconds
+The address opened SHALL be the one bound to the control, or to the action of a
+key, when the last frame drew the surface. A link whose address changed SHALL be another link: focus on the one
+before it SHALL end, and the Enter that follows SHALL do nothing. A press or a
+key for a page that appeared, or whose address changed, within the last 300 milliseconds
 SHALL do nothing; of a form's address, what the person typed is no change.
 
 #### Scenario: The address changes under the focus
@@ -161,6 +161,10 @@ SHALL do nothing; of a form's address, what the person typed is no change.
 #### Scenario: A link that has just appeared
 - **WHEN** a link is drawn where there was none and is pressed 100 milliseconds later
 - **THEN** nothing opens, and the same press a second later opens it
+
+#### Scenario: An action's key with no control drawn
+- **WHEN** an answer changes the address an action would open, no control shows it, and the action's key is pressed 100 milliseconds later
+- **THEN** nothing opens
 
 #### Scenario: A form whose address the data changes
 - **WHEN** an answer changes the part of a form's address the person did not type, and the form is sent 100 milliseconds later
