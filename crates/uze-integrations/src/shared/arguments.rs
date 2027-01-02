@@ -42,13 +42,19 @@ impl DirectoryFlag {
     }
 }
 
-/// Each word that is no flag, for a harness that takes a directory as one: a
-/// flag's value and a message are among them, and name no directory of a dots.
+/// Each word that is no flag and each value after a flag's `=`, for a harness
+/// that takes a directory as a word: a flag's value and a message are among
+/// them, and name no directory of a dots.
 pub(crate) fn words(arguments: &[OsString]) -> Vec<PathBuf> {
     arguments
         .iter()
-        .filter(|word| !is_flag(word))
-        .map(PathBuf::from)
+        .filter_map(|word| {
+            if !is_flag(word) {
+                return Some(word.into());
+            }
+            let (_, value) = word.to_str()?.split_once('=')?;
+            Some(value.into())
+        })
         .collect()
 }
 
@@ -103,7 +109,7 @@ mod tests {
 
     #[test]
     fn every_word_that_is_no_flag_may_be_the_directory() {
-        let found = words(&arguments("--session s dir --auto"));
-        assert_eq!(found, [PathBuf::from("s"), PathBuf::from("dir")]);
+        let found = words(&arguments("--session s dir --auto --dir=other"));
+        assert_eq!(found, ["s", "dir", "other"].map(PathBuf::from));
     }
 }
