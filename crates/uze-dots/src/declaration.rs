@@ -1,6 +1,6 @@
 //! What `dots.yaml` declares, checked as it is read.
 //!
-//! A closed set of sections (`add-dots`, D8): a key nothing reads is refused
+//! A closed set of sections (ADR-063): a key nothing reads is refused
 //! by name, so nobody declares something that changes nothing. Nothing of
 //! one machine is in it: no path, and no plugin of one project.
 
@@ -90,7 +90,7 @@ impl<'a> Reader<'a> {
                         section.line,
                         format!(
                             "`{}` is not a section of dots.yaml, which declares `marketplaces` \
-                             and `projects`; correct or remove it, or update UZE if a newer one \
+                             and `projects`; correct or remove it, or update uze if a newer one \
                              wrote it",
                             shown(key)
                         ),
@@ -203,7 +203,7 @@ impl<'a> Reader<'a> {
                         key.line,
                         format!(
                             "`{}` is not a key of a project, which has `git`; correct or remove \
-                             it, or update UZE if a newer one wrote it",
+                             it, or update uze if a newer one wrote it",
                             key.place
                         ),
                     );

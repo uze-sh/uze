@@ -15,7 +15,7 @@ use uze_dots::{
     Result as DotsResult, Solution,
 };
 
-use super::{Dots, DotsMade, refused};
+use super::{Dots, ProjectAdded, refused};
 
 /// What a person answers while a dots' projects are put on their machine.
 pub trait ClonesAuthority {
@@ -152,20 +152,21 @@ impl Dots<'_> {
         what: &str,
         directory: &Path,
         authority: &dyn ClonesAuthority,
-    ) -> Result<DotsMade> {
+    ) -> Result<ProjectAdded> {
         let solution = self.named(name)?;
         let operation = solution
             .begin(&self.lock(solution.name()))
             .map_err(refused)?;
         self.record().bring_in_step(&solution).map_err(refused)?;
         let placing = self.placing(&solution, None, authority)?;
-        let project = placing
+        let (project, declared) = placing
             .declare(&operation, what, directory)
             .map_err(refused)?;
-        Ok(DotsMade {
+        Ok(ProjectAdded {
             dots: solution.name().to_string(),
             path: solution.root().to_path_buf(),
-            project: Some(project),
+            declared,
+            project,
         })
     }
 
@@ -193,13 +194,14 @@ impl Dots<'_> {
 
 impl Placing<'_> {
     /// Declares what the person named, once it is known to have a clone: a
-    /// repository that cannot be cloned is declared by nobody.
+    /// repository that cannot be cloned is declared by nobody. Answers whether
+    /// it was not declared before.
     fn declare(
         &self,
         operation: &Operation<'_>,
         what: &str,
         directory: &Path,
-    ) -> DotsResult<ProjectPlaced> {
+    ) -> DotsResult<(ProjectPlaced, bool)> {
         let declaration = self.solution.read()?;
         let named = directory.join(what);
         let (clone, remote) = if named.is_dir() {
@@ -210,17 +212,36 @@ impl Placing<'_> {
             };
             (Some(clone), remote)
         } else {
-            (None, Remote::parse(what)?)
+            let remote = Remote::parse(what).map_err(|refusal| {
+                if what.contains(':') && !Path::new(what).is_absolute() {
+                    refusal
+                } else {
+                    DotsError::NoDirectory { named }
+                }
+            })?;
+            (None, remote)
         };
         let declared = declaration
             .projects
             .iter()
             .find(|(_, held)| held.same_repository(&remote));
+        let mut newly = false;
+        let places = self.clones.places(self.solution.name(), &declaration);
         let outcome;
         let project = match (declared, clone) {
             (Some((project, remote)), None) => {
-                let places = self.clones.places(self.solution.name(), &declaration);
-                outcome = self.place(project, remote, &places[project])?;
+                outcome = match &places[project] {
+                    // An address asks for a clone, wherever the last one went.
+                    Place::Gone(was) => self.record(project, self.again(project, remote, was)?)?,
+                    place => self.place(project, remote, place)?,
+                };
+                project.clone()
+            }
+            (Some((project, _)), Some(clone)) if matches!(&places[project], Place::Cloned(held) if same_path(held, clone.path())) =>
+            {
+                outcome = ProjectOutcome::Kept {
+                    clone: clone.path().to_path_buf(),
+                };
                 project.clone()
             }
             (declared, clone) => {
@@ -233,16 +254,25 @@ impl Placing<'_> {
                     Some(clone) => self.admitted(&project, &remote, clone, false)?,
                     None => self.find_or_clone(&project, &remote)?,
                 };
-                operation.declare_project(&project, &remote)?;
+                newly = operation.declare_project(&project, &remote)?;
                 outcome = self.record(&project, found)?;
                 project
             }
         };
-        Ok(ProjectPlaced {
+        let placed = ProjectPlaced {
             project: project.to_string(),
             remote: remote.as_str().to_owned(),
             outcome,
-        })
+        };
+        Ok((placed, newly))
+    }
+
+    /// A clone of `project` in place of the one that was at `was`: where the
+    /// others are, or else where it was.
+    fn again(&self, project: &Name, remote: &Remote, was: &Path) -> DotsResult<Found> {
+        self.folder
+            .get_or_init(|| was.parent().map(Path::to_path_buf));
+        self.find_or_clone(project, remote)
     }
 
     fn place(&self, project: &Name, remote: &Remote, place: &Place) -> DotsResult<ProjectOutcome> {
@@ -266,12 +296,17 @@ impl Placing<'_> {
                         MainClone::of(&now).ok_or(DotsError::NotAClone { directory: now })?;
                     self.admitted(project, remote, clone, false)?
                 }
-                Moved::CloneAgain => self.find_or_clone(project, remote)?,
+                Moved::CloneAgain => self.again(project, remote, was)?,
                 Moved::Unsaid => {
                     return Ok(ProjectOutcome::Missing {
-                        reason: format!("its clone was at {}, and is not there", was.display()),
+                        reason: format!(
+                            "its clone was at {}, and is not there; name where it is now, or its \
+                             address to clone it again",
+                            was.display()
+                        ),
                         next: Some(format!(
-                            "uze dots project add <where it is> --dots {}",
+                            "uze dots project add {} --dots {}",
+                            remote.as_str(),
                             self.solution.name()
                         )),
                     });

@@ -68,6 +68,7 @@ pub const CLASSIFICATION: &[(&str, PerformanceClass)] = &[
         PerformanceClass::JustifiedSlow("may clone the project it declares"),
     ),
     ("remove", PerformanceClass::Budgeted),
+    // In a dots it also asks Git what was not committed or pushed there.
     ("status", PerformanceClass::Budgeted),
     ("inspect", PerformanceClass::Budgeted),
     // The agent's own surface. Budgeted for the same reason `status` is:

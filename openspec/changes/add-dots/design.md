@@ -271,7 +271,9 @@ The plan was silent on these. Each can be changed without moving data.
   of that name is said and never cloned over. A folder inside the dots is refused before cloning.
 - **`project add`** takes the dots from `--dots`, or from the directory it runs in. With neither it
   is a usage error that names them. An address is cloned before it is declared, so one that does
-  not answer leaves the file as it was.
+  not answer leaves the file as it was. Given the address of a project whose clone is gone, it
+  clones it again, beside the others or where it was, which is the way out with no terminal.
+- **`marketplaces:` stays with its comments** when its last entry goes, as `init` writes it.
 - **`init` removes what it made** when the project cannot be declared.
 - **A launch is never stopped by `dots.yaml`**: one that does not read starts on the record as it
   was, and `uze status` names it.

@@ -77,7 +77,14 @@ impl MainClone {
         Remote::of_clone(&chosen.url).or_else(|refusal| {
             self.rewritten(&chosen.name)
                 .and_then(|url| Remote::of_clone(&url).ok())
-                .ok_or(refusal)
+                .ok_or_else(|| match refusal {
+                    DotsError::InvalidRemote(reason) => DotsError::UndeclarableRemote {
+                        clone: self.0.clone(),
+                        remote: shown(&chosen.name),
+                        reason,
+                    },
+                    other => other,
+                })
         })
     }
 

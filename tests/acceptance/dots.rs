@@ -122,7 +122,7 @@ fn a_project_added_with_no_dots_named_is_a_usage_error_naming_them() {
 #[test]
 fn a_dots_is_pulled_and_pushed_with_git() {
     let world = World::new();
-    for verb in ["pull", "push"] {
+    for verb in ["pull", "push", "remove"] {
         let refused = world.uze(world.env.root(), &["dots", verb]);
         assert_eq!(refused.status.code(), Some(2));
         assert!(

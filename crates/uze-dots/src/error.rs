@@ -25,6 +25,20 @@ pub enum DotsError {
     InvalidName(String),
     #[error("the repository's address is refused: {0}")]
     InvalidRemote(String),
+    /// The remote a project would be declared by, refused.
+    #[error(
+        "the project at {} is declared by its remote `{remote}`: {reason}", clone.display()
+    )]
+    UndeclarableRemote {
+        clone: PathBuf,
+        remote: String,
+        reason: String,
+    },
+    #[error(
+        "{} is not there; name the directory of a clone, or a repository by its Git address",
+        named.display()
+    )]
+    NoDirectory { named: PathBuf },
     #[error("another uze is working on `{0}`; run this again when it finishes")]
     Busy(Name),
     #[error(
@@ -102,7 +116,7 @@ pub enum DotsError {
     LeftBehind { directory: PathBuf },
     /// What a harness would load from a solution, and nobody can be shown.
     #[error(
-        "{} holds more than UZE reads of a harness's configuration, or is no file", path.display()
+        "{} holds more than uze reads of a harness's configuration, or is no file", path.display()
     )]
     UnreadableConfiguration { path: PathBuf },
     #[error("a directory whose path is not UTF-8 text cannot be recorded; rename it")]

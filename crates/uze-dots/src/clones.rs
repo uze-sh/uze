@@ -2,7 +2,7 @@
 //!
 //! A record of the machine: nothing else knows it, and nobody else is told.
 //! It is also what says a checkout belongs to a solution, so no directory is
-//! climbed and no name is compared to find out (`add-dots`, D3). The rules
+//! climbed and no name is compared to find out (ADR-063). The rules
 //! engine reads the same file from a shell, by the paths as they are here.
 
 use std::{
@@ -558,7 +558,7 @@ projects:
         Some((solution.to_owned(), Some(project.to_owned())))
     }
 
-    /// The shape the rules engine reads from a shell (`add-dots`, design.md).
+    /// The shape the rules engine reads from a shell (ADR-063).
     #[test]
     fn the_record_is_what_the_rules_engine_reads() {
         let world = World::new("clones-shape");

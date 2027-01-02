@@ -95,12 +95,13 @@ marketplace from a checkout, use
 
 ## When a clone moves
 
-`uze install` in the dots asks where it went. It takes the answer only if that
-directory is a clone of the same repository, and can clone the project again
-instead. It never searches your disk.
+At a terminal, `uze install` in the dots asks where it went. It takes the answer
+only if that directory is a clone of the same repository, and can clone the
+project again instead. Without one, it names the command that clones it again:
+`uze dots project add` with the project's address. It never searches your disk.
 
 A clone belongs to one dots. When two share a project, the second asks for a
-folder and clones it again there.
+folder, at a terminal, and clones it again there.
 
 ## Agent configuration in a dots
 
@@ -113,6 +114,19 @@ left out if `.git/info/exclude` or your global Git excludes name it. An agent ca
 whatever its vendor asks.
 
 Your projects are not affected: what they hold is theirs.
+
+## Take one away
+
+To take a project out, delete its lines from `dots.yaml`. Its clone stays, and
+belongs to no dots from then on. To take a dots away, push what you want to
+keep and delete its directory:
+
+```bash
+rm -rf ~/.uze/dots/acme
+```
+
+The plugins it declared stay on your machine until you `uze remove` them with
+`-m`, and the clones of its projects stay where they are.
 
 ## When you take uze off
 

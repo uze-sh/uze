@@ -45,7 +45,7 @@
 
 ## 6. Proof, docs and records
 
-- [x] 6.1 Journeys: make a solution from one cloned project without moving it; bring it on a second machine; move a clone and say where it went; two solutions sharing a project; a purge refused and then forced. Each ends with `git status` clean in every project
+- [x] 6.1 Journeys: make a solution from one cloned project without moving it; bring it on a second machine; move a clone and say where it went; two solutions sharing a project. Each ends with `git status` clean in every project. A purge refused and then forced is an acceptance test
 - [x] 6.2 Docs: a page for solutions and `dots.yaml`, the CLI reference, the glossary, the uninstall page. The `cli-commands` rule, `AGENTS.md`, and `docs/architecture/invariants.md` (what a purge may remove, with its test)
 - [x] 6.3 Redraw the diagrams design.md names. Run `make artifacts` and `cargo test -p uze-extensions`
 

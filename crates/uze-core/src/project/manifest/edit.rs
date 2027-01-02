@@ -135,6 +135,15 @@ impl ManifestDocument {
         self.remove(mapping_path, key)
     }
 
+    /// Takes `key` out of the root `section`, whose own line stays with the
+    /// comments above it when that was its last key.
+    pub fn unset_under_heading(&mut self, section: &str, key: &str) -> Result<()> {
+        if self.document.get(&format!("{section}.{key}")).is_some() && self.holds_one(section) {
+            return self.empty_root_block(section, true);
+        }
+        self.remove(section, key)
+    }
+
     /// Takes `key` out of `section`; the section goes with its last key.
     pub fn unset_key(&mut self, section: Section, key: &str) -> Result<()> {
         self.unset_in(section.key(), key)
@@ -292,6 +301,18 @@ impl ManifestDocument {
         self.append_block(&text)
     }
 
+    /// Whether the mapping at `mapping_path` has one entry. Walked a segment at
+    /// a time: the value's own lookup reads a dotted path as one key, and a
+    /// nested mapping's last entry would leave it behind as `{}`.
+    fn holds_one(&self, mapping_path: &str) -> bool {
+        let root = self.document.as_value();
+        mapping_path
+            .split('.')
+            .try_fold(&*root, |value, segment| value.get(segment))
+            .and_then(|mapping| mapping.as_mapping().map(|entries| entries.len()))
+            == Some(1)
+    }
+
     /// Removes `key` from the mapping at `mapping_path`. When it was the
     /// last entry, the mapping's own key goes with it: `marketplaces:` left
     /// holding `{}` reads as a declaration that was made and emptied,
@@ -301,20 +322,9 @@ impl ManifestDocument {
         if self.document.get(&full).is_none() {
             return Ok(());
         }
-        // Walked a segment at a time: the value's own lookup reads a dotted
-        // path as one key, and a nested mapping's last entry would leave it
-        // behind as `{}`.
-        let last_one = {
-            let root = self.document.as_value();
-            mapping_path
-                .split('.')
-                .try_fold(&*root, |value, segment| value.get(segment))
-                .and_then(|mapping| mapping.as_mapping().map(|entries| entries.len()))
-                == Some(1)
-        };
-        if last_one {
+        if self.holds_one(mapping_path) {
             if !mapping_path.contains('.') {
-                return self.drop_root_block(mapping_path);
+                return self.empty_root_block(mapping_path, false);
             }
             self.document
                 .remove(mapping_path)
@@ -330,7 +340,7 @@ impl ManifestDocument {
     /// comments above the key with it, the file's own header among them, and
     /// leaves `{}` in place of a document whose last key goes. What is
     /// written at the margin is the author's, and stays.
-    fn drop_root_block(&mut self, key: &str) -> Result<()> {
+    fn empty_root_block(&mut self, key: &str, keeps_heading: bool) -> Result<()> {
         let mut text = String::new();
         let mut inside = false;
         for line in self.document.source().split_inclusive('\n') {
@@ -341,7 +351,8 @@ impl ManifestDocument {
             if opens_a_key {
                 inside = opens_root_key(bare, key);
             }
-            if comment || !inside {
+            let heading = keeps_heading && opens_a_key && is_empty_root_key(bare, key);
+            if comment || heading || !inside {
                 text.push_str(line);
             }
         }

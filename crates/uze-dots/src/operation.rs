@@ -108,7 +108,7 @@ impl Operation<'_> {
             // The one built into UZE has no source to keep.
             if declared.plugins.is_empty() && marketplace == BUILT_IN_MARKETPLACE {
                 declaration.marketplaces.remove(marketplace);
-                document.unset_in("marketplaces", marketplace)?;
+                document.unset_under_heading("marketplaces", marketplace)?;
             } else {
                 document.remove_from(&format!("marketplaces.{marketplace}.plugins"), plugin)?;
             }
@@ -154,7 +154,7 @@ impl Operation<'_> {
             })?;
         if written != wanted {
             return Err(refused(
-                "nothing was written, because UZE cannot edit it as it is laid out; make this \
+                "nothing was written, because uze cannot edit it as it is laid out; make this \
                  change by hand"
                     .to_owned(),
             ));
@@ -351,11 +351,15 @@ projects:
 
     #[test]
     fn the_built_in_marketplace_goes_with_its_last_plugin_and_takes_no_other_line() {
-        let kept = ["# head\n", "# tail\nprojects:\n"];
-        let built_in = "marketplaces:\n  # about uze\n  uze:\n    plugins: [workspace]\n";
+        let kept = ["# head\nmarketplaces:\n", "# tail\nprojects:\n"];
+        let built_in = "  # about uze\n  uze:\n    plugins: [workspace]\n";
         let world = World::new(&format!("{}{built_in}{}", kept[0], kept[1]));
         assert!(world.begin().undeclare_plugin("uze", "workspace").unwrap());
         assert_eq!(world.text(), kept.concat());
+
+        let world = World::new("marketplaces: {uze: {plugins: [workspace]}}\nprojects:\n");
+        assert!(world.begin().undeclare_plugin("uze", "workspace").unwrap());
+        assert_eq!(world.text(), "projects:\n");
     }
 
     #[test]

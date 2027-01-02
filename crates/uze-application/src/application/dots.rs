@@ -57,6 +57,9 @@ fn refused(error: DotsError) -> UzeError {
         DotsError::Core(_) => None,
         DotsError::NameTaken { .. } => Some("uze dots add <git> --name <another>".to_owned()),
         DotsError::NoFolder { .. } => Some("uze dots project add <directory>".to_owned()),
+        DotsError::UndeclarableRemote { remote, .. } => {
+            Some(format!("git remote set-url {remote} <address>"))
+        }
         DotsError::CloneHeld { .. } | DotsError::ProjectDeclared { .. } => {
             Some("uze dots list".to_owned())
         }
@@ -71,7 +74,16 @@ fn refused(error: DotsError) -> UzeError {
     }
 }
 
-/// A dots made or changed, and the project that was declared in it.
+/// A project of a dots, and whether this is what declared it.
+#[derive(Clone, Debug, Serialize)]
+pub struct ProjectAdded {
+    pub dots: String,
+    pub path: PathBuf,
+    pub declared: bool,
+    pub project: ProjectPlaced,
+}
+
+/// A dots made, and the project that was declared in it.
 #[derive(Clone, Debug, Serialize)]
 pub struct DotsMade {
     pub dots: String,

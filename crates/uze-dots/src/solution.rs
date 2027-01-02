@@ -93,7 +93,7 @@ impl Solution {
             .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
             .map_err(UzeError::read(&path))?;
         if bytes.len() > MAX_BYTES {
-            return refused("it is larger than 256 KiB, which UZE does not read");
+            return refused("it is larger than 256 KiB, which uze does not read");
         }
         String::from_utf8(bytes).or_else(|_| refused("it is not UTF-8 text; save it as UTF-8"))
     }

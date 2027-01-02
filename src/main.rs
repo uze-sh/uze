@@ -224,8 +224,8 @@ fn argv_lossy() -> Vec<String> {
 /// answered the same way rather than reaching clap's bare error — or, for
 /// a first word clap does not know, the shorthand's "did you mean".
 fn removed_spelling(argv: &[String]) -> Option<String> {
-    const DOTS_IS_A_REPOSITORY: &str = "a dots is a Git repository: pull and push it with Git in \
-                                        its directory, which `uze dots list` names";
+    const DOTS_IS_A_REPOSITORY: &str = "a dots is a Git repository: pull, push or delete it as \
+                                        one, in the directory `uze dots list` names";
     const REMOVED: &[(&[&str], &str)] = &[
         (
             &["plugin"],
@@ -242,6 +242,7 @@ fn removed_spelling(argv: &[String]) -> Option<String> {
         ),
         (&["dots", "pull"], DOTS_IS_A_REPOSITORY),
         (&["dots", "push"], DOTS_IS_A_REPOSITORY),
+        (&["dots", "remove"], DOTS_IS_A_REPOSITORY),
         (
             &["terminal", "attach"],
             "the workspace opens with `uze workspace`",

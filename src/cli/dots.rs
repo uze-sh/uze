@@ -5,7 +5,7 @@ use crate::*;
 use progress::Change;
 use uze_application::application::{
     CarriedFile, ClonesAuthority, DeclaredPlugins, DotsInstalled, DotsMade, DotsProject,
-    DotsSummary, Moved, ProjectOutcome, ProjectPlace, ProjectPlaced, UnsharedWork,
+    DotsSummary, Moved, ProjectAdded, ProjectOutcome, ProjectPlace, ProjectPlaced, UnsharedWork,
 };
 
 pub(crate) fn run_dots(app: &UzeApplication, action: DotsAction) -> Result<()> {
@@ -50,20 +50,11 @@ pub(crate) fn run_dots(app: &UzeApplication, action: DotsAction) -> Result<()> {
                     .about(&here)?
                     .map_or_else(|| no_dots_named(app, &what), Ok)?,
             };
-            let made = with_spinner("Adding the project...", || {
+            let added = with_spinner("Adding the project...", || {
                 app.dots().add_project(&name, &what, &here, &AskingAPerson)
             })?;
-            emit(format, &made, render_project_added);
-            match &made.project {
-                Some(ProjectPlaced {
-                    outcome: ProjectOutcome::Missing { reason, next },
-                    ..
-                }) => Err(uze_application::UzeError::Dots {
-                    reason: reason.clone(),
-                    next: next.clone(),
-                }),
-                _ => Ok(()),
-            }
+            emit(format, &added, render_project_added);
+            Ok(())
         }
     }
 }
@@ -219,17 +210,33 @@ fn render_made(made: &DotsMade) -> String {
     text
 }
 
-fn render_project_added(made: &DotsMade) -> String {
-    let lines = made.project.as_ref().map(placed_line).unwrap_or_default();
-    let outcome = match &made.project {
-        Some(ProjectPlaced {
-            outcome: ProjectOutcome::Missing { .. },
-            ..
-        }) => format!("declared in {}, and not cloned", made.dots),
-        _ => format!(
-            "1 project in {} {}",
-            made.dots,
-            progress::label("· dots.yaml is changed and not committed")
+fn render_project_added(added: &ProjectAdded) -> String {
+    let project = &added.project;
+    let (lines, outcome) = match &project.outcome {
+        ProjectOutcome::Kept { clone } => (
+            String::new(),
+            format!(
+                "{} {} is in {} already {}",
+                progress::success_icon(),
+                project.project,
+                added.dots,
+                progress::label(format!("· cloned at {}", progress::path(clone)))
+            ),
+        ),
+        _ if added.declared => (
+            placed_line(project),
+            format!(
+                "1 project in {} {}",
+                added.dots,
+                progress::label("· dots.yaml is changed and not committed")
+            ),
+        ),
+        _ => (
+            placed_line(project),
+            format!(
+                "1 project here {}",
+                progress::label(format!("· {} declared it already", added.dots))
+            ),
         ),
     };
     progress::change_report("dots project add", &lines, &outcome)
@@ -238,12 +245,11 @@ fn render_project_added(made: &DotsMade) -> String {
 /// A project and what became of its clone.
 fn placed_line(placed: &ProjectPlaced) -> String {
     let (kind, detail) = match &placed.outcome {
-        ProjectOutcome::Kept { clone } => (Change::Added, progress::path(clone)),
         ProjectOutcome::Cloned { clone } => (
             Change::Added,
             format!("cloned at {}", progress::path(clone)),
         ),
-        ProjectOutcome::Used { clone } => (
+        ProjectOutcome::Kept { clone } | ProjectOutcome::Used { clone } => (
             Change::Added,
             format!("the clone at {}, as it was", progress::path(clone)),
         ),
@@ -348,11 +354,16 @@ fn render_list(all: &[DotsSummary]) -> String {
             progress::next_step("uze dots add <git>")
         );
     }
+    let label = widest(
+        all.iter()
+            .flat_map(|dots| &dots.projects)
+            .map(|one| &one.project),
+    );
     all.iter()
         .map(|dots| {
             let mut text = progress::report_title(&dots.dots, Some(&progress::path(&dots.path)));
             text.push_str(&standing(dots));
-            text.push_str(&project_rows(&dots.projects, false));
+            text.push_str(&project_rows(&dots.projects, false, label));
             text
         })
         .collect::<Vec<_>>()
@@ -363,6 +374,8 @@ fn render_list(all: &[DotsSummary]) -> String {
 pub(crate) fn render_dots_status(dots: &DotsSummary) -> String {
     let mut text = progress::report_title(&dots.dots, Some(&progress::path(&dots.path)));
     text.push_str(&standing(dots));
+    let plugins = dots.plugins.iter().map(|one| &one.plugin);
+    let label = widest(plugins.chain(dots.projects.iter().map(|one| &one.project)));
     if !dots.plugins.is_empty() {
         let declared = DeclaredPlugins::Present {
             plugins: dots.plugins.clone(),
@@ -372,13 +385,13 @@ pub(crate) fn render_dots_status(dots: &DotsSummary) -> String {
         text.push_str(&render_declared_plugins(
             &declared,
             &dots.held_differently,
-            0,
+            label,
         ));
     }
     if !dots.projects.is_empty() {
         text.push('\n');
         text.push_str(&progress::report_section("Projects"));
-        text.push_str(&project_rows(&dots.projects, true));
+        text.push_str(&project_rows(&dots.projects, true, label));
     }
     let lacks = dots.plugins.iter().any(|plugin| !plugin.installed)
         || dots
@@ -432,7 +445,12 @@ fn standing(dots: &DotsSummary) -> String {
     text
 }
 
-fn project_rows(projects: &[DotsProject], remotes: bool) -> String {
+/// How wide the first column is for every list of one report to share it.
+fn widest<'a>(names: impl Iterator<Item = &'a String>) -> usize {
+    names.map(|name| progress::width(name)).max().unwrap_or(0)
+}
+
+fn project_rows(projects: &[DotsProject], remotes: bool, label: usize) -> String {
     let rows = projects
         .iter()
         .map(|project| {
@@ -462,5 +480,249 @@ fn project_rows(projects: &[DotsProject], remotes: bool) -> String {
     if rows.is_empty() {
         return String::new();
     }
-    format!("{}\n", progress::aligned_rows(rows))
+    format!("{}\n", progress::aligned_rows_from(rows, label))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uze_application::application::{DeclaredPluginHealth, InstalledProject};
+
+    /// The report as it is read, without the line that names this build.
+    fn read(report: &str) -> String {
+        let text = progress::unpainted(report);
+        match text.split_once('\n') {
+            Some((head, rest)) if head.starts_with("uze ") => rest.to_owned(),
+            _ => text,
+        }
+    }
+
+    fn placed(project: &str, outcome: ProjectOutcome) -> ProjectPlaced {
+        ProjectPlaced {
+            project: project.to_owned(),
+            remote: format!("git@h:acme/{project}.git"),
+            outcome,
+        }
+    }
+
+    fn at(project: &str) -> PathBuf {
+        PathBuf::from(format!("/src/{project}"))
+    }
+
+    fn summary(dots: &str, projects: &[(&str, ProjectPlace)]) -> DotsSummary {
+        DotsSummary {
+            dots: dots.to_owned(),
+            path: PathBuf::from(format!("/dots/{dots}")),
+            problem: None,
+            plugins: Vec::new(),
+            held_differently: Vec::new(),
+            projects: projects
+                .iter()
+                .map(|(project, place)| DotsProject {
+                    project: (*project).to_owned(),
+                    remote: format!("git@h:acme/{project}.git"),
+                    place: place.clone(),
+                })
+                .collect(),
+            unshared: UnsharedWork::default(),
+        }
+    }
+
+    #[test]
+    fn a_dots_made_is_read_with_how_to_declare_its_first_project() {
+        let mut made = DotsMade {
+            dots: "acme".to_owned(),
+            path: PathBuf::from("/dots/acme"),
+            project: None,
+        };
+        assert_eq!(
+            read(&render_made(&made)),
+            "
++ acme   /dots/acme
+
+1 dots made · not committed; share it with Git
+→ uze dots project add <git or directory> --dots acme
+"
+        );
+        made.project = Some(placed("back", ProjectOutcome::Used { clone: at("back") }));
+        assert_eq!(
+            read(&render_made(&made)),
+            "
++ acme   /dots/acme
++ back   the clone at /src/back, as it was
+
+1 dots made · not committed; share it with Git
+"
+        );
+    }
+
+    #[test]
+    fn a_project_added_is_read_as_what_happened() {
+        let read_as = |declared, outcome| {
+            read(&render_project_added(&ProjectAdded {
+                dots: "acme".to_owned(),
+                path: PathBuf::from("/dots/acme"),
+                declared,
+                project: placed("back", outcome),
+            }))
+        };
+        let clone = at("back");
+        let cloned = ProjectOutcome::Cloned {
+            clone: clone.clone(),
+        };
+        assert_eq!(
+            read_as(true, cloned.clone()),
+            "
++ back   cloned at /src/back
+
+1 project in acme · dots.yaml is changed and not committed
+"
+        );
+        assert_eq!(
+            read_as(false, cloned),
+            "
++ back   cloned at /src/back
+
+1 project here · acme declared it already
+"
+        );
+        assert_eq!(
+            read_as(false, ProjectOutcome::Kept { clone }),
+            "
+✓ back is in acme already · cloned at /src/back
+"
+        );
+    }
+
+    #[test]
+    fn what_a_dots_installed_is_read_with_what_is_missing() {
+        let installed = DotsInstalled {
+            dots: "acme".to_owned(),
+            path: PathBuf::from("/dots/acme"),
+            plugins: InstalledProject {
+                plugins: vec!["flow".to_owned()],
+                updated: Vec::new(),
+                revisions: Default::default(),
+                already_installed: 0,
+                skipped: Vec::new(),
+                held_differently: Vec::new(),
+                unread_files: Vec::new(),
+                reconciled: false,
+                undelivered: Vec::new(),
+                rules: Vec::new(),
+                extensions: Vec::new(),
+            },
+            projects: vec![
+                placed("back", ProjectOutcome::Cloned { clone: at("back") }),
+                placed("site", ProjectOutcome::Kept { clone: at("site") }),
+                placed(
+                    "api",
+                    ProjectOutcome::Missing {
+                        reason: "it could not be cloned".to_owned(),
+                        next: Some("uze dots list".to_owned()),
+                    },
+                ),
+            ],
+            carried: Some(vec![CarriedFile {
+                file: ".vendor/settings.json".to_owned(),
+                harnesses: vec!["One", "Other"],
+            }]),
+        };
+        assert_eq!(
+            read(&render_installed("dots add", &installed)),
+            "
++ acme   /dots/acme
++ flow
++ back   cloned at /src/back
+× api   it could not be cloned
+
+1 plugin installed, 1 project here, 1 project missing
+
+Agent configuration in this dots
+  .vendor/settings.json   One, Other
+nothing of it ran, and in the workspace no agent starts there until you agree
+→ uze dots list
+"
+        );
+    }
+
+    #[test]
+    fn every_dots_is_listed_with_its_projects_in_one_column() {
+        assert_eq!(
+            read(&render_list(&[])),
+            "\
+no dots on this machine
+→ uze dots init <name>
+→ uze dots add <git>
+"
+        );
+        let all = [
+            summary(
+                "acme",
+                &[
+                    ("back", ProjectPlace::Cloned { clone: at("back") }),
+                    ("site", ProjectPlace::NotCloned),
+                ],
+            ),
+            DotsSummary {
+                unshared: UnsharedWork {
+                    uncommitted: true,
+                    unpushed: 2,
+                    unknown: None,
+                },
+                ..summary(
+                    "billing",
+                    &[("invoices", ProjectPlace::Gone { clone: at("old") })],
+                )
+            },
+        ];
+        assert_eq!(
+            read(&render_list(&all)),
+            "\
+acme  /dots/acme
+✓ everything is pushed
+  back       ✓ /src/back
+  site       ! not cloned
+
+billing  /dots/billing
+! changes not committed, 2 commits not pushed
+  invoices   ! no longer at /src/old
+"
+        );
+    }
+
+    #[test]
+    fn the_status_of_a_dots_has_its_plugins_and_projects_in_one_column() {
+        let clone = at("other");
+        let dots = DotsSummary {
+            plugins: vec![DeclaredPluginHealth {
+                plugin: "architecture".to_owned(),
+                package: "architecture@market".to_owned(),
+                installed: false,
+            }],
+            ..summary(
+                "acme",
+                &[
+                    ("back", ProjectPlace::Cloned { clone: at("back") }),
+                    ("site", ProjectPlace::OtherRepository { clone }),
+                ],
+            )
+        };
+        assert_eq!(
+            read(&render_dots_status(&dots)),
+            "\
+acme  /dots/acme
+✓ everything is pushed
+
+Plugins
+  architecture   ! not installed
+
+Projects
+  back           ✓ /src/back                          git@h:acme/back.git
+  site           ! /src/other is another repository   git@h:acme/site.git
+
+→ uze install
+"
+        );
+    }
 }

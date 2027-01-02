@@ -449,6 +449,79 @@ fn a_clone_that_moved_is_asked_for_and_accepted_only_with_its_remote() {
 }
 
 #[test]
+fn a_clone_that_is_gone_is_cloned_again_where_it_was_by_its_address() {
+    let world = World::new("dots-gone-address");
+    world.publish("acme", &[("dots.yaml", &world.declaring(&["back"]))]);
+    let app = world.machine();
+    world.bring(&app, &nobody());
+    let back = world.base.join("work").join("back");
+    fs::remove_dir_all(&back).unwrap();
+
+    let silent = app.dots().install("acme", &nobody(), &AlwaysTrust).unwrap();
+    let ProjectOutcome::Missing { next, .. } = outcome(&silent.projects, "back") else {
+        panic!("{silent:?}");
+    };
+    let address = world.url("back");
+    assert_eq!(
+        next.as_deref(),
+        Some(format!("uze dots project add {address} --dots acme").as_str())
+    );
+
+    let before = dots_yaml(&app, "acme");
+    let added = app
+        .dots()
+        .add_project("acme", &address, &world.outside(), &nobody())
+        .unwrap();
+    assert!(!added.declared);
+    assert!(matches!(
+        added.project.outcome,
+        ProjectOutcome::Cloned { .. }
+    ));
+    assert!(back.join("main.rs").is_file());
+    assert_eq!(dots_yaml(&app, "acme"), before);
+}
+
+#[test]
+fn a_project_declared_and_cloned_already_is_said_to_be() {
+    let world = World::new("dots-project-again");
+    let app = world.machine();
+    let clone = world.cloned("back", "src/back");
+    app.dots().init("acme", &clone).unwrap();
+
+    for what in [clone.to_str().unwrap(), &world.url("back")] {
+        let added = app
+            .dots()
+            .add_project("acme", what, &world.outside(), &nobody())
+            .unwrap();
+        assert!(!added.declared);
+        let kept = matches!(added.project.outcome, ProjectOutcome::Kept { .. });
+        assert!(kept, "{what}: {added:?}");
+    }
+}
+
+#[test]
+fn what_cannot_be_declared_is_named_with_what_mends_it() {
+    let world = World::new("dots-undeclarable");
+    let app = world.machine();
+    let clone = world.cloned("back", "src/back");
+    isolated_git_in(&clone, &["remote", "set-url", "origin", "/srv/back.git"]);
+
+    let Err(UzeError::Dots { reason, next }) = app.dots().init("acme", &clone) else {
+        panic!("declared a place on this disk");
+    };
+    assert!(reason.contains("its remote `origin`"), "{reason}");
+    assert_eq!(next.as_deref(), Some("git remote set-url origin <address>"));
+
+    app.dots().init("acme", &world.outside()).unwrap();
+    let absent = app
+        .dots()
+        .add_project("acme", "./absent", &world.outside(), &nobody())
+        .unwrap_err()
+        .to_string();
+    assert!(absent.contains("absent is not there"), "{absent}");
+}
+
+#[test]
 fn a_clone_another_dots_holds_is_cloned_again_only_where_the_person_says() {
     let world = World::new("dots-held");
     let app = world.machine();
