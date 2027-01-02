@@ -15,10 +15,9 @@ use crate::application::services::Extensions;
 /// page that comes long after the press is one nobody is expecting.
 const PATIENCE: Duration = Duration::from_millis(500);
 
-/// Whether a page of a site may open, or what stands in its way.
+/// What stands in the way of opening a page of a site.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SiteAnswer {
-    MayOpen,
+pub enum SiteRefused {
     /// The extension does not want the site.
     NotAllowed,
     /// Nothing is accepted of the extension.
@@ -33,34 +32,37 @@ pub enum SiteAnswer {
 
 impl Extensions<'_> {
     /// Whether `identity` may show a page of `host` from `place`, by what is
-    /// recorded and installed now. Writes nothing.
+    /// recorded and installed now, or what stands in its way. Writes nothing.
     #[tracing::instrument(name = "extensions.may_open", skip_all, fields(extension = %identity))]
-    pub fn may_open(&self, identity: &Identity, place: &Path, host: &str) -> SiteAnswer {
+    pub fn may_open(
+        &self,
+        identity: &Identity,
+        place: &Path,
+        host: &str,
+    ) -> Result<(), SiteRefused> {
         let key = identity.to_string();
         let recorded = match consent::settled_consent(&self.0.home, &key, PATIENCE) {
             Ok(Some(recorded)) => recorded,
-            Ok(None) => return SiteAnswer::Undecided,
-            Err(_) => return SiteAnswer::Unreadable,
+            Ok(None) => return Err(SiteRefused::Undecided),
+            Err(_) => return Err(SiteRefused::Unreadable),
         };
         match self.disabled() {
-            Ok(off) if off.contains(&key) => return SiteAnswer::NotEnabledHere,
+            Ok(off) if off.contains(&key) => return Err(SiteRefused::NotEnabledHere),
             Ok(_) => {}
-            Err(_) => return SiteAnswer::Unreadable,
+            Err(_) => return Err(SiteRefused::Unreadable),
         }
         let Ok(load) = self.load_identity(identity) else {
-            return SiteAnswer::Unreadable;
+            return Err(SiteRefused::Unreadable);
         };
         let manifest = &load.compiled.manifest;
         if !manifest.sites().contains(host) {
-            return SiteAnswer::NotAllowed;
+            return Err(SiteRefused::NotAllowed);
         }
         match weighed(&load, Some(&recorded)) {
-            Judgement::Unconsented => SiteAnswer::Undecided,
-            Judgement::Held { .. } => SiteAnswer::Held,
-            Judgement::Current | Judgement::Updated if recorded.enabled_in(place) => {
-                SiteAnswer::MayOpen
-            }
-            Judgement::Current | Judgement::Updated => SiteAnswer::NotEnabledHere,
+            Judgement::Unconsented => Err(SiteRefused::Undecided),
+            Judgement::Held { .. } => Err(SiteRefused::Held),
+            Judgement::Current | Judgement::Updated if recorded.enabled_in(place) => Ok(()),
+            Judgement::Current | Judgement::Updated => Err(SiteRefused::NotEnabledHere),
         }
     }
 

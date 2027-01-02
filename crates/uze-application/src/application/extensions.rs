@@ -52,7 +52,7 @@ pub use report::{
 };
 pub use runner::ExtensionRunner;
 pub use runs::{ExtensionCost, ExtensionRun, MEMORY_TARGET, P95_TARGET, RunOutcome};
-pub use site::SiteAnswer;
+pub use site::SiteRefused;
 pub use summary::ExtensionSummary;
 pub use watch::{WATCH_DEPTH, WATCH_ENTRIES, paths_digest};
 

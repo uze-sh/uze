@@ -480,9 +480,7 @@ fn removing_an_extension_forgets_what_was_accepted() {
 
 #[test]
 fn a_site_opens_only_while_it_stands_accepted() {
-    use uze_application::SiteAnswer::{
-        Held, MayOpen, NotAllowed, NotEnabledHere, Undecided, Unreadable,
-    };
+    use uze_application::SiteRefused::{Held, NotAllowed, NotEnabledHere, Undecided, Unreadable};
 
     let env = TestEnvironment::isolated();
     let (app, band_dir) = installed_from_a_linked_marketplace(&env);
@@ -505,32 +503,32 @@ fn a_site_opens_only_while_it_stands_accepted() {
     };
 
     wants(&band_dir, "\"read:checkout\" \"open-url:gitlab.com\"");
-    assert_eq!((may_open("gitlab.com"), sites()), (Undecided, vec![]));
+    assert_eq!((may_open("gitlab.com"), sites()), (Err(Undecided), vec![]));
     accept();
     let gitlab = || vec!["gitlab.com".to_owned()];
     assert_eq!(
         (may_open("gitlab.com"), sites()),
-        (NotEnabledHere, gitlab()),
+        (Err(NotEnabledHere), gitlab()),
         "accepted, and where it is enabled is another question"
     );
     app.extensions()
         .enable(&band, &here, Asker::Operator)
         .unwrap();
-    assert_eq!((may_open("gitlab.com"), sites()), (MayOpen, gitlab()));
-    assert_eq!(may_open("github.com"), NotAllowed);
+    assert_eq!((may_open("gitlab.com"), sites()), (Ok(()), gitlab()));
+    assert_eq!(may_open("github.com"), Err(NotAllowed));
     assert_eq!(
         app.extensions().may_open(&band, &elsewhere, "gitlab.com"),
-        NotEnabledHere
+        Err(NotEnabledHere)
     );
 
     wants(
         &band_dir,
         "\"read:checkout\" \"open-url:gitlab.com\" \"open-url:github.com\"",
     );
-    assert_eq!((may_open("gitlab.com"), sites()), (Held, vec![]));
-    assert_eq!(may_open("github.com"), Held);
+    assert_eq!((may_open("gitlab.com"), sites()), (Err(Held), vec![]));
+    assert_eq!(may_open("github.com"), Err(Held));
     accept();
-    assert_eq!(may_open("github.com"), MayOpen);
+    assert_eq!(may_open("github.com"), Ok(()));
 
     {
         let _rewriting = uze_core::persistence::FileLock::acquire(
@@ -539,22 +537,22 @@ fn a_site_opens_only_while_it_stands_accepted() {
             std::time::Duration::from_millis(5),
         )
         .unwrap();
-        assert_eq!(may_open("gitlab.com"), Unreadable);
+        assert_eq!(may_open("gitlab.com"), Err(Unreadable));
     }
-    assert_eq!(may_open("gitlab.com"), MayOpen);
+    assert_eq!(may_open("gitlab.com"), Ok(()));
 
     app.extensions().disable(&band, &here).unwrap();
-    assert_eq!(may_open("gitlab.com"), NotEnabledHere);
+    assert_eq!(may_open("gitlab.com"), Err(NotEnabledHere));
     app.extensions()
         .enable(&band, &here, Asker::Operator)
         .unwrap();
-    assert_eq!(may_open("gitlab.com"), MayOpen);
+    assert_eq!(may_open("gitlab.com"), Ok(()));
 
     let record = fs::read(home.consent_path()).unwrap();
     fs::write(home.consent_path(), "{ not a record").unwrap();
-    assert_eq!((may_open("gitlab.com"), sites()), (Unreadable, vec![]));
+    assert_eq!((may_open("gitlab.com"), sites()), (Err(Unreadable), vec![]));
     fs::write(home.consent_path(), record).unwrap();
 
     app.extensions().remove(&band).unwrap();
-    assert_eq!((may_open("gitlab.com"), sites()), (Undecided, vec![]));
+    assert_eq!((may_open("gitlab.com"), sites()), (Err(Undecided), vec![]));
 }

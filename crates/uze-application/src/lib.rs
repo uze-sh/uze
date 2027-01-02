@@ -49,7 +49,7 @@ pub use application::{
     ExtensionReport, ExtensionRun, ExtensionRunner, ExtensionStanding, ExtensionState,
     ExtensionSummary, FIXTURE_LIMIT, InstalledExtension, MEMORY_TARGET, MeasuredCost,
     MeasuredCosts, NEEDS_A_CHECKOUT, NotACheckout, P95_TARGET, PreferenceRow, ProgramPin,
-    RunOutcome, SiteAnswer, SourceData, Switched, WATCH_DEPTH, WATCH_ENTRIES, bytes_text,
+    RunOutcome, SiteRefused, SourceData, Switched, WATCH_DEPTH, WATCH_ENTRIES, bytes_text,
     confinement, enabled_per_project, extension_stamp, grant_meaning, needs_a_checkout,
     paths_digest, secrets_kept_in,
 };

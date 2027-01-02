@@ -1405,7 +1405,7 @@ pub(crate) fn open_link(url: String, answered: impl FnOnce(String, WebPage) + Se
 pub(crate) enum PageAnswer {
     Asked(WebPage),
     /// Nothing was opened, by what the operator's record says now.
-    Refused(uze_application::SiteAnswer),
+    Refused(uze_application::SiteRefused),
 }
 
 /// Opens the page of `opening` for the extension `identity`, where the
@@ -1417,7 +1417,7 @@ pub(crate) fn open_page(
     opening: uze_extensions::contract::Opening,
     answered: impl FnOnce(PageAnswer) + Send + 'static,
 ) {
-    use uze_application::SiteAnswer;
+    use uze_application::SiteRefused;
     let home = home.clone();
     let parent = tracing::Span::current();
     let open = page_opener();
@@ -1426,13 +1426,11 @@ pub(crate) fn open_page(
         let address = opening.address();
         let may = || match tui_application(home) {
             Ok(app) => app.extensions().may_open(&identity, &place, address.host()),
-            Err(_) => SiteAnswer::Unreadable,
+            Err(_) => Err(SiteRefused::Unreadable),
         };
-        answered(match answered_or(may, SiteAnswer::Unreadable) {
-            SiteAnswer::MayOpen => {
-                PageAnswer::Asked(answered_or(|| open(address.as_str()), WebPage::NoBrowser))
-            }
-            refused => PageAnswer::Refused(refused),
+        answered(match answered_or(may, Err(SiteRefused::Unreadable)) {
+            Ok(()) => PageAnswer::Asked(answered_or(|| open(address.as_str()), WebPage::NoBrowser)),
+            Err(refused) => PageAnswer::Refused(refused),
         });
     });
 }

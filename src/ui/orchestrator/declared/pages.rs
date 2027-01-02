@@ -5,7 +5,7 @@
 //! the pointer or the keys: a press opens only the address the frame has
 //! been showing there for as long as it takes to read.
 
-use uze_application::SiteAnswer;
+use uze_application::SiteRefused;
 use uze_contract::WebAddress;
 use uze_extensions::contract::Opening;
 use uze_extensions::declared::{Page, RELAYOUT_GUARD};
@@ -566,11 +566,11 @@ impl WorkspaceModel {
             PageAnswer::Asked(WebPage::Remote) => {
                 (ToastKind::Warned, "this session is remote, nothing opened")
             }
-            PageAnswer::Refused(answer) => {
+            PageAnswer::Refused(refused) => {
                 self.raise_toast(
                     ToastKind::Failed,
                     "the page did not open",
-                    format!("{by}: {}", why_not(answer)),
+                    format!("{by}: {}", why_not(refused)),
                     None,
                 );
                 return;
@@ -594,13 +594,12 @@ fn opened_line(address: &WebAddress, by: &str) -> String {
 }
 
 /// What stands in the way of a page, in the words of who decides it.
-fn why_not(answer: SiteAnswer) -> &'static str {
-    match answer {
-        SiteAnswer::MayOpen => "",
-        SiteAnswer::NotAllowed => "not allowed to open that site",
-        SiteAnswer::Undecided => "waits for your review",
-        SiteAnswer::Held => "its update waits for your review",
-        SiteAnswer::NotEnabledHere => "not enabled here",
-        SiteAnswer::Unreadable => "its permission could not be read",
+fn why_not(refused: SiteRefused) -> &'static str {
+    match refused {
+        SiteRefused::NotAllowed => "not allowed to open that site",
+        SiteRefused::Undecided => "waits for your review",
+        SiteRefused::Held => "its update waits for your review",
+        SiteRefused::NotEnabledHere => "not enabled here",
+        SiteRefused::Unreadable => "its permission could not be read",
     }
 }
