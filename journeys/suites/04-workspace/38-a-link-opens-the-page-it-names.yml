@@ -105,7 +105,7 @@ scenes:
         expect_timeout: 10
       - key: "Enter"
         say: install it
-        expect: "nothing of it runs"
+        expect: "Needs consent"
         expect_timeout: 30
       - key: "Enter"
         say: enable it, which asks about its site by name
