@@ -99,18 +99,21 @@ pub struct Listings {
 }
 
 impl Listings {
-    /// The listings of everything `manifest` offers, each from the files
-    /// `read` opens for it by an entry's kind and name, and `paths`, every
-    /// file of a plugin from its own root.
+    /// The listings of each of `kinds` that `manifest` offers, from the
+    /// files `read` opens for an entry by its kind and name, and `paths`,
+    /// every file of a plugin from its own root.
     pub(crate) fn of(
         manifest: &MarketplaceManifest,
+        kinds: &[Kind],
         read: impl Fn(Kind, &str, &str) -> Option<Vec<u8>>,
         paths: impl Fn(&str) -> Vec<String>,
     ) -> Self {
+        let entries = |kind| {
+            let asked = kinds.contains(&kind);
+            manifest.entries(kind).iter().filter(move |_| asked)
+        };
         Self {
-            plugins: manifest
-                .plugins
-                .iter()
+            plugins: entries(Kind::Plugin)
                 .map(|entry| {
                     let read = |file: &str| read(Kind::Plugin, &entry.name, file);
                     let mut listing = PluginListing::read(read(PLUGIN_MANIFEST).as_deref());
@@ -119,9 +122,7 @@ impl Listings {
                     (entry.name.clone(), listing)
                 })
                 .collect(),
-            extensions: manifest
-                .extensions
-                .iter()
+            extensions: entries(Kind::Extension)
                 .filter_map(|entry| {
                     let bytes = read(Kind::Extension, &entry.name, extension::MANIFEST_FILE)?;
                     let listing = extension::Listing::read(bytes, &entry.name)?;
@@ -768,6 +769,7 @@ pub(crate) fn read_in_place(root: &Path) -> Result<Catalogue> {
     };
     let listings = Listings::of(
         &manifest,
+        &Kind::ALL,
         |kind, name, file| fs::read(directory(kind, name)?.join(file)).ok(),
         |name| {
             directory(Kind::Plugin, name)
@@ -811,6 +813,7 @@ fn mirrored_listings(
     let tree = acquisition::mirror::paths(repository, commit).unwrap_or_default();
     Listings::of(
         manifest,
+        &Kind::ALL,
         |kind, name, file| {
             let path = prefix(kind, name)? + file;
             acquisition::mirror::read_file(repository, commit, &path).ok()
@@ -1023,6 +1026,35 @@ pub(crate) fn mirrored_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A kind nobody asked for costs no read: the management screens list
+    /// plugins on every refresh, and parsing every extension's manifest
+    /// beside them was most of what a refresh took.
+    #[test]
+    fn a_listing_opens_only_the_entries_of_the_kinds_asked_for() {
+        let manifest = acquisition::marketplace::parse_manifest(
+            br#"{"name":"studio",
+                "plugins":[{"name":"flow","source":"./plugins/flow"}],
+                "extensions":[{"name":"board","source":"./extensions/board"}]}"#,
+        )
+        .unwrap();
+        let opened = |kinds: &[Kind]| {
+            let opened = std::cell::RefCell::new(Vec::new());
+            Listings::of(
+                &manifest,
+                kinds,
+                |_, name, _| {
+                    opened.borrow_mut().push(name.to_owned());
+                    None
+                },
+                |_| Vec::new(),
+            );
+            opened.into_inner()
+        };
+        assert!(opened(&[]).is_empty());
+        assert_eq!(opened(&[Kind::Plugin]), ["flow"]);
+        assert_eq!(opened(&[Kind::Extension]), ["board"]);
+    }
 
     fn marketplace_at(root: &Path, name: &str, plugins: &[&str]) {
         fs::create_dir_all(root).unwrap();

@@ -794,7 +794,7 @@ impl Marketplace<'_> {
     #[tracing::instrument(name = "marketplace.list", skip_all, err)]
     pub fn list(&self) -> Result<Vec<MarketplaceSummary>> {
         let mut out = Vec::new();
-        let official = bootstrap::entries()?;
+        let official = bootstrap::entries(&[])?;
         out.push(MarketplaceSummary {
             name: BUILT_IN_MARKETPLACE.to_owned(),
             source: format!("embedded:{BUILT_IN_MARKETPLACE}"),
@@ -843,7 +843,9 @@ impl Marketplace<'_> {
             .map_or((name, None), |(name, marketplace)| {
                 (name, Some(marketplace))
             });
-        let offered = self.offered(|marketplace| asked.is_none_or(|asked| asked == marketplace))?;
+        let offered = self.offered(&[], |marketplace| {
+            asked.is_none_or(|asked| asked == marketplace)
+        })?;
         match offered
             .iter()
             .map(|offered| &offered.manifest)
@@ -964,7 +966,7 @@ impl Marketplace<'_> {
             marketplace,
             manifest,
             mut listings,
-        } in self.offered(asked)?
+        } in self.offered(&[Kind::Plugin], asked)?
         {
             out.extend(manifest.plugins.into_iter().map(|entry| {
                 let listing = listings.plugins.remove(&entry.name).unwrap_or_default();
@@ -992,11 +994,16 @@ impl Marketplace<'_> {
     /// What each marketplace `asked` accepts offers, the built-in one
     /// first, as its catalogue stands on this disk: what is drawn on every
     /// refresh never waits on a remote. One whose catalogue cannot be read
-    /// is left out rather than failing the rest.
-    pub(crate) fn offered(&self, asked: impl Fn(&str) -> bool) -> Result<Vec<Offered>> {
+    /// is left out rather than failing the rest. Only the listings of
+    /// `kinds` are promised.
+    pub(crate) fn offered(
+        &self,
+        kinds: &[Kind],
+        asked: impl Fn(&str) -> bool,
+    ) -> Result<Vec<Offered>> {
         let mut out = Vec::new();
         if asked(BUILT_IN_MARKETPLACE) {
-            let official = bootstrap::entries()?;
+            let official = bootstrap::entries(kinds)?;
             out.push(Offered {
                 marketplace: BUILT_IN_MARKETPLACE.to_owned(),
                 manifest: official.manifest,

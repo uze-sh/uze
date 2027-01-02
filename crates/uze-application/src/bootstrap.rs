@@ -74,7 +74,7 @@ pub fn materialize(kind: Kind, name: &str) -> Result<MaterializedPackage> {
 /// Runs on every maintenance pass, so a file is read only when its length
 /// already matches, and the first difference is the answer.
 pub fn has_update(kind: Kind, name: &str, stored_root: &Path) -> Result<bool> {
-    let current = embedded_entry_files(kind, name)?;
+    let current = embedded_entry_files(&embedded_manifest()?, kind, name)?;
     let stored = stored_files(stored_root)?;
     if current.len() != stored.len() {
         return Ok(true);
@@ -95,8 +95,11 @@ pub fn has_update(kind: Kind, name: &str, stored_root: &Path) -> Result<bool> {
 /// relative to its root — read straight from the
 /// binary. Extracting the snapshot to disk to answer this was several
 /// directory writes per screen, for a comparison that needs no directory.
-fn embedded_entry_files(kind: Kind, name: &str) -> Result<BTreeMap<PathBuf, &'static [u8]>> {
-    let manifest = embedded_manifest()?;
+fn embedded_entry_files(
+    manifest: &marketplace::MarketplaceManifest,
+    kind: Kind,
+    name: &str,
+) -> Result<BTreeMap<PathBuf, &'static [u8]>> {
     let prefix = contained_relative_path(&manifest.entry(kind, name)?.source)?;
     Ok(EMBEDDED_MARKETPLACE_FILES
         .iter()
@@ -169,17 +172,20 @@ impl OfficialCatalog {
     }
 }
 
-pub fn entries() -> Result<OfficialCatalog> {
+/// The embedded marketplace, with the listings of `kinds` alone: the rest
+/// would be parsed on every read for nobody.
+pub fn entries(kinds: &[Kind]) -> Result<OfficialCatalog> {
     let manifest = embedded_manifest()?;
     let listings = Listings::of(
         &manifest,
+        kinds,
         |kind, name, file| {
             let directory =
                 contained_relative_path(&manifest.entry(kind, name).ok()?.source).ok()?;
             embedded_file(&directory.join(file)).map(<[u8]>::to_vec)
         },
         |name| {
-            embedded_entry_files(Kind::Plugin, name)
+            embedded_entry_files(&manifest, Kind::Plugin, name)
                 .unwrap_or_default()
                 .into_keys()
                 .map(|path| path.to_string_lossy().into_owned())
@@ -323,7 +329,7 @@ mod tests {
     fn the_official_listing_is_read_from_the_embedded_plugin_manifest() {
         let manifest: serde_json::Value =
             serde_json::from_str(include_str!("../../../plugins/uze/plugin.json")).unwrap();
-        let listing = &entries().unwrap().listings.plugins["uze"];
+        let listing = &entries(&[Kind::Plugin]).unwrap().listings.plugins["uze"];
 
         assert_eq!(
             listing.description.as_deref(),
@@ -394,7 +400,7 @@ mod tests {
         let manifest = embedded_manifest().unwrap();
         for kind in Kind::ALL {
             for entry in manifest.entries(kind) {
-                let files = embedded_entry_files(kind, &entry.name).unwrap();
+                let files = embedded_entry_files(&manifest, kind, &entry.name).unwrap();
                 let own = match kind {
                     Kind::Plugin => "plugin.json",
                     Kind::Extension => uze_core::capability::extension::MANIFEST_FILE,

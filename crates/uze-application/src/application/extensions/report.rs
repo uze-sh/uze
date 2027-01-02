@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use uze_contract::{Clean, Identity};
+use uze_core::acquisition::marketplace::Kind;
 use uze_workspace::extensions::consent;
 
 use super::{ExtensionPlace, ExtensionState, ProgramPin};
@@ -553,7 +554,9 @@ impl Extensions<'_> {
         let listing = self
             .0
             .marketplace()
-            .offered(|marketplace| marketplace == identity.marketplace)
+            .offered(&[Kind::Extension], |marketplace| {
+                marketplace == identity.marketplace
+            })
             .ok()
             .and_then(|mut offered| offered.pop()?.listings.extensions.remove(&identity.id));
         if let Some(listing) = listing {

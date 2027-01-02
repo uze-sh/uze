@@ -197,7 +197,7 @@ impl Project<'_> {
         let offered = self
             .0
             .marketplace()
-            .offered(|marketplace| asked.contains(marketplace))
+            .offered(&[], |marketplace| asked.contains(marketplace))
             .unwrap_or_default();
         let is_an_extension = |plugin: &str, marketplace: &str| {
             absent(plugin, marketplace)

@@ -63,7 +63,7 @@ impl Extensions<'_> {
             .map(|package| package.id.as_str().to_owned())
             .collect();
         let mut out = Vec::new();
-        for mut offered in self.0.marketplace().offered(|_| true)? {
+        for mut offered in self.0.marketplace().offered(&[Kind::Extension], |_| true)? {
             for entry in offered.manifest.extensions {
                 let identity = Identity {
                     marketplace: offered.marketplace.clone(),
