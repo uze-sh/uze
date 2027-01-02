@@ -619,6 +619,30 @@ fn a_pointer_that_passes_opens_nothing() {
     }
 }
 
+/// What is no press has none of the gesture of a press before it, and leaves
+/// none behind.
+#[test]
+fn a_repeat_and_a_release_leave_no_gesture() {
+    let scratch = Scratch::new("link-gesture-left");
+    let mut linked = linked("view", &scratch, LINKS, &mail(&[ONE]));
+    linked.focuses_the_link();
+    let (column, row) = on_screen(&mut linked.desk.driven, "!0").unwrap();
+    let mut repeat = key_event(uze_keys::Chord::parse("enter").unwrap());
+    let press = Event::Key(repeat);
+    repeat.kind = KeyEventKind::Repeat;
+    let mut release = repeat;
+    release.kind = KeyEventKind::Release;
+    let up = mouse_at(column, row, MouseEventKind::Up(MouseButton::Left));
+    for event in [Event::Key(repeat), Event::Key(release), Event::Mouse(up)] {
+        let model = &mut linked.desk.driven.attach.model;
+        model.gesture = crate::ui::gesture::of(&press);
+        linked.desk.driven.burst(vec![event.clone()]);
+        let model = &linked.desk.driven.attach.model;
+        assert!(model.gesture.is_none(), "{event:?}");
+        assert!(linked.asked().is_empty(), "{event:?}");
+    }
+}
+
 #[test]
 fn the_site_is_named_while_a_link_is_pointed_at_or_focused() {
     const NAMED: &str = "opens gitlab.com/group/";
