@@ -18,6 +18,12 @@ class CodexBindings(Bindings):
     harness = "codex"
     display_name = "Codex"
 
+    not_looked_for = {
+        ".agents/plugins": "where Codex documents a repository's own marketplace,"
+        " and the traced turn opens no plugin",
+        ".agents/agents": "UZE's launcher hands it over, and the traced turn has none",
+    }
+
     #: Codex keeps the plugins it installed as `[plugins."<id>"]` tables of
     #: its `config.toml`; listing them by marketplace would name the one
     #: that is gone in its error.

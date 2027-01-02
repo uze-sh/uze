@@ -108,7 +108,9 @@ What a run proves, and how it is kept honest:
   the model is offered and what is left on disk.
 - **What a harness loads from a directory is traced** (`contract/configuration.py`):
   the kernel says which paths the release looked for, and UZE has to name each
-  that may run something before it starts a harness in a dots.
+  that may run something, as that harness's, before it starts one in a dots.
+  Every path UZE names is in the trace or explained by the binding. What is
+  traced is one headless turn: its start, and one file read in a directory below.
 
 What the harness runs is the generated `hooks/exec` wrapper, not the `uze`
 binary. Runs are grouped `describe`/`test`-style so a growing suite stays

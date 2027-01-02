@@ -40,6 +40,16 @@ class ClaudeBindings(Bindings):
             for entry in document
         )
 
+    def reads_as_data(self, path):
+        """Where it puts what a connector downloads, and what it notes beside a
+        file it reads (2.1.358)."""
+        return path == "connector-downloads" or path.endswith(".from.json")
+
+    not_looked_for = {
+        ".agents/agents": "UZE's launcher links it in, and the traced turn has none",
+        ".agents/skills": "UZE's launcher links it in, and the traced turn has none",
+    }
+
     compact_command = "/compact"
     launch = "exec claude"
     help_snapshots = ((("--help",), "crates/uze-integrations/src/claude/help.txt"),)
