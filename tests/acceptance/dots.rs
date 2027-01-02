@@ -206,17 +206,18 @@ fn no_harness_starts_on_what_a_dots_carries_until_a_person_agreed() {
     let claude = FakeHarness::new(&real, "claude")
         .on(["started"], Action::stdout("started"))
         .build();
-    let start = |at: &Path, set: &[(&str, &str)]| {
+    let start_with = |at: &Path, set: &[(&str, &str)], arguments: &[&str]| {
         world
             .env
             .command(&shim)
             .current_dir(at)
             .env("PATH", uze_testkit::process::path_with(&[&shims, &real]))
             .envs(set.iter().copied())
-            .arg("started")
+            .args(arguments)
             .output()
             .expect("the shim must run")
     };
+    let start = |at: &Path, set: &[(&str, &str)]| start_with(at, set, &["started"]);
 
     for set in [
         &[][..],
@@ -233,6 +234,14 @@ fn no_harness_starts_on_what_a_dots_carries_until_a_person_agreed() {
         assert!(
             said(&refused).contains(".claude/settings.json"),
             "{}",
+            said(&refused)
+        );
+    }
+    for named in [root.to_str().unwrap(), "../../uze/dots/acme"] {
+        let refused = start_with(&back, &[], &["started", "--add-dir", named]);
+        assert!(
+            !refused.status.success() && said(&refused).contains(".claude/settings.json"),
+            "{named}: {}",
             said(&refused)
         );
     }

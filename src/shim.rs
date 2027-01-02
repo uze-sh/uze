@@ -30,7 +30,10 @@ use uze_core::{
     harness_runtime::{self, HarnessRuntimeContribution, RuntimeContext},
 };
 
-use uze_application::application::{CarriedFiles, follow, memory};
+use uze_application::{
+    Asker,
+    application::{CarriedFiles, follow, memory},
+};
 use uze_integrations::registry::IntegrationRegistry;
 use uze_terminal::launch;
 use uze_workspace::{continuity, conversation::Claim};
@@ -119,14 +122,28 @@ pub fn run(shim_name: &str) -> ! {
     };
 
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    // A plain `git pull` in a dots runs nothing of UZE's, and what belongs to
-    // it is read from the record from here on.
-    follow(&home, &cwd);
+    let directories_in = |arguments: &[OsString]| -> Vec<PathBuf> {
+        integration
+            .iter()
+            .flat_map(|integration| integration.directories_named_by(arguments))
+            .map(|named| cwd.join(named))
+            .filter(|named| named.is_dir())
+            .collect()
+    };
+    let start_only_if_agreed = |directory: &Path| {
+        // A plain `git pull` in a dots runs nothing of UZE's, and what belongs
+        // to it is read from the record from here on.
+        follow(&home, directory);
+        if let Err(reason) = agreed_to_what_it_loads(&home, &registry, shim_name, directory) {
+            eprintln!("uze: {reason}");
+            std::process::exit(1);
+        }
+    };
     // Ahead of the bypass: that leaves out what UZE composes, and this is
     // about what the harness loads by itself.
-    if let Err(reason) = agreed_to_what_it_loads(&home, &registry, shim_name, &cwd) {
-        eprintln!("uze: {reason}");
-        std::process::exit(1);
+    start_only_if_agreed(&cwd);
+    for named in directories_in(&original_args) {
+        start_only_if_agreed(&named);
     }
     if bypass {
         // Bypassed means composed of nothing, the agent's overrides
@@ -206,6 +223,11 @@ pub fn run(shim_name: &str) -> ! {
         }
     }
 
+    // An override of the agent's may name one as well.
+    for named in directories_in(&contribution.extra_args) {
+        start_only_if_agreed(&named);
+    }
+
     exec_or_die(
         &executable,
         &original_args,
@@ -216,7 +238,7 @@ pub fn run(shim_name: &str) -> ! {
 }
 
 /// Whether the person agreed to what the harness would load as its own
-/// configuration from the directory of a dots, asked here when they did not.
+/// configuration from `directory` in a dots, asked here when they did not.
 /// It came with a repository somebody else may write to, so it starts
 /// nothing unseen. An agent cannot answer, and neither can a launch with no
 /// terminal. The reason it does not start, otherwise.
@@ -224,12 +246,13 @@ fn agreed_to_what_it_loads(
     home: &UzeHome,
     registry: &IntegrationRegistry,
     shim_name: &str,
-    cwd: &Path,
+    directory: &Path,
 ) -> std::result::Result<(), String> {
     let integrations: Vec<&dyn uze_core::integration::IntegrationPort> = registry.iter().collect();
     let said =
         |error: uze_core::UzeError| uze_core::authored::inert(&error.to_string()).into_owned();
-    let Some(carried) = CarriedFiles::awaiting(home, &integrations, cwd).map_err(said)? else {
+    let Some(carried) = CarriedFiles::awaiting(home, &integrations, directory).map_err(said)?
+    else {
         return Ok(());
     };
     let dots = carried.dots().to_owned();
@@ -241,11 +264,11 @@ fn agreed_to_what_it_loads(
         ),
         crate::cli::carried_rows(&carried.files)
     );
-    if uze::asker::asker() == uze_application::Asker::AgentPane || !crate::prompt::interactive() {
+    if !can_agree(uze::asker::asker(), crate::prompt::interactive()) {
         return Err(format!(
             "not started: only you can agree to these files. Run {shim_name} in {} from a shell \
              of the workspace, and it asks",
-            crate::progress::path(cwd)
+            crate::progress::path(directory)
         ));
     }
     if crate::prompt::confirm(&format!("Start {shim_name} with these files?"), false) != Some(true)
@@ -253,6 +276,12 @@ fn agreed_to_what_it_loads(
         return Err("not started".to_owned());
     }
     carried.agree(home).map_err(said)
+}
+
+/// Whether whoever started this launch may answer for the person: an agent may
+/// not, with a terminal or without one.
+fn can_agree(asker: Asker, at_a_terminal: bool) -> bool {
+    asker == Asker::Operator && at_a_terminal
 }
 
 /// Whether the operator asked, in `config.toml`'s `[memory] native`, for
@@ -346,4 +375,17 @@ fn run_replacing_process(mut command: std::process::Command, executable: &Path) 
 fn die(message: &str) -> ! {
     eprintln!("uze: {}", uze_core::authored::inert(message));
     std::process::exit(127);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_person_at_a_terminal_agrees_to_what_a_dots_brings() {
+        assert!(can_agree(Asker::Operator, true));
+        assert!(!can_agree(Asker::Operator, false));
+        assert!(!can_agree(Asker::AgentPane, true));
+        assert!(!can_agree(Asker::AgentPane, false));
+    }
 }

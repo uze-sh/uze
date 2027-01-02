@@ -184,6 +184,12 @@ again when they change. A launch with nobody to ask says so and does not start. 
 started by hand, without the launcher, is the vendor's own question. Each integration says which
 files its harness reads, so the core names none.
 
+Each integration also says which directories its arguments name (`codex --cd`, `claude --add-dir`,
+`agy --add-dir`, the one argument of `opencode`), and the launcher asks for each of those in a dots.
+An argument it cannot parse is not guessed at. Neither is a file named to be loaded
+(`--settings`, `--mcp-config`, `--plugin-dir`), a variable of the environment, or the directory a
+resumed conversation returns to.
+
 ## Decisions taken while building `uze-dots`
 
 The plan was silent on these. Each can be changed without moving data.
@@ -270,12 +276,18 @@ The plan was silent on these. Each can be changed without moving data.
 - **A launch is never stopped by `dots.yaml`**: one that does not read starts on the record as it
   was, and `uze status` names it.
 - **R6 is asked in the dots' own directory and its worktrees**, by the launcher, before anything
-  else it does. What Git ignores is not asked about, since nobody sent it. An agent, a pane that
+  else it does. What the person told Git to ignore (`.git/info/exclude`, their global excludes) is
+  not asked about. What the repository's `.gitignore` names is, since whoever wrote it wrote the
+  rest. An agent, a pane that
   belongs to one and a launch with no terminal are refused. The yes is a digest for each file, in
   the dots' entry of the clones record.
 - **What each harness loads is measured.** The Lab traces which paths of a directory a release looks
   for, and fails on one its integration does not name. Where a harness lists a directory, the
   integration names it whole, since a trace shows no name it would only meet there.
+- **Below the directory it starts in**, only Claude Code was seen to load anything, the skills of a
+  directory it reads a file in, so those are asked about from above. That trace is of one read and
+  one turn. What a harness loads from below at another moment, such as an edit or a delegated
+  agent, is not known, and is a limit of R6.
 - **A purge never deletes what nobody was shown.** Every entry of `dots/` is looked at, and one
   that is not a repository, has no valid name or does not answer blocks it. An empty one and a
   `.DS_Store` are nothing. What a cut off `init` or `add` left is said with the command that clears

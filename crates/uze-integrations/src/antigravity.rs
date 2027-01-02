@@ -55,7 +55,7 @@
 //! and [`mcp`] (`agy mcp add` registration). This file is the composition
 //! root.
 
-use std::{collections::BTreeMap, fs, path::Path, path::PathBuf};
+use std::{collections::BTreeMap, ffi::OsString, fs, path::Path, path::PathBuf};
 
 use uze_core::capability::agent::AgentDocument;
 use uze_core::{
@@ -106,6 +106,7 @@ use crate::shared::agent::{
     MarkdownAgent, PORTABLE_AGENT_FIELDS, agent_file_plan, fields_not_carried, markdown_agent,
     projection_route,
 };
+use crate::shared::arguments::DirectoryFlag;
 use crate::shared::dialect::{AgentDialect, Shape, agent_block};
 use crate::shared::mcp::McpEntry;
 use crate::shared::plan::blocked;
@@ -346,16 +347,6 @@ impl IntegrationPort for AntigravityIntegration {
         }
     }
 
-    /// Antigravity's own docs (antigravity.google/docs/cli/plugins, 2026)
-    /// state Agent Skills are available "globally
-    /// (~/.gemini/antigravity-cli/skills/) and per-workspace
-    /// (.agents/skills/)" — the latter read directly by `agy` from the
-    /// project, with no UZE involvement (superseding this crate's own
-    /// earlier "not yet implemented/unverified" note, written before that
-    /// documentation existed). Measured on 1.2.12 (Lab
-    /// `context-project-skill-reaches-model`), which also reads
-    /// `./.agents/agents`, `./.agents/mcp_config.json` and
-    /// `./.agents/hooks.json` there.
     fn configuration_in_a_directory(&self) -> &'static [&'static str] {
         &[
             ".agents/agents",
@@ -382,6 +373,25 @@ impl IntegrationPort for AntigravityIntegration {
         ]
     }
 
+    fn directories_named_by(&self, arguments: &[OsString]) -> Vec<PathBuf> {
+        DirectoryFlag {
+            names: &["--add-dir", "-add-dir"],
+            attached: None,
+            takes_many: false,
+        }
+        .values(arguments)
+    }
+
+    /// Antigravity's own docs (antigravity.google/docs/cli/plugins, 2026)
+    /// state Agent Skills are available "globally
+    /// (~/.gemini/antigravity-cli/skills/) and per-workspace
+    /// (.agents/skills/)" — the latter read directly by `agy` from the
+    /// project, with no UZE involvement (superseding this crate's own
+    /// earlier "not yet implemented/unverified" note, written before that
+    /// documentation existed). Measured on 1.2.12 (Lab
+    /// `context-project-skill-reaches-model`), which also reads
+    /// `./.agents/agents`, `./.agents/mcp_config.json` and
+    /// `./.agents/hooks.json` there.
     fn project_resource_route(&self, _resource: AgentsDirectoryResource) -> ProjectResourceRoute {
         ProjectResourceRoute::Native
     }

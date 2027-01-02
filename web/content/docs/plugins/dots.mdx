@@ -108,7 +108,8 @@ A dots can hold files an agent loads as its own configuration, such as hooks or
 MCP servers. `uze dots add` lists them and runs none. In the workspace, no agent
 starts in the dots until you have agreed to that list. Open a shell tab,
 go to the dots and run the agent once: it shows the files and asks. It asks again when one of them
-changes. An agent cannot answer for you. Outside the workspace, an agent asks
+changes, and when you start an agent elsewhere with the dots as an argument. A file only you have is
+left out if `.git/info/exclude` or your global Git excludes name it. An agent cannot answer for you. Outside the workspace, an agent asks
 whatever its vendor asks.
 
 Your projects are not affected: what they hold is theirs.

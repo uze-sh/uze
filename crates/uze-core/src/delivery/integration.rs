@@ -1,6 +1,9 @@
 //! Harness-agnostic integration and managed-attachment contracts.
 
-use std::{ffi::OsString, path::Path};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -758,6 +761,20 @@ pub trait IntegrationPort: Send + Sync {
     /// answers, and the Lab proves each answer.
     fn configuration_in_a_directory(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    /// What of the same kind this harness loads from a directory below the one
+    /// it is started in, once it works on a file there. Nothing by default:
+    /// the Lab fails on a harness that loads some and does not say so.
+    fn configuration_below_a_directory(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The directories `arguments` has this harness load its configuration
+    /// from besides the one it is started in, as they are written there. One
+    /// that turns out to name no directory is passed over.
+    fn directories_named_by(&self, _arguments: &[OsString]) -> Vec<PathBuf> {
+        Vec::new()
     }
 
     /// Why what setup delivered for a [`ProjectResourceRoute::SetupDelivered`]

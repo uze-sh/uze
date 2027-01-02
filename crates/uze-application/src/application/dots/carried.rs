@@ -12,7 +12,7 @@ use std::{
 
 use serde::Serialize;
 use uze_core::{Result, home::UzeHome, integration::IntegrationPort};
-use uze_dots::Solution;
+use uze_dots::{Loaded, Solution};
 
 use super::{Dots, clones_record, refused};
 
@@ -83,12 +83,18 @@ impl Dots<'_> {
     }
 }
 
-fn loaded(integrations: &[&dyn IntegrationPort]) -> BTreeSet<&'static str> {
-    integrations
-        .iter()
-        .flat_map(|integration| integration.configuration_in_a_directory())
-        .copied()
-        .collect()
+fn loaded(integrations: &[&dyn IntegrationPort]) -> Loaded<'static> {
+    let all = |of: fn(&dyn IntegrationPort) -> &'static [&'static str]| -> BTreeSet<_> {
+        integrations
+            .iter()
+            .flat_map(|integration| of(*integration))
+            .copied()
+            .collect()
+    };
+    Loaded {
+        here: all(|integration| integration.configuration_in_a_directory()),
+        below: all(|integration| integration.configuration_below_a_directory()),
+    }
 }
 
 fn named(

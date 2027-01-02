@@ -16,6 +16,7 @@
 //! to each submodule.
 
 use std::{
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
 };
@@ -69,6 +70,7 @@ use crate::shared::agent::{
     MarkdownAgent, PORTABLE_AGENT_FIELDS, agent_file_plan, agent_label, delivered_agent,
     fields_not_carried, markdown_agent, projection_route,
 };
+use crate::shared::arguments;
 use crate::shared::dialect::{AgentDialect, Shape, agent_block, withheld};
 use crate::shared::json_config;
 use crate::shared::mcp::McpEntry;
@@ -246,9 +248,6 @@ impl IntegrationPort for OpenCodeIntegration {
         )
     }
 
-    /// OpenCode reads `./.agents/skills` itself; `./.agents/agents` it
-    /// never reads, and UZE's plugin registers them for each project the
-    /// shared service serves.
     fn configuration_in_a_directory(&self) -> &'static [&'static str] {
         &[
             "opencode.json",
@@ -261,6 +260,14 @@ impl IntegrationPort for OpenCodeIntegration {
         ]
     }
 
+    /// Its one argument is the directory to start in.
+    fn directories_named_by(&self, arguments: &[OsString]) -> Vec<PathBuf> {
+        arguments::words(arguments)
+    }
+
+    /// OpenCode reads `./.agents/skills` itself; `./.agents/agents` it
+    /// never reads, and UZE's plugin registers them for each project the
+    /// shared service serves.
     fn project_resource_route(&self, resource: AgentsDirectoryResource) -> ProjectResourceRoute {
         match resource {
             AgentsDirectoryResource::Skills => ProjectResourceRoute::Native,

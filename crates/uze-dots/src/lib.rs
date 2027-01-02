@@ -35,6 +35,7 @@ mod shelf;
 mod solution;
 mod unshared;
 
+pub use carried::Loaded;
 pub use clones::{Belonging, Clones, ClonesRecord, Place};
 pub use declaration::Declaration;
 pub use error::{DotsError, Result};
