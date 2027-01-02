@@ -124,7 +124,8 @@ MCP_PROOF = os.environ.get("MCP_PROOF", "UZE_MCP_CONFORMANCE_PROOF_1")
 FC_NAME = os.environ.get("TOOL_NAME", "call_mcp_tool")
 #: Several calls, one per model step, as a JSON list of `{"name", "args"}`.
 #: Gemini resends the whole conversation, so the step a request is answered
-#: with is the number of function responses it already carries.
+#: with is the number of function responses it already carries. A call that
+#: says `with_previous` is answered in the same response as the one before.
 TOOL_SEQUENCE = json.loads(os.environ.get("TOOL_SEQUENCE", "null") or "null") or [
     {"name": FC_NAME, "args": FC_ARGS}
 ]
@@ -393,13 +394,20 @@ def model_payload(body_text):
         due = scripted_step(body_text, sequence)
     step = capture.next_scriptable(body_text, sequence, due)
     if step is not None:
-        call = sequence[step]
-        fc = {"functionCall": {"name": call["name"], "args": call["args"]}}
+        due = [sequence[step]]
+        for call in sequence[step + 1 :]:
+            if not call.get("with_previous"):
+                break
+            due.append(call)
+        parts = [
+            {"functionCall": {"name": call["name"], "args": call["args"]}}
+            for call in due
+        ]
         return sse(
             {
                 "candidates": [
                     {
-                        "content": {"parts": [fc], "role": "model"},
+                        "content": {"parts": parts, "role": "model"},
                         "finishReason": "STOP",
                         "index": 0,
                     }

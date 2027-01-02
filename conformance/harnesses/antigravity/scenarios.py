@@ -705,6 +705,8 @@ def phase_signed_out_instructions(cfg, prov_ip):
         continuity.prelude(bindings.launcher_name())
         + f"""
 {auth_fragment(provider, "apikey")}
+mkdir -p {continuity.PROJECT}/.agents/rules
+printf -- '---\\ntrigger: glob\\nglobs: "**/ui/**"\\n---\\nUse the tokens.\\n' > {continuity.PROJECT}/.agents/rules/ui.md
 (cd {continuity.PROJECT} && uze status) > {status} 2>&1 || true
 """
     )
@@ -756,6 +758,72 @@ def phase_signed_out_instructions(cfg, prov_ip):
             (line.strip() for line in reported.splitlines() if "Antigravity:" in line),
             reported[-200:],
         ),
+    )
+    rules = reported[reported.find("Rules") :]
+    check(
+        "signed-out-status-says-the-rules-reach-it-in-part",
+        "only in part" in rules and "signed in" in rules,
+        "its glob rule needs the launch's hooks, and `uze status` says so"
+        if "only in part" in rules
+        else rules[:300],
+    )
+
+
+def phase_several_calls_before_the_model(cfg):
+    """Two tool calls in one answer, so both end before the model is called
+    again: the launch's hooks keep what each matched and hand over the two,
+    once each.
+    """
+    from contract import continuity, rules
+    from harnesses.antigravity.bindings import AntigravityBindings
+    from shared import vocabulary
+    from shared.markers import RULES, RULES_TURNS
+
+    bindings = AntigravityBindings()
+    expected = vocabulary.load_expectation(bindings.harness)
+    calls = [
+        rules.write_call(bindings, expected, path)
+        for path in (rules.CONTROL, rules.MATCHING)
+    ]
+    steps = [{"name": call["tool"], "args": call["args"]} for call in calls]
+    steps[1]["with_previous"] = True
+    provider = common.start_provider(
+        cfg, "toolcall", {"TOOL_SEQUENCE": json.dumps(steps)}
+    )
+    kinds = {"docs": "glob", "ui": "dots_glob"}
+    scene = continuity.prelude(bindings.launcher_name())
+    added = "git add . && git commit -q -m init"
+    own = [
+        rules.rule_file(
+            f"{name}.md",
+            ["trigger: glob", f"globs: **/{name}/**"],
+            f"Every view follows {RULES[kind]}.",
+        )
+        for name, kind in kinds.items()
+    ]
+    scene = scene.replace(added, "\n".join(["mkdir -p .agents/rules", *own, added]), 1)
+    with bindings.relaunch_in(
+        cfg,
+        provider,
+        continuity.SLOT,
+        "\n".join([scene, rules.SETUP, f"cd {continuity.PROJECT}"]),
+    ) as tui:
+        if bindings.prepare(tui)[1]:
+            bindings.hook_turn(tui, f"{RULES_TURNS[0]} make the edits")
+    requests = rules.model_requests(provider_struct(cfg))
+    after = [r for r in requests if rules.results(r) >= 1]
+    counts = {
+        kind: max((rules.count(r, RULES[kind]) for r in after), default=0)
+        for kind in kinds.values()
+    }
+    check(
+        "several-calls-hand-over-every-rule-once",
+        bool(after)
+        and rules.results(after[0]) == 2
+        and all(rules.carries(after[0], RULES[kind]) for kind in kinds.values())
+        and all(n == 1 for n in counts.values()),
+        f"the request after both writes carries {rules.results(after[0]) if after else 0} "
+        f"results; each rule's times: {counts}",
     )
 
 
@@ -816,3 +884,4 @@ def run(cfg, prov_ip):
             phase_signed_out_instructions(cfg, prov_ip)
     with describe("rules"):
         phase_vendor_glob_rule(cfg)
+        phase_several_calls_before_the_model(cfg)

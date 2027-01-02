@@ -26,19 +26,16 @@ The scene's project has an always-on and a glob rule of its own.
 - `maestro`: an agent in the dots' directory. Its rules arrive, and its
   plugin's.
 
-What is unmeasured until `uze dots add` exists: that a dots it brought
-reaches its agents. The scene writes the dots and the record's entry for
-it by hand, as that command will, so this level proves what is read, not that
-the product writes it. Which folders hold the plugins' rules is UZE's own
-writing already: the scene installs the plugins with `uze` and never names a
-folder.
+The dots is what `uze dots add` brought from a repository, and the clone
+it holds, its plugin and the record are what that command left, but for the
+person's agreement to what it carries (`agreement`). The person's own plugin is
+the only one installed by name.
 
 The provider's structural summary is the evidence. What a model does with a
 rule is not measured.
 """
 
 import copy
-import hashlib
 import json
 import subprocess
 
@@ -73,33 +70,90 @@ CLONES = f"{continuity.UZE_HOME}/state/clones.json"
 #: Where the prelude leaves what the scene reads back.
 REPORT = "/work/dots-report"
 
-DECLARATION = """marketplaces:
+#: Where the scene's repositories are served, and by what: Git's own HTTP
+#: backend, since UZE acquires from a remote and reads no person's Git
+#: configuration to do it.
+SERVED = "/work/served"
+FORGE = "http://127.0.0.1:4180"
+FORGE_SOURCE = f"""
+const {{ spawn }} = require("child_process");
+require("http").createServer((request, response) => {{
+  const [path, query] = request.url.split("?");
+  const git = spawn("git", ["http-backend"], {{ env: {{
+    PATH: process.env.PATH,
+    GIT_PROJECT_ROOT: "{SERVED}",
+    GIT_HTTP_EXPORT_ALL: "1",
+    GIT_PROTOCOL: request.headers["git-protocol"] || "",
+    HTTP_CONTENT_ENCODING: request.headers["content-encoding"] || "",
+    REQUEST_METHOD: request.method,
+    PATH_INFO: path,
+    QUERY_STRING: query || "",
+    CONTENT_TYPE: request.headers["content-type"] || "",
+  }} }});
+  request.pipe(git.stdin);
+  const answered = [];
+  git.stdout.on("data", (chunk) => answered.push(chunk));
+  git.on("close", () => {{
+    const all = Buffer.concat(answered);
+    const end = all.indexOf("\\r\\n\\r\\n");
+    for (const line of all.subarray(0, end).toString().split("\\r\\n")) {{
+      const [name, value] = line.split(": ");
+      if (name === "Status") response.statusCode = parseInt(value);
+      else response.setHeader(name, value);
+    }}
+    response.end(all.subarray(end + 4));
+  }});
+}}).listen(4180, "127.0.0.1");
+"""
+
+
+def declaration(project):
+    return f"""marketplaces:
   uze-lab:
-    git: https://git.example.com/lab/plugins.git
+    git: {FORGE}/market.git
     plugins: [rules-plugin]
 projects:
-  back:
-    git: https://git.example.com/lab/back.git
+  {project}:
+    git: {FORGE}/{project}.git
 """
+
+
+def publish(name, source):
+    """The shell that serves the repository at `source` as `name`."""
+    return f"git clone -q --bare {source} {SERVED}/{name}.git"
+
 
 #: The glob rules of each level that reaches a worker, and the always-on ones.
 WORKER_GLOBS = ("glob", "dots_glob", "plugin_glob")
 WORKER_ALWAYS = ("always", "dots_always")
 
 
+#: What the dots brings that a harness loads as its own configuration.
+CARRIED = (".agents/skills/house/SKILL.md", ".agents/agents/reviewer.md")
+
+
+def agreement():
+    """The person's yes to what the dots carries, as the record holds it.
+
+    The one thing of the scene no command wrote: UZE takes that answer from a
+    person alone, and a container that can gain no privilege is never one.
+    Asking for it is proven where a person can be played,
+    `tests/acceptance/dots.rs`.
+    """
+    agreed = ", ".join(
+        f'"{file}": "sha256:\'$(sha256sum {DOTS}/{file} | cut -d" " -f1)\'"'
+        for file in CARRIED
+    )
+    return (
+        f"jq '.dots.payments.agreed = {{{agreed}}}' {CLONES} > {REPORT}/clones"
+        f" && cp {REPORT}/clones {CLONES}"
+    )
+
+
 def prelude(bindings, held):
-    """The project and its slot, the dots, the record that says whether
-    it holds the project, and the two plugins installed by `uze`."""
-    clones = {
-        "schema_version": 1,
-        "dots": {
-            "payments": {
-                "path": DOTS,
-                "read": "sha256:" + hashlib.sha256(DECLARATION.encode()).hexdigest(),
-                "projects": {"back": continuity.PROJECT} if held else {},
-            }
-        },
-    }
+    """The project and its slot, the dots `uze dots add` brings, which
+    holds that project or another one, and the person's own plugin."""
+    author = "/work/authors/payments"
     own = [
         rule_file(
             "ui.md",
@@ -132,9 +186,14 @@ def prelude(bindings, held):
     return "\n".join(
         [
             scene,
-            f"mkdir -p {DOTS}/.agents/rules {DOTS}/.agents/agents "
-            f"{DOTS}/.agents/skills/house {continuity.UZE_HOME}/state {REPORT}",
-            f"cd {DOTS}",
+            f"mkdir -p {SERVED} {REPORT}",
+            f"git remote add origin {FORGE}/project.git",
+            publish("project", continuity.PROJECT),
+            publish("front", continuity.PROJECT),
+            publish("market", "/work/market"),
+            f"mkdir -p {author}/.agents/rules {author}/.agents/agents "
+            f"{author}/.agents/skills/house",
+            f"cd {author}",
             "git init -q -b main .",
             "git config user.name lab && git config user.email lab@uze.invalid",
             f"printf '# Payments\\n\\n{DOTS_AUTHORED['agents_md']}\\n' > AGENTS.md",
@@ -143,15 +202,22 @@ def prelude(bindings, held):
             "printf -- '---\\nname: reviewer\\ndescription: Reviews "
             f"{DOTS_AUTHORED['agent']}\\n---\\nReview.\\n' > .agents/agents/reviewer.md",
             *dots,
-            f"cat > dots.yaml <<'UZE_EOF'\n{DECLARATION}UZE_EOF",
+            f"cat > dots.yaml <<'UZE_EOF'\n{declaration('project' if held else 'front')}UZE_EOF",
             "git add -A && git commit -q -m init",
-            f"printf '%s' '{json.dumps(clones)}' > {CLONES}",
-            continuity.in_place(DOTS, bindings.launcher_name()),
-            # Away from every project, so neither of them declares a plugin.
+            publish("payments", author),
+            f"cat > {SERVED}/forge.js <<'UZE_EOF'{FORGE_SOURCE}UZE_EOF",
+            f"(node {SERVED}/forge.js > {REPORT}/forge 2>&1 &)",
+            f"curl -s --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null {FORGE}/",
+            # Away from every project, so none declares the person's plugin.
             "mkdir -p /work/away && cd /work/away",
-            f"(uze add rules-plugin@uze-lab -m && uze add rules-personal@uze-lab -m) > {REPORT}/install 2>&1",
+            # The Lab registers its marketplace by path; the dots names
+            # the repository.
+            f"(uze market remove uze-lab && uze market add {FORGE}/market.git"
+            f" && uze dots add {FORGE}/payments.git /work"
+            f" && uze add rules-personal@uze-lab -m) > {REPORT}/install 2>&1",
+            continuity.in_place(DOTS, bindings.launcher_name()),
             SETUP,
-            f"cp {CLONES} {REPORT}/clones",
+            agreement(),
             f"cd {continuity.PROJECT}",
         ]
     )
@@ -359,7 +425,7 @@ def _assert_undeclared(bindings, out):
         "undeclared",
         "the-dots-rules",
         out,
-        [RULES["dots_glob"], RULES["dots_always"]],
+        [RULES[kind] for kind in ("dots_glob", "dots_always", "plugin_glob")],
         "rule_markers",
         arrived,
     )

@@ -211,7 +211,10 @@ a solution of one project. It asks for a shared repository to hold one person's 
   author's to fix.
 - **The Lab's solution is brought by `uze dots add`,** from repositories Git's own HTTP backend
   serves inside the container: UZE acquires from a remote and reads no person's Git configuration
-  to do it. The record, the clone and the plugin are what that command left.
+  to do it. The record, the clone and the plugin are what that command left. The person's
+  agreement to what the solution carries is the one thing the scene writes: UZE takes it from a
+  person alone, and a container that can gain no privilege is never one. That it is asked is
+  proved by `tests/acceptance/dots.rs`.
 - **A plugin added inside a solution is the solution's, not the person's.** `uze add` there
   declares it for a team, so its rules stop at that solution unless the person also adds it
   elsewhere. Adding or removing one brings the record in step at once: an agent already
