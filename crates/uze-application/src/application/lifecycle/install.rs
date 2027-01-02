@@ -315,6 +315,7 @@ impl Plugins<'_> {
             publications,
             blocked,
             declared: false,
+            dots: None,
             rules: None,
             deliveries: reports,
             held_back: crate::application::doctor::held_back_notes(

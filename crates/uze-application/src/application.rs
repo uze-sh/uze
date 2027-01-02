@@ -40,6 +40,7 @@ pub mod catalogue;
 mod collection;
 mod context;
 mod doctor;
+mod dots;
 pub mod earlier;
 mod extensions;
 mod freshness;
@@ -69,6 +70,11 @@ mod theme;
 mod uninstall;
 
 pub use agent_context::{AgentContextStatus, ResourceDelivery, UndeliveredReason};
+pub use dots::{
+    CarriedFile, CarriedFiles, ClonesAuthority, DotsInstalled, DotsMade, DotsProject, DotsService,
+    DotsSummary, DotsToLose, MayLose, Moved, ProjectAdded, ProjectDots, ProjectOutcome,
+    ProjectPlace, ProjectPlaced, UnsharedWork, follow,
+};
 pub use extensions::{
     Asker, CheckedExtension, Consented, DeclaredExtensionSummary, ExtensionCheckout,
     ExtensionCondition, ExtensionConsent, ExtensionCost, ExtensionLoad, ExtensionPlace,

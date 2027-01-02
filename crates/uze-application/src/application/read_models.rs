@@ -614,6 +614,9 @@ pub struct AddPluginReport {
     /// project, or from the marketplace built into UZE, installs on the
     /// machine alone — and the scope it reports has to say so.
     pub declared: bool,
+    /// The dots that declared it, when it was not a project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dots: Option<String>,
     /// One entry per detected harness, in the registry's order.
     pub deliveries: Vec<HarnessDeliveryReport>,
     /// What a harness holds back of this delivery until the person acts in
@@ -1180,6 +1183,8 @@ pub struct StatusRulesRoute {
 pub struct ProjectStatus {
     #[serde(flatten)]
     pub report: StatusReport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dots: Option<super::ProjectDots>,
     pub steps_not_spelled_here: Vec<super::services::StepNotSpelledHere>,
     /// The plain commands that run here only because `sh` does.
     pub steps_only_in_sh: Vec<super::services::StepOnlyInSh>,

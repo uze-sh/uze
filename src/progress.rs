@@ -773,6 +773,7 @@ fn describe(step: &uze::steps::Step) -> Option<Described> {
             field("repository"),
             ago(field("age_secs").parse().unwrap_or_default())
         )),
+        "clone" => Described::Now(format!("Cloning {}", field("repository"))),
         "download" => Described::Now(format!("Downloading {} files", field("files"))),
         "deliver" => Described::Now(format!("Delivering to {}", agents(&field("harness")))),
         "detach" => Described::Now(format!("Removing from {}", agents(&field("harness")))),

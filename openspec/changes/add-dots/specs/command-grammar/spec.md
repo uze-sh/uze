@@ -1,13 +1,13 @@
 ## ADDED Requirements
 
-### Requirement: `uze dots` makes, brings and lists solutions
+### Requirement: `uze dots` makes, brings and lists dots
 `uze dots` SHALL have the verbs `init`, `add`, `list` and `project add`, and no
-spelling of what Git already does in a solution's directory. All SHALL be listed in
+spelling of what Git already does in a dots' directory. All SHALL be listed in
 the help a person reads.
 
-#### Scenario: Syncing a solution
+#### Scenario: Syncing a dots
 - **WHEN** `uze dots pull` is invoked
-- **THEN** it is not recognized, and the message says a solution is a Git repository, and names where to pull it
+- **THEN** it is not recognized, and the message says a dots is a Git repository, and names where to pull it
 
 ## MODIFIED Requirements
 
@@ -18,8 +18,8 @@ and taking, in this order: the nearest ancestor holding `agents.yaml`; else
 the repository root; else the nearest ancestor holding `AGENTS.md`. When
 none of the three is found, there SHALL be **no project**, and no command
 SHALL treat the working directory as one. A nested `AGENTS.md` SHALL NOT take
-precedence over a repository root. A solution's own directory SHALL be no
-project: the root verbs there act on the solution, as `dots` says.
+precedence over a repository root. A dots' own directory SHALL be no
+project: the root verbs there act on the dots, as `dots` says.
 
 #### Scenario: A nested AGENTS.md does not become the project root
 - **WHEN** a repository holds `AGENTS.md` in a subdirectory and no
@@ -40,6 +40,6 @@ project: the root verbs there act on the solution, as `dots` says.
   is a file rather than a directory
 - **THEN** the worktree's root is found as a repository root
 
-#### Scenario: A solution's directory
+#### Scenario: A dots' directory
 - **WHEN** `uze add flow@acme` runs in `$UZE_HOME/dots/acme`
 - **THEN** `dots.yaml` declares it, and no `agents.yaml` is written there

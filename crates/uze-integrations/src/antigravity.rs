@@ -55,7 +55,7 @@
 //! and [`mcp`] (`agy mcp add` registration). This file is the composition
 //! root.
 
-use std::{collections::BTreeMap, fs, path::Path, path::PathBuf};
+use std::{collections::BTreeMap, ffi::OsString, fs, path::Path, path::PathBuf};
 
 use uze_core::capability::agent::AgentDocument;
 use uze_core::{
@@ -106,6 +106,7 @@ use crate::shared::agent::{
     MarkdownAgent, PORTABLE_AGENT_FIELDS, agent_file_plan, fields_not_carried, markdown_agent,
     projection_route,
 };
+use crate::shared::arguments::DirectoryFlag;
 use crate::shared::dialect::{AgentDialect, Shape, agent_block};
 use crate::shared::mcp::McpEntry;
 use crate::shared::plan::blocked;
@@ -344,6 +345,41 @@ impl IntegrationPort for AntigravityIntegration {
         ContextDelivery::Native {
             files: &["GEMINI.md"],
         }
+    }
+
+    fn configuration_in_a_directory(&self) -> &'static [&'static str] {
+        &[
+            ".agents/agents",
+            ".agents/agents.json",
+            ".agents/agents.txt",
+            ".agents/hooks.json",
+            ".agents/mcp_config.json",
+            ".agents/plugins",
+            ".agents/plugins.json",
+            ".agents/plugins.txt",
+            ".agents/skills",
+            ".agents/skills.json",
+            ".agents/skills.txt",
+            ".agents/workflows",
+            // Its other names for `.agents`.
+            ".agent",
+            "_agent",
+            "_agents",
+            ".gemini/config.json",
+            "codeium.yml",
+            "codeium.yaml",
+            ".codeium.yml",
+            ".codeium.yaml",
+        ]
+    }
+
+    fn directories_named_by(&self, arguments: &[OsString]) -> Vec<PathBuf> {
+        DirectoryFlag {
+            names: &["--add-dir", "-add-dir"],
+            attached: None,
+            takes_many: false,
+        }
+        .values(arguments)
     }
 
     /// Antigravity's own docs (antigravity.google/docs/cli/plugins, 2026)

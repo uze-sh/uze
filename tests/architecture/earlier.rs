@@ -15,6 +15,7 @@ const THE_MAP: &str = "crates/uze-core/src/machine/home.rs";
 fn every_entry() -> Vec<Earlier> {
     let mut entries = uze_core::earlier::earlier();
     entries.extend(uze_workspace::earlier::earlier());
+    entries.extend(uze_dots::earlier::earlier());
     entries.extend(uze_terminal::earlier::earlier());
     entries.extend(uze_application::earlier::earlier());
     entries.extend(uze_integrations::earlier::earlier());
@@ -35,6 +36,28 @@ fn no_entry_outlives_the_release_floor() {
          older release left. Retiring that support is deleting them and their \
          tests (see {RULE}):\n\n{}\n",
         due.join("\n")
+    );
+}
+
+/// A crate's `earlier()` reaches the suite only through `every_entry`.
+#[test]
+fn every_crate_that_keeps_earlier_support_is_gathered() {
+    let gathered = include_str!("earlier.rs");
+    let missing: Vec<String> = workspace_sources()
+        .into_iter()
+        .filter(|(_, source)| source.contains("pub fn earlier() -> Vec<Earlier>"))
+        .filter_map(|(file, _)| {
+            let of = file
+                .strip_prefix("crates/")?
+                .strip_suffix("/src/earlier.rs")?;
+            Some(format!("{}::earlier::earlier()", of.replace('-', "_")))
+        })
+        .filter(|call| !gathered.contains(call.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "every_entry() leaves these out, so the release floor never sees them (see {RULE}): \
+         {missing:?}"
     );
 }
 

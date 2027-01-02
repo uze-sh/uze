@@ -1,0 +1,148 @@
+---
+title: Dots
+description: Share a team's plugins and projects from one repository
+---
+
+A dots is a Git repository of its own that says which plugins and which
+projects a team has in common. It lives in `~/.uze/dots/<name>`, apart from
+your projects, and nothing is written into any of them. One project is enough
+to have one.
+
+## Make one
+
+Run this inside a clone you already have:
+
+```bash
+uze dots init acme
+```
+
+The project is declared by its remote, and its clone is used where it is.
+Outside a project you get a dots with nothing in it. Declare more projects by
+a clone's directory or by a Git address, which is cloned beside the others:
+
+```bash
+uze dots project add ~/src/site --dots acme
+uze dots project add git@github.com:acme/api.git --dots acme
+```
+
+`--dots` can be left out inside a dots, or inside one of its projects.
+
+Nothing is committed for you. Share it as any repository:
+
+```bash
+cd ~/.uze/dots/acme
+git add . && git commit -m "our projects"
+git remote add origin git@github.com:acme/dots.git
+git push -u origin main
+```
+
+## Join one
+
+```bash
+uze dots add git@github.com:acme/dots.git ~/src/acme
+```
+
+Its plugins are installed, and its projects are cloned into the folder you
+name. Without one, they go into a folder named after the dots, in the directory
+you are in. A clone you have already is used where it is, and a folder that
+holds another repository is left alone and named. `--name` calls the dots
+something else on your machine.
+
+Later, `git pull` in the dots brings what changed, and `uze install` there
+installs and clones what is missing.
+
+## In its directory
+
+Inside `~/.uze/dots/<name>` the package commands act on the dots:
+
+| Command | Does |
+| --- | --- |
+| `uze add <plugin>@<market>` | Installs a plugin and declares it in `dots.yaml` |
+| `uze remove <plugin>` | Takes it out of `dots.yaml`; your machine keeps it |
+| `uze install` | Installs the plugins and clones the projects this machine lacks |
+| `uze update` | Moves the plugins it declares to where they point now |
+| `uze status` | What it declares, what is missing, and what is not committed or pushed |
+
+`uze dots list` shows every dots on the machine and where its projects are. A
+plugin installs for your whole machine, so a dots lists plugins once and not
+per project.
+
+## dots.yaml
+
+```yaml
+marketplaces:
+  acme:
+    git: https://github.com/acme/plugins
+    plugins: [review, release]
+projects:
+  api:
+    git: git@github.com:acme/api.git
+  site:
+    git: git@github.com:acme/site.git
+```
+
+| Key | Holds |
+| --- | --- |
+| `marketplaces.<name>.git` | The marketplace's Git address, with `ref` and `subdirectory` when it needs them |
+| `marketplaces.<name>.plugins` | The plugins everybody gets |
+| `projects.<name>.git` | The project's Git address |
+
+You can edit it by hand, and comments stay where you put them. Nothing else is
+accepted in it. A path is refused, because where a project is cloned is yours
+alone: each machine keeps it in `~/.uze/state/clones.json`. To work on a
+marketplace from a checkout, use
+[`uze market link`](/docs/plugins/marketplaces).
+
+## When a clone moves
+
+At a terminal, `uze install` in the dots asks where it went. It takes the answer
+only if that directory is a clone of the same repository, and can clone the
+project again instead. Without one, it names the command that clones it again:
+`uze dots project add` with the project's address. It never searches your disk.
+
+A clone belongs to one dots. When two share a project, the second asks for a
+folder, at a terminal, and clones it again there.
+
+## Agent configuration in a dots
+
+A dots can hold files an agent loads as its own configuration, such as hooks or
+MCP servers. `uze dots add` lists them and runs none. In the workspace, no agent
+starts in the dots until you have agreed to that list. Open a shell tab,
+go to the dots and run the agent once: it shows the files and asks. It asks again when one of them
+changes, and when you start an agent elsewhere with the dots as an argument. A file only you have is
+left out if `.git/info/exclude` or your global Git excludes name it. An agent cannot answer for you. Outside the workspace, an agent asks
+whatever its vendor asks.
+
+Your projects are not affected: what they hold is theirs.
+
+## Take one away
+
+To take a project out, delete its lines from `dots.yaml`. Its clone stays, and
+belongs to no dots from then on. To take a dots away, push what you want to
+keep and delete its directory:
+
+```bash
+rm -rf ~/.uze/dots/acme
+```
+
+The plugins it declared stay on your machine until you `uze remove` them with
+`-m`, and the clones of its projects stay where they are.
+
+## When you take uze off
+
+`uze uninstall` keeps your dots. `uze uninstall --purge` removes them with
+`~/.uze`, and stops if one, or a submodule in it, holds a change you did not
+commit or a commit you did not push. Push it and run it again, or add `--force` to lose it. The clones
+of your projects are never removed.
+
+<Cards>
+  <Card title="Marketplaces" href="/docs/plugins/marketplaces">
+    Where the plugins a dots declares come from
+  </Card>
+  <Card title="Installation" href="/docs/installation#removing-uze">
+    What uninstalling keeps and removes
+  </Card>
+  <Card title="CLI" href="/docs/reference/cli">
+    Every command
+  </Card>
+</Cards>

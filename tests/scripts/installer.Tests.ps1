@@ -43,7 +43,8 @@ BeforeAll {
     [IO.File]::WriteAllText($installer, $text, (New-Object Text.UTF8Encoding $false))
 
     # A stand-in uze.exe that answers `--version`, and writes what an
-    # `uninstall` asked of it beside the state it was given. Built by
+    # `uninstall` asked of it beside the state it was given, refusing it with
+    # the words of `UZE_STAND_IN_REFUSES` when that is set. Built by
     # Windows PowerShell, whose Add-Type writes a console program.
     $stand = Join-Path $root 'stand-in'
     New-Item -ItemType Directory -Path $stand | Out-Null
@@ -54,6 +55,11 @@ public static class Program {
         if (args.Length > 0 && args[0] == "uninstall") {
             string home = System.Environment.GetEnvironmentVariable("UZE_HOME");
             System.IO.File.WriteAllText(System.IO.Path.Combine(home, "uninstall-args.txt"), string.Join(" ", args));
+            string refusal = System.Environment.GetEnvironmentVariable("UZE_STAND_IN_REFUSES");
+            if (!string.IsNullOrEmpty(refusal)) {
+                System.Console.Error.WriteLine(refusal);
+                return 1;
+            }
         }
         return 0;
     }
@@ -267,6 +273,15 @@ Describe 'install.ps1' {
         $run.Code | Should -Be 0 -Because $run.Output
         Get-Content -Raw (Join-Path $home_ 'uninstall-args.txt') | Should -Be 'uninstall --yes --purge'
         $home_ | Should -Exist -Because 'the stand-in removed nothing, and the script deletes no state'
+    }
+
+    It 'passes on a purge uze refuses, with how to force it, and takes nothing back' {
+        (Invoke-Installer).Code | Should -Be 0
+        $run = Invoke-Installer -Arguments @('-Uninstall', '-Purge') -Environment @{ UZE_STAND_IN_REFUSES = 'uze uninstall --purge --force' }
+        $run.Code | Should -Not -Be 0
+        $run.Output | Should -Match 'uze uninstall --purge --force'
+        Join-Path $bin 'uze.exe' | Should -Exist
+        ((Get-UserPathValue).Value -split ';') | Should -Contain $bin
     }
 
     It 'uninstalls through the binary its record names when it sits elsewhere, keeping the record' {

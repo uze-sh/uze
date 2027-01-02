@@ -14,7 +14,8 @@ globs: "**/src/cli/**, **/src/main.rs, **/src/command_performance.rs"
   `status` and `inspect` act where they run: in
   a project on the machine plus `agents.yaml` and the copies of its
   plugins' rules, outside one on the machine only; `-m`/`--machine` states
-  machine scope on every verb that has two. Neither scope is inferred from
+  machine scope on every verb that has two. In a dots' own directory the same
+  verbs act on its `dots.yaml` and on no project (ADR-063). Neither scope is inferred from
   the other's state.
 - **One meaning per verb.** `add` declares and installs one plugin and
   pairs with `remove`; `install` adds what the project declares and

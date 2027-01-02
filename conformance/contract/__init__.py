@@ -23,6 +23,7 @@ contradicted it.
 from . import (
     agent,
     briefing,
+    configuration,
     context,
     continuity,
     first_session,
@@ -50,6 +51,7 @@ CONTRACTS = (
     hooks,
     lifecycle,
     context,
+    configuration,
     isolation,
     continuity,
     briefing,

@@ -135,6 +135,50 @@ mod tests {
         assert_eq!(registry.get(ids[0]).map(IntegrationPort::id), Some(ids[0]));
     }
 
+    /// One that answers nothing would have its configuration loaded from a
+    /// dots a person was sent, with nobody told.
+    #[test]
+    fn every_integration_says_what_its_harness_loads_from_a_directory() {
+        let (_home, registry) = registry();
+        for integration in registry.iter() {
+            let loaded = integration.configuration_in_a_directory();
+            assert!(!loaded.is_empty(), "{}", integration.id());
+            for file in loaded
+                .iter()
+                .chain(integration.configuration_below_a_directory())
+            {
+                let path = std::path::Path::new(file);
+                assert!(
+                    path.components()
+                        .all(|part| matches!(part, std::path::Component::Normal(_))),
+                    "{file}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_integration_says_which_directories_its_arguments_name() {
+        let (_home, registry) = registry();
+        let named = |shim: &str, line: &str| -> Vec<String> {
+            let arguments: Vec<_> = line.split_whitespace().map(Into::into).collect();
+            let integration = registry.by_shim_name(shim).expect("a harness");
+            integration
+                .directories_named_by(&arguments)
+                .iter()
+                .map(|directory| directory.display().to_string())
+                .collect()
+        };
+        for line in ["--cd a", "-C a", "-Ca", "--cd=a", "resume --last -C a"] {
+            assert_eq!(named("codex", line), ["a"], "{line}");
+        }
+        assert_eq!(named("opencode", "--auto a"), ["a"]);
+        assert_eq!(named("claude", "--add-dir a b --print"), ["a", "b"]);
+        for line in ["--add-dir a", "-add-dir=a"] {
+            assert_eq!(named("agy", line), ["a"], "{line}");
+        }
+    }
+
     #[test]
     fn resolve_matches_id_or_declared_alias() {
         let (_home, registry) = registry();

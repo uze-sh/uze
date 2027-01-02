@@ -971,6 +971,7 @@ fn project_space(
             status: uze_application::application::ProjectStatus {
                 report,
                 steps_not_spelled_here: Vec::new(),
+                dots: None,
                 steps_only_in_sh: Vec::new(),
                 commands_awaiting_approval: None,
                 extensions: Vec::new(),
@@ -3578,7 +3579,7 @@ fn what_does_not_agree_with_the_declaration_is_said_under_the_plugins() {
     for said in [
         "1 missing · 1 not as declared",
         "another ref",
-        "kept at `v1`, and agents.yaml declares the default branch",
+        "kept at `v1`, and declared at the default branch",
         "generated.before",
         uze_application::application::UNREAD_FILE,
         "uze install",

@@ -44,7 +44,31 @@ pub const CLASSIFICATION: &[(&str, PerformanceClass)] = &[
     // Project scope (root-level). `add`, `remove`, `status`, `install` and
     // `update` each decide their own scope; `inspect` reads one package's
     // delivery on this machine.
+    (
+        "dots init",
+        PerformanceClass::JustifiedSlow(
+            "makes a Git repository, and asks Git for the remote of the project here",
+        ),
+    ),
+    (
+        "dots add",
+        PerformanceClass::JustifiedSlow(
+            "clones a repository, installs what it declares and clones its projects",
+        ),
+    ),
+    (
+        "dots list",
+        PerformanceClass::JustifiedSlow(
+            "asks Git what of each dots is not committed or not pushed, and for the remotes of \
+             each clone",
+        ),
+    ),
+    (
+        "dots project add",
+        PerformanceClass::JustifiedSlow("may clone the project it declares"),
+    ),
     ("remove", PerformanceClass::Budgeted),
+    // In a dots it also asks Git what was not committed or pushed there.
     ("status", PerformanceClass::Budgeted),
     ("inspect", PerformanceClass::Budgeted),
     // The agent's own surface. Budgeted for the same reason `status` is:

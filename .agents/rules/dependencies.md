@@ -40,7 +40,7 @@ None of this applies to a crate the workspace already depends on.
 Written exceptions, each with what removes it:
 
 - **`noyalib`** (`0.0.x`, one author, renamed once from `serde_yml`) parses
-  `agents.yaml`. Kept because `serde_yaml` is archived and
+  `agents.yaml` and `dots.yaml`. Kept because `serde_yaml` is archived and
   `yamlpath`/`yamlpatch` brings `tree-sitter` and a C grammar onto the
   release matrix; its tests, vendored `yaml-test-suite` cases and
   `#![forbid(unsafe_code)]` are the evidence. Contained:

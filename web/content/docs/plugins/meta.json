@@ -4,6 +4,7 @@
   "pages": [
     "index",
     "marketplaces",
+    "dots",
     "context",
     "rules",
     "creating",

@@ -747,7 +747,17 @@ pub(crate) fn render_status(status: &ProjectStatus) -> String {
         |name| name.to_string_lossy().into_owned(),
     );
     let mut text = progress::report_title(&name, Some(&progress::path(&report.root)));
-    text.push_str(&format!("{}\n\n", status_headline(status)));
+    text.push_str(&format!("{}\n", status_headline(status)));
+    if let Some(belongs) = &status.dots {
+        text.push_str(&format!(
+            "{}\n",
+            progress::label(format!("· a project of the dots {}", belongs.dots))
+        ));
+        if let Some(problem) = &belongs.problem {
+            text.push_str(&format!("{} {problem}\n", progress::warning_icon()));
+        }
+    }
+    text.push('\n');
 
     text.push_str(&progress::report_section("Context"));
     let mut instructions = render_status_instructions(&report.instructions);
