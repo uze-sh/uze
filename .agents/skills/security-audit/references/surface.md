@@ -145,6 +145,11 @@ audits proved. Update it at the end of every audit (`SKILL.md`, step 7).
 | 2026-10-30 | open | GHSA-97f7-95q3-wcjw |
 | 2026-10-30 | open (TERM-1 partially closed) | GHSA-w6jq-59jg-h4pg |
 | 2026-10-30 | follow-ups, not findings | `security-audit-followups` |
+| 2026-10-30 | HOOKCWD-1 | `audit-hook-cwd` (GHSA-99fh-hhx7-4jqf, publish after 1.0.0-beta.22) |
+| 2026-11-04 | SCRIPT-3 | `audit-script-pad-allocation` (GHSA-cvxq-98xm-c6hm, publish after 1.0.0-beta.25) |
+| 2026-11-05 | PLAT-1 | `audit-runtime-dir-symlink` (GHSA-fxhj-rcfq-8qh6, publish after 1.0.0-beta.25) |
+| 2026-11-05 | WKS-1 (its own numbering) | `audit-workspace-link-inside-slot` (GHSA-2m3v-7xj9-hx9g, publish after 1.0.0-beta.25) |
+| 2027-01-01 | INPUT-1 | `audit-input-follows-the-drawn-layer` (GHSA-4g2m-8478-7pmp, publish after the release that follows 1.0.0-beta.27) |
 
 ## Defenses that held (2026-10-30)
 
