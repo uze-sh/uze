@@ -1990,23 +1990,35 @@ impl InstalledProject {
             && self.held_differently.is_empty()
             && self.unread_files.is_empty()
     }
-}
 
-impl InstallReport {
+    /// How many declared plugins an install could still bring about.
+    pub fn lacking(&self) -> usize {
+        self.skipped
+            .iter()
+            .filter(|skipped| skipped.kind != SkipKind::NotAPlugin)
+            .count()
+    }
+
     /// The first declared plugin its marketplace lists no more, as the
     /// refusal one asked for by name gets.
     pub fn not_in_catalogue(&self) -> Option<UzeError> {
-        let Self::Installed(installed) = self else {
-            return None;
-        };
-        installed
-            .skipped
+        self.skipped
             .iter()
-            .find(|skipped| skipped.not_in_catalogue)
+            .find(|skipped| skipped.kind == SkipKind::NotInCatalogue)
             .map(|skipped| UzeError::NotInCatalogue {
                 name: skipped.plugin.clone(),
                 marketplace: skipped.marketplace.clone(),
             })
+    }
+}
+
+impl InstallReport {
+    /// [`InstalledProject::not_in_catalogue`] of what was done.
+    pub fn not_in_catalogue(&self) -> Option<UzeError> {
+        match self {
+            Self::Installed(done) => done.not_in_catalogue(),
+            _ => None,
+        }
     }
 
     /// Each harness a plugin this install placed could not reach.
@@ -2027,10 +2039,20 @@ pub struct SkippedPlugin {
     pub plugin: String,
     pub marketplace: String,
     pub reason: String,
+    pub kind: SkipKind,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkipKind {
+    /// This machine could not have it.
+    Unreachable,
     /// Its marketplace lists no such plugin, which fails the install once
     /// the rest is here.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub not_in_catalogue: bool,
+    NotInCatalogue,
+    /// An extension, or a package that only carried some: no install brings
+    /// it about, so nothing is missing.
+    NotAPlugin,
 }
 
 impl SkippedPlugin {
@@ -2039,13 +2061,13 @@ impl SkippedPlugin {
             plugin: plugin.to_owned(),
             marketplace: marketplace.to_owned(),
             reason,
-            not_in_catalogue: false,
+            kind: SkipKind::Unreachable,
         }
     }
 
     fn not_in_catalogue(plugin: &str, marketplace: &str) -> Self {
         Self {
-            not_in_catalogue: true,
+            kind: SkipKind::NotInCatalogue,
             ..Self::new(
                 plugin,
                 marketplace,
@@ -2069,14 +2091,18 @@ impl SkippedPlugin {
             .map(|id| format!("{id}@{marketplace}"))
             .collect::<Vec<_>>()
             .join(", ");
-        Self::new(
-            plugin,
-            marketplace,
-            format!(
-                "not a plugin; the workspace installs extensions. Take it from `plugins:` and \
-                 list `recommends: [{list}]` under `workspace:` to offer it"
-            ),
-        )
+        Self {
+            kind: SkipKind::NotAPlugin,
+            ..Self::new(
+                plugin,
+                marketplace,
+                format!(
+                    "not a plugin; the workspace installs extensions. Take it from `plugins:` and \
+                     list `recommends: [{list}]` under `workspace:` in a project's agents.yaml to \
+                     offer it"
+                ),
+            )
+        }
     }
 }
 

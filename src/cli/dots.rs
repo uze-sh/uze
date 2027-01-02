@@ -4,8 +4,9 @@
 use crate::*;
 use progress::Change;
 use uze_application::application::{
-    CarriedFile, ClonesAuthority, DeclaredPlugins, DotsInstalled, DotsMade, DotsProject,
-    DotsSummary, Moved, ProjectAdded, ProjectOutcome, ProjectPlace, ProjectPlaced, UnsharedWork,
+    CarriedFile, ClonesAuthority, DeclaredPluginHealth, DeclaredPlugins, DotsInstalled, DotsMade,
+    DotsProject, DotsSummary, Moved, ProjectAdded, ProjectOutcome, ProjectPlace, ProjectPlaced,
+    UnsharedWork,
 };
 
 pub(crate) fn run_dots(app: &UzeApplication, action: DotsAction) -> Result<()> {
@@ -114,7 +115,9 @@ fn report_installed(
             .undelivered
             .iter()
             .map(|(package, delivery)| (package.as_str(), delivery)),
-    ) {
+    )
+    .or_else(|| installed.plugins.not_in_catalogue())
+    {
         return Err(failure);
     }
     if installed.is_incomplete() {
@@ -292,10 +295,11 @@ fn render_installed(verb: &str, installed: &DotsInstalled) -> String {
     if missing > 0 {
         outcome.push(format!("{} missing", progress::count(missing, "project")));
     }
-    if !installed.plugins.skipped.is_empty() {
+    let lacking = installed.plugins.lacking();
+    if lacking > 0 {
         outcome.push(format!(
             "{} not installed",
-            progress::count(installed.plugins.skipped.len(), "plugin")
+            progress::count(lacking, "plugin")
         ));
     }
     if outcome.is_empty() {
@@ -393,7 +397,7 @@ pub(crate) fn render_dots_status(dots: &DotsSummary) -> String {
         text.push_str(&progress::report_section("Projects"));
         text.push_str(&project_rows(&dots.projects, true, label));
     }
-    let lacks = dots.plugins.iter().any(|plugin| !plugin.installed)
+    let lacks = dots.plugins.iter().any(DeclaredPluginHealth::is_missing)
         || dots
             .projects
             .iter()
@@ -486,7 +490,7 @@ fn project_rows(projects: &[DotsProject], remotes: bool, label: usize) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uze_application::application::{DeclaredPluginHealth, InstalledProject};
+    use uze_application::application::InstalledProject;
 
     /// The report as it is read, without the line that names this build.
     fn read(report: &str) -> String {
@@ -688,6 +692,25 @@ billing  /dots/billing
   invoices   ! no longer at /src/old
 "
         );
+    }
+
+    /// An install brings no extension about, so none is asked for over one.
+    #[test]
+    fn the_status_of_a_dots_asks_for_no_install_over_an_extension() {
+        let dots = DotsSummary {
+            plugins: vec![DeclaredPluginHealth {
+                plugin: "board".to_owned(),
+                package: "board@market".to_owned(),
+                installed: false,
+                not_a_plugin: Some("the workspace installs it".to_owned()),
+            }],
+            ..summary("acme", &[])
+        };
+
+        let said = read(&render_dots_status(&dots));
+
+        assert!(said.contains("not a plugin"), "{said}");
+        assert!(!said.contains("uze install"), "{said}");
     }
 
     #[test]

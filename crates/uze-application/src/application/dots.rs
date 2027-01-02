@@ -108,7 +108,7 @@ pub struct DotsInstalled {
 impl DotsInstalled {
     /// Whether something it declares is not here.
     pub fn is_incomplete(&self) -> bool {
-        !self.plugins.skipped.is_empty()
+        self.plugins.lacking() > 0
             || self
                 .projects
                 .iter()
@@ -440,6 +440,7 @@ impl DotsService<'_> {
             .marketplace_of(name)
             .filter(|declared| asked.is_none_or(|asked| asked == *declared))
         else {
+            self.0.marketplace().refuse_an_extension(plugin)?;
             return Ok(RemoveProjectPluginReport::NotDeclared {
                 plugin: plugin.to_owned(),
             });

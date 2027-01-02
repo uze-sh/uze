@@ -1095,7 +1095,7 @@ pub(crate) fn render_install(report: &uze_application::application::InstallRepor
 /// than declared.
 pub(crate) fn installed_plugins(done: &uze_application::application::InstalledProject) -> String {
     use progress::Change;
-    use uze_application::application::InstalledProject;
+    use uze_application::application::{InstalledProject, SkipKind};
     let InstalledProject {
         plugins,
         updated,
@@ -1117,7 +1117,7 @@ pub(crate) fn installed_plugins(done: &uze_application::application::InstalledPr
     }
     for one in skipped {
         lines.push_str(&progress::change(
-            if one.not_in_catalogue {
+            if one.kind == SkipKind::NotInCatalogue {
                 Change::Failed
             } else {
                 Change::Attention
