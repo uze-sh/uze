@@ -843,7 +843,7 @@ impl Attach<'_> {
     pub(super) fn schedule_surface_reads(&mut self) {
         self.model.schedule_extension_jobs(
             self.home,
-            crate::ui::extension_switch::plugins_revision(),
+            crate::ui::extension_switch::installed_revision(),
             &self.channels.extension_jobs.sender,
             &self.channels.extension_stamps.sender,
         );

@@ -1,6 +1,8 @@
 //! What a catalogue says about an extension nobody installed: read from its
 //! manifest alone, at the revision the catalogue is read at.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use uze_contract::{Clean, Manifest, Slot};
 
@@ -15,7 +17,8 @@ pub struct Listing {
     pub description: String,
     /// The places it takes in the workspace, in the order it declares them.
     pub surfaces: Vec<ListedSurface>,
-    /// What it would ask to reach, as a manifest spells each grant.
+    /// What it would ask to reach, as a manifest spells each grant, in the
+    /// order an installed one reports them.
     pub wants: Vec<String>,
     /// The plugins it relies on, each `<plugin>@<marketplace>`.
     #[serde(default)]
@@ -63,6 +66,8 @@ impl From<&Manifest> for Listing {
                 .wants
                 .iter()
                 .map(|grant| grant.name().into_owned())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
                 .collect(),
             needs: manifest
                 .needed_plugins()
@@ -88,7 +93,7 @@ mod tests {
 id "board"
 name "Board"
 description "Phases and plans"
-wants "read:checkout"
+wants "read:checkout" "notify"
 surface "panel" slot="section" view="panel.uze" source="phases"
 surface "strip" slot="band" view="strip.uze" source="phases" title="Strip" rows=2
 source "phases" script="panel.uze"
@@ -97,7 +102,7 @@ source "phases" script="panel.uze"
         .expect("no view is read to list it");
         assert_eq!(listed.name, "Board");
         assert_eq!(listed.description, "Phases and plans");
-        assert_eq!(listed.wants, ["read:checkout"]);
+        assert_eq!(listed.wants, ["notify", "read:checkout"]);
         let places: Vec<_> = listed
             .surfaces
             .iter()

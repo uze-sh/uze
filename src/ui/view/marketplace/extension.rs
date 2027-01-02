@@ -9,7 +9,7 @@ use uze_application::{
 };
 
 use super::drawer::{Body, Detail, Status};
-use super::{available, places, preferences, seal};
+use super::{AVAILABLE, behind_status, counted, places, preferences, seal};
 use crate::ui::hit::Hit;
 use crate::ui::model::{ExtensionEntry, PreferenceOwner, PreferencesEditor, TuiModel};
 use crate::ui::theme::{self, Symbol, Token};
@@ -24,7 +24,7 @@ pub(super) fn card<'a>(model: &TuiModel, extension: ExtensionEntry<'a>) -> Card<
             places::named(&extension.slots()),
             theme::fg(Token::TextMuted),
         ),
-        state: Some(state(model, extension)),
+        state: Some(status(model, extension).word()),
     }
 }
 
@@ -39,64 +39,6 @@ fn badge(model: &TuiModel, extension: ExtensionEntry<'_>) -> Option<Badge> {
         }),
         ExtensionEntry::Declared(summary) => summary.is_official().then(|| seal("Official")),
     }
-}
-
-/// The word the card ends with: where it stands, coloured by whether the
-/// operator has something to answer.
-fn state(model: &TuiModel, extension: ExtensionEntry<'_>) -> Span<'static> {
-    let said = |word: &str, token| Span::styled(word.to_owned(), theme::fg(token));
-    let enabled = model.extension_enabled(&extension.id());
-    let switch = || {
-        if enabled {
-            said("Enabled", Token::StateSuccess)
-        } else {
-            said("Disabled", Token::TextDim)
-        }
-    };
-    let ExtensionEntry::Declared(summary) = extension else {
-        return switch();
-    };
-    if !summary.installed {
-        return available();
-    }
-    if summary.freshness.behind() {
-        return said(
-            &format!("{} Update", theme::glyph(Symbol::ArrowUp)),
-            Token::StateWarning,
-        );
-    }
-    // What a disabled one got wrong does not reach the workspace, so it is
-    // said only while the extension is on.
-    if !enabled {
-        return switch();
-    }
-    match summary.errors.len() {
-        0 => {}
-        1 => return said("1 error", Token::StateDanger),
-        count => return said(&format!("{count} errors"), Token::StateDanger),
-    }
-    if model.standings_unread {
-        return said("Reading…", Token::TextDim);
-    }
-    model
-        .extension_standing(&summary.identity)
-        .and_then(standing_word)
-        .unwrap_or_else(switch)
-}
-
-/// The word a card ends with for an extension whose switch is on: where it
-/// stands, coloured by whether the operator has something to answer.
-fn standing_word(standing: &ExtensionReport) -> Option<Span<'static>> {
-    let (word, token) = match standing.condition {
-        Condition::NotInstalled => return Some(available()),
-        Condition::NeedsConsent => ("Needs consent", Token::StateWarning),
-        Condition::Held => ("Held", Token::StateWarning),
-        Condition::NeedsEnabling => ("Not enabled here", Token::TextDim),
-        Condition::Enabled | Condition::Consented | Condition::FixturesOnly | Condition::Broken => {
-            return None;
-        }
-    };
-    Some(Span::styled(word, theme::fg(token)))
 }
 
 pub(super) fn detail<'a>(
@@ -151,6 +93,7 @@ pub(super) fn detail<'a>(
                     &format!("{plugin}, not installed · `{command}`, click to type in a shell"),
                     Token::StateWarning,
                     &Hit::TypeInShell(command),
+                    hovered,
                 );
             }
             match model.extension_standing(&summary.identity) {
@@ -181,39 +124,70 @@ fn market(extension: ExtensionEntry<'_>) -> String {
     }
 }
 
+/// Where it stands, in the one word its card and its drawer both say,
+/// coloured by whether the operator has something to answer.
 fn status(model: &TuiModel, extension: ExtensionEntry<'_>) -> Status {
-    let declared = match extension {
-        ExtensionEntry::Builtin(_) => None,
-        ExtensionEntry::Declared(summary) => Some(summary),
+    let disabled = || Status::new(Token::TextDim, "Disabled", "Withdrawn from the workspace");
+    let enabled = model.extension_enabled(&extension.id());
+    let ExtensionEntry::Declared(summary) = extension else {
+        return if enabled {
+            Status::new(
+                Token::StateSuccess,
+                "Enabled",
+                "Ships inside uze: switched off, never removed",
+            )
+        } else {
+            disabled()
+        };
     };
-    if let Some(summary) = declared.filter(|summary| !summary.installed) {
+    if !summary.installed {
         let note = if model.recommended(&summary.identity) {
             "This project recommends it; installing it runs nothing"
         } else {
             "Installing it runs nothing; you allow it after"
         };
-        return Status::new(Token::TextDim, "Available", note);
+        return Status::new(Token::TextMuted, AVAILABLE, note);
     }
-    if !model.extension_enabled(&extension.id()) {
-        return Status::new(Token::TextDim, "Disabled", "Withdrawn from the workspace");
+    // What a disabled one got wrong does not reach the workspace, so it is
+    // said only while the extension is on.
+    if !enabled {
+        return disabled();
     }
-    if let Some(summary) = declared {
-        if model.standings_unread {
-            return unread_status(model.maintenance_in_flight);
+    if !summary.errors.is_empty() {
+        return Status::new(
+            Token::StateDanger,
+            counted(summary.errors.len(), "error"),
+            "",
+        );
+    }
+    if model.standings_unread {
+        return unread_status(model.maintenance_in_flight);
+    }
+    let standing = model.extension_standing(&summary.identity);
+    if model.extension_waits_for_an_agent(extension) {
+        return Status::new(
+            Token::StateWarning,
+            "Needs an agent",
+            "Open an agent, then enable it from there",
+        );
+    }
+    if let Some(waiting) = standing.and_then(waiting_status) {
+        return waiting;
+    }
+    if summary.freshness.behind() {
+        return behind_status(&summary.identity.marketplace);
+    }
+    let headline = match standing {
+        Some(standing) if standing.condition == Condition::Enabled => {
+            if standing.enabled_everywhere {
+                "Enabled everywhere"
+            } else {
+                "Enabled here"
+            }
         }
-        let over_an_agent = model.agent_at.is_some() || model.extension_project.is_some();
-        if let Some(status) = model
-            .extension_standing(&summary.identity)
-            .and_then(|standing| standing_status(standing, over_an_agent))
-        {
-            return status;
-        }
-    }
-    let note = match declared {
-        None => "Ships inside uze: switched off, never removed",
-        Some(_) => "",
+        _ => "Enabled",
     };
-    Status::new(Token::StateSuccess, "Enabled", note)
+    Status::new(Token::StateSuccess, headline, "")
 }
 
 /// A surface and where it is reached.
@@ -345,38 +319,28 @@ fn standing_lines(
     }
 }
 
-/// The drawer's foot while where the extension stands is not known:
-/// being read, or left unread by a reading that failed.
+/// While where the extension stands is not known: being read, or left
+/// unread by a reading that failed.
 fn unread_status(reading: bool) -> Status {
-    let (headline, subtitle) = if reading {
-        ("Reading where it stands", "")
+    let (headline, note) = if reading {
+        ("Reading…", "Where it stands is being read")
     } else {
         ("Not read here", "Open this screen again to read it")
     };
-    Status::new(Token::TextDim, headline, subtitle)
+    Status::new(Token::TextDim, headline, note)
 }
 
-/// The drawer's foot for a declared extension that runs code and waits
-/// for the operator, or is enabled where the agent stands; `None` when the
-/// switch's own foot says it.
-fn standing_status(standing: &ExtensionReport, over_an_agent: bool) -> Option<Status> {
-    let warning = Token::StateWarning;
+/// What the operator has left to answer over the agent in front; `None`
+/// when nothing is.
+fn waiting_status(standing: &ExtensionReport) -> Option<Status> {
     Some(match standing.condition {
-        Condition::NotInstalled => return None,
-        Condition::NeedsConsent | Condition::NeedsEnabling | Condition::Held if !over_an_agent => {
-            Status::new(
-                warning,
-                "Needs an agent",
-                "Open an agent, then enable it from there",
-            )
-        }
         Condition::NeedsConsent => Status::new(
-            warning,
+            Token::StateWarning,
             "Needs consent",
             "It runs a script; nothing of it runs until you allow its grants",
         ),
         Condition::Held => Status::new(
-            warning,
+            Token::StateWarning,
             "Held",
             "Its update wants more than you allowed; nothing of it runs",
         ),
@@ -385,10 +349,10 @@ fn standing_status(standing: &ExtensionReport, over_an_agent: bool) -> Option<St
             "Not enabled here",
             "Allowed on this machine, and off where this agent stands",
         ),
-        Condition::Enabled if standing.enabled_everywhere => {
-            Status::new(Token::StateSuccess, "Enabled everywhere", "")
-        }
-        Condition::Enabled => Status::new(Token::StateSuccess, "Enabled here", ""),
-        Condition::Consented | Condition::FixturesOnly | Condition::Broken => return None,
+        Condition::NotInstalled
+        | Condition::Enabled
+        | Condition::Consented
+        | Condition::FixturesOnly
+        | Condition::Broken => return None,
     })
 }

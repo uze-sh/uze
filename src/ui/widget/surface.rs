@@ -79,7 +79,7 @@ impl Surface {
     }
 
     /// A box raised off the screen beside live content it does not cover —
-    /// a plugin's drawer docked by an agent's pane. The full hairline and
+    /// an extension's drawer docked by an agent's pane. The full hairline and
     /// a ground a step up from the backdrop's, so it reads as lifted over
     /// the work rather than a column of it; no inset, since what it holds
     /// keeps its own.

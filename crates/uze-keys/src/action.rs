@@ -139,7 +139,7 @@ actions! {
     OpenActionIndex => "open-action-index", false,
         "Everything you can do", "List every action available here, with the key that reaches it";
     SwitchMode => "switch-mode", false,
-        "Manage", "Open or close the management modal over the workspace";
+        "Manage", "Open or close the management modal: the Marketplace, integrations, settings";
     Quit => "quit", false,
         "Quit", "Leave uze, detaching from the session rather than ending it";
 
@@ -254,7 +254,7 @@ actions! {
          uncommitted changes stay here";
     ReviewExtensions => "review-extensions", false,
         "Review extensions",
-        "Enable, or put away, the extensions a project's plugins offer where it opens";
+        "Install, enable or put away the extensions a project recommends";
     RestartUze => "restart-uze", false,
         "Restart uze",
         "Restart into the release installed while uze was open; every pane keeps running";
@@ -318,11 +318,11 @@ actions! {
     ToggleMap => "toggle-map", false,
         "Map", "Show the checkout as a map of where its lines are, or leave it";
 
-    // --- A plugin's surface ----------------------------------------------
+    // --- An extension's surface ------------------------------------------
     ToggleInspector => "toggle-inspector", false,
-        "Inspector", "Show how a plugin's surface was drawn: its nodes, data, state and actions";
+        "Inspector", "Show how an extension's surface was drawn: its nodes, data, state and actions";
     ToggleDrawer => "toggle-drawer", false,
-        "Drawer", "Open or close the drawer a plugin docks beside the pane";
+        "Drawer", "Open or close the drawer an extension docks beside the pane";
 
     // --- The code surface, and typing into a file ------------------------
     EditFile => "edit-file", false,

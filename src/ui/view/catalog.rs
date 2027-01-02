@@ -131,22 +131,20 @@ fn description_rows(description: &str, width: u16) -> Vec<String> {
     rows
 }
 
-/// The caption on the left and the state pinned to the right edge, or the
-/// state alone where both do not fit: the state is what a person scans the
-/// catalog for, and a word clipped to "Ena" says nothing. Pinned so every
+/// The caption on the left and the state pinned to the right edge, the
+/// caption elided where both do not fit: the state is what a person scans
+/// the catalog for, and a word clipped to "Ena" says nothing. Pinned so every
 /// card in a row says it in the same column, whatever its caption's
 /// length.
-fn foot<'a>(caption: Span<'a>, state: Option<Span<'a>>, width: u16) -> Line<'a> {
-    let Some(state) = state else {
+fn foot<'a>(mut caption: Span<'a>, state: Option<Span<'a>>, width: u16) -> Line<'a> {
+    let Some(mut state) = state else {
         return Line::from(caption);
     };
     const GAP: usize = 2;
     let width = usize::from(width);
-    let caption = if caption.width() + GAP + state.width() <= width {
-        caption
-    } else {
-        Span::raw("")
-    };
+    state.content = text::elide(&state.content, width).into();
+    let room = width.saturating_sub(GAP + state.width());
+    caption.content = text::elide(&caption.content, room).into();
     let gap = width.saturating_sub(caption.width() + state.width());
     Line::from(vec![caption, Span::raw(" ".repeat(gap)), state])
 }
@@ -190,6 +188,24 @@ mod tests {
         let ellipsis = crate::ui::theme::glyph(crate::ui::theme::Symbol::Ellipsis);
         assert!(rows[1].ends_with(&ellipsis), "{rows:?}");
         assert!(rows.iter().all(|row| text::columns(row) <= 40), "{rows:?}");
+    }
+
+    /// The state keeps its edge and the caption what is left, ended with an
+    /// ellipsis: dropped whole, it read as a thing that stands nowhere.
+    #[test]
+    fn a_caption_gives_way_to_the_state_a_letter_at_a_time() {
+        let said = |width| {
+            foot("view · sidebar".into(), Some("Needs consent".into()), width)
+                .spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>()
+        };
+        assert_eq!(said(30), "view · sidebar   Needs consent");
+        let ellipsis = crate::ui::theme::glyph(crate::ui::theme::Symbol::Ellipsis);
+        assert_eq!(said(24), format!("view · s{ellipsis}  Needs consent"));
+        assert_eq!(said(14), " Needs consent");
+        assert_eq!(said(8), format!("Needs c{ellipsis}"));
     }
 
     /// A card grid longer than its area scrolls to the selected card instead

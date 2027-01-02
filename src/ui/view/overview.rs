@@ -27,9 +27,11 @@ use crate::ui::machine::{
 use crate::ui::model::{Focus, ResizablePanel, Route, TuiModel};
 use crate::ui::theme::{self, Symbol, Token};
 use crate::ui::view::health::{Alert, Severity};
-use crate::ui::widget::{Edge, Rule, TRAILING_PAD, definitions, fill, message, row, text};
+use crate::ui::widget::{
+    Edge, Rule, TRAILING_PAD, definitions, fill, message, row, side_menu, text,
+};
 
-use super::{FIELD_KEY_WIDTH, MENU_GAP, MENU_WIDTH, MenuLine};
+use super::FIELD_KEY_WIDTH;
 
 /// Below this many columns the panel goes and the table takes the width.
 const NARROW: u16 = 64;
@@ -108,15 +110,17 @@ fn render_body(
     let menu = Rect::new(
         text_area.x,
         top,
-        MENU_WIDTH.min(text_area.width),
+        side_menu::WIDTH.min(text_area.width),
         body_height,
     );
     render_menu(frame, menu, model, alerts.len(), hits);
     render_facts(frame, menu, model, alerts.len());
     let table = Rect::new(
-        menu.right() + MENU_GAP,
+        menu.right() + side_menu::GAP,
         top,
-        text_area.width.saturating_sub(MENU_WIDTH + MENU_GAP),
+        text_area
+            .width
+            .saturating_sub(side_menu::WIDTH + side_menu::GAP),
         body_height,
     );
     render_table(frame, table, model, alerts, lines, hits)
@@ -171,10 +175,10 @@ fn render_menu(
         ));
         let hit = Hit::MachineSection(section);
         let rect = Rect::new(area.x, y, area.width, 1);
-        super::render_menu_line(
+        side_menu::render(
             frame,
             rect,
-            MenuLine {
+            side_menu::Choice {
                 label: section.label(),
                 chosen: section == chosen,
                 empty: count == 0,

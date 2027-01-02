@@ -76,7 +76,7 @@ pub use uze_contract::{Answer, Asking, Envelope, Question};
 /// The slot is what routes: with two surfaces open in one session, "row 3
 /// was clicked" is meaningless without saying whose row 3. Which extension
 /// and which of its surfaces a slot is, built-in or declared, is the
-/// host's map to keep, since two plugins may declare the same ids.
+/// host's map to keep, since two of them may declare the same ids.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExtensionHit {
     pub slot: u32,

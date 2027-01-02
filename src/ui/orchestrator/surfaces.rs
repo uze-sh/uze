@@ -1,4 +1,4 @@
-//! Opening and closing the extension surfaces over the workspace, every one hosted in a slot: code, architect, spec and the views plugins declare.
+//! Opening and closing the extension surfaces over the workspace, every one hosted in a slot: code, architect, spec and the views extensions declare.
 
 use super::*;
 use uze_extensions::contract::{Entry, Outcome};

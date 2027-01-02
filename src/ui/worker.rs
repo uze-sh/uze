@@ -313,7 +313,7 @@ pub(crate) fn dispatch(
                     }
                     // The workspace reads the preferences again once it
                     // looks again, and draws what reads them.
-                    crate::ui::extension_switch::plugins_changed();
+                    crate::ui::extension_switch::installed_changed();
                     Ok(format!("{label} is set"))
                 },
             );
@@ -392,7 +392,7 @@ pub(crate) fn dispatch(
                     }?;
                     // The workspace lists its extensions again once it
                     // looks again.
-                    crate::ui::extension_switch::plugins_changed();
+                    crate::ui::extension_switch::installed_changed();
                     Ok(format!("{done} {identity}"))
                 },
             );
@@ -892,12 +892,12 @@ pub(crate) fn spawn_startup(home: UzeHome, sender: Sender<WorkerResult>, context
 /// leaves its screen's spinner up and every later refresh coalesced behind
 /// it for the rest of the session.
 fn answered_refresh(home: UzeHome, context: &Context) -> std::result::Result<RefreshData, String> {
-    let revision = super::extension_switch::plugins_revision();
+    let revision = super::extension_switch::installed_revision();
     answered_or(
         || {
             load_refresh_data(home, context)
                 .map(|data| RefreshData {
-                    plugins_revision: revision,
+                    installed_revision: revision,
                     ..data
                 })
                 .map_err(|error| error.to_string())
@@ -932,12 +932,12 @@ fn load_refresh_data(home: UzeHome, context: &Context) -> Result<RefreshData> {
         .unwrap_or_default();
     Ok(RefreshData {
         read_for: context.clone(),
-        plugins_revision: 0,
+        installed_revision: 0,
         plugins,
         doctor: Some(snapshot.doctor),
         marketplace_plugins: snapshot.marketplace_plugins,
         marketplaces: snapshot.marketplaces,
-        declared_extensions: app.extensions().summaries(&recommended.extensions)?,
+        marketplace_extensions: app.extensions().summaries(&recommended.extensions)?,
         extension_standings: app.extensions().reports(here.as_ref()),
         recommended,
         extension_project: here.map(|here| here.root),
@@ -1031,12 +1031,12 @@ fn spawn_mutation(
                         // Read after the operation, which may itself have
                         // moved the revision: unstamped, what it changed
                         // reads as older than the screen and is dropped.
-                        let revision = super::extension_switch::plugins_revision();
+                        let revision = super::extension_switch::installed_revision();
                         let data = load_refresh_data(home, &context)?;
                         Ok((
                             message,
                             RefreshData {
-                                plugins_revision: revision,
+                                installed_revision: revision,
                                 ..data
                             },
                         ))
@@ -1217,7 +1217,7 @@ pub(crate) fn drain_worker_results(
                 model.inspection_in_flight = None;
             }
             WorkerResult::Mutated(ticket, Ok((message, data))) => {
-                crate::ui::extension_switch::plugins_changed();
+                crate::ui::extension_switch::installed_changed();
                 model.refreshed(data);
                 // What was inspected before the change describes a plugin
                 // that no longer stands as it did; the drawer asks again.
@@ -1675,7 +1675,7 @@ fn extension_here(app: &UzeApplication, here: &super::model::ExtensionHere) -> R
         format!("{} is disabled everywhere", here.name)
     };
     // The workspace asks its sources again once it looks again.
-    crate::ui::extension_switch::plugins_changed();
+    crate::ui::extension_switch::installed_changed();
     Ok(message)
 }
 
@@ -1689,7 +1689,7 @@ fn resolve_programs(
     let pins = app
         .extensions()
         .resolve_again(identity, crate::asker::asker())?;
-    crate::ui::extension_switch::plugins_changed();
+    crate::ui::extension_switch::installed_changed();
     let missing: Vec<&str> = pins
         .iter()
         .filter(|pin| pin.path.is_none() && !pin.packaged)
@@ -1769,13 +1769,13 @@ mod tests {
         let home = UzeHome::at(uze_testkit::temp::scratch("worker-revision"));
         let (sender, receiver) = mpsc::channel();
         let mut model = TuiModel::default();
-        crate::ui::extension_switch::plugins_changed();
-        model.remembered.plugins_revision = crate::ui::extension_switch::plugins_revision();
+        crate::ui::extension_switch::installed_changed();
+        model.remembered.installed_revision = crate::ui::extension_switch::installed_revision();
 
         spawn_mutation(
             Mutation::asked(&mut model, "Allowing…".to_owned(), &home, &sender),
             |_| {
-                crate::ui::extension_switch::plugins_changed();
+                crate::ui::extension_switch::installed_changed();
                 Ok("allowed".to_owned())
             },
         );
@@ -1787,7 +1787,7 @@ mod tests {
             panic!("the mutation succeeded");
         };
         assert!(
-            data.plugins_revision >= model.remembered.plugins_revision,
+            data.installed_revision >= model.remembered.installed_revision,
             "a refresh read after the change is not older than the screen"
         );
     }

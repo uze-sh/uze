@@ -47,7 +47,7 @@ use document::Report;
 /// directory, read in place of what is on disk.
 pub type Overlay = BTreeMap<String, String>;
 
-/// Where an extension's manifest sits inside its plugin.
+/// The directory a package keeps its extensions in, one each.
 pub const EXTENSIONS_DIR: &str = "extensions";
 pub const MANIFEST_FILE: &str = "extension.kdl";
 
@@ -95,7 +95,7 @@ impl std::fmt::Display for Diagnostic {
     }
 }
 
-/// An extension found in a plugin: the directory name it is declared under
+/// An extension found in a package: the directory name it is declared under
 /// and the directory itself.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FoundExtension {

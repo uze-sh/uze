@@ -18,7 +18,7 @@ use crate::ui::theme::{self, Token};
 use crate::ui::view::{
     DrawerStatus, FIELD_KEY_WIDTH, drawer_body_and_footer, render_drawer_footer,
 };
-use crate::ui::widget::{Scrollbar, banner, definitions, text};
+use crate::ui::widget::{Scrollbar, banner, definitions, row, text};
 
 /// What the drawer says of the thing in front.
 pub(super) struct Detail<'a> {
@@ -44,6 +44,11 @@ impl Status {
             headline: headline.into(),
             note: note.into(),
         }
+    }
+
+    /// The word alone, as a card ends with it.
+    pub(super) fn word(self) -> Span<'static> {
+        Span::styled(self.headline, theme::fg(self.tone))
     }
 }
 
@@ -236,13 +241,33 @@ impl Body {
         );
     }
 
-    /// [`Self::field`], its every row answering a click.
-    pub(super) fn field_answering(&mut self, key: &str, value: &str, token: Token, hit: &Hit) {
+    /// [`Self::field`], its every row answering a click and lit with the
+    /// others under the pointer.
+    pub(super) fn field_answering(
+        &mut self,
+        key: &str,
+        value: &str,
+        token: Token,
+        hit: &Hit,
+        hovered: Option<&Hit>,
+    ) {
         let from = self.lines.len();
         self.field(key, value, token);
         for line in from..self.lines.len() {
+            if hovered == Some(hit) {
+                self.light(line);
+            }
             self.target(line, 0, self.width as u16, hit.clone());
         }
+    }
+
+    /// Puts the pointer's ground under the whole of `line`.
+    fn light(&mut self, line: usize) {
+        row::pad_to(
+            &mut self.lines[line].spans,
+            self.width as u16,
+            theme::color(Token::SurfaceHover),
+        );
     }
 
     /// A section of rows, each a name and what it says.
@@ -255,19 +280,15 @@ impl Body {
 
     /// One row that answers a click, lit under the pointer.
     pub(super) fn row(&mut self, said: &str, token: Token, hit: Hit, hovered: Option<&Hit>) {
-        let mut line = Line::from(Span::styled(
+        let line = self.lines.len();
+        self.lines.push(Line::from(Span::styled(
             text::elide(said, self.width),
             theme::fg(token),
-        ));
+        )));
         if hovered == Some(&hit) {
-            crate::ui::widget::row::pad_to(
-                &mut line.spans,
-                self.width as u16,
-                theme::color(Token::SurfaceHover),
-            );
+            self.light(line);
         }
-        self.target(self.lines.len(), 0, self.width as u16, hit);
-        self.lines.push(line);
+        self.target(line, 0, self.width as u16, hit);
     }
 
     pub(super) fn target(&mut self, line: usize, x: u16, width: u16, hit: Hit) {

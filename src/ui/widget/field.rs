@@ -163,4 +163,4 @@ impl<'a> Field<'a> {
 }
 
 /// The columns a search row's `/` lead takes before the field.
-const SEARCH_LEAD: usize = 2;
+pub(crate) const SEARCH_LEAD: usize = 2;

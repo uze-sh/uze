@@ -1,4 +1,4 @@
-//! A plugin's source asked again by the host's clock and by the checkout
+//! An extension's source asked again by the host's clock and by the checkout
 //! watch, through the real declared engine: its `every` only while a
 //! surface showing it is in view, a burst of saves under a declared path
 //! once, and nothing watched that no source declared.

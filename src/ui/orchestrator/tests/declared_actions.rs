@@ -1,4 +1,4 @@
-//! A plugin's action through the real declared engine, drawn: the strip
+//! An extension's action through the real declared engine, drawn: the strip
 //! naming whose a section is, and the host's question before an action
 //! that asks first.
 
@@ -155,7 +155,7 @@ fn shown(rows: &[String], wanted: &str) -> bool {
     rows.iter().any(|row| row.contains(wanted))
 }
 
-/// A plugin's section is drawn flat in the sidebar, as the sidebar's own
+/// An extension's section is drawn flat in the sidebar, as the sidebar's own
 /// are: its header is its title, with no strip naming whose it is above it
 /// (`extension-bar` D8).
 #[test]

@@ -1,5 +1,5 @@
 //! What stands in front of the person, said once: which scopes a key is
-//! read in, where text goes, and which plugin's surface has the keys all
+//! read in, where text goes, and which extension's surface has the keys all
 //! follow from it, so none of them can disagree about what is on top.
 
 use uze_contract::Clean;
@@ -28,7 +28,7 @@ macro_rules! layers {
 layers! {
     /// The sidebar, the strip, the pane or what stands in it, the drawer.
     Workspace,
-    /// A plugin's overlay, under every popup of uze's.
+    /// An extension's overlay, under every popup of uze's.
     Overlay,
     /// What the view in the pane asks.
     ViewQuestion,
@@ -66,7 +66,7 @@ pub(super) enum Front {
     OfferChoice,
     /// Something asked of the person, which only its own keys answer.
     Question(Asked),
-    /// A plugin's overlay: modal.
+    /// An extension's overlay: modal.
     Overlay(SlotId),
     Directory {
         overrides: bool,
@@ -302,7 +302,7 @@ impl WorkspaceModel {
         }
     }
 
-    /// The one surface of a plugin the keys are on, when they are on any:
+    /// The one surface of an extension the keys are on, when they are on any:
     /// what is under something else, or beside what has them, has none.
     pub(super) fn surface_with_the_keys(&self) -> Option<SlotId> {
         match self.front() {

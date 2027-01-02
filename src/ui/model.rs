@@ -478,15 +478,15 @@ pub(crate) struct RefreshData {
     /// What the reading was about. What it says of a place is shown only
     /// over that place.
     pub(crate) read_for: super::worker::Context,
-    /// The plugins' revision ([`super::extension_switch::plugins_revision`])
+    /// The revision of what is installed ([`super::extension_switch::installed_revision`])
     /// when the reading began: an answer older than one already shown is
     /// not shown over it.
-    pub(crate) plugins_revision: u64,
+    pub(crate) installed_revision: u64,
     pub(crate) plugins: Vec<PluginSummary>,
     pub(crate) doctor: Option<DoctorReport>,
     pub(crate) marketplace_plugins: Vec<MarketplacePluginSummary>,
     pub(crate) marketplaces: Vec<MarketplaceSummary>,
-    pub(crate) declared_extensions: Vec<ExtensionSummary>,
+    pub(crate) marketplace_extensions: Vec<ExtensionSummary>,
     /// Where each installed one stands, and the place it was judged for
     /// (`None` over no agent).
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
@@ -608,7 +608,7 @@ pub(crate) struct TuiModel {
     pub(crate) revealing: Option<(Kind, String)>,
     /// Every extension a marketplace offers or this machine has, as the
     /// last refresh found them, listed after the built-ins.
-    pub(crate) declared_extensions: Vec<ExtensionSummary>,
+    pub(crate) marketplace_extensions: Vec<ExtensionSummary>,
     /// Where each of them stands in [`Self::extension_project`]: consent,
     /// enabling, a held update, what of it needs a checkout.
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
@@ -725,12 +725,12 @@ pub(crate) struct Remembered {
     /// The Marketplace: what it lists, and where the keyboard was in it.
     pub(crate) market: super::marketplace::MarketScreen,
     pub(crate) harness_screen: ListScreen,
-    /// The plugins' revision the reading on screen began at.
-    pub(crate) plugins_revision: u64,
+    /// The revision of what is installed the reading on screen began at.
+    pub(crate) installed_revision: u64,
     /// The extensions and where they stand, as the last refresh read them:
     /// a reopening inside [`super::management::RESOLUTION_STANDS_FOR`]
     /// asks nothing again, so without these it listed only the built-ins.
-    pub(crate) declared_extensions: Vec<ExtensionSummary>,
+    pub(crate) marketplace_extensions: Vec<ExtensionSummary>,
     pub(crate) extension_standings: Vec<uze_application::ExtensionReport>,
     pub(crate) extension_project: Option<PathBuf>,
     pub(crate) recommended: RecommendedExtensions,
@@ -793,7 +793,7 @@ impl TuiModel {
     /// nothing resolved yet.
     pub(crate) fn recall(remembered: Option<Remembered>, layout: &ManagementLayout) -> Self {
         let mut remembered = remembered.unwrap_or_default();
-        let declared_extensions = std::mem::take(&mut remembered.declared_extensions);
+        let marketplace_extensions = std::mem::take(&mut remembered.marketplace_extensions);
         let extension_standings = std::mem::take(&mut remembered.extension_standings);
         let extension_project = remembered.extension_project.take();
         let recommended = std::mem::take(&mut remembered.recommended);
@@ -835,7 +835,7 @@ impl TuiModel {
             extensions: uze_extensions::registry::ExtensionRegistry::builtin()
                 .all()
                 .to_vec(),
-            declared_extensions,
+            marketplace_extensions,
             revealing: None,
             extension_standings,
             extension_project,
@@ -879,7 +879,7 @@ impl TuiModel {
     /// What this visit leaves for the next one.
     pub(crate) fn remember(self) -> Remembered {
         Remembered {
-            declared_extensions: self.declared_extensions,
+            marketplace_extensions: self.marketplace_extensions,
             extension_standings: self.extension_standings,
             extension_project: self.extension_project,
             recommended: self.recommended,
@@ -956,7 +956,7 @@ impl TuiModel {
             .iter()
             .map(ExtensionEntry::Builtin)
             .chain(
-                self.declared_extensions
+                self.marketplace_extensions
                     .iter()
                     .map(ExtensionEntry::Declared),
             )
@@ -1060,7 +1060,7 @@ impl TuiModel {
     /// order they were found: by identity, as the workspace hosts them.
     pub(crate) fn status_keys(&self) -> Vec<String> {
         let mut drawing: Vec<&ExtensionSummary> = self
-            .declared_extensions
+            .marketplace_extensions
             .iter()
             .filter(|summary| draws_a_status(summary))
             .collect();
@@ -1118,30 +1118,25 @@ impl TuiModel {
             })
     }
 
-    /// Switching the selected extension to `enabled`, or nothing when it
-    /// already is — an offer that is not available answers no key. One
-    /// that runs code is switched for the machine, as this screen's every
-    /// switch is: everywhere, or in this place alone when it reaches
-    /// agents. Enabling it asks for its grants first when nobody accepted
-    /// them.
+    /// Switching the selected extension to `enabled`, or saying why it
+    /// cannot be. One that runs code is switched for the machine, as this
+    /// screen's every switch is: everywhere, or in this place alone when it
+    /// reaches agents. Enabling it asks for its grants first when nobody
+    /// accepted them.
     pub(crate) fn switch_selected_extension(&mut self, enabled: bool) -> crate::ui::worker::Intent {
         use crate::ui::worker::Intent;
         use uze_application::ExtensionCondition as Condition;
+        let action = if enabled {
+            uze_keys::Action::EnableExtension
+        } else {
+            uze_keys::Action::DisableExtension
+        };
+        if !self.can(action) {
+            return Intent::None;
+        }
         let Some(extension) = self.selected_extension() else {
             return Intent::None;
         };
-        let offered = self.extension_offers(extension).into_iter().any(|offer| {
-            offer.is_available()
-                && offer.action
-                    == if enabled {
-                        uze_keys::Action::EnableExtension
-                    } else {
-                        uze_keys::Action::DisableExtension
-                    }
-        });
-        if !offered {
-            return Intent::None;
-        }
         let switched_on = self.extension_enabled(&extension.id());
         let (Some(standing), Some(project)) = (
             self.standing_of_code(extension).cloned(),
@@ -1780,20 +1775,20 @@ impl TuiModel {
     }
 
     pub(crate) fn refreshed(&mut self, data: RefreshData) {
-        if data.plugins_revision < self.remembered.plugins_revision {
+        if data.installed_revision < self.remembered.installed_revision {
             return;
         }
         let here = data.read_for == self.context();
         let same_root = data.read_for.root == self.context_root;
         let card = self.selected_id();
-        self.remembered.plugins_revision = data.plugins_revision;
+        self.remembered.installed_revision = data.installed_revision;
         self.remembered.plugins = data.plugins;
         self.remembered.doctor = data.doctor;
         self.remembered.resolved_at = Some(Instant::now());
         self.clamp_list_selection(Route::Harnesses);
         self.offer_plugins(data.marketplace_plugins);
         self.remembered.marketplaces = data.marketplaces;
-        self.declared_extensions = data.declared_extensions;
+        self.marketplace_extensions = data.marketplace_extensions;
         if here {
             self.extension_standings = data.extension_standings;
             self.extension_project = data.extension_project;

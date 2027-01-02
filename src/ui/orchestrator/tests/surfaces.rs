@@ -1479,7 +1479,7 @@ fn moving_to_the_agents_shell_under_the_overview_lands_on_the_agent() {
 }
 
 /// A draft waiting in the review rides the bar under the agent area, a
-/// bundled extension's item beside the plugins' own: a click on it opens
+/// bundled extension's item beside the extensions' own: a click on it opens
 /// the comments beside the pane, review open or not.
 #[test]
 fn a_draft_waiting_rides_the_bar_and_opens_the_comments() {

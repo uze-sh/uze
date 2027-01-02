@@ -65,7 +65,7 @@ pub(super) struct WorkspaceLayout {
     /// What the pane's terminal is sized to: the agent area, less a
     /// docked drawer's column and the rows bands take along its edges.
     pub(super) pane: Rect,
-    /// Where a plugin's drawer stands when one is open and fits: docked,
+    /// Where an extension's drawer stands when one is open and fits: docked,
     /// the column or rows beside the pane, its gap included; floating, the
     /// most of the pane it may cover (one that fits what it holds is cut
     /// to that while it is drawn).
@@ -207,7 +207,7 @@ pub(super) struct BandRows {
 pub(super) struct Reserved {
     pub(super) dock: Option<Dock>,
     pub(super) bands: Vec<BandRows>,
-    /// Whether the bar under the agent area stands: a plugin offers a view,
+    /// Whether the bar under the agent area stands: an extension offers a view,
     /// a drawer or an item there. Never by what an item answers, so the
     /// pane is sized by what is installed, not by what is drawn.
     pub(super) bar: bool,
@@ -571,7 +571,7 @@ impl Drawing<'_> {
             ));
         }
         let (surface_area, inspector_area) = declared_split(model, layout.pane);
-        // A plugin's view is drawn under its title, which nothing it draws can
+        // An extension's view is drawn under its title, which nothing it draws can
         // cover.
         let declared = model
             .slot_in_pane()

@@ -72,22 +72,22 @@ impl WorkspaceModel {
 
 impl WorkspaceModel {
     /// Asks for the declared extensions when a discovery is due (once a
-    /// run, whenever `plugins` — the plugin set's revision — moves, and
-    /// on [`DECLARED_REDISCOVER`] otherwise), polls the linked ones' stamps
-    /// on [`DECLARED_POLL`], and compiles again each one whose save has
-    /// settled. Cheap enough for every tick: it compares instants.
+    /// run, whenever `installed` — the revision of what is installed —
+    /// moves, and on [`DECLARED_REDISCOVER`] otherwise), polls the linked
+    /// ones' stamps on [`DECLARED_POLL`], and compiles again each one whose
+    /// save has settled. Cheap enough for every tick: it compares instants.
     pub(super) fn schedule_extension_jobs(
         &mut self,
         home: &UzeHome,
-        plugins: u64,
+        installed: u64,
         jobs: &mpsc::Sender<ExtensionAnswer>,
         stamps: &mpsc::Sender<StampsAnswer>,
     ) {
         let now = Instant::now();
         let declared = &mut self.remembered.declared;
-        if declared.discovery_due(plugins, now) {
+        if declared.discovery_due(installed, now) {
             declared.discovered_at = Some(now);
-            declared.plugins_seen = plugins;
+            declared.installed_seen = installed;
             declared.discovery_pending = true;
             spawn_extension_job(
                 home,

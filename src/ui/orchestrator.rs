@@ -1021,9 +1021,9 @@ pub(super) enum WorkspaceHit {
     OpenArchitect,
     /// The tab strip's spec button, first of the three.
     OpenSpec,
-    /// A tab strip button for a view a plugin declared, by its slot.
+    /// A tab strip button for a view an extension declared, by its slot.
     OpenDeclared(SlotId),
-    /// A tab strip button for a drawer a plugin declared, by its slot:
+    /// A tab strip button for a drawer an extension declared, by its slot:
     /// opens it beside the pane, or closes it.
     ToggleDrawer(SlotId),
     /// The docked drawer's left edge, dragged to resize it.
@@ -1031,12 +1031,12 @@ pub(super) enum WorkspaceHit {
     /// The docked drawer itself, behind what it drew: a click there lends
     /// it the navigation keys and does nothing else.
     DockBody,
-    /// The mark that closes a plugin's drawer.
+    /// The mark that closes an extension's drawer.
     CloseDrawer,
-    /// A plugin's overlay itself, behind what it drew: a click there keeps
+    /// An extension's overlay itself, behind what it drew: a click there keeps
     /// it open and does nothing else.
     OverlayBody,
-    /// The mark that closes a plugin's overlay.
+    /// The mark that closes an extension's overlay.
     CloseOverlay,
     /// The tab strip's overview button, before the three: the space's
     /// overview, lit while it stands in the pane.
@@ -1671,7 +1671,7 @@ struct Channels {
     labels: Answers<LabelResolution>,
     occupancy: Answers<OccupancyResolution>,
     placements: Answers<PlacementResolution>,
-    /// The declared extensions installed plugins carry: found, compiled and
+    /// The declared extensions this machine has installed: found, compiled and
     /// their fixtures read, or one of them compiled again after a save.
     extension_jobs: Answers<ExtensionAnswer>,
     /// The linked ones' stamps, polled on [`DECLARED_POLL`].
@@ -2192,7 +2192,7 @@ struct WorkspaceModel {
     inspecting: bool,
     /// Where the author is in the inspector.
     inspector: InspectorState,
-    /// The width a plugin's docked drawer was dragged to, kept for the
+    /// The width an extension's docked drawer was dragged to, kept for the
     /// rest of the run. Apart from the overview's drawer width because the
     /// inspector, which shares that one, can stand open beside it.
     dock_width: Option<u16>,

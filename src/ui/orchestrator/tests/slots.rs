@@ -813,7 +813,7 @@ fn an_overlay_card_keeps_its_least_room_on_a_small_frame() {
     );
 }
 
-/// A plugin's view and drawer as `notes` declares them, with an item of the
+/// An extension's view and drawer as `notes` declares them, with an item of the
 /// bar on `align`'s side that opens the drawer.
 fn hosting_a_bar(align: uze_contract::BarAlign) -> WorkspaceModel {
     let mut item = surface("today", uze_contract::Slot::Bar);
@@ -954,7 +954,7 @@ fn without_a_plugin_in_it_the_bar_holds_only_the_modals_door() {
     assert_eq!(
         layout(&with_one).pane.height,
         layout(&model).pane.height,
-        "a plugin's item does not take a second row"
+        "an extension's item does not take a second row"
     );
     let bar = bar_row(&mut model);
     assert_eq!(
@@ -976,7 +976,7 @@ fn no_bar() -> WorkspaceModel {
 }
 
 /// An installed release puts its restart at the bar's right end, ahead of
-/// every plugin's item there, and stands the bar up for it when no plugin
+/// every extension's item there, and stands the bar up for it when no extension
 /// does.
 #[test]
 fn the_restart_stands_beside_the_modals_door_ahead_of_every_plugin_item() {
@@ -1352,7 +1352,7 @@ fn cells(said: &str) -> u16 {
 /// Whatever extensions put in the bar and however narrow the terminal,
 /// UZE's own parts are drawn wherever the row holds them, the button ahead
 /// of the warning and the warning ahead of the restart, each whole and
-/// answering, and nothing of a plugin's stands over them, over the sidebar
+/// answering, and nothing of an extension's stands over them, over the sidebar
 /// or over one another.
 #[test]
 fn the_bars_own_parts_stand_wherever_the_row_holds_them_whatever_extensions_do() {

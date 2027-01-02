@@ -389,17 +389,22 @@ impl TuiModel {
             .find(|resource| resource.identity == identity)
     }
 
+    /// Whether there is more than one marketplace to choose from.
+    pub(crate) fn chooses_marketplace(&self) -> bool {
+        self.markets().len() > 1
+    }
+
     pub(crate) fn menu_rows(&self) -> Vec<MenuRow> {
-        Kind::ALL
-            .map(MenuRow::Kind)
-            .into_iter()
-            .chain([MenuRow::From(None)])
-            .chain(
+        let mut rows = Kind::ALL.map(MenuRow::Kind).to_vec();
+        if self.chooses_marketplace() {
+            rows.push(MenuRow::From(None));
+            rows.extend(
                 self.markets()
                     .into_iter()
                     .map(|market| MenuRow::From(Some(market.to_owned()))),
-            )
-            .collect()
+            );
+        }
+        rows
     }
 
     pub(crate) fn menu_chosen(&self, row: &MenuRow) -> bool {
@@ -525,11 +530,13 @@ impl TuiModel {
                 Intent::None
             }
             Pane::Shown => {
-                self.remembered.market.pane = Pane::Cards;
+                if !self.listed().is_empty() {
+                    self.remembered.market.pane = Pane::Cards;
+                }
                 Intent::None
             }
-            Pane::Cards | Pane::Resource => match self.primary_action() {
-                Some(action) => self.act(action),
+            Pane::Cards | Pane::Resource => match self.primary_offer() {
+                Some(offer) => self.act(offer.action),
                 None => Intent::None,
             },
         }
@@ -539,24 +546,23 @@ impl TuiModel {
     pub(crate) fn market_activate_label(&self) -> Option<String> {
         match self.market().pane {
             Pane::Menu => (!self.menu_chosen(&self.market().cursor)).then(|| "choose".to_owned()),
-            Pane::Shown => Some("open".to_owned()),
+            Pane::Shown => (!self.listed().is_empty()).then(|| "cards".to_owned()),
             Pane::Cards | Pane::Resource => self
-                .primary_action()
-                .map(|action| action.label().to_lowercase()),
+                .primary_offer()
+                .filter(ActionOffer::is_available)
+                .map(|offer| offer.action.label().to_lowercase()),
         }
     }
 
-    /// The first thing the drawer offers, which Enter does. Where enabling
-    /// an extension is what Enter would mean and it cannot be done, Enter
-    /// does nothing, rather than switch the extension off or remove it.
-    fn primary_action(&self) -> Option<Action> {
-        let first = super::view::drawer_buttons(&self.selected_offers())
-            .first()
-            .copied()?;
-        let instead_of_enabling = self.selected_extension().is_some_and(|extension| {
-            self.extension_waits_for_an_agent(extension) || first == Action::RemovePlugin
-        });
-        (!instead_of_enabling).then_some(first)
+    /// The first thing the drawer offers, which Enter does. Where all an
+    /// extension offers is its removal, Enter does nothing: it would mean
+    /// enabling it, which is not known to be possible yet.
+    fn primary_offer(&self) -> Option<ActionOffer> {
+        let offers = self.selected_offers();
+        let first = *super::view::drawer_buttons(&offers).first()?;
+        let instead_of_enabling =
+            self.selected_extension().is_some() && first.action == Action::RemovePlugin;
+        (!instead_of_enabling).then(|| first.clone())
     }
 
     pub(crate) fn market_offers(&self) -> Vec<ActionOffer> {
@@ -575,7 +581,7 @@ impl TuiModel {
 
     /// Whether `action` can be done to what is selected, saying why not when
     /// it cannot: a key that answers nothing reads as a broken one.
-    fn can(&mut self, action: Action) -> bool {
+    pub(crate) fn can(&mut self, action: Action) -> bool {
         let offer = self
             .market_offers()
             .into_iter()

@@ -50,7 +50,7 @@ pub(in crate::ui::orchestrator) struct Write {
     pub(in crate::ui::orchestrator) label: String,
     pub(in crate::ui::orchestrator) unattended: bool,
     /// What a bundled extension says it asks, in the operator's words,
-    /// shown instead of the text it types; never a plugin's.
+    /// shown instead of the text it types; never a declared one's.
     pub(in crate::ui::orchestrator) summary: Option<String>,
     /// The operator allowed this having been told nobody can say what is on
     /// the agent's line, which makes whatever is there theirs to send.
@@ -59,7 +59,7 @@ pub(in crate::ui::orchestrator) struct Write {
 
 impl Write {
     /// Whether the operator may answer for what is on an unknown line. A
-    /// bundled extension's send is the operator's own gesture. A plugin's
+    /// bundled extension's send is the operator's own gesture. A declared one's
     /// text is held to being one line that leads with no command, which
     /// whatever is on the line would undo, and allowing a prompt for a day
     /// says nothing about the line at each one it lets through.
@@ -535,7 +535,7 @@ impl Attach<'_> {
 
 /// What the confirmation says in place of the text typed: a bundled
 /// extension's summary, since its text is UZE's own, written for the agent;
-/// never a plugin's, whose text is read whole (D182), whatever it says of
+/// never a declared one's, whose text is read whole (D182), whatever it says of
 /// itself.
 pub(in crate::ui::orchestrator) fn summary_shown(
     owner: &Owner,

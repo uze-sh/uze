@@ -18,8 +18,8 @@ pub struct BuiltinExtension {
     pub id: &'static str,
     pub name: &'static str,
     pub description: &'static str,
-    /// The places of the workspace its surfaces take; none for one that
-    /// draws inside a row of the host's own.
+    /// The places of the workspace it draws in, a row of the host's own
+    /// included.
     pub slots: &'static [uze_contract::Slot],
     /// One-line how-to-open hint shown in the detail drawer.
     pub usage: &'static str,

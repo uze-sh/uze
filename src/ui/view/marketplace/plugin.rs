@@ -9,7 +9,7 @@ use uze_application::application::{
 };
 
 use super::drawer::{Body, Detail, Status};
-use super::{available, counted, seal};
+use super::{AVAILABLE, behind_status, counted, newer_from, seal};
 use crate::ui::hit::Hit;
 use crate::ui::model::TuiModel;
 use crate::ui::theme::{self, Symbol, Token};
@@ -26,12 +26,7 @@ pub(super) fn card<'a>(model: &TuiModel, plugin: &'a MarketplacePluginSummary) -
         badge,
         description: plugin.description.as_deref().unwrap_or_default(),
         caption: Span::styled(brings(plugin), theme::fg(Token::TextMuted)),
-        state: Some(if plugin.installed {
-            let (word, token) = standing(model, plugin);
-            Span::styled(word, theme::fg(token))
-        } else {
-            available()
-        }),
+        state: Some(status(model, plugin).word()),
     }
 }
 
@@ -51,42 +46,35 @@ fn brings(plugin: &MarketplacePluginSummary) -> String {
     .join(" · ")
 }
 
-/// Where an installed plugin stands.
+/// Where `plugin` stands, in the one word its card and its drawer both
+/// say; a resource of it says the same.
 ///
 /// One slot, and "updated" wins it: the badge is only ever raised by an
 /// update that just landed, which is exactly what makes the plugin current.
-fn standing(model: &TuiModel, plugin: &MarketplacePluginSummary) -> (String, Token) {
-    let id = model.marketplace_plugin_id(plugin);
-    if model.was_just_updated(&id) {
-        return ("Updated".to_owned(), Token::StateSuccess);
-    }
-    if let Some(gap) = requirement_gaps(model, &id).first() {
-        return (format!("Needs {}", gap.executable), Token::StateWarning);
-    }
-    match &plugin.freshness.state {
-        FreshnessState::Behind {
-            commits: Some(commits),
-        } => (
-            format!("{} {commits} behind", theme::glyph(Symbol::ArrowUp)),
-            Token::StateWarning,
-        ),
-        FreshnessState::Behind { commits: None } => (
-            format!("{} Update", theme::glyph(Symbol::ArrowUp)),
-            Token::StateWarning,
-        ),
-        FreshnessState::Linked { .. } => ("Linked".to_owned(), Token::Accent),
-        _ => ("Installed".to_owned(), Token::StateSuccess),
-    }
-}
-
-/// The drawer's foot for `plugin`, and for a resource of it.
 pub(super) fn status(model: &TuiModel, plugin: &MarketplacePluginSummary) -> Status {
     if !plugin.installed {
-        return Status::new(Token::TextDim, "Available", "");
+        return Status::new(Token::TextMuted, AVAILABLE, "");
     }
-    let (word, token) = standing(model, plugin);
+    let id = model.marketplace_plugin_id(plugin);
+    let (headline, token) = if model.was_just_updated(&id) {
+        ("Updated".to_owned(), Token::StateSuccess)
+    } else if let Some(gap) = requirement_gaps(model, &id).first() {
+        (format!("Needs {}", gap.executable), Token::StateWarning)
+    } else {
+        match &plugin.freshness.state {
+            FreshnessState::Behind {
+                commits: Some(commits),
+            } => (
+                format!("{} {commits} behind", theme::glyph(Symbol::ArrowUp)),
+                Token::StateWarning,
+            ),
+            FreshnessState::Behind { commits: None } => return behind_status(&plugin.marketplace),
+            FreshnessState::Linked { .. } => ("Linked".to_owned(), Token::Accent),
+            _ => ("Installed".to_owned(), Token::StateSuccess),
+        }
+    };
     let note = if plugin.freshness.behind() {
-        format!("New revision from {}", plugin.marketplace)
+        newer_from(&plugin.marketplace)
     } else if plugin.is_default {
         "Bundled with uze, which puts it back when it is missing".to_owned()
     } else {
@@ -95,7 +83,7 @@ pub(super) fn status(model: &TuiModel, plugin: &MarketplacePluginSummary) -> Sta
             .map(|at| format!("Installed or updated {}", ago(at)))
             .unwrap_or_default()
     };
-    Status::new(token, word, note)
+    Status::new(token, headline, note)
 }
 
 pub(super) fn detail<'a>(
@@ -151,6 +139,7 @@ pub(super) fn detail<'a>(
                     &gap_text(gap),
                     tone,
                     &Hit::TypeInShell(command.clone()),
+                    model.hovered.as_ref(),
                 ),
                 None => body.field("needs", &gap_text(gap), tone),
             }

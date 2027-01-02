@@ -67,7 +67,7 @@ pub(crate) struct ManagementMemory {
     /// only an answer about the project it was asked for, so opening the
     /// modal over a different one asks again however recent it was.
     resolved_for: Option<Context>,
-    /// The plugins' revision ([`crate::ui::extension_switch::plugins_revision`])
+    /// The revision of what is installed ([`crate::ui::extension_switch::installed_revision`])
     /// the last resolution read.
     resolved_revision: Option<u64>,
     /// How the machine's records stood when the last resolution was asked;
@@ -196,7 +196,7 @@ impl ManagementMemory {
         // longer the machine, however recent.
         let records = RecordsStamp::of(home);
         let revised = self.resolved_revision
-            != Some(crate::ui::extension_switch::plugins_revision())
+            != Some(crate::ui::extension_switch::installed_revision())
             || self
                 .resolved_records
                 .as_ref()
@@ -211,7 +211,7 @@ impl ManagementMemory {
             // nothing about this reads as the plugins having gone away.
             spawn_refresh(home.clone(), self.sender.clone(), model.context());
             self.resolved_for = Some(context);
-            self.resolved_revision = Some(crate::ui::extension_switch::plugins_revision());
+            self.resolved_revision = Some(crate::ui::extension_switch::installed_revision());
             self.resolved_records = Some(records);
             self.in_flight = true;
         }
@@ -632,8 +632,10 @@ fn hints<'a>(model: &TuiModel, scopes: &'a [uze_keys::Scope]) -> Hints<'a> {
     if model.route == Route::Overview {
         hints = match model.remembered.machine.field {
             crate::ui::machine::Field::List => match model.remembered.machine.pane {
-                crate::ui::machine::Pane::Menu => hints,
-                crate::ui::machine::Pane::Table => hints.named(Action::FocusSidebar, "back"),
+                crate::ui::machine::Pane::Table if model.focus == Focus::Content => {
+                    hints.named(Action::FocusSidebar, "back")
+                }
+                _ => hints,
             },
             crate::ui::machine::Field::Harness => {
                 hints.run(Action::FocusContent, Action::FocusSidebar, "harness")

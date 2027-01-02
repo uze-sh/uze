@@ -379,7 +379,7 @@ fn scrolls(slot: Slot) -> bool {
 
 /// `relative` under the extension's `dir`, refused when it, or a directory
 /// on the way to it, is a link: a snapshot is read and written there, and
-/// a plugin's link would aim that write at a file of the operator's.
+/// an extension's link would aim that write at a file of the operator's.
 fn unlinked(dir: &std::path::Path, relative: &str) -> Result<std::path::PathBuf, String> {
     let mut at = dir.to_path_buf();
     for part in relative.split('/') {

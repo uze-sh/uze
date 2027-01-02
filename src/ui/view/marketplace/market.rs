@@ -47,6 +47,7 @@ pub(super) fn detail<'a>(model: &TuiModel, name: &str, width: usize) -> Detail<'
                     &format!("{url} {}", theme::glyph(Symbol::ArrowExternal)),
                     Token::Accent,
                     &Hit::OpenLink(name.to_owned()),
+                    model.hovered.as_ref(),
                 ),
                 None => body.field("source", &summary.source, Token::TextTertiary),
             }

@@ -36,6 +36,9 @@ pub enum Availability {
     Available,
     /// Why not, in words a person reads.
     Unavailable(String),
+    /// What the person would do next, once they did what these words say:
+    /// shown in its place rather than left out.
+    Waiting(String),
 }
 
 impl ActionOffer {
@@ -65,11 +68,17 @@ impl ActionOffer {
         self.availability == Availability::Available
     }
 
+    /// Whether this is drawn where a person acts: what they can do, and what
+    /// waits for them to do something else first.
+    pub fn is_shown(&self) -> bool {
+        !matches!(self.availability, Availability::Unavailable(_))
+    }
+
     /// Why this cannot be done now, or `None` when it can.
     pub fn reason(&self) -> Option<&str> {
         match &self.availability {
             Availability::Available => None,
-            Availability::Unavailable(reason) => Some(reason),
+            Availability::Unavailable(reason) | Availability::Waiting(reason) => Some(reason),
         }
     }
 }
@@ -251,10 +260,12 @@ fn enabling_offers(
         })
     {
         let mut offers = switch_offers(switched_on);
-        offers[0] = ActionOffer::unavailable(
-            Action::EnableExtension,
-            "it is enabled where an agent stands: open one, then enable it here",
-        );
+        offers[0] = ActionOffer {
+            action: Action::EnableExtension,
+            availability: Availability::Waiting(
+                "it is enabled where an agent stands: open one, then enable it here".to_owned(),
+            ),
+        };
         return offers;
     }
     let Some(standing) = standing.filter(|standing| {
@@ -619,6 +630,7 @@ mod tests {
                 .is_some_and(|reason| reason.contains("where an agent stands")),
             "{outside:?}"
         );
+        assert!(found(&outside, Action::EnableExtension).is_shown());
         let inside = standing_offers(true, Some(&report), true);
         assert!(found(&inside, Action::EnableExtension).is_available());
         assert!(!found(&inside, Action::DisableExtension).is_available());

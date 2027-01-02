@@ -1,4 +1,4 @@
-//! Whose what is typed is, while a plugin's surface stands: a field or a
+//! Whose what is typed is, while an extension's surface stands: a field or a
 //! control has the keys only while it is drawn in front of the person who
 //! gave it them, and what ends that ends it for good. Every key and paste
 //! goes through the client's own dispatch, and what it wrote to the
@@ -13,7 +13,7 @@ use serde_json::json;
 use uze_extensions::view::{NodeAct, ViewHit};
 use uze_extensions::{ExtensionHit, contract::Extension as _};
 
-/// A plugin's surface in front of an agent whose pane is drawn.
+/// An extension's surface in front of an agent whose pane is drawn.
 pub(super) struct Desk<'a> {
     pub(super) driven: Driven<'a>,
     pub(super) slot: u32,

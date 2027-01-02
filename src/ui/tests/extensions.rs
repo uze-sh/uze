@@ -137,7 +137,7 @@ fn declared(errors: &[&str]) -> uze_application::ExtensionSummary {
 /// one selected.
 fn listing_a_declared_extension(errors: &[&str]) -> TuiModel {
     let mut model = TuiModel {
-        declared_extensions: vec![declared(errors)],
+        marketplace_extensions: vec![declared(errors)],
         ..the_extensions()
     };
     model.remembered.market.list.selected = model.extensions.len();
@@ -204,7 +204,7 @@ fn bundled_and_official_extensions_wear_their_own_seals() {
     let third_party = screen(&model);
     assert!(third_party.contains("Bundled"), "{third_party}");
     assert!(!third_party.contains("Official"), "{third_party}");
-    model.declared_extensions[0].identity.marketplace = "uze".to_owned();
+    model.marketplace_extensions[0].identity.marketplace = "uze".to_owned();
     let official = screen(&model);
     assert!(
         official
@@ -352,7 +352,7 @@ const PROJECT: &str = "/work/acme";
 /// the project the screen was opened in.
 fn standing_in_a_project(standing: uze_application::ExtensionReport) -> TuiModel {
     let mut model = listing_a_declared_extension(&[]);
-    model.declared_extensions[0].linked = false;
+    model.marketplace_extensions[0].linked = false;
     model.extension_standings = vec![standing];
     model.extension_project = Some(std::path::PathBuf::from(PROJECT));
     model
@@ -366,7 +366,7 @@ pub(super) fn reading_of_an_enabled_one(
 ) -> crate::ui::model::RefreshData {
     crate::ui::model::RefreshData {
         read_for: context,
-        declared_extensions: vec![declared(&[])],
+        marketplace_extensions: vec![declared(&[])],
         extension_standings: vec![standing(uze_application::ExtensionCondition::Enabled)],
         extension_project: Some(std::path::PathBuf::from(place)),
         ..Default::default()
@@ -623,6 +623,30 @@ fn enabling_with_no_agent_in_front_says_where_it_is_enabled() {
     );
     let screen = screen_of(&model);
     assert!(screen.contains("Open an agent, then enable"), "{screen}");
+    assert!(
+        screen
+            .lines()
+            .any(|row| row.contains("view · sidebar") && row.contains("Needs an agent")),
+        "its card says what its drawer does: {screen}"
+    );
+    assert!(!screen.contains("Needs consent"), "{screen}");
+
+    let button = |action| {
+        offered_button(&model, action).unwrap_or_else(|| panic!("{action:?} is drawn: {screen}"))
+    };
+    let enable = button(uze_keys::Action::EnableExtension);
+    let disable = button(uze_keys::Action::DisableExtension);
+    assert!(enable.x < disable.x, "what is waited for leads");
+    let intent = click(
+        &mut model,
+        &Hit::OfferedAction(uze_keys::Action::EnableExtension),
+    );
+    assert_eq!(intent, Intent::None);
+    assert!(
+        matches!(&model.status, crate::ui::model::Status::Success(why) if why.contains("where an agent stands")),
+        "{:?}",
+        model.status
+    );
 }
 
 /// A consented extension's drawer lists its programs where they were
@@ -729,7 +753,7 @@ fn focus_preferences() -> TuiModel {
         number("goal", "Sessions a day", 4, 4, 12),
     ];
     let mut model = standing_in_a_project(standing);
-    model.declared_extensions[0].listing.name = "Focus".to_owned();
+    model.marketplace_extensions[0].listing.name = "Focus".to_owned();
     model.edit_selected_preferences();
     model
 }
@@ -1020,7 +1044,7 @@ fn a_refresh_that_moves_the_selection_puts_the_preferences_away() {
     standing.id = "gpu-meter".to_owned();
     model.refreshed(crate::ui::model::RefreshData {
         read_for: model.context(),
-        declared_extensions: vec![other],
+        marketplace_extensions: vec![other],
         extension_standings: vec![standing],
         extension_project: model.extension_project.clone(),
         ..Default::default()
@@ -1269,7 +1293,7 @@ fn a_refresh_that_keeps_the_selection_keeps_the_preferences() {
     model.apply_key(key(KeyCode::Down));
     model.refreshed(crate::ui::model::RefreshData {
         read_for: model.context(),
-        declared_extensions: model.declared_extensions.clone(),
+        marketplace_extensions: model.marketplace_extensions.clone(),
         extension_standings: model.extension_standings.clone(),
         extension_project: model.extension_project.clone(),
         ..Default::default()
@@ -1500,7 +1524,7 @@ fn two_status_rows() -> TuiModel {
     second.listing.name = "GPU".to_owned();
     second.listing.surfaces = vec![surface(uze_application::ExtensionSlot::Status, "GPU")];
     let mut model = listing_a_declared_extension(&[]);
-    model.declared_extensions = vec![first, second];
+    model.marketplace_extensions = vec![first, second];
     model.remembered.market.list.selected = model.extensions.len();
     model
 }
@@ -1578,12 +1602,12 @@ fn a_reopened_marketplace_still_lists_the_extensions() {
     let mut first = TuiModel::recall(None, &layout);
     first.refreshed(crate::ui::model::RefreshData {
         read_for: first.context(),
-        declared_extensions: vec![declared(&[])],
+        marketplace_extensions: vec![declared(&[])],
         ..Default::default()
     });
     let again = TuiModel::recall(Some(first.remember()), &layout);
     assert_eq!(
-        again.declared_extensions.len(),
+        again.marketplace_extensions.len(),
         1,
         "a reopening inside the resolution's life asks nothing again, so it keeps what it read"
     );
@@ -1594,7 +1618,7 @@ fn a_reopened_marketplace_still_lists_the_extensions() {
 #[test]
 fn revealing_an_extension_selects_it_now_or_once_the_list_holds_it() {
     let mut model = two_status_rows();
-    let gpu = model.declared_extensions[1].identity.to_string();
+    let gpu = model.marketplace_extensions[1].identity.to_string();
     model.remembered.market.list.selected = 0;
     model.reveal(Kind::Extensions, &gpu);
     assert_eq!(
@@ -1602,11 +1626,11 @@ fn revealing_an_extension_selects_it_now_or_once_the_list_holds_it() {
         "gpu-meter@market"
     );
 
-    let held = std::mem::take(&mut model.declared_extensions);
+    let held = std::mem::take(&mut model.marketplace_extensions);
     model.remembered.market.list.selected = 0;
     model.reveal(Kind::Extensions, &gpu);
     assert!(model.revealing.is_some(), "waits for a list that holds it");
-    model.declared_extensions = held;
+    model.marketplace_extensions = held;
     model.reveal_pending();
     assert_eq!(
         model.selected_extension().expect("a selection").id(),
@@ -1695,7 +1719,7 @@ fn a_builtins_preferences_are_set_in_its_drawer() {
 #[test]
 fn an_extension_to_install_says_its_places_its_gap_and_who_recommends_it() {
     let mut model = listing_a_declared_extension(&[]);
-    let extension = &mut model.declared_extensions[0];
+    let extension = &mut model.marketplace_extensions[0];
     extension.installed = false;
     extension.linked = false;
     extension.unmet = vec!["std@cardinal".to_owned()];

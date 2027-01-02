@@ -1,4 +1,4 @@
-//! A plugin's status rows, one line each in the sidebar's header for the
+//! An extension's status rows, one line each in the sidebar's header for the
 //! checkout in front, in the order the operator gave them on the
 //! Marketplace.
 //!

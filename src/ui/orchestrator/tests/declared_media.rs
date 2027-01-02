@@ -1,4 +1,4 @@
-//! A plugin's `Cells` through the real declared engine, drawn: a click in
+//! An extension's `Cells` through the real declared engine, drawn: a click in
 //! one of its regions runs the action the region names, with its item.
 
 use super::support::*;

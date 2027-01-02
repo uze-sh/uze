@@ -1,4 +1,4 @@
-//! A plugin's drawer under the keyboard and the pointer, through the real
+//! An extension's drawer under the keyboard and the pointer, through the real
 //! client: an installed extension compiled from its files, scrolled by
 //! rows the frame drew, paged, chosen from by either hand, and hovered a
 //! whole row at a time.

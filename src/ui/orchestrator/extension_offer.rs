@@ -28,9 +28,9 @@ const LIST_ROWS: (u16, u16) = (4, 14);
 /// dialog never changes height as the cursor moves: its heading, then what
 /// it asks for. Fewer on a short terminal, never fewer than the least.
 const DETAIL_ROWS: (u16, u16) = (3, 6);
-/// The narrowest and widest the list is drawn: wider than a question,
-/// because a row carries a name, a plugin and what it asks.
-const WIDTH: (u16, u16) = (60, 96);
+/// The widest the list is drawn: wider than a question, because a row
+/// carries a name, a marketplace and what it asks.
+const WIDTH: u16 = 96;
 /// The column a grant's name takes in the detail, its meaning beside it.
 const GRANT_COLUMN: usize = 20;
 
@@ -726,11 +726,7 @@ fn render_list(
     lit: Lit,
     hits: &mut Vec<(Rect, WorkspaceHit)>,
 ) {
-    let width = area
-        .width
-        .saturating_sub(4)
-        .clamp(WIDTH.0, WIDTH.1)
-        .min(area.width);
+    let width = area.width.saturating_sub(4).min(WIDTH);
     let measure = usize::from(width.saturating_sub(dialog::shell_chrome_width()));
     let alone = open.offers.len() == 1;
     let mut intro = format!(
@@ -763,6 +759,8 @@ fn render_list(
         .saturating_sub(detail_rows)
         .clamp(LIST_ROWS.0, LIST_ROWS.1);
     let shown = (open.offers.len() as u16).min(room);
+    // Under the least terminal the answers stay and the detail gives way.
+    let detail_rows = detail_rows.min(available.saturating_sub(shown)).max(1);
     open.shown.set(usize::from(shown));
     open.detail.set(detail_rows);
     let fixed = fixed + detail_rows;
@@ -909,7 +907,7 @@ fn list_hint(open: &ExtensionOfferDialog, whole: bool) -> Vec<(Action, &'static 
 }
 
 /// The rows from `first`, each with the cursor, its mark, its name, its
-/// plugin and what is notable about it, and the scrollbar when they do
+/// marketplace and what is notable about it, and the scrollbar when they do
 /// not all fit.
 fn render_rows(
     frame: &mut ratatui::Frame<'_>,

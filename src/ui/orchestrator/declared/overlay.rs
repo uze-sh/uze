@@ -1,4 +1,4 @@
-//! A plugin's overlay: a card over the frame, opened by an `open` action
+//! An extension's overlay: a card over the frame, opened by an `open` action
 //! naming it or by its entry in the action index, under the host's
 //! attribution strip.
 //!

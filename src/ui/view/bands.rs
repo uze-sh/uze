@@ -93,9 +93,9 @@ impl<H> Bands<H> {
     }
 
     /// Where the window over `height` rows starts: wherever the wheel left
-    /// `scroll`, until the `selected` card moves, which pulls it just far
-    /// enough to show that card whole. Never further than the last band
-    /// ending at the foot.
+    /// `scroll`, until the `selected` card moves or the height changes,
+    /// which pulls it just far enough to show that card whole. Never
+    /// further than the last band ending at the foot.
     pub(crate) fn window(
         &self,
         scroll: &Cell<NavigatorScroll>,
@@ -113,7 +113,8 @@ impl<H> Bands<H> {
             .position(|band| matches!(band, Band::Cards(cards) if cards.contains(&selected)));
         let previous = scroll.get();
         let mut first = previous.first.min(last_start);
-        if selected != previous.revealed
+        let revealed = selected.map(|selected| (selected, height));
+        if revealed != previous.revealed
             && let Some(selected) = selected
         {
             first = first.min(selected);
@@ -132,10 +133,7 @@ impl<H> Bands<H> {
                 });
             first = heading.unwrap_or(first);
         }
-        scroll.set(NavigatorScroll {
-            first,
-            revealed: selected,
-        });
+        scroll.set(NavigatorScroll { first, revealed });
         Window {
             first,
             rows: self.rows(&self.all),
@@ -197,5 +195,23 @@ mod tests {
         let bands = bands();
         bands.window(&scroll, 3, 10);
         assert_eq!(bands.window(&scroll, 0, 10).first, 0);
+    }
+
+    /// A height the last frame did not have brings the selection back; one
+    /// with no room for a heading and a card shows the card.
+    #[test]
+    fn a_window_resized_shows_the_selected_card() {
+        let scroll = Cell::new(NavigatorScroll::default());
+        let bands = bands();
+        assert_eq!(bands.window(&scroll, 3, 40).first, 0);
+        let whole = |height| {
+            let window = bands.window(&scroll, 3, height);
+            bands
+                .shown(&window, Rect::new(0, 0, 10, height))
+                .iter()
+                .any(|(_, band)| **band == Band::Cards(vec![3]))
+        };
+        assert!(whole(10));
+        assert!(whole(5));
     }
 }

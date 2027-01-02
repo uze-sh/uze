@@ -480,7 +480,7 @@ fn a_view_that_asks_for_a_copy_or_a_path_gets_the_clipboard_or_the_code_surface(
     model.tell_surface(Command::Activate, space);
     assert_eq!(model.clipboard.as_deref(), Some("tab 0"));
 
-    // A plugin's opens a file of a checkout it may read, and nothing where
+    // An extension's opens a file of a checkout it may read, and nothing where
     // there is none or where that is not known yet.
     model.tell_surface(Command::Back, space);
     assert_eq!(model.open_slot, Some(slot), "not known yet: nothing opens");
@@ -1835,7 +1835,7 @@ fn a_failed_discovery_lets_the_next_one_be_asked() {
     let declared = &model.remembered.declared;
     assert!(!declared.discovery_pending);
     assert!(
-        declared.discovery_due(declared.plugins_seen + 1, std::time::Instant::now()),
+        declared.discovery_due(declared.installed_seen + 1, std::time::Instant::now()),
         "a plugin installed since is looked for"
     );
 }

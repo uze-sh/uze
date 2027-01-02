@@ -176,7 +176,7 @@ impl WorkspaceModel {
     }
 
     /// Opens `target` for what the extension in slot `from` answered, the
-    /// action called `label` having asked. A plugin's opens a file of the
+    /// action called `label` having asked. An extension's opens a file of the
     /// checkout it may use there and nothing where it has none, as its
     /// scripts read none there.
     pub(in crate::ui::orchestrator) fn open_path_for(

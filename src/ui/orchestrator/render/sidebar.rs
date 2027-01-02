@@ -218,7 +218,7 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
         );
     }
 
-    // A plugin's status rows stand under the rule rather than above it,
+    // An extension's status rows stand under the rule rather than above it,
     // so the rule keeps meeting the tab strip's own along one line.
     metrics.marquee |= super::declared::render_status_rows(frame, &mut rows, model, hits);
 
@@ -287,7 +287,7 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
                 .saturating_sub(reserved),
         )
     });
-    // A plugin's sections sit over the spec section, each reserved the
+    // An extension's sections sit over the spec section, each reserved the
     // same way and each within what the ones below it left.
     let declared_sections = model.declared_sections();
     let mut declared_heights = Vec::with_capacity(declared_sections.len());
@@ -644,7 +644,7 @@ pub(super) fn render_spec_summary(
     slid
 }
 
-/// One section a plugin declared. Its fold is the host's, kept on the
+/// One section an extension declared. Its fold is the host's, kept on the
 /// slot; its hits go back to the slot's engine.
 fn render_declared_section(
     frame: &mut ratatui::Frame<'_>,

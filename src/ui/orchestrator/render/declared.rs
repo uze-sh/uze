@@ -1,5 +1,5 @@
-//! What the host draws around a plugin's view: the error over its last
-//! good draw, the inspector beside it, a plugin's drawer docked beside
+//! What the host draws around an extension's view: the error over its last
+//! good draw, the inspector beside it, an extension's drawer docked beside
 //! the pane, its status rows in the sidebar's header, its bands over the
 //! agent's pane and its overlay over the frame.
 
@@ -59,7 +59,7 @@ fn card_chrome_rows(header_rows: u16) -> u16 {
     2 + header_rows
 }
 
-/// The blank rows over what a drawer holds: a plugin's stands under its
+/// The blank rows over what a drawer holds: an extension's stands under its
 /// title, a bundled one's at the top of the card.
 fn air_over(slot: &HostedSlot) -> u16 {
     match slot.owner.declared() {

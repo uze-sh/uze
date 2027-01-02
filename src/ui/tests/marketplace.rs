@@ -385,3 +385,183 @@ fn a_letter_names_one_action_and_refreshing_has_its_own() {
     plugins_model.apply_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE));
     assert_eq!(plugins_model.overlay, Overlay::None);
 }
+
+/// Every row of `screen` that carries `words`.
+fn rows_with(model: &TuiModel, (width, height): (u16, u16), words: &str) -> Vec<String> {
+    buffer_rows(&drawn_at(model, width, height).0)
+        .into_iter()
+        .filter(|row| row.contains(words))
+        .collect()
+}
+
+/// A terminal resized under the screen keeps the selected card in sight,
+/// through the sizes it may be dragged to.
+#[test]
+fn a_resize_keeps_the_selected_card_in_sight() {
+    let plugins = (0..12)
+        .map(|at| marketplace_plugin(if at < 5 { "uze" } else { "ai" }, &format!("p{at}"), false))
+        .collect();
+    for selected in [0, 4, 5, 11] {
+        let mut model = offering(
+            vec![registered("uze"), registered("ai")],
+            Vec::clone(&plugins),
+        );
+        model.select_card(selected);
+        for (width, height) in [
+            (200, 80),
+            (200, 50),
+            (120, 40),
+            (84, 26),
+            (62, 22),
+            (200, 30),
+        ] {
+            let (_, hits) = drawn_at(&model, width, height);
+            assert!(
+                hits.iter()
+                    .any(|(_, hit)| *hit == Hit::MarketCard(selected)),
+                "card {selected} at {width}x{height}"
+            );
+        }
+    }
+}
+
+/// With the keys on the screens' tabs, a pane's own arrows do not answer, so
+/// the footer names none of them, however the keys got there.
+#[test]
+fn the_footer_names_no_panes_arrows_while_the_keys_are_on_the_tabs() {
+    let footer = |model: &TuiModel| {
+        screen_at(model, 200)
+            .lines()
+            .last()
+            .unwrap_or("")
+            .to_owned()
+    };
+    let mut model = two_market_model();
+    let size = (200, 40);
+    assert!(
+        !rows_with(&model, size, "← menu").is_empty(),
+        "{}",
+        screen_at(&model, 200)
+    );
+    model.focus = Focus::Sidebar;
+    assert!(
+        rows_with(&model, size, "← menu").is_empty(),
+        "{}",
+        footer(&model)
+    );
+    model.remembered.market.pane = Pane::Menu;
+    assert!(
+        rows_with(&model, size, "→ plugins").is_empty(),
+        "{}",
+        footer(&model)
+    );
+
+    model.route = Route::Overview;
+    model.remembered.machine.pane = crate::ui::machine::Pane::Table;
+    assert!(
+        rows_with(&model, size, "← back").is_empty(),
+        "{}",
+        footer(&model)
+    );
+    model.focus = Focus::Content;
+    assert!(
+        !rows_with(&model, size, "← back").is_empty(),
+        "{}",
+        screen_at(&model, 200)
+    );
+}
+
+/// On the choice over the cards, Enter goes to the cards, and is no offer
+/// where there is none to go to.
+#[test]
+fn enter_on_the_choice_goes_to_the_cards_there_are() {
+    let mut model = two_market_model();
+    model.show(Shown::All);
+    assert!(!rows_with(&model, (200, 40), "enter cards").is_empty());
+    model.show(Shown::Updates);
+    assert!(listed(&model).is_empty());
+    assert!(rows_with(&model, (200, 40), "enter cards").is_empty());
+    model.act(Action::Activate);
+    assert_eq!(model.market().pane, Pane::Shown, "nothing to go to");
+}
+
+/// The search says what it searches at every width: where the choice would
+/// leave it no room, it stands on a row of its own.
+#[test]
+fn the_search_keeps_a_width_it_can_be_read_in() {
+    let model = two_market_model();
+    for width in [200, 120, 84, 62] {
+        assert!(
+            screen_at(&model, width).contains("/ filter plugins…"),
+            "{width}: {}",
+            screen_at(&model, width)
+        );
+        let (_, hits) = drawn_at(&model, width, 40);
+        let search = target(&hits, &Hit::FocusFilter);
+        for shown in Shown::ALL {
+            let choice = target(&hits, &Hit::MarketShown(shown));
+            assert!(search.intersection(choice).is_empty(), "{width}");
+        }
+    }
+}
+
+/// With nowhere else to have things from, the menu asks for no choice of
+/// one: `all` and the one marketplace would be the same list twice. Its
+/// heading still opens it in the drawer, and stays to.
+#[test]
+fn one_marketplace_is_no_choice_of_the_menu() {
+    let mut model = offering(
+        vec![registered("uze")],
+        vec![marketplace_plugin("uze", "uze", true)],
+    );
+    for width in [200, 100] {
+        let (_, hits) = drawn_at(&model, width, 40);
+        let choices: Vec<_> = hits
+            .iter()
+            .filter(|(_, hit)| matches!(hit, Hit::MarketMenu(MenuRow::From(_))))
+            .collect();
+        assert_eq!(choices.len(), 1, "its heading alone: {choices:?}");
+    }
+    click(&mut model, 200, &Hit::MarketMenu(from("uze")));
+    assert_eq!(model.market_in_front(), Some("uze"));
+    let (_, hits) = drawn_at(&model, 200, 40);
+    target(&hits, &Hit::MarketMenu(from("uze")));
+}
+
+/// Across the top, the two rows of choices start in the same column.
+#[test]
+fn the_rows_of_the_menu_across_start_together() {
+    let rows = buffer_rows(&drawn_at(&two_market_model(), 100, 40).0);
+    let column = |words: &str| {
+        rows.iter()
+            .find_map(|row| {
+                row.split_once(words)
+                    .map(|(before, _)| before.chars().count())
+            })
+            .unwrap_or_else(|| panic!("{words}: {rows:?}"))
+    };
+    assert_eq!(column("from "), column("plugins 3"));
+}
+
+/// A row of the drawer that answers a click lights under the pointer, as
+/// every other does.
+#[test]
+fn a_marketplaces_address_lights_under_the_pointer() {
+    let mut model = offering(
+        vec![MarketplaceSummary {
+            homepage: Some("https://github.com/acme/tools".to_owned()),
+            ..registered("acme")
+        }],
+        vec![marketplace_plugin("acme", "kit", false)],
+    );
+    model.choose_menu_row(from("acme"));
+    let address = Hit::OpenLink("acme".to_owned());
+    let ground = |model: &TuiModel| {
+        let (terminal, hits) = drawn_at(model, 200, 40);
+        let rect = target(&hits, &address);
+        terminal.backend().buffer()[(rect.x, rect.y)].bg
+    };
+    assert_ne!(ground(&model), theme::color(Token::SurfaceHover));
+    model.hovered = Some(address.clone());
+    assert_eq!(ground(&model), theme::color(Token::SurfaceHover));
+}

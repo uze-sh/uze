@@ -2495,7 +2495,7 @@ fn the_list_follows_the_anchor_only_when_it_changes() {
         "a new anchor is brought on screen: {rows:?}"
     );
     assert!(settled.first > 0);
-    assert_eq!(settled.revealed, Some(30));
+    assert_eq!(settled.revealed.map(|(anchor, _)| anchor), Some(30));
 
     let scrolled_away = NavigatorScroll {
         first: 0,

@@ -108,6 +108,7 @@ pub(crate) mod screen_header;
 pub(crate) mod scrim;
 pub(crate) mod scrollbar;
 pub(crate) mod segmented;
+pub(crate) mod side_menu;
 pub(crate) mod surface;
 pub(crate) mod tabs;
 pub(crate) mod text;

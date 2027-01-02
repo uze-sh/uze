@@ -56,7 +56,7 @@ pub(crate) struct Dialog<'a> {
     pub(crate) body: Vec<String>,
     /// Draws what the body quotes between backticks as code, the
     /// backticks left out. Only for words UZE wrote: a body that shows
-    /// what something else will do (what a plugin types into an agent)
+    /// what something else will do (what an extension types into an agent)
     /// is shown as it is, every character of it.
     pub(crate) quotes_code: bool,
     /// What it is asked for, under the body: a name and what it means a

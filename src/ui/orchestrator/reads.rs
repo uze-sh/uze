@@ -463,7 +463,7 @@ pub(super) fn spawn_extension_offer_answer(
         {
             // The workspace asks the extensions' sources again once it
             // looks again.
-            crate::ui::extension_switch::plugins_changed();
+            crate::ui::extension_switch::installed_changed();
         }
         let _ = sender.send(resolution);
     });
@@ -1855,7 +1855,7 @@ pub(super) fn spawn_declaration_save(
 /// What a declared-extension job is asked to do.
 #[derive(Clone, Debug)]
 pub(super) enum ExtensionJob {
-    /// Find every extension the installed plugins carry, and load each
+    /// Find every installed extension, and load each
     /// that is new or no longer what the host compiled it from.
     Discover(Known),
     /// Load these again: a linked extension's files were saved.
@@ -1867,7 +1867,7 @@ pub(super) struct ExtensionAnswer {
     /// Whether it answers a discovery, found or failed: a failed one still
     /// releases the discovery it reserved, or none would be asked again.
     pub(super) discovery: bool,
-    /// What a discovery found, for the extensions no plugin carries any
+    /// What a discovery found, for the extensions not installed any
     /// more to go. `None` for a recompile, or a discovery that failed.
     pub(super) discovered: Option<Vec<uze_application::InstalledExtension>>,
     /// The extensions a recompile was asked for, so their reservation is
@@ -1885,7 +1885,7 @@ pub(super) struct ExtensionAnswer {
 }
 
 /// Finding the declared extensions, compiling each and reading its
-/// fixtures: a walk of every installed plugin, a parse of a third party's
+/// fixtures: a walk of every installed extension, a parse of a third party's
 /// KDL behind its bounds, and file reads — none of it the drawing thread's.
 /// A discovery also ends the MCP servers of what it found gone, changed or
 /// no longer allowed.

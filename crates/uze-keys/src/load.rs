@@ -373,7 +373,7 @@ fn default_bindings() -> Vec<Binding> {
         // and moves by word on those, and the workspace scope takes a chord
         // before the pane ever sees it.
         bind(Scope::Surfaces, "alt+x", Action::ToggleSpec),
-        // A plugin's drawer stands beside whatever the pane shows, so its
+        // An extension's drawer stands beside whatever the pane shows, so its
         // door is live over all of them. `k`, free in a shell's line
         // editor; not `]`, whose escape opens a terminal's own sequences.
         bind(Scope::Surfaces, "alt+k", Action::ToggleDrawer),
@@ -449,7 +449,7 @@ fn default_bindings() -> Vec<Binding> {
         bind(Scope::Spec, "pagedown", Action::ScrollPageDown),
         bind(Scope::Spec, "pageup", Action::ScrollPageUp),
         bind(Scope::Spec, "p", Action::TogglePreview),
-        // A plugin's surface: the moves every list and row of tabs shares,
+        // An extension's surface: the moves every list and row of tabs shares,
         // so nothing an extension declares needs keys of its own.
         bind(Scope::Declared, "esc", Action::Dismiss),
         bind(Scope::Declared, "down", Action::SelectNext),
@@ -526,7 +526,7 @@ fn default_bindings() -> Vec<Binding> {
         bind(Scope::CodeEditing, "end", Action::CaretLineEnd),
         bind(Scope::CodeEditing, "enter", Action::InsertNewline),
         bind(Scope::CodeEditing, "tab", Action::InsertIndent),
-        // Back a field in a plugin's form; an editor has nothing before it.
+        // Back a field in an extension's form; an editor has nothing before it.
         bind(Scope::CodeEditing, "shift+tab", Action::FocusPrevious),
         bind(Scope::CodeEditing, "pageup", Action::ScrollPageUp),
         bind(Scope::CodeEditing, "pagedown", Action::ScrollPageDown),

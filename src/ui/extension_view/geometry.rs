@@ -130,9 +130,10 @@ pub(crate) fn scroll_target(
 pub(crate) struct NavigatorScroll {
     /// The first row shown.
     pub(crate) first: usize,
-    /// The anchor the list was last scrolled to reveal, so the same
-    /// anchor asked for again does not pull the list back to it.
-    pub(crate) revealed: Option<usize>,
+    /// The anchor the list was last scrolled to reveal and the lines it
+    /// was revealed in, so the same anchor asked for again pulls the list
+    /// back to it only when the list was resized.
+    pub(crate) revealed: Option<(usize, usize)>,
 }
 
 impl NavigatorScroll {
@@ -150,7 +151,8 @@ impl NavigatorScroll {
     /// The scroll a list of `rows` rows in `visible` lines settles at.
     pub(crate) fn settled(self, anchor: Option<usize>, rows: usize, visible: usize) -> Self {
         let mut first = self.first.min(rows.saturating_sub(visible));
-        if anchor != self.revealed
+        let revealed = anchor.map(|anchor| (anchor, visible));
+        if revealed != self.revealed
             && let Some(anchor) = anchor
         {
             if anchor < first {
@@ -159,9 +161,6 @@ impl NavigatorScroll {
                 first = (anchor + 1).saturating_sub(visible);
             }
         }
-        Self {
-            first,
-            revealed: anchor,
-        }
+        Self { first, revealed }
     }
 }

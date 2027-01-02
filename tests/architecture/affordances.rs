@@ -279,7 +279,7 @@ fn affordances() -> BTreeMap<Action, Affordance> {
     );
     put(
         Action::ToggleInspector,
-        Control("the inspector key in a plugin's view footer"),
+        Control("the inspector key in an extension's view footer"),
     );
     put(
         Action::ToggleDrawer,

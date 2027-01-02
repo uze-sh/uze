@@ -4,7 +4,7 @@
 //! keyed by the extension that owns it (a built-in, or one a plugin
 //! declares) and the surface's id, answered by that extension's engine.
 //! The built-ins that have moved onto this path are hosted from the start;
-//! a declared one once its plugin's files compile.
+//! a declared one once its files compile.
 //! A `view` slot opens full-frame from the tab strip, a `section` slot is a
 //! block of the sidebar, a `drawer` slot is docked beside the pane from its
 //! button in the strip, and every gesture on any of them reaches the engine
@@ -59,7 +59,7 @@ pub(super) const DECLARED_POLL: Duration = Duration::from_millis(250);
 /// file in two steps, or an author saving twice, is one recompile.
 pub(super) const DECLARED_SETTLE: Duration = Duration::from_millis(150);
 
-/// How often the installed plugins are looked at again for extensions,
+/// How often the installed extensions are looked at again,
 /// besides whenever an install, update or removal in this process lands:
 /// one made from another terminal is seen within this.
 pub(super) const DECLARED_REDISCOVER: Duration = Duration::from_secs(5);
@@ -257,7 +257,7 @@ impl Hosted for DeclaredExtension {
             }
         }
         // What a fixture holds is a third party's text: drawn only once
-        // it is clean, like everything else the plugin supplies.
+        // it is clean, like everything else the extension supplies.
         let data = declared
             .and_then(|declared| self.data(&declared.source))
             .map(|data| match data {
@@ -480,7 +480,7 @@ impl HostedSlot {
     }
 }
 
-/// One extension an installed plugin carries, as last read.
+/// One installed extension, as last read.
 pub(super) struct HostedExtension {
     pub(super) installed: InstalledExtension,
     /// The stamp of its files when it was last compiled.
@@ -540,9 +540,9 @@ pub(super) struct HostedExtensions {
     pub(super) next_slot: SlotId,
     /// When the installed extensions were last asked for, this run.
     pub(super) discovered_at: Option<Instant>,
-    /// The plugin set's revision that discovery answered for: a newer one
+    /// The revision of what is installed that discovery answered for: a newer one
     /// is an install, update or removal to look at now.
-    pub(super) plugins_seen: u64,
+    pub(super) installed_seen: u64,
     pub(super) discovery_pending: bool,
     /// Extensions a recompile is out for.
     pub(super) recompiling: BTreeSet<ExtensionIdentity>,
@@ -595,7 +595,7 @@ impl Default for HostedExtensions {
             slots: Vec::new(),
             next_slot: 0,
             discovered_at: None,
-            plugins_seen: 0,
+            installed_seen: 0,
             discovery_pending: false,
             recompiling: BTreeSet::new(),
             stamps_pending: false,
@@ -695,16 +695,16 @@ impl HostedExtensions {
             .collect()
     }
 
-    /// Whether a discovery is due: none was asked yet this run, the plugin
-    /// set moved since the last, or [`DECLARED_REDISCOVER`] passed.
-    pub(super) fn discovery_due(&self, plugins: u64, now: Instant) -> bool {
+    /// Whether a discovery is due: none was asked yet this run, what is
+    /// installed moved since the last, or [`DECLARED_REDISCOVER`] passed.
+    pub(super) fn discovery_due(&self, installed: u64, now: Instant) -> bool {
         !self.discovery_pending
             && self.discovered_at.is_none_or(|at| {
-                plugins != self.plugins_seen || now.duration_since(at) >= DECLARED_REDISCOVER
+                installed != self.installed_seen || now.duration_since(at) >= DECLARED_REDISCOVER
             })
     }
 
-    /// Takes what a discovery found: extensions no plugin carries any more
+    /// Takes what a discovery found: extensions no longer installed
     /// go, with their slots and the places kept on them. Answers whether
     /// any went.
     pub(super) fn absorb_discovery(&mut self, installed: &[InstalledExtension]) -> bool {
@@ -1174,7 +1174,7 @@ impl WorkspaceModel {
 
     /// The spec summary's slot and what it draws for the checkout in front,
     /// folded as the operator left it: it keeps its own place at the
-    /// sidebar's foot, on the timeline, rather than a plugin's.
+    /// sidebar's foot, on the timeline, rather than a declared one's.
     pub(super) fn spec_summary(&self) -> Option<(SlotId, Section)> {
         if !self.offers_extension(spec::CATALOG.id) {
             return None;

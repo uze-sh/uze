@@ -85,7 +85,7 @@ pub(crate) fn tell(outcomes: Vec<uze_application::AutoUpdateOutcome>) {
         &mut TOLD_WAITING.lock().unwrap_or_else(PoisonError::into_inner),
     );
     if !updated.is_empty() {
-        super::extension_switch::plugins_changed();
+        super::extension_switch::installed_changed();
     }
     MAILBOX.publish(updated, waiting);
 }

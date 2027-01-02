@@ -92,10 +92,12 @@ on "cancel" must not save first.
 - A click that does nothing must not *look* like it acted. For example, a
   drawer must not close as if it ran something.
 - Nor may a button offered as available answer a click with nothing. When
-  what it would do cannot happen here, it is offered as unavailable and the
-  place it is drawn says why and what to do instead. For example, an
-  extension's Enable with no agent in front says "Needs an agent" and
-  never quietly flips a switch that is already on. An agent in any folder
+  what it would do cannot happen here, it is offered as waiting
+  (`Availability::Waiting`): drawn muted in its own place, never left out
+  for what stands after it to lead, and a click or its key says what to do
+  first. For example, an extension's Enable with no agent in front, whose
+  card and drawer say "Needs an agent", never quietly flips a switch that is
+  already on. An agent in any folder
   is enough: a project is never asked for.
 - What cannot answer where the agent stands, and is no fault anyone can
   fix there, is absent: it draws nothing and counts in no warning. The
@@ -126,7 +128,7 @@ on "cancel" must not save first.
   `each_agent_keeps_its_own_surface`,
   `an_agent_and_its_shell_never_keep_two_surfaces`,
   `clicking_the_agents_shell_under_the_overview_shows_the_shell`,
-  `moving_to_the_agents_shell_under_the_overview_keeps_the_surface` and
+  `moving_to_the_agents_shell_under_the_overview_lands_on_the_agent` and
   `returning_to_an_agent_shows_code_on_the_half_it_was_left_on` hold it.
 
 **Hover:**
@@ -184,10 +186,10 @@ on "cancel" must not save first.
   word that is not never turns bold under the pointer or while pressed.
   Manage's version and health are the reference.
 - Text-only affordances start muted and brighten.
-- A plugin's surface has at most one button in the accent, the one it
+- An extension's surface has at most one button in the accent, the one it
   means to be pressed next (`Button primary=#true`), as UZE's own buttons
   are for what builds; every other button stays neutral.
-- What a plugin draws follows the same rule, without the plugin asking:
+- What an extension draws follows the same rule, without it asking:
   every element of the catalog that answers a click lifts under the
   pointer in its own hue (`theme::lifted_ink`, `widget::lift`), and a
   whole region that answers one, such as a bar item that opens a drawer,
@@ -450,9 +452,9 @@ on "cancel" must not save first.
   hairline. A modal that draws its own frame is the inconsistency this
   widget exists to end.
 - A drawer says so nowhere: its closing is a bare `x` at the top right,
-  with no label. A plugin's drawer and overlay wear it too, drawn by the
+  with no label. An extension's drawer and overlay wear it too, drawn by the
   host on the card's top hairline against its corner (`─✕┐`), never a
-  cell in from it, whatever the plugin declares: no surface is closed by
+  cell in from it, whatever it declares: no surface is closed by
   Esc alone.
 - A step opened inside a dialog (everything a row asks for, in the list's
   place) goes back before it closes: its heading starts with `‹`
@@ -462,7 +464,7 @@ on "cancel" must not save first.
   act there, so it names Dismiss by what it does in that state, "back",
   "cancel", "clear" or "close", and that word is a click target like any
   other.
-- A drawer closes only on a click outside it. The exception is a plugin's
+- A drawer closes only on a click outside it. The exception is an extension's
   `drawer` slot beside a live pane, which is not modal: a click outside
   gives the pane its keys back and leaves it open; its bar item, its key
   or Esc closes it. Esc never leaks to the agent behind a drawer it
@@ -475,7 +477,7 @@ on "cancel" must not save first.
   the client cannot know what its program did with it. A key the drawer does
   not answer, a paste, a click elsewhere (a toast included), or another
   agent, view or question in front gives them back.
-- No control, no key: an action of a plugin's drawer answers its key, and is
+- No control, no key: an action of an extension's drawer answers its key, and is
   in the index, only while the drawer holds a control for it, and what types,
   edits or moves is never one's key. The row chosen in its list is the
   control of an action on rows the view names nowhere; a form is never one,
@@ -511,18 +513,18 @@ on "cancel" must not save first.
   screen.
 - Keyboard users must never lose a path.
 
-**What is UZE's and what is a plugin's:**
+**What is UZE's and what is an extension's:**
 - Placement follows hierarchy: the tab strip holds UZE's own surfaces and
   the bundled extensions'; the bar under the agent area (the tab strip's
   mirror at the content column's foot) takes what any extension adds, and
-  is the only place a plugin may stand: the doors to its views and
+  is the only place an extension may stand: the doors to its views and
   drawers, the items it draws. A bundled extension may use both. The bar
   is always drawn, since UZE's own door stands at its right end (the
   management modal's, `<mark> uze`, in every form of the sidebar, as
   the bar's one button: filled in the accent at rest (`Button::solid`, one
   column of air each side), lifted a little under the pointer; the one item of the bar that is not muted);
   an extension that is told nothing (it needs consent or enabling) draws no item of its own, since its reason is the same sentence for every one: the bar counts them in one warning (`<attention mark> N issues`, in the warning hue) beside the door, and its click opens the Marketplace on the first; the management modal's header is its tabs alone, since its name stands in the bar's door; items are parted by one faint dot with a space on each side (`text.separator`
-  in `text.faint`), never a rule or a bare gap; what a plugin
+  in `text.faint`), never a rule or a bare gap; what an extension
   adds fills it, and a bundled item with nothing to say (the review's
   comments) still draws nothing in it, never an empty cell. An item is
   the door of what it opens only while it is drawn: withheld, empty or
@@ -565,25 +567,25 @@ on "cancel" must not save first.
 - An agent's name lights (text colour only, no weight) under the pointer in
   the tree, in the sidebar and in the menu of agents alike, since one
   component draws both: it is how a row says it can be clicked.
-- A plugin's list in a sidebar section reads as the sidebar's own rows: no
+- An extension's list in a sidebar section reads as the sidebar's own rows: no
   ground on hover or selection, its text held back at rest and lit in its
   own hues under the pointer or once chosen, as the tasks section is.
-- A plugin's section in the sidebar is drawn flat, its header its own
+- An extension's section in the sidebar is drawn flat, its header its own
   title, as the sidebar's own sections are: no strip naming its extension
-  and plugin above it. A band has no mark naming it either: a muted name
+  above it. A band has no mark naming it either: a muted name
   at its end reads as a button. Whose it is belongs to the Marketplace and the
   inspector; a clash between extensions is resolved by id, never shown. A
   view and an overlay are headed by the title their extension
-  gave them, a drawer by that or by what its view's header holds, muted, on no strip of its own: never the extension's id, its
-  plugin or its marketplace, which belong to the Marketplace, a
+  gave them, a drawer by that or by what its view's header holds, muted, on no strip of its own: never the extension's id or
+  its marketplace, which belong to the Marketplace, a
   consent and a question about what it would do to an agent.
 - A release is said at two moments, once each. Installed and not
   running: the restart at the right end of the bar under the agent area,
   in the success hue as text with no fill (`↑ v1.0.0 · restart`), next to
-  the door and ahead of every plugin item. Running after the restart: the sidebar's notice, its version and
+  the door and ahead of every extension's item. Running after the restart: the sidebar's notice, its version and
   "see what's new", which opens the release's notes. Never the notice
   before the restart, and never "restart" in the sidebar.
-- A plugin has no standing line to say it has nothing to say: no "no
+- An extension has no standing line to say it has nothing to say: no "no
   notice yet" row at the top of the sidebar. What it notifies is drawn in
   the sidebar's notice, where a new release is, one notice at a time with
   its mark to put it away, ahead of the release's; a status row that has
@@ -607,6 +609,10 @@ on "cancel" must not save first.
   there is no room. Nothing folds: one marketplace chosen narrows the cards
   and is what the drawer describes, its source and its actions, and with all
   of them each is a heading over its own cards.
+- Where a thing stands is one word, the same on its card and at its
+  drawer's foot, from one function of its kind (`status`): the card says the
+  word and the drawer adds what it means.
+- A choice of one is no choice: with one marketplace the menu has no `from`.
 - A card's foot says the one thing its kind is chosen by: a plugin's counts
   what it brings (`3 skills · 1 agent`, leaving out what it has none of), an
   extension's names the places it takes (`view · sidebar`), and its drawer
@@ -616,7 +622,7 @@ on "cancel" must not save first.
   the command that brings it, typed into a shell by a click. uze never installs
   it on its own.
 - Nothing to update says so: `Everything is up to date`, in the cards' room.
-- A plugin never writes an icon glyph either: it names one with `Icon`
+- An extension never writes an icon glyph either: it names one with `Icon`
   and the host draws it in the operator's glyph set, as UZE's own chrome
   names a `Symbol`. The check refuses a Nerd Font codepoint or a
   pictograph written loose in a view (`extension-icons`).
@@ -632,7 +638,7 @@ on "cancel" must not save first.
   never blocks a send with no word of what to do. When UZE cannot tell what
   is on an agent's line, a bundled extension's send says so in the question
   it already asks, what it could do included, and goes on the answer. Text
-  known to be there stays the operator's, and a plugin's prompt is refused
+  known to be there stays the operator's, and an extension's prompt is refused
   with what clears the line without asking a question no answer could
   satisfy. A prompt allowed for a day is refused the same way, the question
   about the day still asked since its answer outlasts the line.
@@ -702,7 +708,7 @@ fails the build on an input's glyph named outside it.
   caret before anything is typed.
 - Controls start from the label column, never right-aligned against the
   edge.
-- What a plugin's view declares to be set is the form too, drawn by the
+- What an extension's view declares to be set is the form too, drawn by the
   host: a `Select` is a `Choice` (a press on an option chooses it, through
   `NodeAct::Choose`), a `Field` its box, and the inputs of a `Form` share
   one label column.
@@ -739,7 +745,7 @@ Toasts:
 - Never for what the person already sees happen: a prompt typed into the
   agent in front stands in its pane, so "sent to agent" is said only of
   one typed into an agent out of sight.
-- What a plugin's action says while it waits ("Start a session…") is gone
+- What an extension's action says while it waits ("Start a session…") is gone
   the moment its extension answers, on a view, a drawer or an overlay
   alike: it never stays on a foot after the action ran.
 - A gesture with nothing to act on runs nothing and says so in a toast
@@ -752,7 +758,7 @@ Toasts:
   a danger rule down its left, a `⚠` title that counts the errors (`the
   last save has 2 errors`), each error under it in a secondary tone. Never
   loose lines of red text.
-- Over a plugin's own surface it is cut to fit and takes at most half the
+- Over an extension's own surface it is cut to fit and takes at most half the
   room. On a screen that exists to say what is wrong (an extension's
   detail) it is `render_folded`: every error whole, folded across rows,
   in all the room its other content leaves.
@@ -823,7 +829,7 @@ Toasts:
 
 **Spacing.** One cell of air is the norm: nothing cramped ("colado"),
 nothing loose. The settled specifics:
-- No empty line at the top of a surface. A plugin's drawer is headed by
+- No empty line at the top of a surface. An extension's drawer is headed by
   its header, one row or none, and what it draws starts on the next,
   snapshots included; a header with nothing in it has no row. Its foot
   keeps one row of air.
@@ -858,7 +864,7 @@ operator rather than assume.
   exception is `review.comments`, blank in the Unicode and ascii sets: the
   review's bar count names what it counts (`1 draft`, `2 answered`), and
   only the Nerd Font set leads it with a mark. It is UZE's own symbol, so
-  the icons a plugin names (`icon.*`) each draw in every set. A task
+  the icons an extension names (`icon.*`) each draw in every set. A task
   state still gets a `Symbol` of its own (`task.published`,
   `task.delivering`, `task.delivered`, `task.shelved`), so its glyph can
   change without repainting an arrow, the ellipsis or the menu.
@@ -1006,7 +1012,7 @@ operator rather than assume.
 **Narrow widths:**
 - Nothing clips the header, the footer or the first line.
 - Text that is too long marquees (slowly, after a pause) or elides. It
-  never cuts mid-word in a hint. A plugin's cut line (`Text truncate`)
+  never cuts mid-word in a hint. An extension's cut line (`Text truncate`)
   slides only while the pointer rests on it, never on its own; at rest it
   ends in an ellipsis. Inside something the pointer presses (a list's
   row), the press wins and the line stays cut. `marquee=#false` keeps a
@@ -1106,11 +1112,11 @@ Use the `src/progress.rs` helpers and never hand-format:
   reads `Verified`, never `Verified (Update)`, which reads as an update
   waiting beside a version.
 - Use the present tense for actions ("send", "install"), lowercase labels,
-  and punctuate status words the same way everywhere. A plugin's clickable
+  and punctuate status words the same way everywhere. An extension's clickable
   controls follow the core: its buttons, tabs, switches, a form's submit and
   the doors to its surfaces are drawn lowercase by the host, whatever the
-  plugin wrote. Everything else it draws (text, headings, badges, a
-  choice's value, its data) keeps the case the plugin gave it.
+  extension wrote. Everything else it draws (text, headings, badges, a
+  choice's value, its data) keeps the case the extension gave it.
 - "uze" is lowercase, and a sentence shouldn't start with it.
 - Don't claim more than the product does, and don't repeat a claim
   everywhere.

@@ -21,12 +21,11 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use uze_application::BUILT_IN_MARKETPLACE;
 use uze_application::application::MarketplaceSummary;
 
 use super::bands::{Band, Bands};
 use super::catalog::{self, Badge, render_card};
-use super::{MENU_GAP, MENU_WIDTH, MenuLine, plural};
+use super::plural;
 use crate::ui::content_area;
 use crate::ui::hit::Hit;
 use crate::ui::marketplace::{Entry, MenuRow, Pane, Shown};
@@ -34,10 +33,11 @@ use crate::ui::model::{Focus, ResizablePanel, Route, TuiModel};
 use crate::ui::theme::{self, Symbol, Token};
 use crate::ui::widget::{
     RowState,
+    field::SEARCH_LEAD,
     hint::Hints,
     message, screen_header,
     segmented::{Segment, segmented},
-    text,
+    side_menu, text,
 };
 
 /// Below this many columns the drawer goes and the cards take the width.
@@ -94,11 +94,11 @@ fn render_left(
     let body = Rect::new(area.x, top, area.width, area.bottom() - top);
     let cards = if menu_beside {
         let menu = Rect {
-            width: MENU_WIDTH.min(body.width),
+            width: side_menu::WIDTH.min(body.width),
             ..body
         };
         render_menu(frame, menu, model, hits);
-        let x = menu.right() + MENU_GAP;
+        let x = menu.right() + side_menu::GAP;
         Rect {
             x,
             width: body.right().saturating_sub(x),
@@ -113,7 +113,7 @@ fn render_left(
         }
     };
     let mut rows = crate::ui::Rows::over(cards);
-    render_narrowing(frame, rows.next(1)?, model, hits);
+    render_narrowing(frame, &mut rows, model, hits)?;
     rows.gap();
     let top = rows.next(1)?.y;
     let cards = Rect::new(cards.x, top, cards.width, cards.bottom() - top);
@@ -230,10 +230,10 @@ fn render_menu(
             choice.count.to_string(),
             theme::fg(Token::TextMuted),
         ));
-        super::render_menu_line(
+        side_menu::render(
             frame,
             rect,
-            MenuLine {
+            side_menu::Choice {
                 label: &choice.label,
                 chosen: model.menu_chosen(&choice.row),
                 empty: choice.count == 0,
@@ -255,7 +255,7 @@ fn render_menu_across(
     model: &TuiModel,
     hits: &mut Vec<(Rect, Hit)>,
 ) -> u16 {
-    const LEAD: &str = "from  ";
+    const LEAD: &str = " from ";
     const GAP: u16 = 1;
     let mut at = (area.x, area.y);
     let mut under_from = false;
@@ -277,10 +277,7 @@ fn render_menu_across(
         let label = text::elide(&choice.label, usize::from(area.width / 2));
         let mut spans = vec![
             Span::raw(" "),
-            Span::styled(
-                label,
-                theme::fg(super::menu_tone(chosen, choice.count == 0)),
-            ),
+            Span::styled(label, theme::fg(side_menu::tone(chosen, choice.count == 0))),
             Span::styled(format!(" {} ", choice.count), theme::fg(Token::TextMuted)),
         ];
         if let Some(mark) = updates_mark(choice.updates) {
@@ -294,7 +291,7 @@ fn render_menu_across(
         if at.1 >= area.bottom() {
             break;
         }
-        if let Some(ground) = super::menu_ground(chosen, keys, model.hovered.as_ref() == Some(&hit))
+        if let Some(ground) = side_menu::ground(chosen, keys, model.hovered.as_ref() == Some(&hit))
         {
             line = line.style(ratatui::style::Style::default().bg(theme::color(ground)));
         }
@@ -306,13 +303,16 @@ fn render_menu_across(
     at.1 + 1 - area.y
 }
 
-/// What narrows the cards: the search, and beside it where they stand.
+/// What narrows the cards: the search, and where they stand, beside it or,
+/// where that would leave it no room to be read in, over it.
 fn render_narrowing(
     frame: &mut ratatui::Frame<'_>,
-    rect: Rect,
+    rows: &mut crate::ui::Rows,
     model: &TuiModel,
     hits: &mut Vec<(Rect, Hit)>,
-) {
+) -> Option<()> {
+    const GAP: u16 = 2;
+    let rect = rows.next(1)?;
     let screen = model.market();
     let segments = Shown::ALL.map(|shown| Segment {
         label: shown.label(),
@@ -325,24 +325,34 @@ fn render_narrowing(
         line =
             line.style(ratatui::style::Style::default().bg(theme::color(Token::SurfaceSelected)));
     }
+    let placeholder = format!("filter {}…", screen.kind.label());
     let width = (line.width() as u16).min(rect.width);
-    let choice = Rect::new(rect.right() - width, rect.y, width, 1);
+    let readable = SEARCH_LEAD + text::columns(&placeholder);
+    let beside = usize::from(rect.width) >= readable + usize::from(GAP + width);
+    let (choice, search) = if beside {
+        (
+            Rect::new(rect.right() - width, rect.y, width, 1),
+            Rect {
+                width: rect.width - width - GAP,
+                ..rect
+            },
+        )
+    } else {
+        (Rect { width, ..rect }, rows.next(1)?)
+    };
     frame.render_widget(Paragraph::new(line), choice);
     for (x, width, hit) in placed {
         hits.push((Rect::new(choice.x + x, rect.y, width, 1), hit));
     }
-    let search = Rect {
-        width: rect.width.saturating_sub(width + 2),
-        ..rect
-    };
     super::filter_box(
         frame,
         search,
         &screen.list.filter,
-        &format!("filter {}…", screen.kind.label()),
+        &placeholder,
         model.filtering,
     );
     hits.push((search, Hit::FocusFilter));
+    Some(())
 }
 
 /// What the cards' room says when nothing is listed.
@@ -352,7 +362,7 @@ fn empty_message(model: &TuiModel) -> (String, Option<String>) {
     if !screen.list.filter.trim().is_empty() {
         return (
             "Nothing matches".to_owned(),
-            Some(format!("clear the filter to see every one of the {kind}")),
+            Some(format!("clear the filter to see all {kind}")),
         );
     }
     match screen.shown {
@@ -362,7 +372,7 @@ fn empty_message(model: &TuiModel) -> (String, Option<String>) {
         Shown::Updates => ("Everything is up to date".to_owned(), None),
         Shown::Installed => (
             format!("No {kind} installed"),
-            Some("choose all to see what can be".to_owned()),
+            Some("choose all to see what you can install".to_owned()),
         ),
         Shown::All => (
             format!("No {kind}"),
@@ -374,8 +384,8 @@ fn empty_message(model: &TuiModel) -> (String, Option<String>) {
     }
 }
 
-/// The cards: under each marketplace's heading, or, with one chosen, alone,
-/// since the menu and the drawer already name it.
+/// The cards: under each marketplace's heading, or, with one chosen in the
+/// menu, alone, since it and the drawer already name it.
 fn render_cards(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
@@ -386,7 +396,8 @@ fn render_cards(
     let screen = model.market();
     let mut sections: Vec<(Option<&str>, Vec<usize>)> = Vec::new();
     for (position, entry) in listed.iter().enumerate() {
-        let heading = screen.from.is_none().then(|| entry.market());
+        let heading =
+            (screen.from.is_none() || !model.chooses_marketplace()).then(|| entry.market());
         match sections.last_mut() {
             Some((last, cards)) if *last == heading => cards.push(position),
             _ => sections.push((heading, vec![position])),
@@ -445,27 +456,18 @@ fn market_heading(
     } else {
         Token::TextSecondary
     };
-    let source = if market == BUILT_IN_MARKETPLACE {
-        let badge = seal("Official");
-        Span::styled(
-            format!("{} {}", badge.mark, badge.label),
-            ratatui::style::Style::default().fg(badge.color),
-        )
-    } else {
-        let said = match summary {
-            None => market::unregistered(market).to_owned(),
-            Some(summary) if summary.linked_to.is_some() => "linked".to_owned(),
-            Some(summary) => summary
-                .homepage
-                .as_deref()
-                .unwrap_or(&summary.source)
-                .trim_start_matches("https://")
-                .trim_start_matches("http://")
-                .trim_end_matches('/')
-                .trim_end_matches(".git")
-                .to_owned(),
-        };
-        Span::styled(said, theme::fg(Token::TextDim))
+    let source = match summary {
+        None => market::unregistered(market).to_owned(),
+        Some(summary) if summary.linked_to.is_some() => "linked".to_owned(),
+        Some(summary) => summary
+            .homepage
+            .as_deref()
+            .unwrap_or(&summary.source)
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .trim_end_matches(".git")
+            .to_owned(),
     };
     Line::from(vec![
         Span::styled(
@@ -473,7 +475,7 @@ fn market_heading(
             theme::fg(tone).add_modifier(Modifier::BOLD),
         ),
         Span::raw("  "),
-        source,
+        Span::styled(source, theme::fg(Token::TextDim)),
     ])
 }
 
@@ -487,9 +489,20 @@ fn seal(label: &'static str) -> Badge {
     }
 }
 
-/// The state every kind's card ends with before it is installed.
-fn available() -> Span<'static> {
-    Span::styled("Available", theme::fg(Token::TextMuted))
+/// The state of every kind of thing before it is installed.
+const AVAILABLE: &str = "Available";
+
+/// The state of what `market` has something newer of.
+fn behind_status(market: &str) -> drawer::Status {
+    drawer::Status::new(
+        Token::StateWarning,
+        format!("{} Update", theme::glyph(Symbol::ArrowUp)),
+        newer_from(market),
+    )
+}
+
+fn newer_from(market: &str) -> String {
+    format!("New revision from {market}")
 }
 
 fn counted(count: usize, noun: &str) -> String {
@@ -499,6 +512,9 @@ fn counted(count: usize, noun: &str) -> String {
 /// What the keys do on this screen beyond moving, in the footer.
 pub(crate) fn hints<'a>(hints: Hints<'a>, model: &TuiModel) -> Hints<'a> {
     use uze_keys::Action;
+    if model.focus != Focus::Content {
+        return hints;
+    }
     match model.market().pane {
         Pane::Menu => hints.named(Action::FocusContent, model.market().kind.label()),
         Pane::Shown => hints.run(Action::FocusSidebar, Action::FocusContent, "show"),

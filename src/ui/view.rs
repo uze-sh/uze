@@ -3,14 +3,13 @@
 use ratatui::{
     layout::Rect,
     text::{Line, Span},
-    widgets::Paragraph,
 };
 
 use crate::ui::hit::Hit;
 use crate::ui::model::{ResizablePanel, TuiModel};
 use crate::ui::side_panel_area;
-use crate::ui::theme::{self, Symbol, Token};
-use crate::ui::widget::{Button, Field, drawer, row, text};
+use crate::ui::theme::{self, Token};
+use crate::ui::widget::{Button, Field, drawer};
 use uze_application::application::offers::ActionOffer;
 
 pub mod bands;
@@ -131,84 +130,21 @@ pub(crate) fn section_label(text: &str) -> Line<'static> {
 /// manage screen so their values line up when one replaces another.
 pub(crate) const FIELD_KEY_WIDTH: usize = 12;
 
-/// The width of a screen's menu, and the air between it and what it
-/// chooses. Wide enough for the block under the Overview's to say
-/// `tokens/session ~12.4k` on one row.
-pub(crate) const MENU_WIDTH: u16 = 24;
-pub(crate) const MENU_GAP: u16 = 3;
-
-/// One row of a screen's menu: a choice, and at its end how much it holds.
-pub(crate) struct MenuLine<'a> {
-    pub(crate) label: &'a str,
-    pub(crate) chosen: bool,
-    /// It holds nothing, so its name steps back.
-    pub(crate) empty: bool,
-    /// The keyboard is on it.
-    pub(crate) keys: bool,
-    pub(crate) hovered: bool,
-    pub(crate) trailing: Vec<Span<'static>>,
-}
-
-pub(crate) fn render_menu_line(frame: &mut ratatui::Frame<'_>, rect: Rect, line: MenuLine<'_>) {
-    let cursor = if line.keys {
-        Span::styled(
-            format!("{} ", theme::glyph(Symbol::Prompt)),
-            theme::fg_bold(Token::Accent),
-        )
-    } else {
-        Span::raw("  ")
-    };
-    let trailing: usize = line.trailing.iter().map(Span::width).sum();
-    // The cursor's column before the label, a space at least before the
-    // trailing and one after it.
-    let room = usize::from(rect.width).saturating_sub(cursor.width() + trailing + 2);
-    let label = text::elide(line.label, room);
-    let air = room + 1 - text::columns(&label).min(room);
-    let mut spans = vec![
-        cursor,
-        Span::styled(label, theme::fg(menu_tone(line.chosen, line.empty))),
-        Span::raw(" ".repeat(air)),
-    ];
-    spans.extend(line.trailing);
-    spans.push(Span::raw(" "));
-    if let Some(ground) = menu_ground(line.chosen, line.keys, line.hovered) {
-        row::pad_to(&mut spans, rect.width, theme::color(ground));
-    }
-    frame.render_widget(Paragraph::new(Line::from(spans)), rect);
-}
-
-fn menu_tone(chosen: bool, empty: bool) -> Token {
-    match (chosen, empty) {
-        (true, _) => Token::TextBright,
-        (false, true) => Token::TextDim,
-        (false, false) => Token::TextSecondary,
-    }
-}
-
-fn menu_ground(chosen: bool, keys: bool, hovered: bool) -> Option<Token> {
-    match (keys, chosen, hovered) {
-        (true, ..) => Some(Token::SurfaceSelected),
-        (false, true, _) => Some(Token::SurfaceRecessed),
-        (false, false, true) => Some(Token::SurfaceHover),
-        (false, false, false) => None,
-    }
-}
-
 /// Rows a screen gives its search row: the row and the blank one under it.
 pub(crate) const FILTER_ROWS: u16 = 2;
 
 pub(crate) use drawer::Status as DrawerStatus;
 
-/// The offers a drawer draws as buttons: the available ones, what builds
-/// before what destroys. `Activate` is left out — it is what opened the
-/// drawer, and a button that opens what is already open does nothing.
-pub(crate) fn drawer_buttons(offers: &[ActionOffer]) -> Vec<uze_keys::Action> {
-    let mut buttons: Vec<uze_keys::Action> = offers
+/// The offers a drawer draws as buttons: what can be done and what waits for
+/// something first, what builds before what destroys. `Activate` is left
+/// out — it is what opened the drawer, and a button that opens what is
+/// already open does nothing.
+pub(crate) fn drawer_buttons(offers: &[ActionOffer]) -> Vec<&ActionOffer> {
+    let mut buttons: Vec<&ActionOffer> = offers
         .iter()
-        .filter(|offer| offer.is_available() && offer.action != uze_keys::Action::Activate)
-        .map(|offer| offer.action)
+        .filter(|offer| offer.is_shown() && offer.action != uze_keys::Action::Activate)
         .collect();
-    buttons.sort_by_key(|action| action.destructive());
+    buttons.sort_by_key(|offer| offer.action.destructive());
     buttons
 }
 
@@ -234,8 +170,11 @@ pub(crate) fn render_drawer_footer(
     let buttons: Vec<_> = drawer_buttons(offers)
         .into_iter()
         .enumerate()
-        .map(|(index, action)| {
-            let hue = if engaged == Some(action) {
+        .map(|(index, offer)| {
+            let action = offer.action;
+            let hue = if !offer.is_available() {
+                Token::TextDim
+            } else if engaged == Some(action) {
                 Token::StateWarning
             } else if action.destructive() {
                 Token::StateDanger

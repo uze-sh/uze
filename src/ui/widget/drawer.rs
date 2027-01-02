@@ -263,7 +263,7 @@ pub(crate) fn split(inner: Rect, buttons: bool) -> (Rect, Rect) {
 /// rect each button took, for the caller to register.
 ///
 /// The drawer is the one place a row's actions are performed with the
-/// pointer, so a caller passes only the buttons that can run now, each
+/// pointer, so a caller passes only the buttons that answer a click, each
 /// `strong` while the pointer is on it: the step from soft to full is what
 /// says it can be clicked.
 pub(crate) fn foot<T: Clone>(

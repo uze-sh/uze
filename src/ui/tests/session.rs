@@ -170,7 +170,7 @@ fn a_reading_that_began_before_the_shown_one_is_dropped() {
     let here = model.context();
     let reading = |revision, project: &str| crate::ui::model::RefreshData {
         read_for: here.clone(),
-        plugins_revision: revision,
+        installed_revision: revision,
         extension_project: Some(std::path::PathBuf::from(project)),
         ..Default::default()
     };
@@ -266,7 +266,7 @@ fn an_opening_over_another_place_enables_nothing_in_the_last_one() {
         assert_eq!(enter(&mut model), crate::ui::worker::Intent::None);
         let (terminal, _) = super::support::drawn_at(&model, 220, 44);
         let screen = super::support::buffer_rows(&terminal).join("\n");
-        assert!(screen.contains("Reading where it stands"), "{screen}");
+        assert!(screen.contains("Reading…"), "{screen}");
         assert!(!screen.contains("Enabled here"), "{screen}");
         // A reading that failed says so, and the next opening asks again.
         model.maintenance_in_flight = false;

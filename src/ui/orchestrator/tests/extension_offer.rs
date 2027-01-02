@@ -78,7 +78,7 @@ impl Drop for World {
     }
 }
 
-/// What a project offers, two of its plugin's.
+/// What a project offers, two extensions.
 pub(super) fn offered(label: &str) -> Vec<uze_application::ExtensionReport> {
     many(&World::new(label), &["gsd-band", "gsd-view"])
 }
@@ -638,6 +638,30 @@ fn the_list_fits_a_small_terminal_with_its_answers() {
     let screen = frame_rows(&mut model).join("\n");
     assert!(screen.contains("Cancel"), "{screen}");
     assert!(screen.contains("Enable 12"), "{screen}");
+}
+
+/// Under the least size it still asks: no word is cut at its border, and
+/// the detail gives its rows up before the answers do.
+#[test]
+fn the_offer_keeps_its_answers_on_a_terminal_under_the_least_size() {
+    let world = World::new("offer-under-least");
+    let mut model = WorkspaceModel::default();
+    model.extensions_offered(world.project.clone(), many(&world, &["one", "two"]));
+    model.review_extensions();
+    for width in 56..=68 {
+        let screen = frame_rows_at(&mut model, Rect::new(0, 0, width, 22)).join("\n");
+        for answer in ["Cancel", "Enable 2"] {
+            assert!(screen.contains(answer), "{width}: {screen}");
+        }
+        let said: String = screen
+            .split_whitespace()
+            .filter(|word| *word != "│")
+            .collect();
+        assert!(
+            said.contains("insidetheworkspace,inprojectonly.Whatyouranswerleavesoffisnotoffered"),
+            "{width}: {screen}"
+        );
+    }
 }
 
 #[test]
