@@ -31,18 +31,11 @@ world:
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "pulse", "source": "./plugins/pulse", "description": "Turns counted, and the plan beside the code." }
+        "extensions": [
+          { "name": "pulse", "source": "./extensions/pulse" }
         ]
       }
-    market/plugins/pulse/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "pulse",
-        "version": "1.0.0",
-        "description": "Turns counted on this machine, and the plan beside the code."
-      }
-    market/plugins/pulse/extensions/pulse/extension.kdl: |
+    market/extensions/pulse/extension.kdl: |
       protocol 1
       id "pulse"
       name "Pulse"
@@ -65,7 +58,7 @@ world:
       action "sync" label="Sync the plan" on="board" key="ctrl-s" {
           call "copy_plan"
       }
-    market/plugins/pulse/extensions/pulse/turns.uze: |
+    market/extensions/pulse/turns.uze: |
       <view>
       Text "turns {count}"
       </view>
@@ -78,7 +71,7 @@ world:
           }
       }
       </script>
-    market/plugins/pulse/extensions/pulse/plan.uze: |
+    market/extensions/pulse/plan.uze: |
       <view>
       Text "plan {name}"
       </view>
@@ -89,7 +82,7 @@ world:
           #{ data: #{ name: name }, store: #{ plan: name } }
       }
       </script>
-    market/plugins/pulse/extensions/pulse/board.uze: |
+    market/extensions/pulse/board.uze: |
       <view>
       Stack gap=1 {
           Text "{count} turns on this machine"
@@ -105,26 +98,10 @@ world:
       </script>
 
 scenes:
-  - scene: a plugin added in a folder that is no repository leaves its extension disabled
+  - scene: an agent stands in a folder that is no repository, and the operator installs the extension there and allows it, for everywhere
     when:
       - shell: "{uze} market add {world}/market"
         say: register the marketplace, linked to nothing
-      - shell: "cd {world}/projects/notes && {uze} add pulse@studio > {world}/install.log 2>&1"
-        say: add the plugin from the folder, with nobody at a terminal to answer
-    then:
-      - cmd:
-          run: "cd {world}/projects/notes && git rev-parse --show-toplevel"
-          exit: 128
-        about: no repository holds the folder of notes
-      - file: "{uze_home}/sources/plugins/studio/pulse/extensions/pulse/plan.uze"
-        contains: "read_checkout"
-        about: the extension was installed from the clone, into UZE's sources
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-
-  - scene: and then an agent stands in that folder, and the operator allows the extension there, for everywhere
-    when:
       - open: ["{uze}", "workspace"]
         expect: demo-app
         expect_timeout: 20
@@ -144,13 +121,30 @@ scenes:
         expect: Marketplace
         expect_timeout: 20
         pause: 1.0
-      - click: "Extensions"
-        say: open its Extensions screen from its tab, the first match from the top
-        expect: "from plugins"
+      - click: "Marketplace"
+        say: open the Marketplace from its tab, the first match from the top
+        expect: "filter plugins"
         expect_timeout: 20
         pause: 1.0
-      - click: "pulse@studio"
-        say: choose the extension, whose drawer says what of it is absent here
+      - click: "extensions"
+        say: choose the extensions in its menu
+        expect: "filter extensions"
+        expect_timeout: 10
+      - click: "studio"
+        say: and the marketplace, which leaves its extension alone
+        expect: '1, [01] installed'
+        expect_timeout: 10
+      - click: "Pulse"
+        say: choose the extension
+        expect: "Installing it runs nothing"
+        expect_timeout: 10
+      - key: "Enter"
+        say: install it, which enables nothing
+        expect: "Needs consent"
+        expect_timeout: 30
+      - wheel: "read:checkout"
+        say: turn the wheel to the end of its drawer, which says what of it is absent here
+        notches: 30
         expect: "absent here"
         expect_timeout: 10
       - key: "Enter"
@@ -173,28 +167,35 @@ scenes:
         timeout: 20
         say: the bar holds the item fed by the store, and it alone
       - wait: file
-        until: "{uze_home}/state/extensions/store/pulse@studio/pulse/*.json"
+        until: "{uze_home}/state/extensions/pulse@studio/store/*.json"
         timeout: 10
         say: and what its script kept is recorded
     then:
+      - cmd:
+          run: "cd {world}/projects/notes && git rev-parse --show-toplevel"
+          exit: 128
+        about: no repository holds the folder of notes
+      - file: "{uze_home}/sources/extensions/studio/pulse/plan.uze"
+        contains: "read_checkout"
+        about: the extension was installed from the clone, into UZE's sources
       - process: { matching: claude, cwd: "/projects/notes", alive: true }
         about: the agent runs in the folder of notes itself
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.pulse@studio/pulse.enabled_everywhere
+        at: extensions.pulse@studio.enabled_everywhere
         equals: "true"
         count: 1
         about: the extension is enabled everywhere
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.pulse@studio/pulse.accepted_grants.*
+        at: extensions.pulse@studio.accepted_grants.*
         count: 2
         includes: ["store", "read:checkout"]
         about: with exactly the grants the question showed
-      - json: "{uze_home}/state/extensions/store/pulse@studio/pulse/*.json"
+      - json: "{uze_home}/state/extensions/pulse@studio/store/*.json"
         at: store.directory
         equals: "{world}/projects/notes"
         count: 1
         about: its script ran for the folder the agent stands in
-      - json: "{uze_home}/state/extensions/store/pulse@studio/pulse/*.json"
+      - json: "{uze_home}/state/extensions/pulse@studio/store/*.json"
         at: store.checkout
         equals: ""
         count: 1
@@ -213,11 +214,11 @@ scenes:
         expect: '(?s)Sync the plan failed.*this folder is not a Git checkout'
         expect_timeout: 10
     then:
-      - json: "{uze_home}/state/extensions/store/pulse@studio/pulse/*.json"
+      - json: "{uze_home}/state/extensions/pulse@studio/store/*.json"
         at: store.synced
         exists: false
         about: the action kept nothing
-      - json: "{uze_home}/state/extensions/store/pulse@studio/pulse/*.json"
+      - json: "{uze_home}/state/extensions/pulse@studio/store/*.json"
         at: store.plan
         exists: false
         about: and neither did the item that reads the plan
@@ -252,7 +253,7 @@ scenes:
         expect: "synced auth"
         expect_timeout: 10
       - wait: shell
-        until: "grep -qs synced {uze_home}/state/extensions/store/pulse@studio/pulse/*.json"
+        until: "grep -qs synced {uze_home}/state/extensions/pulse@studio/store/*.json"
         timeout: 10
         say: what it read is recorded
     then:
@@ -262,7 +263,7 @@ scenes:
           run: |
             {python} -I -c "
             import json, pathlib
-            kept = pathlib.Path('{uze_home}/state/extensions/store/pulse@studio/pulse')
+            kept = pathlib.Path('{uze_home}/state/extensions/pulse@studio/store')
             records = [json.loads(path.read_text())['store'] for path in kept.glob('*.json')]
             for record in sorted(records, key=lambda record: record['directory']):
                 name = pathlib.PurePath(record['directory']).name
@@ -290,7 +291,7 @@ scenes:
         timeout: 20
         say: the plan read for the other agent is not shown over this one
     then:
-      - json: "{uze_home}/state/extensions/store/pulse@studio/pulse/*.json"
+      - json: "{uze_home}/state/extensions/pulse@studio/store/*.json"
         at: store.plan
         equals: "auth"
         count: 1

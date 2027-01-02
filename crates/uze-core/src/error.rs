@@ -177,6 +177,21 @@ pub enum UzeError {
     MarketplaceSubpathEscapes { subpath: String },
     #[error("unknown UZE package `{0}`")]
     UnknownPackage(String),
+    /// A name handed to what installs plugins that its marketplace lists as
+    /// an extension.
+    #[error(
+        "`{name}@{marketplace}` is an extension, not a plugin: it is installed, updated and \
+         removed in the workspace's Marketplace",
+        marketplace = uze_platform::redact::redact(.marketplace)
+    )]
+    IsAnExtension { name: String, marketplace: String },
+    /// `marketplace` is as typed, as it is above: a name, or a source with
+    /// its credentials.
+    #[error(
+        "`{name}@{marketplace}` is not in its marketplace's catalogue",
+        marketplace = uze_platform::redact::redact(.marketplace)
+    )]
+    NotInCatalogue { name: String, marketplace: String },
     #[error("no task `{0}` is recorded for this repository")]
     UnknownTask(String),
     #[error("cannot resume task: {0}")]
@@ -234,8 +249,16 @@ pub enum UzeError {
         expected: String,
         found: String,
     },
-    #[error("marketplace declares plugin `{0}` more than once")]
-    DuplicateMarketplacePlugin(String),
+    #[error(
+        "invalid extension id `{0}`: lowercase words joined by single hyphens, starting with a \
+         letter, {max} characters at most",
+        max = uze_contract::ID_MAX
+    )]
+    InvalidExtensionId(String),
+    /// Two entries under one name, in one list or across two: a name is one
+    /// thing. `lists` names where, as `plugins[]` is written.
+    #[error("marketplace lists `{name}` more than once, in {lists}")]
+    DuplicateMarketplaceEntry { name: String, lists: String },
     /// A real conflict, distinct from re-adding the same marketplace from
     /// the same source (idempotent, not an error — see
     /// `state::marketplace_add`): the requested source disagrees with what
@@ -269,15 +292,11 @@ pub enum UzeError {
     /// `uze remove` is strictly project-scoped (no fallback to machine-level
     /// removal) — see ADR-019. Distinct from `PluginNotUsedByProject`: this
     /// is "there is no project here to remove anything from."
-    #[error(
-        "no project environment found here; run `uze remove {plugin} -m` to remove it from this machine"
-    )]
+    #[error("no project environment found here to take `{plugin}` from")]
     NoProjectEnvironment { plugin: String },
     /// A project exists (an `agents.yaml` was found) but does not declare
     /// this plugin — distinct from `NoProjectEnvironment`.
-    #[error(
-        "`{plugin}` is not used by this project; run `uze remove {plugin} -m` to remove it from this machine"
-    )]
+    #[error("`{plugin}` is not used by this project")]
     PluginNotUsedByProject { plugin: String },
     /// The directory is no project: no `agents.yaml`, no repository root,
     /// no `AGENTS.md`. A machine that is not inside a project is not
@@ -489,6 +508,26 @@ mod tests {
             "existing-target",
         ] {
             assert!(message.contains(part), "{part} missing from: {message}");
+        }
+    }
+
+    #[test]
+    fn a_catalogue_error_says_the_source_without_its_credentials() {
+        let name = || "flow".to_owned();
+        let marketplace = || "https://alice:s3cret@example.com/org/market.git".to_owned();
+        for error in [
+            UzeError::NotInCatalogue {
+                name: name(),
+                marketplace: marketplace(),
+            },
+            UzeError::IsAnExtension {
+                name: name(),
+                marketplace: marketplace(),
+            },
+        ] {
+            let said = error.to_string();
+            assert!(said.contains("example.com/org/market.git"), "{said}");
+            assert!(!said.contains("s3cret"), "{said}");
         }
     }
 }

@@ -1,4 +1,4 @@
-//! A plugin's drawer under the keyboard and the pointer, through the real
+//! An extension's drawer under the keyboard and the pointer, through the real
 //! client: an installed extension compiled from its files, scrolled by
 //! rows the frame drew, paged, chosen from by either hand, and hovered a
 //! whole row at a time.
@@ -104,21 +104,16 @@ pub(super) fn hosting_declared(
     // its name: each test's is its own.
     static NTH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let nth = NTH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let plugin = format!("post-{nth}");
-    let written = root.join("written");
-    let extension = written.join("extensions/inbox");
+    let id = format!("inbox-{nth}");
+    let extension = root.join("written").join(&id);
+    let declared = declared.replace("id \"inbox\"", &format!("id \"{id}\""));
     std::fs::create_dir_all(extension.join("fixtures")).unwrap();
-    std::fs::write(
-        written.join("plugin.json"),
-        format!(r#"{{ "name": "{plugin}", "version": "1.0.0", "description": "Mail." }}"#),
-    )
-    .unwrap();
     std::fs::write(extension.join("extension.kdl"), declared).unwrap();
     for (name, view) in views {
         std::fs::write(extension.join(name), view).unwrap();
     }
     std::fs::write(extension.join("fixtures/mail.json"), data.to_string()).unwrap();
-    installed_from_a_market(root, home, &plugin, written);
+    installed_from_a_market(root, home, &[&extension]);
 
     let (mut model, first, _second) = two_agents_with_shells();
     select_tab(&mut model, first);
@@ -1859,17 +1854,19 @@ fn recorded_of(drawer: &Drawer<'_>, action: &str) -> Vec<String> {
         .collect()
 }
 
-/// The drawer `surface` of the repository's own `workspace` plugin, open
+/// The drawer `surface` of the repository's own extensions, open
 /// beside an agent and holding the keys. Its source has not answered yet.
-fn workspaces<'a>(
+fn officials<'a>(
     root: &std::path::Path,
     home: &'a uze_application::UzeHome,
     surface: &str,
 ) -> Drawer<'a> {
-    let plugin = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/workspace");
-    let written = root.join("written");
-    uze_testkit::fixtures::copy_tree(&plugin, &written);
-    installed_from_a_market(root, home, "workspace", written);
+    let official = ["gsd", "focus", "contributions"].map(|id| {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("extensions")
+            .join(id)
+    });
+    installed_from_a_market(root, home, &official);
     let (mut model, first, _second) = two_agents_with_shells();
     select_tab(&mut model, first);
     model.remembered.declared.discovered_at = Some(std::time::Instant::now());
@@ -1914,7 +1911,7 @@ fn give_it_the_keys(drawer: &mut Drawer<'_>) {
 
 /// What a fixture of the repository's `extension` says its source answers.
 fn fixture_of(extension: &str, name: &str) -> serde_json::Value {
-    let at = format!("plugins/workspace/extensions/{extension}/fixtures/{name}.json");
+    let at = format!("extensions/{extension}/fixtures/{name}.json");
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(at);
     serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
 }
@@ -1943,7 +1940,7 @@ fn listed(drawer: &Drawer<'_>) -> Vec<String> {
 fn a_drawers_key_does_nothing_its_controls_do_not_show() {
     let root = uze_testkit::temp::scratch("gestures-focus-keys");
     let home = uze_application::UzeHome::at(root.join("uze"));
-    let mut drawer = workspaces(&root, &home, "session");
+    let mut drawer = officials(&root, &home, "session");
     for (answer, shown, keys) in [
         (None, None, ""),
         (Some(Err("no clock".to_owned())), None, ""),
@@ -2052,7 +2049,7 @@ fn a_drawer_whose_controls_carry_their_own_item_lists_no_action() {
     ] {
         let root = uze_testkit::temp::scratch(&format!("gestures-listed-{surface}"));
         let home = uze_application::UzeHome::at(root.join("uze"));
-        let mut drawer = workspaces(&root, &home, surface);
+        let mut drawer = officials(&root, &home, surface);
         answer_from(&mut drawer, source, Ok(fixture_of(extension, fixture)));
         give_it_the_keys(&mut drawer);
         assert_eq!(listed(&drawer), [""; 0], "{surface}");

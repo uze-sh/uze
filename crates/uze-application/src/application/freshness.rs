@@ -57,10 +57,15 @@ impl UzeApplication {
         })
     }
 
-    /// When the plugin `marketplace` offers as `plugin` was last written —
-    /// asked of a plugin that is not installed, which has no provenance of
-    /// its own to read.
-    pub(crate) fn offered_revision(&self, marketplace: &str, plugin: &str) -> Option<Revision> {
+    /// When the entry `marketplace` offers as `name` was last written —
+    /// asked of one that is not installed, which has no provenance of its
+    /// own to read.
+    pub(crate) fn offered_revision(
+        &self,
+        marketplace: &str,
+        kind: Kind,
+        name: &str,
+    ) -> Option<Revision> {
         let record = uze_core::state::marketplace_get(&self.home, marketplace).ok()??;
         if let Some(checkout) = record.link {
             return Some(Revision::Checkout { path: checkout });
@@ -72,7 +77,7 @@ impl UzeApplication {
         let within = uze_core::acquisition::marketplace::repository_of(&record.source)
             .ok()?
             .subpath
-            .plugin_path(&catalogue.manifest, plugin)
+            .entry_path(&catalogue.manifest, kind, name)
             .ok()?;
         let repository = marketplace_catalogue::mirror_dir(&self.home, marketplace);
         let described = uze_core::acquisition::mirror::describe_path(
@@ -87,24 +92,41 @@ impl UzeApplication {
         })
     }
 
-    /// Whether `package` is the one that exists.
+    /// [`Self::freshness`] of an installed package.
+    pub(crate) fn freshness_of(&self, package: &StoredPackage) -> Freshness {
+        self.freshness(
+            Kind::Plugin,
+            package.id.marketplace(),
+            &package.root,
+            &package.provenance,
+        )
+    }
+
+    /// Whether the entry of `marketplace` installed at `root` from
+    /// `provenance` is the one that exists.
     ///
-    /// A local read in every case. The comparison a marketplace package
+    /// A local read in every case. The comparison a marketplace entry
     /// needs is between the commit it was installed at and the commit the
     /// ref it is kept at names, and both are in the mirror already on this
     /// disk — so no read path reaches the network to answer it, and the
     /// answer carries the date the mirror was last brought up to date
     /// rather than pretending to be about this instant.
     ///
-    /// A package built into the binary is compared against the snapshot the
+    /// An entry built into the binary is compared against the snapshot the
     /// binary carries, which is the offline comparison that has always
     /// worked and is the only one it has. A package installed straight from
     /// a path or a URL belongs to no catalogue and reports `Unpinned`:
     /// there is no question to answer, which is a different thing from an
     /// answer UZE does not have.
-    pub(crate) fn freshness_of(&self, package: &StoredPackage) -> Freshness {
-        if let PackageSource::Embedded { id } = &package.provenance.requested {
-            return match bootstrap::has_update(id, &package.root) {
+    pub(crate) fn freshness(
+        &self,
+        kind: Kind,
+        marketplace: &str,
+        root: &Path,
+        provenance: &uze_core::Provenance,
+    ) -> Freshness {
+        if let PackageSource::Embedded { id } = &provenance.requested {
+            return match bootstrap::has_update(kind, id, root) {
                 Ok(true) => Freshness {
                     state: FreshnessState::Behind { commits: None },
                     established_at_unix: Some(Self::now_unix_seconds()),
@@ -117,7 +139,6 @@ impl UzeApplication {
             };
         }
 
-        let marketplace = package.id.marketplace();
         // No catalogue knows this package: `uze add <path|git>` installs
         // under a marketplace nothing registered, so there is no ref for it
         // to be behind.
@@ -133,8 +154,16 @@ impl UzeApplication {
                 established_at_unix: None,
             };
         }
-        let uze_core::ResolvedSource::Git { commit, .. } = &package.provenance.resolved else {
-            return Freshness::unpinned();
+        let uze_core::ResolvedSource::Git { commit, .. } = &provenance.resolved else {
+            return match record.source {
+                // Copied from a working tree that is linked no longer: what
+                // the marketplace has now is another revision.
+                PackageSource::Git { .. } => Freshness {
+                    state: FreshnessState::Behind { commits: None },
+                    established_at_unix: None,
+                },
+                _ => Freshness::unpinned(),
+            };
         };
         // Read from the entry the mirror wrote when it was last brought up
         // to date — a JSON read, not a subprocess. Asking Git here instead
@@ -148,7 +177,7 @@ impl UzeApplication {
         let Some(mirrored) = marketplace_catalogue::mirrored_at(
             &self.home,
             marketplace,
-            package.provenance.declared_ref.as_ref(),
+            provenance.declared_ref.as_ref(),
         ) else {
             return Freshness::not_checked();
         };

@@ -1,4 +1,4 @@
-//! A declared extension: one a plugin wrote in KDL, hosted through the
+//! A declared extension: one written in KDL, hosted through the
 //! [`Extension`] contract.
 //!
 //! The engine holds what it was handed (the compiled extension and its
@@ -34,7 +34,7 @@ mod compose;
 
 /// Whether `tree`, a composed source's answer, is one the workspace would
 /// draw for `manifest`, or the first reason it is not: what `uze agent
-/// plugin check --run` says of a composed source.
+/// extension check --run` says of a composed source.
 pub fn validate_composed(
     tree: &serde_json::Value,
     manifest: &uze_contract::Manifest,

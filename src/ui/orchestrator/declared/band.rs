@@ -1,4 +1,4 @@
-//! A plugin's bands, laid along the top or the bottom of the agent's pane.
+//! An extension's bands, laid along the top or the bottom of the agent's pane.
 //!
 //! A band's rows are the manifest's, not its answer's: the layout takes
 //! them before the pane's terminal is sized (`compute_layout`), whenever

@@ -1,13 +1,14 @@
 journey: a script extension from a marketplace's clone runs once the operator consents and enables it in the project
 tags: [gate, tui, workspace]
 about: |
-  The operator's side of an extension that runs code: its plugin comes from
-  a marketplace UZE cloned into its Store, not one linked to an author's
-  working tree, and installing it without a terminal leaves it disabled and
-  says so. The workspace opened on the project offers it; the operator reads
-  its grants, allows it and enables it there; its view opens from the action
-  index drawn from what its script read off the checkout; and its two
-  actions copy, one by its key behind a confirmation and one by a pointer.
+  The operator's side of an extension that runs code: the project
+  recommends it from a marketplace UZE clones, not one linked to an
+  author's working tree. The workspace offers it, and installing it
+  leaves it disabled and every harness as it was. Offered again, the
+  operator reads its grants, allows it and enables it there; its view
+  opens from the action index drawn from what its script read off the
+  checkout; and its two actions copy, one by its key behind a
+  confirmation and one by a pointer.
 
   The machine is what each scene checks: the consent record in
   `state/extensions/consent.json` with the grants allowed and the project enabled,
@@ -28,23 +29,22 @@ world:
           - [ ] Write the script
           - [x] Draft the view
           - [ ] Ship the board
+  manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
+    workspace:
+      recommends: [notes@studio]
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "notes", "source": "./plugins/notes", "description": "A board of the checkout's open notes." }
+        "extensions": [
+          { "name": "notes", "source": "./extensions/notes" }
         ]
       }
-    market/plugins/notes/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "notes",
-        "version": "1.0.0",
-        "description": "A board of the open items in the checkout's NOTES.md, read by a script."
-      }
-    market/plugins/notes/extensions/notes/extension.kdl: |
+    market/extensions/notes/extension.kdl: |
       protocol 1
       id "notes"
       name "Notes"
@@ -66,7 +66,7 @@ world:
       action "copy-summary" label="Copy summary" on="board" {
           clipboard "{summary}"
       }
-    market/plugins/notes/extensions/notes/board.uze: |
+    market/extensions/notes/board.uze: |
       <view>
       Stack gap=1 {
           Row gap=2 {
@@ -78,7 +78,7 @@ world:
           }
       }
       </view>
-    market/plugins/notes/extensions/notes/items.uze: |
+    market/extensions/notes/items.uze: |
       <script>
       // The `items` source: every line of the notes file that opens with `- [ ] `.
       fn answer(input, context) {
@@ -91,35 +91,11 @@ world:
           #{ data: #{ items: open, summary: `${open.len()} open in ${input.file}` } }
       }
       </script>
-    market/plugins/notes/extensions/notes/fixtures/items.json: |
+    market/extensions/notes/fixtures/items.json: |
       { "summary": "1 open in the fixture", "items": [ { "text": "An item of the fixture" } ] }
 
 scenes:
-  - scene: a plugin installed from a marketplace's clone leaves its script extension disabled, and says so
-    when:
-      - shell: "{uze} market add {world}/market"
-        say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add notes@studio > {world}/install.log 2>&1"
-        say: add the plugin to the project, with nobody at a terminal to answer
-    then:
-      - json: "{uze_home}/state/marketplaces.json"
-        at: marketplaces.studio.link
-        exists: false
-        about: the marketplace follows no working tree
-      - file: "{uze_home}/sources/plugins/studio/notes/extensions/notes/items.uze"
-        contains: read_checkout
-        about: the extension's script was installed from the clone, into UZE's sources
-      - file: "{project}/agents.yaml"
-        contains: notes
-        about: the project declares the plugin
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-      - file: "{world}/install.log"
-        contains: "notes@studio installed disabled; enable it from the workspace"
-        about: and the install said so, and where to answer
-
-  - scene: and then the workspace offers it, and the operator allows and enables it in the project
+  - scene: the workspace offers the extension the project recommends, and installing it leaves it disabled
     when:
       - open: ["{uze}", "workspace"]
         tap: "{world}/terminal.bytes"
@@ -134,10 +110,35 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place an agent on the project
-        expect: "Notes runs nothing there yet"
+        expect: "recommended extension"
         expect_timeout: 90
       - click: "Review"
-        say: review the extension the project offers
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it, which runs nothing
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - json: "{uze_home}/state/marketplaces.json"
+        at: marketplaces.studio.link
+        exists: false
+        about: the marketplace follows no working tree
+      - file: "{uze_home}/sources/extensions/studio/notes/items.uze"
+        contains: read_checkout
+        about: the extension's script was installed from the clone, into UZE's sources
+      - cmd:
+          run: "! grep -rqs studio {uze_home}/store {uze_home}/state/receipts {home}/.claude/plugins {home}/.claude/settings.json {home}/.codex {home}/.config/opencode {home}/.gemini"
+        about: no harness received anything of it
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: nobody consented to anything, and nothing was enabled
+
+  - scene: and then the workspace offers it, and the operator allows and enables it in the project
+    when:
+      - click: "Review"
+        say: review what installing it offers, which is enabling it
         expect: "Enable Notes in demo-app"
         expect_timeout: 10
       - wait: screen
@@ -150,12 +151,12 @@ scenes:
         expect_timeout: 10
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.notes@studio/notes.accepted_grants.*
+        at: extensions.notes@studio.accepted_grants.*
         count: 2
         includes: ["read:checkout", "clipboard"]
         about: the consent holds exactly the grants the question showed
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.notes@studio/notes.enabled_in.*
+        at: extensions.notes@studio.enabled_in.*
         equals: "{project}"
         count: 1
         about: and it is enabled in this project, and in no other

@@ -158,7 +158,6 @@ pub(super) fn extension(view: CompiledView) -> CompiledExtension {
     CompiledExtension {
         identity: Identity {
             marketplace: "market".to_owned(),
-            plugin: "gsd".to_owned(),
             id: "gsd-band".to_owned(),
         },
         manifest: Manifest {
@@ -167,6 +166,7 @@ pub(super) fn extension(view: CompiledView) -> CompiledExtension {
             name: "GSD band".to_owned(),
             description: String::new(),
             surfaces: vec![surface(VIEW, Slot::View), surface(SECTION, Slot::Section)],
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: vec![SourceDecl::new(
                 SOURCE,
@@ -2013,7 +2013,7 @@ fn a_view_reading_a_preference_is_drawn_again_when_it_changes() {
 #[test]
 fn an_extension_names_itself_as_its_identity_and_speaks_its_locale() {
     let extension = hosted(Vec::new(), json!({}));
-    assert_eq!(extension.identity(), "gsd@market/gsd-band");
+    assert_eq!(extension.identity(), "gsd-band@market");
     assert_eq!(extension.locale(), "pt");
 }
 

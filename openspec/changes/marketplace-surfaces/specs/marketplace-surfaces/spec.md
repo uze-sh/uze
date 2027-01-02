@@ -48,6 +48,10 @@ reads, create no receipt, run no delivery and change no project file.
 - **WHEN** an extension is installed on a machine with every harness attached
 - **THEN** no harness's configuration, store or plugin list changes
 
+#### Scenario: A marketplace read from a directory
+- **WHEN** the operator updates an extension whose marketplace was added from a directory of this machine, and its author committed since
+- **THEN** it is brought to the last commit, asked for from its drawer since nothing says it is behind
+
 ### Requirement: Installing an extension runs nothing
 Neither installing an extension nor recommending it SHALL run its code or record
 consent. It SHALL be listed in the Marketplace as off until the operator allows
@@ -75,6 +79,31 @@ Records keyed by an extension's earlier `plugin@marketplace/id` identity SHALL N
 - **WHEN** the operator installs `gsd@uze` on a machine that allowed it as `workspace@uze/gsd`
 - **THEN** `gsd` is listed as off, and nothing it asked for counts as granted
 
+### Requirement: What an extension kept follows it to its new identity
+Stores and secrets kept under `plugin@marketplace/id` SHALL move once to `<id>@<marketplace>`, and SHALL NOT replace anything kept there. What cannot move SHALL be left on the machine and named to the operator once.
+
+#### Scenario: An upgraded machine
+- **WHEN** the operator allows `gsd@uze` again on a machine where `workspace@uze/gsd` had kept a store
+- **THEN** it reads what it had kept
+
+#### Scenario: Something is kept there already
+- **WHEN** two plugins of one marketplace each kept a store for an extension `board`
+- **THEN** one moves, and the other is set aside and named
+
+### Requirement: What was allowed belongs to one repository
+Consent, stores and secrets of an extension SHALL count only for the repository its marketplace named when they were given. Where the name means another repository, or nothing says which, they SHALL be forgotten before its files are installed. Removing a marketplace SHALL forget all of it, installed or not.
+
+#### Scenario: A marketplace name that now means another repository
+- **WHEN** an extension allowed from one repository is installed or updated from another one under the same marketplace name
+- **THEN** it is listed as off and has kept nothing
+
+### Requirement: A plugin no longer listed does not stop the others
+`uze install` and `uze update` SHALL name a declared plugin its marketplace does not list, go on with the rest, leave what is installed, and exit non-zero.
+
+#### Scenario: One plugin left its marketplace
+- **WHEN** a project declares `kit` and `tool`, and the marketplace lists only `tool`
+- **THEN** `tool` is installed or updated, `kit` is named, and the command fails
+
 ### Requirement: A plugin carries no extensions
 A plugin's `extensions/` directory SHALL NOT be read as extensions. `uze agent plugin check` SHALL warn on one, naming where it belongs.
 
@@ -94,7 +123,7 @@ and left out.
 - **THEN** the workspace offers it, and nothing is installed until the operator chooses it
 
 #### Scenario: Put away
-- **WHEN** the operator puts the offer away and opens the project again
+- **WHEN** the operator answers the offer leaving it off and opens the project again
 - **THEN** it is not offered again, and the Marketplace still marks it as recommended
 
 #### Scenario: A recommendation with no source
@@ -138,7 +167,7 @@ plugin. A call relying on it SHALL fail with that gap, never silently.
 - **THEN** both are gone, the plugin through its receipts, and then the registry entry
 
 ### Requirement: The Marketplace screen is a menu of kinds and marketplaces
-The manage modal's Marketplace screen SHALL list each kind and each marketplace in a menu, and show the chosen kind's entries as cards. Nothing on it SHALL fold. With no marketplace chosen, each marketplace SHALL head its own section; choosing one SHALL narrow the cards to it and show its source and actions. A filter SHALL narrow them to what is installed or has an update. What ships in the build SHALL be marked Bundled.
+The manage modal's Marketplace screen SHALL list each kind and, when there are several, each marketplace in a menu, and show the chosen kind's entries as cards. Nothing on it SHALL fold. With no marketplace chosen, each marketplace SHALL head its own section; choosing one SHALL narrow the cards to it and show its source and actions. A filter SHALL narrow them to what is installed or has an update. What ships in the build SHALL be marked Bundled.
 
 #### Scenario: Bundled and optional stand together
 - **WHEN** the operator opens extensions with `all` chosen

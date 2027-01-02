@@ -27,7 +27,7 @@ ratatui primitives (`chrome_is_built_from_the_widget_vocabulary`).
 | tabs | `Tab`, `tab_bar` |
 | segmented | `Segment`, `segmented`: a few views of one place as spans for a row, the one in front in the accent, the rest lit under the pointer. Also the tabs of a plugin drawer's header |
 | a detail column | `drawer::render`, `drawer::foot` |
-| the row that heads a plugin's surface | `extension_view::render_header`, `render_title` where there is only the title |
+| the row that heads an extension's surface | `extension_view::render_header`, `render_title` where there is only the title |
 | a drawer docked beside a live pane | `drawer::render_docked`, `drawer::docked_width` |
 | a question or notice | `dialog::Dialog` (its `table` for what a consent asks for), `render_choice`, `shell` |
 | a form: a key and the control that sets its value, a group's heading and air, a list's check mark | `widget::form`: `Layout`, `key` + `Control` (`Stepper`, `Choice`, `Boxed`, `Combo`, `Typing`, `Add`) answering `Part`s, `label`/`indent` for a key of prose, `check`, `heading`, `GROUP_AIR`/`KEY_AIR` |
@@ -37,6 +37,7 @@ ratatui primitives (`chrome_is_built_from_the_widget_vocabulary`).
 | the manage modal's placement on the frame | `modal::area`, `modal::inside`, `footer::render` (returns `Drawn{trailers, hints}`) |
 | what to check, worst first | `alerts` |
 | a problem with content still drawn under it | `banner::render` |
+| what a screen's list can show | `side_menu::render` over `side_menu::Choice`; laid across a row, its `tone` and `ground` |
 | actions on a thing | `menu::render` over `menu::Entry` (`opens` draws the submenu arrow) |
 | a list line | `row::RowState::of`, `row::fill`, `push_trailing(_marquee)`, `marquee`, `title_row` |
 | text that fits | `text::elide`, `elide_head`, `clip`, `fold`, `columns` |
@@ -51,8 +52,7 @@ ratatui primitives (`chrome_is_built_from_the_widget_vocabulary`).
 A declared extension's view (`Content::Tree`, `Section::tree`) is drawn by
 `src/ui/extension_view/tree.rs`, one renderer per catalog node from the
 pieces above: tabs are `render_chips`, list rows take `RowState`'s ground,
-a button is `Button`. The host calls `tree::render_attribution` for the
-strip naming a declared view, and reserves a declared section's rows with
+a button is `Button`. The host reserves a declared section's rows with
 `tree_section_height`; a section too tall for them folds to whole nodes and
 a `MarkMore` row instead of cropping.
 
@@ -151,7 +151,7 @@ Every style resolves a theme token. The helpers fall into these groups:
 |---|---|
 | text | `title`, `label` (muted), `accent`, `success_text`, `warning_text`, `error_text`, `command_name(text, CommandGroup)` |
 | layout | `aligned_rows`, `aligned_rows_wrapped`, `aligned_groups`, `terminal_width` |
-| reports | `report_section`, `report_title`, `key_value`, `path`, `count`, `count_packages` |
+| reports | `report_section`, `report_title`, `key_value`, `path`, `count` |
 | changes (bun-style) | `change(Change::{Added, Removed, Updated, Attention, Failed}, subject, detail)` |
 | whole report | `change_report(verb, lines, outcome)` |
 | marks | `success`, `warn`, `error(msg, hint)`, `next_step`, `success_icon`, `warning_icon`, `error_icon` |

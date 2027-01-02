@@ -8,7 +8,7 @@
 //! rather than above the output of every command for the rest of the
 //! file's life.
 
-use uze_application::{CompiledExtension, ExtensionIdentity, UzeApplication, UzeHome};
+use uze_application::{CompiledExtension, UzeApplication, UzeHome};
 use uze_contract::{Clean, KeptKey, KeySuggestion};
 use uze_keys::extension::{self, Described};
 use uze_keys::{
@@ -40,15 +40,6 @@ pub fn install(home: &UzeHome) -> Vec<String> {
             .map(|problem| format!("{}: {}", path.display(), problem.message))
             .collect(),
     }
-}
-
-/// The owner an extension's actions are named under in a keymap:
-/// `plugin@marketplace/id`.
-pub fn extension_owner(identity: &ExtensionIdentity) -> String {
-    format!(
-        "{}@{}/{}",
-        identity.plugin, identity.marketplace, identity.id
-    )
 }
 
 /// A manifest's `key` in the keymap's grammar: `ctrl-shift-r` is
@@ -113,7 +104,7 @@ pub fn drawer_action(chord: Chord, front: Front<'_>) -> Option<Action> {
 /// interned under its name and given the manifest's words, cleaned, with
 /// the chord it suggests.
 pub fn extension_table(compiled: &CompiledExtension) -> ExtensionTable {
-    let owner = extension_owner(&compiled.identity);
+    let owner = compiled.identity.to_string();
     let offered = compiled
         .manifest
         .actions

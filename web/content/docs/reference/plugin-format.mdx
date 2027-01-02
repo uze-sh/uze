@@ -8,12 +8,6 @@ description: Every file a plugin can ship, and how each one reaches each agent
     <Folder name="agents">
       <File name="<name>.md" />
     </Folder>
-    <Folder name="extensions">
-      <Folder name="<id>">
-        <File name="extension.kdl" />
-        <File name="<component>.uze" />
-      </Folder>
-    </Folder>
     <Folder name="rules">
       <File name="<name>.md" />
     </Folder>
@@ -203,37 +197,6 @@ plugin something, ship a rule with `trigger: always_on` under `rules/`
 one. `uze agent plugin check` warns about an `AGENTS.md` left at the plugin's
 root.
 
-## Extensions
-
-`extensions/<id>/`, one directory per extension: what the plugin adds to the
-[workspace](/docs/workspace/extensions), which no harness receives. Its
-`extension.kdl` declares the surfaces, sources, actions and the grants it
-asks for; `.uze` components hold each view and its script; `fixtures/` and
-`tests/` feed and test it.
-
-```kdl title="extensions/todo/extension.kdl"
-protocol 1
-id "todo"
-name "Todo"
-description "The open items of the checkout's TODO.md"
-
-wants "read:checkout"
-
-surface "list" slot="drawer" view="list.uze" source="items" title="Todo"
-
-source "items" {
-    script "items.uze"
-    input file="TODO.md"
-}
-```
-
-Nothing in `plugin.json` names an extension: the directory is enough. (Its
-`extensions` field is the standard's settings per tool, and unrelated.) A
-plugin may carry several, and one that carries only extensions is listed as
-an extension rather than a plugin. Installing the plugin stores them; none
-runs anything until the operator allows its grants and enables it. How to
-write one is in [Writing an extension](/docs/workspace/extensions#writing-an-extension).
-
 ## Files your plugin ships
 
 A skill, an agent, a hook or an MCP server can use any other file of the
@@ -407,13 +370,27 @@ A marketplace is a Git repository with a `marketplace.json` at its root:
       "source": "./plugins/my-plugin",
       "category": "productivity"
     }
+  ],
+  "extensions": [
+    {
+      "name": "todo",
+      "source": "./extensions/todo",
+      "category": "productivity"
+    }
   ]
 }
 ```
 
-An entry locates and files a plugin, and nothing else. It needs `name` and
+`plugins` are what harnesses receive, and `extensions` what the
+[workspace](/docs/workspace/extensions#writing-an-extension) shows. A
+marketplace may have either list or both, and a name appears in one of them
+only. An extension's entry has the same `name` as the `id` in its
+`extension.kdl`. A plugin never carries an extension: an `extensions/`
+directory inside one is not read, and `uze agent plugin check` warns on it.
+
+An entry locates and files what it names, and nothing else. It needs `name` and
 `source`, a path inside the repository, and may carry `category`, one word
-for the kind of work the plugin is for, such as `productivity`, `development`
+for the kind of work it is for, such as `productivity`, `development`
 or `security`: the catalogue's classification, which is why it lives here and
 not in `plugin.json`.
 

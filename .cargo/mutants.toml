@@ -181,7 +181,7 @@ exclude_re = [
   # A descriptor just opened for writing fails a non-blocking lock only by its being held.
   'uze-core/src/delivery/persistence\.rs.*replace match guard error\.kind\(\) == std::io::ErrorKind::WouldBlock with true in MutationLock::acquire$',
   # Reaching the deadline at exactly the same instant is not observable.
-  'uze-core/src/delivery/persistence\.rs.*replace < with <= in try_lock_exclusive_briefly$',
+  'uze-core/src/delivery/persistence\.rs.*replace < with <= in try_lock_exclusive_within$',
   # The bit set is already clear after the mask, so xor sets it as or does.
   'uze-core/src/delivery/session\.rs.*replace \| with \^ in format_uuid_v4$',
   # uze-core project/

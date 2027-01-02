@@ -166,7 +166,11 @@ pub(crate) const ROOT_COMMANDS: &[(progress::CommandGroup, &[RootCommand])] = &[
                 "What this project has, and what it still needs",
             ),
             ("inspect", "<plugin>", "How your agents receive a plugin"),
-            ("market", "<command>", "Where plugins come from"),
+            (
+                "market",
+                "<command>",
+                "Where plugins and extensions come from",
+            ),
             ("dots", "<command>", "Plugins and projects a team shares"),
         ],
     ),

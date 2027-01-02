@@ -38,35 +38,19 @@ impl Plugins<'_> {
         self.inspect_on(id, None)
     }
 
-    /// [`inspect_on`](Self::inspect_on), with the declared extensions the
-    /// plugin carries judged for where an agent stands (`here`), or for the
-    /// machine with `None`.
-    #[tracing::instrument(name = "plugins.inspect_in", skip_all, fields(id = %id), err)]
-    pub fn inspect_in(
-        &self,
-        id: &str,
-        harness: Option<&str>,
-        here: Option<&super::ExtensionPlace>,
-    ) -> Result<PluginInspection> {
-        let mut inspection = self.inspect_on(id, harness)?;
-        inspection.extensions = self
-            .0
-            .extensions()
-            .reports(here)
-            .into_iter()
-            .filter(|report| report.plugin_id() == inspection.plugin.id)
-            .collect();
-        inspection.extensions_project = here.map(|here| here.root.clone());
-        Ok(inspection)
-    }
-
     /// [`inspect`](Self::inspect) narrowed to one harness, named any way
     /// [`UzeApplication::integration_named`] accepts. Attaches nothing and
     /// starts no harness: the plans are computed from the Store and the
     /// ledger alone.
     #[tracing::instrument(name = "plugins.inspect_on", skip_all, fields(id = %id), err)]
     pub fn inspect_on(&self, id: &str, harness: Option<&str>) -> Result<PluginInspection> {
-        let package = self.0.package_by_name(id)?;
+        let package = match self.0.package_by_name(id) {
+            Ok(package) => package,
+            Err(error) => {
+                self.0.marketplace().refuse_an_extension(id)?;
+                return Err(error);
+            }
+        };
         let only = harness
             .map(|name| {
                 self.0
@@ -114,16 +98,10 @@ impl Plugins<'_> {
                 .iter()
                 .map(|resource| plugin_capability(resource))
                 .collect(),
-            declared_extensions: self
-                .0
-                .extensions()
-                .declared_by(package.id.marketplace(), package.id.plugin_name()),
             deliveries,
             managed_state: managed_state(&reconciliation),
             reconciliation,
             held_back: super::doctor::held_back_notes(self.0, Some(package.id.as_str())),
-            extensions: Vec::new(),
-            extensions_project: None,
         })
     }
 }
@@ -131,9 +109,6 @@ impl Plugins<'_> {
 #[derive(Clone, Debug, Serialize)]
 pub struct PluginSummary {
     pub id: String,
-    /// What a person reads it as: a plugin, or an extension when it carries
-    /// only workspace extensions and reaches no harness.
-    pub kind: PackageKind,
     /// The local name this plugin currently invokes under (ADR-036) — its
     /// own bare plugin name unless an install-time `alias` resolution gave
     /// it a different one to coexist with another marketplace's same-named
@@ -161,30 +136,6 @@ pub struct PluginSummary {
     /// What the package needs from the machine and the machine lacks, each
     /// with the command that installs it. Empty when nothing is missing.
     pub requirement_gaps: Vec<super::RequirementLine>,
-}
-
-/// What a package is to the person reading about it.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PackageKind {
-    /// It carries something a harness reads.
-    #[default]
-    Plugin,
-    /// It carries only workspace extensions: UZE's own, delivered to no
-    /// harness.
-    Extension,
-}
-
-impl PackageKind {
-    /// The kind of `package`, whose harness capabilities are `resources`.
-    pub(crate) fn of(package: &StoredPackage, resources: &[&uze_core::Resource]) -> Self {
-        let extensions_only = !super::lifecycle::attach::reaches_a_harness(package, resources);
-        if extensions_only {
-            Self::Extension
-        } else {
-            Self::Plugin
-        }
-    }
 }
 
 /// One harness a package stayed installed without reaching, and the error
@@ -334,12 +285,13 @@ impl MarketplaceRegistration {
 #[derive(Clone, Debug, Serialize)]
 pub struct MarketplaceRemovalReport {
     pub marketplace: String,
+    /// The plugins and the extensions taken off, each by its identity.
     pub removed: Vec<String>,
     pub blocked: Vec<BlockedPackageRemoval>,
     pub record_removed: bool,
 }
 
-/// One package the teardown could not take off the machine, and why.
+/// One plugin or extension the teardown could not take off the machine, and why.
 #[derive(Clone, Debug, Serialize)]
 pub struct BlockedPackageRemoval {
     pub package: String,
@@ -356,12 +308,16 @@ pub struct MarketplaceSummary {
     /// open, and inventing a link is worse than admitting there is none.
     pub homepage: Option<String>,
     pub plugin_count: usize,
+    pub extension_count: usize,
     /// The checkout this machine reads it from, when its operator
     /// develops it. Said out loud because it changes what every answer
     /// about this marketplace means: its plugins follow a working tree,
     /// and nothing pins from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked_to: Option<PathBuf>,
+    /// Registered from a directory of this machine, which is read where it
+    /// is: nothing compares what came from it with what it holds now.
+    pub read_in_place: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -374,6 +330,8 @@ pub struct MarketplacePluginSummary {
     pub name: String,
     pub description: Option<String>,
     pub keywords: Vec<String>,
+    /// How many resources of each kind it brings.
+    pub brings: uze_core::engine::Brings,
     /// The marketplace entry's `category`, as written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
@@ -394,9 +352,6 @@ pub struct MarketplacePluginSummary {
 pub struct MarketplacePluginDetail {
     pub summary: MarketplacePluginSummary,
     pub capabilities: Vec<PluginCapability>,
-    /// See [`PluginInspection::declared_extensions`].
-    #[serde(skip)]
-    pub declared_extensions: Vec<crate::ExtensionIdentity>,
     /// When this plugin was last written in the marketplace that offers
     /// it — what you would be installing, and how old it is.
     pub revision: Option<Revision>,
@@ -488,26 +443,11 @@ pub struct PluginInspection {
     pub revision: Option<Revision>,
     pub plugin: PluginSummary,
     pub capabilities: Vec<PluginCapability>,
-    /// The extensions the package declares under `extensions/`: what it
-    /// brings to the workspace, as `capabilities` is what it brings to the
-    /// harnesses. Read from its contents, whatever their standing; where
-    /// each stands is [`Self::extensions`]'s to say.
-    #[serde(skip)]
-    pub declared_extensions: Vec<crate::ExtensionIdentity>,
     pub deliveries: Vec<HarnessDelivery>,
     pub managed_state: ManagedStateSummary,
     pub reconciliation: ReconciliationReport,
     /// See [`StatusReport::held_back`]; this package's alone.
     pub held_back: Vec<HeldBackNote>,
-    /// The declared extensions this plugin carries, and where each stands:
-    /// on the machine, or in the project [`Plugins::inspect_in`] was asked
-    /// about.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub extensions: Vec<super::ExtensionReport>,
-    /// The project those extensions were judged for; absent when they
-    /// were judged for the machine.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub extensions_project: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -703,14 +643,8 @@ pub enum RemovePluginReport {
     AlreadyAbsent { plugin: String },
     Removed {
         plugin: String,
-        kind: PackageKind,
         detached_receipts: Vec<String>,
         already_missing_receipts: Vec<String>,
-        /// Why what its extensions were given or kept (consents, stores,
-        /// secrets, preferences) was not all forgotten, when it was not:
-        /// the plugin is gone either way.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        unforgotten: Option<String>,
     },
     Blocked {
         report: ReconciliationReport,

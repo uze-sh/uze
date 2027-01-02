@@ -37,11 +37,10 @@ pingpong-mcp: ## Install the pingpong example's MCP server on PATH.
 	cargo install --locked --force --path . --features dev-servers --bin pingpong-mcp
 
 TRY_DIR ?= $(HOME)/uze-try
-EXAMPLES := workspace showcase pingpong
 
-try: install pingpong-mcp ## Make a project in TRY_DIR (~/uze-try) with this checkout's examples, built into its uze, installed in it.
-	python3 plugins/uze/skills/try/demo.py "$(TRY_DIR)"
-	cd "$(TRY_DIR)" && for plugin in $(EXAMPLES); do uze add --trust "$$plugin@uze" || exit 1; done
+try: install pingpong-mcp ## Make a project in TRY_DIR (~/uze-try) that recommends this checkout's extensions, with the pingpong example installed in it.
+	python3 plugins/uze/skills/try/demo.py "$(TRY_DIR)" showcase@uze surfaces@uze
+	cd "$(TRY_DIR)" && uze add --trust pingpong@uze
 	@echo "cd $(TRY_DIR) && uze workspace"
 
 playground-windows: ## Open a fresh Windows Sandbox with this checkout's uze installed (run from WSL).

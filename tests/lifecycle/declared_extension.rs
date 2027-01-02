@@ -1,5 +1,5 @@
 //! The `gsd-band` reference extension from install to redraw, on real
-//! files: a plugin from a linked marketplace carries it, the workspace's
+//! files: a linked marketplace offers it, the workspace's
 //! services find it in the author's working tree, compile it behind their
 //! cache, read its fixture, and the real engine binds the two into the
 //! board. A save in the working tree is what the next compile draws, and a
@@ -8,8 +8,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use uze_application::{InstalledExtension, UzeApplication, extension_stamp};
-use uze_core::{UzeHome, trust::AlwaysTrust};
+use uze_application::{ExtensionIdentity, InstalledExtension, UzeApplication, extension_stamp};
+use uze_core::UzeHome;
 use uze_extensions::contract::Extension as _;
 use uze_extensions::declared::DeclaredExtension;
 use uze_extensions::view::{Content, Node, NodeAct, NodeKind, Role, Size, ViewHit};
@@ -22,19 +22,11 @@ const SPACE: Size = Size {
     height: 30,
 };
 
-/// The `gsd` fixture plugin as the one plugin of a marketplace repository,
-/// registered and linked to its working tree, then installed.
+/// The `gsd` fixture extensions in a marketplace repository, registered and
+/// linked to its working tree, then installed.
 fn installed_from_a_linked_marketplace(env: &TestEnvironment) -> (UzeApplication, PathBuf) {
     let market = env.root().join("market");
-    let manifest = serde_json::json!({
-        "name": MARKET,
-        "plugins": [{ "name": "gsd", "source": "./plugins/gsd", "description": "GSD band." }],
-    });
-    uze_testkit::marketplace::stage(
-        &market,
-        &manifest.to_string(),
-        &[("gsd".to_owned(), uze_testkit::fixtures::canonical("gsd"))],
-    );
+    uze_testkit::marketplace::stage_extensions(&market, MARKET, &["gsd-band", "gsd-panel"]);
     let app = UzeApplication::new(UzeHome::at(&env.uze_home), Vec::new());
     app.marketplace()
         .add(&market.display().to_string())
@@ -42,9 +34,12 @@ fn installed_from_a_linked_marketplace(env: &TestEnvironment) -> (UzeApplication
     app.marketplace()
         .link(MARKET, &market)
         .expect("the marketplace links to its working tree");
-    app.marketplace()
-        .install_plugin(&format!("gsd@{MARKET}"), &AlwaysTrust)
-        .expect("the gsd plugin installs");
+    for id in ["gsd-band", "gsd-panel"] {
+        let identity = ExtensionIdentity::parse(&format!("{id}@{MARKET}")).unwrap();
+        app.extensions()
+            .install(&identity)
+            .expect("the extension installs");
+    }
     (app, market)
 }
 
@@ -52,7 +47,7 @@ fn the_band(app: &UzeApplication) -> InstalledExtension {
     the(app, "gsd-band")
 }
 
-/// The extension `id` of the installed `gsd` plugin, which carries two.
+/// The extension `id`, of the two installed.
 fn the(app: &UzeApplication, id: &str) -> InstalledExtension {
     let installed = app.extensions().installed();
     assert_eq!(installed.len(), 2, "the band and the panel: {installed:?}");
@@ -119,11 +114,11 @@ fn the_gsd_band_is_found_in_the_working_tree_compiled_once_and_drawn_from_its_fi
     let (app, market) = installed_from_a_linked_marketplace(&env);
 
     let band = the_band(&app);
-    assert_eq!(band.identity.to_string(), format!("gsd@{MARKET}/gsd-band"));
+    assert_eq!(band.identity.to_string(), format!("gsd-band@{MARKET}"));
     assert!(band.linked, "a linked marketplace's extension is watched");
     assert_eq!(
         canonical(&band.dir),
-        canonical(&market.join("plugins/gsd/extensions/gsd-band")),
+        canonical(&market.join("extensions/gsd-band")),
         "read from the author's working tree, not the Store's copy"
     );
 
@@ -298,7 +293,7 @@ fn a_tab_switches_what_is_drawn_and_a_save_in_the_working_tree_is_what_compiles_
     assert_ne!(extension_stamp(&band.dir), before, "the save is seen");
     assert_eq!(
         canonical(&the_band(&app).dir),
-        canonical(&market.join("plugins/gsd/extensions/gsd-band")),
+        canonical(&market.join("extensions/gsd-band")),
         "without a reinstall"
     );
 

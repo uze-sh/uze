@@ -1,4 +1,4 @@
-//! The bar under the agent area: what plugins add to the workspace, kept
+//! The bar under the agent area: what extensions add to the workspace, kept
 //! apart from the tab strip, whose doors are UZE's own. The tab strip's
 //! mirror: a hairline toward the pane, then one row, on the same column.
 
@@ -18,15 +18,15 @@ const GAP: u16 = 1;
 /// from the room it asked for, whose inset doubled the gap. Three columns:
 /// the faint dot that parts two items has a space on each side of it.
 const ITEM_GAP: u16 = 3;
-/// The most a plugin's door's name takes of the bar: a title is the
-/// plugin's to make long.
+/// The most an extension's door's name takes of the bar: a title is the
+/// extension's to make long.
 const DOOR_LABEL: usize = 16;
 /// The fewest columns a door's name is cut to: with no room for that the
 /// door is left out.
 const DOOR_LABEL_LEAST: usize = 4;
 
 /// Draws the bar into `area`: on its left the doors to the views and
-/// drawers plugins declare, then the items that stand on the left; on its
+/// drawers extensions declare, then the items that stand on the left; on its
 /// right the items that stand on the right. UZE's own parts take their
 /// room first and an extension's share what is left ([`arrange`]). Answers
 /// whether anything in it moves with the clock.
@@ -80,7 +80,7 @@ pub(super) fn render_bar(
     let kept = warning.as_deref().map_or(0, |label| width_of(label) + GAP);
 
     // The restart into an installed release takes the right end before
-    // anything a plugin puts there: it is UZE's, and the one thing in the
+    // anything an extension puts there: it is UZE's, and the one thing in the
     // bar that is news. Text on the bar's own ground, in the hue of what
     // went well: no fill behind it.
     let restart = model.release_waiting().and_then(|version| {
@@ -206,7 +206,7 @@ impl BarItem {
 }
 
 /// The door of a surface: its title in lowercase whatever a manifest writes,
-/// since every button UZE draws is, and a plugin's is drawn by UZE.
+/// since every button UZE draws is, and an extension's is drawn by UZE.
 struct Door {
     hit: WorkspaceHit,
     label: String,

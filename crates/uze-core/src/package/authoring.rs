@@ -20,7 +20,7 @@ use std::path::{Component, Path, PathBuf};
 use noyalib::{ParserConfig, compat::serde_yaml, from_str_with_config};
 
 use crate::capability::CapabilityKind;
-use crate::package::acquisition::marketplace;
+use crate::package::acquisition::marketplace::{self, Kind};
 use crate::package::store;
 use crate::{PackageId, Result, UzeError};
 
@@ -36,9 +36,6 @@ pub struct ScaffoldCapabilities {
     pub mcp: bool,
     pub agent: bool,
     pub rules: bool,
-    /// The id of a declared extension to scaffold under `extensions/`: a
-    /// manifest, a view and the fixture it draws.
-    pub extension: Option<String>,
 }
 
 /// The manifest every marketplace carries.
@@ -59,10 +56,6 @@ const PLUGIN_ROOT_TOKEN: &str = "${PLUGIN_ROOT}";
 
 /// The file name of the rule `--rules` scaffolds.
 const EXAMPLE_RULE: &str = "conventions.md";
-
-/// The attributes file a marketplace's components are described in, at its
-/// root so it covers every plugin's `.uze` files.
-const GIT_ATTRIBUTES: &str = ".gitattributes";
 
 /// The initial commit message a scaffolded marketplace is born with.
 const INITIAL_COMMIT_MESSAGE: &str = "chore: scaffold marketplace";
@@ -256,14 +249,34 @@ pub fn scaffold_plugin(
     category: Option<&str>,
     caps: &ScaffoldCapabilities,
 ) -> Result<PathBuf> {
-    if !store::is_valid_package_name(name) {
-        return Err(UzeError::InvalidPackageName {
-            name: name.to_owned(),
-            path: market_root.to_path_buf(),
-        });
-    }
-    if let Some(id) = &caps.extension {
-        refuse_an_extension_id(id)?;
+    scaffold_entry(market_root, Kind::Plugin, name, category, |root| {
+        write_plugin_files(root, name, description, caps)
+    })
+}
+
+/// Has `write` put the files of a new `kind` named `name` in the directory
+/// the marketplace at `market_root` keeps that kind in, and adds the entry
+/// that makes it installable. A name either list already holds is refused,
+/// and so is a directory that exists. Answers the directory written.
+///
+/// The entry locates and files it; what describes it is its own manifest's,
+/// and nowhere else.
+pub fn scaffold_entry(
+    market_root: &Path,
+    kind: Kind,
+    name: &str,
+    category: Option<&str>,
+    write: impl FnOnce(&Path) -> Result<()>,
+) -> Result<PathBuf> {
+    match kind {
+        Kind::Plugin if !store::is_valid_package_name(name) => {
+            return Err(UzeError::InvalidPackageName {
+                name: name.to_owned(),
+                path: market_root.to_path_buf(),
+            });
+        }
+        Kind::Plugin => {}
+        Kind::Extension => crate::capability::check_extension_id(name)?,
     }
     let manifest_path = market_root.join(MARKETPLACE_MANIFEST);
     if !manifest_path.is_file() {
@@ -274,40 +287,40 @@ pub fn scaffold_plugin(
     }
     let mut manifest = read_json(&manifest_path)?;
     let shaped = manifest.as_object().is_some_and(|object| {
-        object
-            .get("plugins")
-            .is_none_or(serde_json::Value::is_array)
+        Kind::ALL.iter().all(|kind| {
+            object
+                .get(kind.list())
+                .is_none_or(serde_json::Value::is_array)
+        })
     });
     if !shaped {
         return Err(UzeError::MarketplaceScaffold(format!(
-            "`{}` is not a marketplace manifest — it is an object whose `plugins` is a list",
+            "`{}` is not a marketplace manifest — it is an object whose `plugins` and \
+             `extensions` are lists",
             manifest_path.display()
         )));
     }
-    if manifest_names_plugin(&manifest, name) {
+    if manifest_names(&manifest, name) {
         return Err(UzeError::MarketplaceScaffold(format!(
             "the marketplace already names `{name}` — scaffolding never overwrites"
         )));
     }
-    let plugins_directory = plugins_directory(&manifest);
-    let plugin_root = market_root.join(&plugins_directory).join(name);
-    if plugin_root.exists() {
+    let directory = match kind {
+        Kind::Plugin => plugins_directory(&manifest),
+        Kind::Extension => kind.list().to_owned(),
+    };
+    let root = market_root.join(&directory).join(name);
+    if root.exists() {
         return Err(UzeError::MarketplaceScaffold(format!(
             "`{}` already exists — scaffolding never overwrites",
-            plugin_root.display()
+            root.display()
         )));
     }
+    write(&root)?;
 
-    write_plugin_files(&plugin_root, name, description, caps)?;
-    if caps.extension.is_some() {
-        describe_components(market_root)?;
-    }
-
-    // The entry locates and files the plugin; what describes it is
-    // `plugin.json`'s, written above, and nowhere else.
     let mut entry = serde_json::json!({
         "name": name,
-        "source": format!("./{plugins_directory}/{name}"),
+        "source": format!("./{directory}/{name}"),
     });
     if let Some(category) = category {
         entry["category"] = serde_json::json!(category);
@@ -315,13 +328,13 @@ pub fn scaffold_plugin(
     manifest
         .as_object_mut()
         .expect("a marketplace manifest is an object")
-        .entry("plugins")
+        .entry(kind.list())
         .or_insert_with(|| serde_json::json!([]))
         .as_array_mut()
-        .expect("`plugins` is a list")
+        .expect("each list of a marketplace manifest is a list")
         .push(entry);
     write_json(&manifest_path, &manifest)?;
-    Ok(plugin_root)
+    Ok(root)
 }
 
 fn write_plugin_files(
@@ -413,82 +426,7 @@ fn write_plugin_files(
             include_str!("authoring/rule.md.template"),
         )?;
     }
-    if let Some(id) = &caps.extension {
-        write_extension_files(plugin_root, id)?;
-    }
     Ok(())
-}
-
-/// An extension id the scaffold can write: the manifest's own id rule, and
-/// none a built-in extension answers to. Asked before any file is written.
-fn refuse_an_extension_id(id: &str) -> Result<()> {
-    if !uze_contract::is_valid_id(id) {
-        return Err(UzeError::MarketplaceScaffold(format!(
-            "`{id}` is not an extension id — lowercase letters, digits and single hyphens, \
-             starting with a letter"
-        )));
-    }
-    if uze_contract::RESERVED_IDS.contains(&id) {
-        return Err(UzeError::MarketplaceScaffold(format!(
-            "`{id}` is reserved by a built-in extension — choose another id"
-        )));
-    }
-    Ok(())
-}
-
-/// `extensions/<id>/`: a manifest declaring a view over a fixture and a
-/// section over a script, the view both draw, the fixture, the script, and
-/// tests of the view.
-fn write_extension_files(plugin_root: &Path, id: &str) -> Result<()> {
-    let extension = plugin_root
-        .join(crate::capability::extension::EXTENSIONS_DIR)
-        .join(id);
-    let fixtures = extension.join("fixtures");
-    create_dir(&fixtures)?;
-    write_file(
-        &extension.join(crate::capability::extension::MANIFEST_FILE),
-        include_str!("authoring/extension.kdl.template").replace("{EXTENSION_ID}", id),
-    )?;
-    write_file(
-        &extension.join("board.uze"),
-        include_str!("authoring/board.uze.template"),
-    )?;
-    write_file(
-        &fixtures.join("board.json"),
-        include_str!("authoring/board.json"),
-    )?;
-    let tests = extension.join(crate::capability::extension::TESTS_DIR);
-    create_dir(&tests)?;
-    write_file(
-        &tests.join("board.test.kdl"),
-        include_str!("authoring/board.test.kdl.template"),
-    )
-}
-
-/// Appends the `*.uze` attributes to the marketplace's `.gitattributes`
-/// unless a line already names `*.uze`: the file may be the operator's
-/// project's, so what is there is never rewritten, only added to.
-fn describe_components(market_root: &Path) -> Result<()> {
-    let path = market_root.join(GIT_ATTRIBUTES);
-    let existing = match fs::read_to_string(&path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(UzeError::read(&path)(error)),
-    };
-    let described = existing
-        .lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .any(|pattern| pattern.ends_with("*.uze"));
-    if described {
-        return Ok(());
-    }
-    let separator = match existing.as_str() {
-        "" => "",
-        text if text.ends_with('\n') => "\n",
-        _ => "\n\n",
-    };
-    let attributes = include_str!("authoring/gitattributes");
-    write_file(&path, format!("{existing}{separator}{attributes}"))
 }
 
 /// A description as a YAML double-quoted scalar. JSON's string escaping is
@@ -498,15 +436,12 @@ fn yaml_double_quoted(text: &str) -> String {
     serde_json::to_string(text).expect("a string serializes")
 }
 
-fn manifest_names_plugin(manifest: &serde_json::Value, name: &str) -> bool {
-    manifest
-        .get("plugins")
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|plugins| {
-            plugins
-                .iter()
-                .any(|entry| entry.get("name").and_then(serde_json::Value::as_str) == Some(name))
-        })
+fn manifest_names(manifest: &serde_json::Value, name: &str) -> bool {
+    Kind::ALL
+        .iter()
+        .filter_map(|kind| manifest.get(kind.list())?.as_array())
+        .flatten()
+        .any(|entry| entry.get("name").and_then(serde_json::Value::as_str) == Some(name))
 }
 
 /// Where the next plugin goes: what the marketplace recorded when it was
@@ -1038,7 +973,7 @@ pub fn check_marketplace(root: &Path) -> Result<ValidationReport> {
                 store::name_rule(&entry.name)
             ));
         }
-        match marketplace::resolve_plugin_source(&manifest, &entry.name, root) {
+        match marketplace::resolve_entry_source(&manifest, Kind::Plugin, &entry.name, root) {
             Ok(resolved) => {
                 delivers.push(entry.name.clone());
                 let plugin = check_plugin(&resolved)?;
@@ -1094,7 +1029,7 @@ fn describing_fields_on_entries(
         let Some(name) = entry.get("name").and_then(serde_json::Value::as_str) else {
             continue;
         };
-        let plugin_manifest = marketplace::resolve_plugin_source(manifest, name, root)
+        let plugin_manifest = marketplace::resolve_entry_source(manifest, Kind::Plugin, name, root)
             .map(|directory| directory.join("plugin.json"))
             .ok();
         let declared = plugin_manifest

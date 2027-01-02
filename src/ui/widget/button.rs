@@ -7,7 +7,7 @@
 //! same two-column gap from scratch.
 
 use ratatui::{
-    layout::Rect,
+    layout::{Position, Rect},
     style::{Modifier, Style},
     text::Span,
     widgets::Paragraph,
@@ -27,9 +27,8 @@ const GAP: u16 = 2;
 /// width before it can place the first button, so a row too narrow for all
 /// of them draws none — a dialog showing `Cancel` with its `Delete` cut off
 /// would be answering a question the reader cannot see. A left-aligned row
-/// places each button as it goes and simply stops at the edge, which is
-/// what a drawer's offers want: the first few are the ones that matter, and
-/// the rest are reachable by keyboard.
+/// goes on under itself where the next button does not fit, as far as the
+/// room it is handed reaches ([`wrapped_height`] says how far that is).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Align {
     Left,
@@ -149,26 +148,64 @@ pub(crate) fn button_row<T: Clone>(
     if buttons.is_empty() || row.height == 0 {
         return Vec::new();
     }
+    let places = match align {
+        Align::Left => wrapped(buttons, row.width),
+        Align::Right => on_the_right(buttons, row.width),
+    };
+    places
+        .into_iter()
+        .zip(buttons)
+        .map(|(place, (button, target))| {
+            let rect = Rect::new(row.x + place.x, row.y + place.y, button.width(), 1);
+            (rect, button, target)
+        })
+        .take_while(|(rect, ..)| rect.right() <= row.right() && rect.y < row.bottom())
+        .map(|(rect, button, target)| {
+            button.render(frame, rect);
+            (rect, target.clone())
+        })
+        .collect()
+}
+
+/// Rows `buttons` take laid from the left over `width` columns.
+pub(crate) fn wrapped_height<T>(buttons: &[(Button, T)], width: u16) -> u16 {
+    wrapped(buttons, width).last().map_or(0, |last| last.y + 1)
+}
+
+/// Where each button goes from the left, a blank row between two rows of
+/// them: their fills would touch.
+fn wrapped<T>(buttons: &[(Button, T)], width: u16) -> Vec<Position> {
+    let mut next = Position::default();
+    buttons
+        .iter()
+        .map(|(button, _)| {
+            if next.x > 0 && next.x + button.width() > width {
+                next = Position::new(0, next.y + 2);
+            }
+            let place = next;
+            next.x += button.width() + GAP;
+            place
+        })
+        .collect()
+}
+
+/// Where each goes on one row ending at the right edge, or nowhere when the
+/// row cannot hold them all.
+fn on_the_right<T>(buttons: &[(Button, T)], width: u16) -> Vec<Position> {
     let total: u16 = buttons
         .iter()
         .map(|(button, _)| button.width())
         .sum::<u16>()
         + GAP * (buttons.len() as u16 - 1);
-    let mut x = match align {
-        Align::Right if row.width < total => return Vec::new(),
-        Align::Right => row.right() - total,
-        Align::Left => row.x,
+    let Some(mut x) = width.checked_sub(total) else {
+        return Vec::new();
     };
-    let mut placed = Vec::with_capacity(buttons.len());
-    for (button, target) in buttons {
-        let width = button.width();
-        if x + width > row.right() {
-            break;
-        }
-        let rect = Rect::new(x, row.y, width, 1);
-        button.render(frame, rect);
-        placed.push((rect, target.clone()));
-        x += width + GAP;
-    }
-    placed
+    buttons
+        .iter()
+        .map(|(button, _)| {
+            let place = Position::new(x, 0);
+            x += button.width() + GAP;
+            place
+        })
+        .collect()
 }

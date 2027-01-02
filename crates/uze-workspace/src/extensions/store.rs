@@ -5,13 +5,14 @@
 //! A record, under `state/`: what an extension remembered (a meter's
 //! history, a board's last selection) is observed nowhere else. It is
 //! bounded at [`STORE_MAX`] bytes as written, patched key by key in the
-//! order answers arrive, and removed with its plugin.
+//! order answers arrive, and removed with the extension.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use uze_core::capability::extension::Identity;
 
 use crate::{Result, UzeError, home::UzeHome, persistence::write_atomic};
 
@@ -19,12 +20,11 @@ use crate::{Result, UzeError, home::UzeHome, persistence::write_atomic};
 pub const STORE_MAX: usize = 1 << 20;
 const LOCK_PATIENCE: Duration = Duration::from_secs(2);
 
-/// Whose store, and where: an extension of `plugin@marketplace`, in one
-/// project (by its canonical root) or for the machine.
+/// Whose store, and where: in one project (by its canonical root) or for
+/// the machine.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoreOf<'a> {
-    pub plugin: &'a str,
-    pub id: &'a str,
+    pub extension: &'a Identity,
     pub project: Option<&'a Path>,
 }
 
@@ -34,11 +34,11 @@ impl StoreOf<'_> {
     }
 
     fn path(&self, home: &UzeHome) -> PathBuf {
-        home.extension_store_path(self.plugin, self.id, self.project_id().as_deref())
+        home.extension_store_path(self.extension, self.project_id().as_deref())
     }
 
     fn lock_path(&self, home: &UzeHome) -> PathBuf {
-        home.extension_store_lock_path(self.plugin, self.id, self.project_id().as_deref())
+        home.extension_store_lock_path(self.extension, self.project_id().as_deref())
     }
 }
 
@@ -117,18 +117,6 @@ pub fn patch(
     Ok(record.store)
 }
 
-/// Removes every store of the extensions of `plugin@marketplace`, as the
-/// plugin leaves the machine.
-pub fn forget_plugin(home: &UzeHome, plugin: &str) -> Result<()> {
-    let dir = home.extension_plugin_stores_dir(plugin);
-    match std::fs::remove_dir_all(&dir) {
-        Err(source) if source.kind() != std::io::ErrorKind::NotFound => {
-            Err(UzeError::Write { path: dir, source })
-        }
-        _ => Ok(()),
-    }
-}
-
 /// The rungs of this module's record's ladder, for the crate's
 /// [`earlier`](crate::earlier) registry.
 pub(crate) fn rungs() -> Vec<uze_document::earlier::Earlier> {
@@ -139,10 +127,15 @@ pub(crate) fn rungs() -> Vec<uze_document::earlier::Earlier> {
 mod tests {
     use super::*;
 
+    fn meter() -> &'static Identity {
+        static METER: std::sync::LazyLock<Identity> =
+            std::sync::LazyLock::new(|| Identity::parse("gpu-meter@proving").unwrap());
+        &METER
+    }
+
     fn store(project: Option<&Path>) -> StoreOf<'_> {
         StoreOf {
-            plugin: "gpu@proving",
-            id: "gpu-meter",
+            extension: meter(),
             project,
         }
     }
@@ -185,10 +178,6 @@ mod tests {
             5,
             "a refused patch changes nothing"
         );
-
-        forget_plugin(&home, "gpu@proving").unwrap();
-        assert!(read(&home, &store(Some(&a))).is_empty());
-        forget_plugin(&home, "gpu@proving").unwrap();
     }
 
     /// A store written at exactly its bound is within it.
@@ -227,7 +216,7 @@ mod tests {
     fn a_patch_waits_on_the_lock_its_home_names() {
         let root = uze_testkit::temp::scratch("extension-store-lock");
         let home = UzeHome::at(root.join("uze"));
-        let lock = home.extension_store_lock_path("gpu@proving", "gpu-meter", None);
+        let lock = home.extension_store_lock_path(meter(), None);
         let _held = crate::file_lock::Held::acquire(&lock, LOCK_PATIENCE).unwrap();
         assert!(
             matches!(

@@ -1,5 +1,5 @@
 //! Whatever is clicked, typed, pasted, answered, scrolled, opened, covered
-//! or resized over a plugin's surface, in any order: what is typed goes
+//! or resized over an extension's surface, in any order: what is typed goes
 //! where the person sees it going. What they see is read off the frames and
 //! what they did is known by the walk; where the engine believes the keys
 //! are is never asked. While something of uze's stands over the surface, one

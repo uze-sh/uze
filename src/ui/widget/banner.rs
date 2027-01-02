@@ -3,7 +3,7 @@
 //!
 //! A toast says what happened and leaves; a message stands in for content
 //! there is none of. This is the third case: content that is still worth
-//! reading — the last good draw of a plugin's view — and a problem with
+//! reading — the last good draw of an extension's view — and a problem with
 //! the newer version of it the author has to see while they fix it. It
 //! sits along the bottom of the content, on a raised ground so it reads as
 //! over it rather than part of it, and it is as tall as its lines and no

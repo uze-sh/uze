@@ -63,6 +63,18 @@ pub(crate) fn render_update_summary(report: &uze_application::application::Updat
             UpdateOutcome::Held { plugin, reason } => {
                 lines.push_str(&progress::change(Change::Attention, plugin, Some(reason)));
             }
+            UpdateOutcome::NotInCatalogue {
+                plugin,
+                marketplace,
+            } => {
+                lines.push_str(&progress::change(
+                    Change::Failed,
+                    plugin,
+                    Some(&format!(
+                        "not in {marketplace}'s catalogue; this copy stays"
+                    )),
+                ));
+            }
             UpdateOutcome::Blocked { plugin, reason } => {
                 lines.push_str(&progress::change(
                     Change::Failed,
@@ -80,38 +92,20 @@ pub(crate) fn render_update_summary(report: &uze_application::application::Updat
             UpdateScope::Machine => "no plugins installed on this machine".to_owned(),
         }
     } else if moved.is_empty() {
-        let considered = report.outcomes.iter().map(UpdateOutcome::plugin);
+        let considered = report
+            .outcomes
+            .iter()
+            .filter(|outcome| !matches!(outcome, UpdateOutcome::NotInCatalogue { .. }))
+            .count();
         format!(
             "{} up to date {}",
             progress::success_icon(),
-            progress::label(format!(
-                "· {}",
-                counted_by_kind(considered, &report.extensions)
-            ))
+            progress::label(format!("· {}", count(considered, "plugin")))
         )
     } else {
-        format!(
-            "{} updated",
-            counted_by_kind(moved.into_iter(), &report.extensions)
-        )
+        format!("{} updated", count(moved.len(), "plugin"))
     };
     progress::change_report("update", &lines, &outcome)
-}
-
-/// `names` counted as plugins, or as extensions where `extensions` says
-/// they carry only that.
-fn counted_by_kind<'a>(names: impl Iterator<Item = &'a str>, extensions: &[String]) -> String {
-    let (extensions, plugins): (Vec<&str>, Vec<&str>) =
-        names.partition(|name| extensions.iter().any(|extension| extension == name));
-    progress::count_packages(plugins.len(), extensions.len())
-}
-
-/// The noun one package is reported under.
-fn kind_noun(kind: uze_application::application::PackageKind) -> &'static str {
-    match kind {
-        uze_application::application::PackageKind::Plugin => "plugin",
-        uze_application::application::PackageKind::Extension => "extension",
-    }
 }
 
 /// What `uze update` moved, and what it deliberately did not.
@@ -164,6 +158,15 @@ pub(crate) fn render_update_report(report: &uze_application::application::Update
             UpdateOutcome::Held { plugin, reason } => {
                 vec![progress::title(plugin), progress::label(reason)]
             }
+            UpdateOutcome::NotInCatalogue {
+                plugin,
+                marketplace,
+            } => vec![
+                progress::title(plugin),
+                progress::warning_text(format!(
+                    "not in {marketplace}'s catalogue — this copy stays"
+                )),
+            ],
             UpdateOutcome::Blocked { plugin, reason } => vec![
                 progress::title(plugin),
                 progress::warning_text(format!("blocked — {reason}")),
@@ -379,16 +382,6 @@ pub(crate) fn render_inspection(report: &PluginInspection, verbose: bool) -> Str
         std::slice::from_ref(&report.plugin),
     ));
     text.push_str(&super::status::render_held_back(&report.held_back));
-    let scope = if report.extensions_project.is_some() {
-        super::extensions::StandingScope::Here
-    } else {
-        super::extensions::StandingScope::Machine
-    };
-    let extensions = super::extensions::render_extension_standings(&report.extensions, scope);
-    if !extensions.is_empty() {
-        text.push('\n');
-        text.push_str(&extensions);
-    }
     text
 }
 
@@ -677,13 +670,12 @@ pub(crate) fn render_add_summary(report: &AddPluginReport) -> String {
         lines.push('\n');
         lines.push_str(&issues);
     }
-    let noun = kind_noun(report.plugin.kind);
     let scope = if let Some(dots) = &report.dots {
-        format!("1 {noun} added to the dots {dots}")
+        format!("1 plugin added to the dots {dots}")
     } else if report.declared {
-        format!("1 {noun} added to this project")
+        "1 plugin added to this project".to_owned()
     } else {
-        format!("1 {noun} installed on this machine only")
+        "1 plugin installed on this machine only".to_owned()
     };
     progress::change_report("add", &lines, &scope)
 }
@@ -1038,27 +1030,11 @@ pub(crate) fn render_remove(report: &RemovePluginReport) -> String {
             "",
             &format!("nothing to remove: no uze state remains for {plugin}"),
         ),
-        RemovePluginReport::Removed {
-            plugin,
-            kind,
-            unforgotten,
-            ..
-        } => {
-            let mut text = progress::change_report(
-                "remove",
-                &progress::change(progress::Change::Removed, plugin, None),
-                &format!("1 {} removed from this machine", kind_noun(*kind)),
-            );
-            if let Some(why) = unforgotten {
-                text.push_str(&format!(
-                    "{}\n",
-                    progress::warning_text(format!(
-                        "what its extensions were given or kept was not all forgotten: {why}"
-                    ))
-                ));
-            }
-            text
-        }
+        RemovePluginReport::Removed { plugin, .. } => progress::change_report(
+            "remove",
+            &progress::change(progress::Change::Removed, plugin, None),
+            "1 plugin removed from this machine",
+        ),
         RemovePluginReport::Blocked { report, plan } => {
             let mut text = progress::report_title("Removal blocked", Some(&report.package_id));
             text.push_str(&format!(
@@ -1119,7 +1095,7 @@ pub(crate) fn render_install(report: &uze_application::application::InstallRepor
 /// than declared.
 pub(crate) fn installed_plugins(done: &uze_application::application::InstalledProject) -> String {
     use progress::Change;
-    use uze_application::application::InstalledProject;
+    use uze_application::application::{InstalledProject, SkipKind};
     let InstalledProject {
         plugins,
         updated,
@@ -1141,7 +1117,11 @@ pub(crate) fn installed_plugins(done: &uze_application::application::InstalledPr
     }
     for one in skipped {
         lines.push_str(&progress::change(
-            Change::Attention,
+            if one.kind == SkipKind::NotInCatalogue {
+                Change::Failed
+            } else {
+                Change::Attention
+            },
             &one.plugin,
             Some(&one.reason),
         ));
@@ -1180,7 +1160,7 @@ pub(crate) fn installed_outcome(
         .filter(|(names, _)| !names.is_empty())
         .map(|(names, did)| {
             let names = names.iter().map(String::as_str);
-            format!("{} {did}", counted_by_kind(names, &done.extensions))
+            format!("{} {did}", count(names.count(), "plugin"))
         })
         .collect();
     (!outcome.is_empty()).then(|| outcome.join(", "))
@@ -1200,7 +1180,6 @@ mod tests {
                 revision: revision.to_owned(),
                 deliveries: Vec::new(),
             }],
-            extensions: Vec::new(),
             rules: Vec::new(),
         }
     }
@@ -1266,7 +1245,6 @@ mod tests {
             reconciled: false,
             undelivered: Vec::new(),
             rules: Vec::new(),
-            extensions: Vec::new(),
         }));
 
         let text = progress::unpainted(&render_install(&report));
@@ -1275,51 +1253,6 @@ mod tests {
         assert!(text.contains("1 already here"), "{text}");
         assert!(text.contains("no longer read"), "{text}");
         assert!(text.contains("`ref:`"), "{text}");
-    }
-
-    /// A package of extensions only is said to be one wherever a report
-    /// names what it changed; the rest stay plugins.
-    #[test]
-    fn a_package_of_extensions_only_is_reported_as_an_extension() {
-        use uze_application::application::{PackageKind, RemovePluginReport};
-        let mut report = moved_to("0123456789abcdef");
-        report.extensions = vec!["lint".to_owned()];
-        assert!(
-            progress::unpainted(&render_update_summary(&report)).contains("1 extension updated")
-        );
-        report.outcomes.push(UpdateOutcome::Moved {
-            plugin: "git".to_owned(),
-            revision: "fedcba9876543210".to_owned(),
-            deliveries: Vec::new(),
-        });
-        assert!(
-            progress::unpainted(&render_update_summary(&report))
-                .contains("1 plugin and 1 extension updated")
-        );
-
-        let removed = |kind| RemovePluginReport::Removed {
-            plugin: "focus@uze".to_owned(),
-            kind,
-            detached_receipts: Vec::new(),
-            already_missing_receipts: Vec::new(),
-            unforgotten: None,
-        };
-        assert!(
-            progress::unpainted(&render_remove(&removed(PackageKind::Extension)))
-                .contains("1 extension removed from this machine")
-        );
-        assert!(
-            progress::unpainted(&render_remove(&removed(PackageKind::Plugin)))
-                .contains("1 plugin removed from this machine")
-        );
-    }
-
-    #[test]
-    fn packages_are_counted_by_what_they_are() {
-        assert_eq!(progress::count_packages(2, 0), "2 plugins");
-        assert_eq!(progress::count_packages(0, 1), "1 extension");
-        assert_eq!(progress::count_packages(1, 2), "1 plugin and 2 extensions");
-        assert_eq!(progress::count_packages(0, 0), "0 plugins");
     }
 
     #[test]

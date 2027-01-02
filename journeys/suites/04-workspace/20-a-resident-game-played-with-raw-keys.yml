@@ -2,18 +2,18 @@ journey: snake, a resident extension, is played with the arrow keys in a view of
 tags: [gate, tui, workspace]
 about: |
   The operator's side of the resident tier: `snake`, from the media
-  gallery's reference plugin, keeps its game in a script that stays
-  running while its view is open. Installed without a terminal it is
-  disabled; the workspace offers it, the operator allows its `resident`
-  and `store` grants and enables it, opens it from the action index, and
-  steers it with the arrow keys, which reach the game raw. The first `up`
-  eats the meal straight above the snake's head, and the new best score is
-  written to the extension's store as it happens. Esc lets go of the
-  game, and the next Esc puts the view away.
+  gallery, keeps its game in a script that stays running while its view
+  is open. The project recommends it: the workspace installs it
+  disabled, then asks, and the operator allows its `resident` and
+  `store` grants and enables it, opens it from the action index, and
+  steers it with the arrow keys, which reach the game raw. The first
+  `up` eats the meal straight above the snake's head, and the new best
+  score is written to the extension's store as it happens. Esc lets go
+  of the game, and the next Esc puts the view away.
 
   The machine is what each scene checks: the consent record in
   `state/extensions/consent.json` and the store under
-  `state/extensions/store/media@studio/snake/`. The screen only gates each
+  `state/extensions/snake@studio/store/`. The screen only gates each
   gesture.
 
 world:
@@ -22,26 +22,25 @@ world:
     - message: "chore: initial commit"
       files:
         README.md: "# demo-app\n"
+  manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
+    workspace:
+      recommends: [snake@studio]
   # `tests/_fixtures/canonical/media`'s `snake`, staged as a marketplace's
-  # plugin: a container mounts only `journeys/`, so its files are carried
+  # extension: a container mounts only `journeys/`, so its files are carried
   # here.
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "media", "source": "./plugins/media", "description": "The media gallery's reference extensions." }
+        "extensions": [
+          { "name": "snake", "source": "./extensions/snake" }
         ]
       }
-    market/plugins/media/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "media",
-        "version": "1.0.0",
-        "description": "The media gallery's snake, played with the arrow keys."
-      }
-    market/plugins/media/extensions/snake/extension.kdl: |
+    market/extensions/snake/extension.kdl: |
       // Snake, in a view of its own: a resident script keeps the game on `this`
       // while the view is open, reads the arrow keys raw while it is focused,
       // moves on its own `timer`, draws the board as `Cells` and keeps the best
@@ -58,7 +57,7 @@ world:
       source "board" {
           resident "game.uze"
       }
-    market/plugins/media/extensions/snake/game.uze: |
+    market/extensions/snake/game.uze: |
       <view>
       // What the view draws until the game's first frame.
       Text "Starting the game…" role="faint"
@@ -250,21 +249,7 @@ world:
       </script>
 
 scenes:
-  - scene: a plugin installed from a marketplace's clone leaves its game disabled
-    when:
-      - shell: "{uze} market add {world}/market"
-        say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add media@studio > {world}/install.log 2>&1"
-        say: add the plugin to the project, with nobody at a terminal to answer
-    then:
-      - file: "{uze_home}/sources/plugins/studio/media/extensions/snake/game.uze"
-        contains: "fn render(size)"
-        about: the game's script was installed from the clone, into UZE's sources
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-
-  - scene: and then the workspace offers it, and the operator allows its grants and enables it in the project
+  - scene: the workspace offers the extension the project recommends, and installing it leaves it disabled
     when:
       - open: ["{uze}", "workspace"]
         expect: demo-app
@@ -276,10 +261,28 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place an agent on the project
-        expect: "Snake runs nothing there yet"
+        expect: "recommended extension"
         expect_timeout: 90
       - click: "Review"
-        say: review the extension the project offers
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it, which runs nothing
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - file: "{uze_home}/sources/extensions/studio/snake/game.uze"
+        contains: "fn render(size)"
+        about: the game's script was installed from the clone, into UZE's sources
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: nobody consented to anything, and nothing was enabled
+
+  - scene: and then the workspace offers it, and the operator allows its grants and enables it in the project
+    when:
+      - click: "Review"
+        say: review what installing it offers, which is enabling it
         expect: "Enable Snake in demo-app"
         expect_timeout: 10
       - click: "Enable 1"
@@ -288,16 +291,16 @@ scenes:
         expect_timeout: 10
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.media@studio/snake.accepted_grants.*
+        at: extensions.snake@studio.accepted_grants.*
         count: 2
         includes: ["resident", "store"]
         about: the consent holds exactly the grants it wants, the resident tier among them
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.media@studio/snake.enabled_in.*
+        at: extensions.snake@studio.enabled_in.*
         equals: "{project}"
         count: 1
         about: and it is enabled in this project, and in no other
-      - dir: "{uze_home}/state/extensions/store/media@studio/snake"
+      - dir: "{uze_home}/state/extensions/snake@studio/store"
         exists: false
         about: nothing has been played, so nothing is kept
 
@@ -316,11 +319,11 @@ scenes:
         expect: 'score 1 +best 1'
         expect_timeout: 10
       - wait: file
-        until: "{uze_home}/state/extensions/store/media@studio/snake/*.json"
+        until: "{uze_home}/state/extensions/snake@studio/store/*.json"
         timeout: 10
         say: the new best is written as it is made
     then:
-      - json: "{uze_home}/state/extensions/store/media@studio/snake/*.json"
+      - json: "{uze_home}/state/extensions/snake@studio/store/*.json"
         at: store.best
         equals: "1"
         count: 1
@@ -360,7 +363,7 @@ scenes:
         expect: 'Claude Code v9\.9\.9 \(fake\)'
         expect_timeout: 10
     then:
-      - json: "{uze_home}/state/extensions/store/media@studio/snake/*.json"
+      - json: "{uze_home}/state/extensions/snake@studio/store/*.json"
         at: store.best
         equals: "1"
         count: 1

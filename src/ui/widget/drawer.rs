@@ -15,7 +15,7 @@ use ratatui::{
 };
 use uze_theme::{Symbol, Token};
 
-use super::{Align, Button, Edge, Rule, Surface, button_row};
+use super::{Align, Button, Edge, Rule, Surface, button_row, wrapped_height};
 use crate::ui::theme;
 
 /// A drawer's width at rest, and on a terminal wide enough that the list
@@ -238,19 +238,20 @@ pub(crate) struct Status<'a> {
 const NOTE_ROWS: u16 = 2;
 
 /// Rows [`foot`] needs: a row of air, the headline and the rows its note
-/// may take, plus a gap and a row of buttons when there are any.
-pub(crate) fn foot_height(buttons: bool) -> u16 {
-    if buttons {
-        NOTE_ROWS + 4
-    } else {
-        NOTE_ROWS + 2
-    }
+/// may take, then, when there are `buttons`, the rows they fill over `width`
+/// columns and a gap under them.
+pub(crate) fn foot_height<T>(buttons: &[(Button, T)], width: u16) -> u16 {
+    let taken = match wrapped_height(buttons, width) {
+        0 => 0,
+        rows => rows + 1,
+    };
+    NOTE_ROWS + 2 + taken
 }
 
 /// A drawer's content split into its body and, along its bottom, the foot
 /// [`foot`] draws.
-pub(crate) fn split(inner: Rect, buttons: bool) -> (Rect, Rect) {
-    let height = foot_height(buttons).min(inner.height);
+pub(crate) fn split<T>(inner: Rect, buttons: &[(Button, T)]) -> (Rect, Rect) {
+    let height = foot_height(buttons, inner.width).min(inner.height);
     let body = Rect {
         height: inner.height - height,
         ..inner
@@ -263,7 +264,7 @@ pub(crate) fn split(inner: Rect, buttons: bool) -> (Rect, Rect) {
 /// rect each button took, for the caller to register.
 ///
 /// The drawer is the one place a row's actions are performed with the
-/// pointer, so a caller passes only the buttons that can run now, each
+/// pointer, so a caller passes only the buttons that answer a click, each
 /// `strong` while the pointer is on it: the step from soft to full is what
 /// says it can be clicked.
 pub(crate) fn foot<T: Clone>(
@@ -308,6 +309,6 @@ pub(crate) fn foot<T: Clone>(
     if row_y >= area.bottom() {
         return Vec::new();
     }
-    let row = Rect::new(inner.x, row_y, inner.width, 1);
-    button_row(frame, row, buttons, Align::Left)
+    let rows = Rect::new(inner.x, row_y, inner.width, area.bottom() - row_y);
+    button_row(frame, rows, buttons, Align::Left)
 }

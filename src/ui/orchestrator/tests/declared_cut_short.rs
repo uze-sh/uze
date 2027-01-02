@@ -1,4 +1,4 @@
-//! Typing into a plugin's field that ends without the person ending it:
+//! Typing into an extension's field that ends without the person ending it:
 //! what they type next was for the field, and is for nothing else until
 //! they show they saw it go. What they end themselves ends as they ended it.
 

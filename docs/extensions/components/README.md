@@ -2,16 +2,13 @@
 
 What an extension can draw in the workspace, one component at a time: what it is for, a recording of it, and the KDL that draws it. Use it to choose a component; to learn to write an extension, read the `uze:author` Skill's [extension reference](../../../plugins/uze/skills/author/references/extension.md), and for every property and its values, the [catalog reference](../reference.md#catalog).
 
-Owner: [`plugins/showcase`](../../../plugins/showcase). Every snippet is copied from it and every recording is of it running in the workspace, so a component that changes is changed there first. `tests/architecture/component_catalog.rs` fails when a component has no screen, no section or no recording here.
+Owner: [`extensions/showcase`](../../../extensions/showcase) and [`extensions/surfaces`](../../../extensions/surfaces). Every snippet is copied from it and every recording is of it running in the workspace, so a component that changes is changed there first. `tests/architecture/component_catalog.rs` fails when a component has no screen, no section or no recording here.
 
 ## Run it yourself
 
-```bash
-uze add -m showcase@uze
-uze workspace
-```
+Run `uze workspace`, open the Marketplace, choose `extensions`, and install `showcase` and `surfaces`.
 
-Open an agent, and each screen has a door in the bar under it. The plugin's two extensions, `showcase` and `surfaces`, draw as soon as it is installed: they run nothing, so there is nothing to allow or enable. Switch either off on the Extensions screen. From a checkout of this repository, `make try` installs this checkout's uze and makes a project with the showcase in it.
+Open an agent, and each screen has a door in the bar under it. Both draw as soon as they are installed: they run nothing, so there is nothing to allow or enable. Switch either off in the Marketplace. From a checkout of this repository, `make try` installs this checkout's uze and makes a project with the showcase in it.
 
 To record the page again after a change, run `python3 .demo/components/record.py`, or name the recordings to make: `python3 .demo/components/record.py button form`. The agent in the recordings is a stand-in that prints one line.
 
@@ -24,7 +21,7 @@ To record the page again after a change, run `python3 .demo/components/record.py
 
 ## Layout
 
-Source: [`showcase/layout.uze`](../../../plugins/showcase/extensions/showcase/layout.uze).
+Source: [`showcase/layout.uze`](../../../extensions/showcase/layout.uze).
 
 ### `Stack`
 
@@ -111,7 +108,7 @@ Properties: [`Grid`](../reference.md#grid).
 
 ## Text
 
-Source: [`showcase/text.uze`](../../../plugins/showcase/extensions/showcase/text.uze).
+Source: [`showcase/text.uze`](../../../extensions/showcase/text.uze).
 
 ### `Text`
 
@@ -194,7 +191,7 @@ Properties: [`Kbd`](../reference.md#kbd).
 
 ## Blocks
 
-Sources: [`showcase/blocks.uze`](../../../plugins/showcase/extensions/showcase/blocks.uze) and [`showcase/structure.uze`](../../../plugins/showcase/extensions/showcase/structure.uze).
+Sources: [`showcase/blocks.uze`](../../../extensions/showcase/blocks.uze) and [`showcase/structure.uze`](../../../extensions/showcase/structure.uze).
 
 ### `Markdown`
 
@@ -243,7 +240,7 @@ Properties: [`Details`](../reference.md#details), [`Entry`](../reference.md#entr
 
 ## Lists
 
-Source: [`showcase/runs.uze`](../../../plugins/showcase/extensions/showcase/runs.uze). In a docked drawer, as in these recordings, a click gives it the keyboard.
+Source: [`showcase/runs.uze`](../../../extensions/showcase/runs.uze). In a docked drawer, as in these recordings, a click gives it the keyboard.
 
 ### `Tabs` and `Tab`
 
@@ -341,7 +338,7 @@ Only the first nodes of a view can stay. They do while they take at most half of
 
 ## Measures
 
-Source: [`showcase/measures.uze`](../../../plugins/showcase/extensions/showcase/measures.uze).
+Source: [`showcase/measures.uze`](../../../extensions/showcase/measures.uze).
 
 ### `Stat`
 
@@ -395,7 +392,7 @@ Properties: [`Chart`](../reference.md#chart).
 
 ## Status
 
-Source: [`showcase/status.uze`](../../../plugins/showcase/extensions/showcase/status.uze).
+Source: [`showcase/status.uze`](../../../extensions/showcase/status.uze).
 
 ### `Progress` and `Segment`
 
@@ -529,7 +526,7 @@ Properties: [`Log`](../reference.md#log).
 
 ## Input
 
-Source: [`showcase/input.uze`](../../../plugins/showcase/extensions/showcase/input.uze). Every one of them answers a click, and the keyboard in a view and in an overlay: → moves to the next one and ← to the one before, around at either end, and Enter or Space does what a click does. From a row chosen with ↑↓, → goes to that row's own. Where a view has no `Tabs`, Tab and Shift+Tab move the same way. Give each repeated item an `id`, so what the keyboard is on stays with its item when the data changes. A drawer that holds the keys answers only Tab, Shift+Tab and Enter, since the rest are the agent's. A button in a drawer's header is never stopped at: it has its `key`.
+Source: [`showcase/input.uze`](../../../extensions/showcase/input.uze). Every one of them answers a click, and the keyboard in a view and in an overlay: → moves to the next one and ← to the one before, around at either end, and Enter or Space does what a click does. From a row chosen with ↑↓, → goes to that row's own. Where a view has no `Tabs`, Tab and Shift+Tab move the same way. Give each repeated item an `id`, so what the keyboard is on stays with its item when the data changes. A drawer that holds the keys answers only Tab, Shift+Tab and Enter, since the rest are the agent's. A button in a drawer's header is never stopped at: it has its `key`.
 
 ### `Button`
 
@@ -653,7 +650,7 @@ Properties: [`Form`](../reference.md#form).
 
 ## Media
 
-Source: [`showcase/media.uze`](../../../plugins/showcase/extensions/showcase/media.uze).
+Source: [`showcase/media.uze`](../../../extensions/showcase/media.uze).
 
 ### `Cells`
 
@@ -715,7 +712,7 @@ Properties: [`Sprite`](../reference.md#sprite).
 
 ## Data
 
-Source: [`showcase/data.uze`](../../../plugins/showcase/extensions/showcase/data.uze). Not components, but what every component reads its data through.
+Source: [`showcase/data.uze`](../../../extensions/showcase/data.uze). Not components, but what every component reads its data through.
 
 ### Each
 
@@ -806,11 +803,11 @@ preferences {
 }
 ```
 
-The person sets them on the Extensions screen, and the view is drawn again as they change.
+The person sets them in the Marketplace, and the view is drawn again as they change.
 
 ## Surfaces
 
-Where a view stands. Each is one line of the manifest: [`surfaces/extension.kdl`](../../../plugins/showcase/extensions/surfaces/extension.kdl). Every option is in the [slots](../reference.md#slots).
+Where a view stands. Each is one line of the manifest: [`surfaces/extension.kdl`](../../../extensions/surfaces/extension.kdl). Every option is in the [slots](../reference.md#slots).
 
 ### View
 

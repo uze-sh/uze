@@ -218,7 +218,7 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
         );
     }
 
-    // A plugin's status rows stand under the rule rather than above it,
+    // An extension's status rows stand under the rule rather than above it,
     // so the rule keeps meeting the tab strip's own along one line.
     metrics.marquee |= super::declared::render_status_rows(frame, &mut rows, model, hits);
 
@@ -287,7 +287,7 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
                 .saturating_sub(reserved),
         )
     });
-    // A plugin's sections sit over the spec section, each reserved the
+    // An extension's sections sit over the spec section, each reserved the
     // same way and each within what the ones below it left.
     let declared_sections = model.declared_sections();
     let mut declared_heights = Vec::with_capacity(declared_sections.len());
@@ -605,7 +605,7 @@ pub(super) fn render_spec_summary(
 ) -> bool {
     let mut section_hits = Vec::new();
     // Drawn flat, as the sidebar's own sections are: whose it is is the
-    // Extensions screen's and the inspector's to say, not a strip that
+    // Marketplace's and the inspector's to say, not a strip that
     // breaks the sidebar's rhythm (`extension-bar` D8).
     let area = Rect::new(rows.x, rows.y, rows.width, rows.remaining());
     let mut column = Rows::over(area);
@@ -644,7 +644,7 @@ pub(super) fn render_spec_summary(
     slid
 }
 
-/// One section a plugin declared. Its fold is the host's, kept on the
+/// One section an extension declared. Its fold is the host's, kept on the
 /// slot; its hits go back to the slot's engine.
 fn render_declared_section(
     frame: &mut ratatui::Frame<'_>,
@@ -656,7 +656,7 @@ fn render_declared_section(
 ) -> bool {
     let mut section_hits = Vec::new();
     // Drawn flat, as the sidebar's own sections are: whose it is is the
-    // Extensions screen's and the inspector's to say, not a strip that
+    // Marketplace's and the inspector's to say, not a strip that
     // breaks the sidebar's rhythm (`extension-bar` D8).
     let area = Rect::new(rows.x, rows.y, rows.width, rows.remaining());
     let mut column = Rows::over(area);

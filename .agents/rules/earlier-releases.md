@@ -17,7 +17,7 @@ that it can be found and retired by changing one value.
   | a path UZE's home once had | a `retired(..)` entry in `machine/home/owned.rs` |
   | a file an integration once delivered | that integration's `earlier.rs` (`shared/earlier.rs` for what verticals share) |
   | what UZE left in a project or a checkout | `project/earlier.rs`, `checkout/earlier.rs` |
-  | an older wire or command spelling | `uze-terminal`'s `runtime/earlier.rs`, `src/cli/earlier.rs` |
+  | an older wire or command spelling | `uze-terminal`'s `runtime/earlier.rs`, `src/earlier.rs` |
 
   The code that carries it out runs where it always ran; it reads the
   names it handles from its entry (`spelled`), and nothing else spells them.

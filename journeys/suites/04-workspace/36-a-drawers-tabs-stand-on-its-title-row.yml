@@ -18,18 +18,11 @@ world:
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "requests", "source": "./plugins/requests", "description": "The requests of a project." }
+        "extensions": [
+          { "name": "requests", "source": "./extensions/requests" }
         ]
       }
-    market/plugins/requests/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "requests",
-        "version": "1.0.0",
-        "description": "The requests of a project."
-      }
-    market/plugins/requests/extensions/requests/extension.kdl: |
+    market/extensions/requests/extension.kdl: |
       protocol 1
       id "requests"
       name "Requests"
@@ -47,11 +40,11 @@ world:
       action "pick" label="Pick the request" on="list" key="ctrl-y" {
           call "pick"
       }
-    market/plugins/requests/extensions/requests/count.uze: |
+    market/extensions/requests/count.uze: |
       <view>
       Text "requests {count}"
       </view>
-    market/plugins/requests/extensions/requests/list.uze: |
+    market/extensions/requests/list.uze: |
       <view>
       header {
           title "Inbox"
@@ -92,8 +85,6 @@ scenes:
     when:
       - shell: "{uze} market add {world}/market"
         say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add requests@studio > {world}/install.log 2>&1"
-        say: add the plugin, with nobody at a terminal to answer
       - open: ["{uze}", "workspace"]
         expect: demo-app
         expect_timeout: 20
@@ -113,15 +104,27 @@ scenes:
         expect: Marketplace
         expect_timeout: 20
         pause: 1.0
-      - click: "Extensions"
-        say: open its Extensions screen from its tab
-        expect: "from plugins"
+      - click: "Marketplace"
+        say: open the Marketplace from its tab, the first match from the top
+        expect: "filter plugins"
         expect_timeout: 20
         pause: 1.0
-      - click: "requests@studio"
-        say: choose the extension
-        expect: "enable"
+      - click: "extensions"
+        say: choose the extensions in its menu
+        expect: "filter extensions"
         expect_timeout: 10
+      - click: "studio"
+        say: and the marketplace, which leaves its extension alone
+        expect: '1, [01] installed'
+        expect_timeout: 10
+      - click: "Requests"
+        say: choose the extension
+        expect: "Installing it runs nothing"
+        expect_timeout: 10
+      - key: "Enter"
+        say: install it
+        expect: "nothing of it runs"
+        expect_timeout: 30
       - key: "Enter"
         say: enable it
         expect: "Runs a script everywhere"
@@ -146,11 +149,11 @@ scenes:
         expect_timeout: 10
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.requests@studio/requests.enabled_everywhere
+        at: extensions.requests@studio.enabled_everywhere
         equals: "true"
         count: 1
         about: the extension is enabled
-      - file: "{uze_home}/state/extensions/store/requests@studio/requests/*.json"
+      - file: "{uze_home}/state/extensions/requests@studio/store/*.json"
         exists: false
         about: and nothing was picked by opening it
 
@@ -169,11 +172,11 @@ scenes:
         expect: 'picked open request 2\.'
         expect_timeout: 10
       - wait: shell
-        until: "grep -qs 'open request 2' {uze_home}/state/extensions/store/requests@studio/requests/*.json"
+        until: "grep -qs 'open request 2' {uze_home}/state/extensions/requests@studio/store/*.json"
         timeout: 10
         say: what was kept is recorded
     then:
-      - json: "{uze_home}/state/extensions/store/requests@studio/requests/*.json"
+      - json: "{uze_home}/state/extensions/requests@studio/store/*.json"
         at: store.picked
         equals: '["open request 2."]'
         count: 1
@@ -194,11 +197,11 @@ scenes:
         expect: 'picked merged request 1\.'
         expect_timeout: 10
       - wait: shell
-        until: "grep -qs 'merged request 1' {uze_home}/state/extensions/store/requests@studio/requests/*.json"
+        until: "grep -qs 'merged request 1' {uze_home}/state/extensions/requests@studio/store/*.json"
         timeout: 10
         say: what was kept is recorded
     then:
-      - json: "{uze_home}/state/extensions/store/requests@studio/requests/*.json"
+      - json: "{uze_home}/state/extensions/requests@studio/store/*.json"
         at: store.picked
         equals: '["open request 2.", "merged request 1."]'
         count: 1
@@ -215,11 +218,11 @@ scenes:
         expect: 'picked open request 2\.'
         expect_timeout: 10
       - wait: shell
-        until: "grep -qs 'merged request 1.*open request 2' {uze_home}/state/extensions/store/requests@studio/requests/*.json"
+        until: "grep -qs 'merged request 1.*open request 2' {uze_home}/state/extensions/requests@studio/store/*.json"
         timeout: 10
         say: what was kept is recorded
     then:
-      - json: "{uze_home}/state/extensions/store/requests@studio/requests/*.json"
+      - json: "{uze_home}/state/extensions/requests@studio/store/*.json"
         at: store.picked
         equals: '["open request 2.", "merged request 1.", "open request 2."]'
         count: 1

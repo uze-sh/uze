@@ -6,6 +6,7 @@ use std::{
 };
 
 use crate::{
+    capability::extension::Identity,
     error::{Result, UzeError},
     store::PackageId,
 };
@@ -137,6 +138,26 @@ impl UzeHome {
         self.plugins_dir()
             .join(id.marketplace())
             .join(id.plugin_name())
+    }
+
+    /// The installed extensions' bytes, apart from the plugins': an
+    /// extension runs in the workspace, and no harness is ever handed one.
+    pub fn extensions_dir(&self) -> PathBuf {
+        self.sources_dir().join("extensions")
+    }
+
+    pub fn extension_dir(&self, extension: &Identity) -> PathBuf {
+        self.extensions_dir()
+            .join(&extension.marketplace)
+            .join(&extension.id)
+    }
+
+    /// Where an extension's bytes are written before they replace those at
+    /// [`Self::extension_dir`] in one rename.
+    pub fn installing_dir(&self, extension: &Identity) -> PathBuf {
+        self.sources_dir()
+            .join("installing")
+            .join(extension.to_string())
     }
 
     pub fn state_dir(&self) -> PathBuf {
@@ -427,86 +448,102 @@ impl UzeHome {
         )
     }
 
+    /// What the workspace records about extensions: which are installed, what
+    /// was accepted for each, and a directory of what each keeps.
+    pub fn extensions_state_dir(&self) -> PathBuf {
+        self.state_dir().join("extensions")
+    }
+
     /// The operator's consent to each declared extension, by identity:
     /// the grants accepted, the digest of the code they were accepted for
     /// and the projects it is enabled in. A record: only a person's answer
     /// says it, and nothing on the machine derives it again.
     pub fn consent_path(&self) -> PathBuf {
         self.where_it_is(
-            self.state_dir().join("extensions").join("consent.json"),
+            self.extensions_state_dir().join("consent.json"),
             self.retired_consent_path(),
         )
     }
 
-    /// What each declared extension keeps between answers, one document
-    /// per extension and project (or per extension, for a machine-wide
-    /// store), under `<identity key>/`. A record: what an extension
-    /// remembered is not observed again. Removed with its plugin.
-    pub fn extension_stores_dir(&self) -> PathBuf {
-        self.state_dir().join("extensions").join("store")
-    }
-
-    /// Every store of the plugin `plugin@marketplace`'s extensions: what is
-    /// removed with the plugin.
-    pub fn extension_plugin_stores_dir(&self, plugin: &str) -> PathBuf {
-        self.extension_stores_dir().join(plugin)
-    }
-
-    /// The store of extension `id` of `plugin@marketplace`, for the
-    /// project whose id is `project`, or the machine-wide one without it.
-    pub fn extension_store_path(&self, plugin: &str, id: &str, project: Option<&str>) -> PathBuf {
-        let dir = self.extension_plugin_stores_dir(plugin).join(id);
-        match project {
-            Some(project) => dir.join(format!("{project}.json")),
-            None => dir.join("global.json"),
-        }
-    }
-
-    /// The lock a patch of that store holds, beside it: removed with the
-    /// plugin's stores.
-    pub fn extension_store_lock_path(
-        &self,
-        plugin: &str,
-        id: &str,
-        project: Option<&str>,
-    ) -> PathBuf {
-        self.extension_store_path(plugin, id, project)
-            .with_extension("lock")
-    }
-
-    /// Which secrets of extension `id` of `plugin@marketplace` are set,
-    /// never their values: a record, so the Extensions screen says "set"
-    /// without asking the keychain. Beside the secrets' own files, and
-    /// removed with them as the plugin leaves.
-    pub fn extension_secrets_set_path(&self, plugin: &str, id: &str) -> PathBuf {
-        self.extension_plugin_secrets_dir(plugin)
-            .join(format!("{id}.json"))
+    /// Which extensions are installed and where each came from, by identity.
+    /// A record: the bytes say neither. Bytes it does not name are inert.
+    pub fn installed_extensions_path(&self) -> PathBuf {
+        self.extensions_state_dir().join("installed.json")
     }
 
     /// The lock a change of that record holds, beside it.
-    pub fn extension_secrets_set_lock_path(&self, plugin: &str, id: &str) -> PathBuf {
-        self.extension_secrets_set_path(plugin, id)
+    pub fn installed_extensions_lock_path(&self) -> PathBuf {
+        self.installed_extensions_path().with_extension("lock")
+    }
+
+    /// What one extension keeps on this machine: its stores and its
+    /// secrets. A record, removed with the extension.
+    pub fn extension_state_dir(&self, extension: &Identity) -> PathBuf {
+        self.extensions_state_dir().join(extension.to_string())
+    }
+
+    /// The stores of `extension`, one per project and one for the machine.
+    pub fn extension_store_dir(&self, extension: &Identity) -> PathBuf {
+        self.extension_state_dir(extension).join("store")
+    }
+
+    /// What `extension` keeps between answers for the project whose id is
+    /// `project`, or for the machine without it. A record: what an
+    /// extension remembered is not observed again.
+    pub fn extension_store_path(&self, extension: &Identity, project: Option<&str>) -> PathBuf {
+        self.extension_store_dir(extension)
+            .join(format!("{}.json", project.unwrap_or("global")))
+    }
+
+    /// The lock a patch of that store holds, beside it.
+    pub fn extension_store_lock_path(
+        &self,
+        extension: &Identity,
+        project: Option<&str>,
+    ) -> PathBuf {
+        self.extension_store_path(extension, project)
             .with_extension("lock")
     }
 
-    /// Where a secret preference of extension `id` of `plugin@marketplace`
-    /// is kept on a machine with no keychain: a `0600` file holding the
-    /// value alone. A record, since only the operator's typing says it, and
-    /// apart from the preferences in `config.toml`, so nothing that reads
-    /// those reads it.
-    /// Removed with its plugin.
-    pub fn extension_secret_path(&self, plugin: &str, id: &str, name: &str) -> PathBuf {
-        self.extension_plugin_secrets_dir(plugin)
-            .join(id)
+    /// Which secrets of `extension` are set, never their values: a record,
+    /// so its drawer says "set" without asking the keychain.
+    pub fn extension_secrets_set_path(&self, extension: &Identity) -> PathBuf {
+        self.extension_state_dir(extension).join("set.json")
+    }
+
+    /// The lock a change of that record holds, beside it.
+    pub fn extension_secrets_set_lock_path(&self, extension: &Identity) -> PathBuf {
+        self.extension_secrets_set_path(extension)
+            .with_extension("lock")
+    }
+
+    /// Where a secret preference of `extension` is kept on a machine with
+    /// no keychain: a `0600` file holding the value alone. A record, since
+    /// only the operator's typing says it, and apart from the preferences
+    /// in `config.toml`, so nothing that reads those reads it.
+    pub fn extension_secret_path(&self, extension: &Identity, name: &str) -> PathBuf {
+        self.extension_state_dir(extension)
+            .join("secrets")
             .join(name)
     }
 
-    /// Every secret file of the plugin `plugin@marketplace`'s extensions.
-    pub fn extension_plugin_secrets_dir(&self, plugin: &str) -> PathBuf {
-        self.state_dir()
-            .join("extensions")
-            .join("secrets")
-            .join(plugin)
+    /// The stores of extensions when each belonged to a plugin, by
+    /// `plugin@marketplace/id`: read by the step that carries them, and by
+    /// nothing else.
+    pub fn retired_extension_stores_dir(&self) -> PathBuf {
+        self.extensions_state_dir().join("store")
+    }
+
+    /// Of those, what could not be carried to the identity each extension has
+    /// now, in the place it had. A record nothing reads: what is there is the
+    /// operator's, and no release writes it again.
+    pub fn uncarried_extensions_dir(&self) -> PathBuf {
+        self.extensions_state_dir().join("uncarried")
+    }
+
+    /// Their secrets, as [`Self::retired_extension_stores_dir`].
+    pub fn retired_extension_secrets_dir(&self) -> PathBuf {
+        self.extensions_state_dir().join("secrets")
     }
 
     /// Every agent's corner of the runtime tree: a tenant, so the runtime
@@ -553,12 +590,12 @@ impl UzeHome {
         self.runtime_extensions_dir().join("scratch")
     }
 
-    /// The pictures the programs of extension `id` of `plugin@marketplace`
-    /// wrote into their scratch, kept when the run ends so an `Image` can
-    /// show one as `scratch:<file>`: generated, since its program writes
-    /// them again on its next run.
-    pub fn extension_pictures_dir(&self, plugin: &str, id: &str) -> PathBuf {
-        self.extension_pictures_root().join(plugin).join(id)
+    /// The pictures the programs of `extension` wrote into their scratch,
+    /// kept when the run ends so an `Image` can show one as
+    /// `scratch:<file>`: generated, since its program writes them again on
+    /// its next run.
+    pub fn extension_pictures_dir(&self, extension: &Identity) -> PathBuf {
+        self.extension_pictures_root().join(extension.to_string())
     }
 
     /// Every extension's [`Self::extension_pictures_dir`].
@@ -580,7 +617,7 @@ impl UzeHome {
         Self::its_lock(
             &self.consent_path(),
             &self.retired_consent_path(),
-            self.state_dir().join("extensions").join("consent.lock"),
+            self.extensions_state_dir().join("consent.lock"),
             self.retired_consent_lock_path(),
         )
     }
@@ -1369,6 +1406,7 @@ mod tests {
         // deletion costs nothing.
         let rebuildable = [home.runtime_dir(), home.cache_dir()];
 
+        let gsd = uze_contract::Identity::parse("gsd-band@market").unwrap();
         let records = [
             home.registry_path(),
             home.marketplaces_path(),
@@ -1382,9 +1420,9 @@ mod tests {
             home.prompts_path("abc"),
             home.consent_path(),
             home.launches_path(),
-            home.extension_stores_dir(),
-            home.extension_store_path("gsd@market", "gsd-band", Some("abc")),
-            home.extension_secrets_set_path("gsd@market", "gsd-band"),
+            home.installed_extensions_path(),
+            home.extension_store_path(&gsd, Some("abc")),
+            home.extension_secrets_set_path(&gsd),
         ];
         for record in records {
             assert!(

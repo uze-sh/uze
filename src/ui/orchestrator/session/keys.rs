@@ -21,7 +21,7 @@ impl Attach<'_> {
             Front::ReleaseNotes => Scope::ReleaseNotes,
             Front::OfferChoice => Scope::Choose,
             Front::Question(_) => Scope::Confirm,
-            // A plugin's overlay is modal: what it declares and the moves
+            // An extension's overlay is modal: what it declares and the moves
             // every declared surface answers, and nothing behind it.
             Front::Overlay(_) if self.model.overlay_typing() => Scope::CodeEditing,
             Front::Overlay(_) => {

@@ -8,9 +8,9 @@
 //! its buttons, its sidebar section, the creatures beside the agents — by
 //! the time the modal closes.
 //!
-//! The plugin set is told the same way: every install, update or removal
-//! the modal lands moves [`plugins_revision`], and the workspace looks
-//! for the extensions plugins carry again on the next frame.
+//! What is installed is told the same way: every install, update or removal
+//! the modal lands moves [`installed_revision`], and the workspace looks
+//! for the installed extensions again on the next frame.
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,16 +23,16 @@ use uze_keys::Action;
 use super::tui_application;
 
 static DISABLED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-static PLUGINS: AtomicU64 = AtomicU64::new(0);
+static INSTALLED: AtomicU64 = AtomicU64::new(0);
 
-/// How many times the installed plugins changed in this process.
-pub(crate) fn plugins_revision() -> u64 {
-    PLUGINS.load(Ordering::Relaxed)
+/// How many times what is installed changed in this process.
+pub(crate) fn installed_revision() -> u64 {
+    INSTALLED.load(Ordering::Relaxed)
 }
 
-/// Says that the installed plugins may have changed.
-pub(crate) fn plugins_changed() {
-    PLUGINS.fetch_add(1, Ordering::Relaxed);
+/// Says that what is installed may have changed: a plugin, or an extension.
+pub(crate) fn installed_changed() {
+    INSTALLED.fetch_add(1, Ordering::Relaxed);
 }
 
 pub(crate) fn disabled() -> BTreeSet<String> {
@@ -58,17 +58,6 @@ pub(crate) fn load(home: &UzeHome) {
         .and_then(|app| app.extensions().disabled())
         .unwrap_or_default();
     *DISABLED.lock().unwrap_or_else(PoisonError::into_inner) = chosen;
-}
-
-/// The key a declared extension is switched by in `config.toml`: the one
-/// its consent is filed under in `state/extensions.json` too
-/// (`plugin@marketplace/id`), so one extension has one id wherever the
-/// operator reads it. No built-in's id can collide with it: theirs carry
-/// neither `@` nor `/`. The attribution a surface draws reads like it but
-/// drops an id its plugin already names (`focus@uze`), so it is never a
-/// key.
-pub(crate) fn declared_id(identity: &uze_application::ExtensionIdentity) -> String {
-    uze_application::consent_key(identity)
 }
 
 /// The extension whose surface `action` opens, so that switching an

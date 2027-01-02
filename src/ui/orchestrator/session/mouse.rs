@@ -1793,7 +1793,7 @@ impl Attach<'_> {
                 self.model.review_extension = self.model.needing_attention().into_iter().next();
                 self.follow_review();
             }
-            WorkspaceHit::ReviewPluginUpdates => self.open_manage_at(Route::Plugins),
+            WorkspaceHit::ReviewPluginUpdates => self.review_plugin_updates(),
             WorkspaceHit::RestartIntoRelease => {
                 return self.perform(Action::RestartUze, viewport);
             }

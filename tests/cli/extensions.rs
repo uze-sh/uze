@@ -1,16 +1,15 @@
-//! What the CLI says about the extensions installed plugins declare: `uze
-//! status` and `uze inspect` report each one's state, and `uze install`
-//! off a terminal leaves one that runs code disabled and says where to
-//! enable it (`extension-consent`).
+//! What the CLI says about extensions, which only the workspace installs:
+//! `uze status` reports each one's state, and a verb that takes a plugin
+//! names where one is managed instead of failing to find it.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use uze_testkit::process::{IsolatedHome, NotLaunchedByUze};
 
-const BAND: &str = "gsd@studio/gsd-band";
+const BAND: &str = "gsd-band@studio";
 
-/// A machine with the `gsd` fixture plugin's marketplace added, and a
+/// A machine with the `gsd` fixture extensions' marketplace added, and a
 /// project that is a Git repository of its own.
 struct World {
     root: PathBuf,
@@ -25,25 +24,16 @@ impl World {
     }
 
     fn rooted_at(root: PathBuf, band: impl FnOnce(&str) -> String) -> Self {
-        let plugin = root.join("source/gsd");
-        uze_testkit::fixtures::copy_tree(&uze_testkit::fixtures::canonical("gsd"), &plugin);
-        let manifest = plugin.join("extensions/gsd-band/extension.kdl");
+        let market = root.join("market");
+        uze_testkit::marketplace::stage_extensions(&market, "studio", &["gsd-band", "gsd-panel"]);
+        let manifest = market.join("extensions/gsd-band/extension.kdl");
         let text = std::fs::read_to_string(&manifest).unwrap();
         std::fs::write(&manifest, band(&text)).unwrap();
-        let marketplace = serde_json::json!({
-            "name": "studio",
-            "plugins": [{ "name": "gsd", "source": "./plugins/gsd", "description": "GSD." }],
-        });
-        uze_testkit::marketplace::stage(
-            &root.join("market"),
-            &marketplace.to_string(),
-            &[("gsd".to_owned(), plugin)],
-        );
+        uze_testkit::git::commit_everything_in(&market);
         let project = root.join("project");
         std::fs::create_dir_all(&project).unwrap();
         uze_testkit::git::isolated_git_in(&project, &["init", "-q"]);
         let world = Self { root, project };
-        let market = world.root.join("market");
         let added = world.uze(
             &world.root,
             &["market", "add", &market.display().to_string()],
@@ -53,19 +43,6 @@ impl World {
     }
 
     fn uze(&self, cwd: &Path, args: &[&str]) -> Output {
-        self.command(cwd, args).output().unwrap()
-    }
-
-    /// `uze` run from inside an agent's pane: carrying the stamp the
-    /// agent's launch did.
-    fn uze_as_an_agent(&self, cwd: &Path, args: &[&str]) -> Output {
-        self.command(cwd, args)
-            .env(uze_terminal::launch::AGENT_IDENTITY_VARIABLE, "a1")
-            .output()
-            .unwrap()
-    }
-
-    fn command(&self, cwd: &Path, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_uze"));
         command
             .current_dir(cwd)
@@ -73,21 +50,26 @@ impl World {
             .isolated_home(&self.root)
             .not_launched_by_uze()
             .env("PATH", uze_testkit::process::system_path())
-            .args(args);
-        command
+            .args(args)
+            .output()
+            .unwrap()
     }
 
-    fn installed(&self) -> Output {
-        let installed = self.uze(&self.project, &["add", "gsd@studio"]);
-        assert!(installed.status.success(), "{}", stderr(&installed));
-        installed
+    /// Both extensions installed, as the workspace's Marketplace does it.
+    fn installed(&self) {
+        let home = uze_application::UzeHome::at(self.root.join("uze"));
+        let app = uze_application::UzeApplication::new(home, Vec::new());
+        for id in [BAND, "gsd-panel@studio"] {
+            let identity = uze_application::ExtensionIdentity::parse(id).unwrap();
+            app.extensions().install(&identity).unwrap();
+        }
     }
 
     /// The band accepted and enabled everywhere, as the workspace's own
     /// Enable records it.
     fn band_enabled_everywhere(&self) {
         let record = serde_json::json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "extensions": { BAND: {
                 "accepted_grants": ["read:checkout"],
                 "accepted_digest": "sha256:earlier",
@@ -133,74 +115,7 @@ fn band_of(extensions: &serde_json::Value) -> serde_json::Value {
 }
 
 #[test]
-fn an_install_off_a_terminal_leaves_a_script_extension_disabled_and_says_where_to_enable_it() {
-    let world = World::new("cli-extensions-install", str::to_owned);
-    let installed = world.installed();
-    let said = format!("{}{}", stdout(&installed), stderr(&installed));
-    assert!(
-        said.contains(&format!(
-            "{BAND} installed disabled; enable it from the workspace"
-        )),
-        "{said}"
-    );
-    assert!(
-        !said.contains("gsd@studio/gsd-panel"),
-        "a fixtures-only extension waits for nothing: {said}"
-    );
-    assert!(
-        !world
-            .root
-            .join("uze/state/extensions/consent.json")
-            .exists(),
-        "nothing was consented to"
-    );
-}
-
-#[test]
-fn an_install_of_what_the_project_declares_says_the_same() {
-    let world = World::new("cli-extensions-install-declared", str::to_owned);
-    std::fs::write(
-        world.project.join("agents.yaml"),
-        format!(
-            "marketplaces:\n  studio:\n    path: {}\n    plugins: [gsd]\n",
-            world.root.join("market").display()
-        ),
-    )
-    .unwrap();
-    let installed = world.uze(&world.project, &["install"]);
-    assert!(installed.status.success(), "{}", stderr(&installed));
-    let said = format!("{}{}", stdout(&installed), stderr(&installed));
-    assert!(
-        said.contains(&format!(
-            "{BAND} installed disabled; enable it from the workspace"
-        )),
-        "{said}"
-    );
-}
-
-#[test]
-fn an_install_from_an_agents_pane_says_an_agent_cannot_enable_it() {
-    let world = World::new("cli-extensions-install-agent", str::to_owned);
-    let installed = world.uze_as_an_agent(&world.project, &["add", "gsd@studio"]);
-    assert!(installed.status.success(), "{}", stderr(&installed));
-    let said = format!("{}{}", stdout(&installed), stderr(&installed));
-    assert!(
-        said.contains(&format!(
-            "{BAND} installed disabled; an agent cannot enable an extension"
-        )),
-        "{said}"
-    );
-    assert!(
-        !world
-            .root
-            .join("uze/state/extensions/consent.json")
-            .exists(),
-        "nothing was consented to"
-    );
-}
-
-#[test]
-fn status_and_inspect_report_each_extension_and_its_state() {
+fn status_reports_each_extension_and_its_state() {
     let world = World::new("cli-extensions-status", str::to_owned);
     world.installed();
 
@@ -219,18 +134,9 @@ fn status_and_inspect_report_each_extension_and_its_state() {
     assert!(row.contains("wants read:checkout"), "{row}");
     assert!(
         text.lines()
-            .any(|line| line.contains("gsd@studio/gsd-panel") && line.contains("runs nothing")),
+            .any(|line| line.contains("gsd-panel@studio") && line.contains("runs nothing")),
         "{text}"
     );
-
-    let inspect = world.uze(&world.project, &["inspect", "gsd", "--format", "json"]);
-    assert!(inspect.status.success(), "{}", stderr(&inspect));
-    let inspected: serde_json::Value = serde_json::from_slice(&inspect.stdout).unwrap();
-    assert_eq!(
-        band_of(&inspected["extensions"])["condition"],
-        "needs-consent"
-    );
-    assert!(inspected["extensions_project"].is_string(), "{inspected}");
 
     let machine = world.uze(&world.project, &["status", "-m"]);
     let machine = stdout(&machine);
@@ -252,9 +158,9 @@ fn a_held_extension_is_listed_as_held_naming_the_new_grant() {
     });
     world.installed();
     let record = serde_json::json!({
-        "schema_version": 1,
+        "schema_version": 2,
         "extensions": {
-            "gsd@studio/gsd-band": {
+            "gsd-band@studio": {
                 "accepted_grants": ["read:checkout"],
                 "accepted_digest": "sha256:earlier",
                 "accepted_at": 1,
@@ -282,9 +188,9 @@ fn a_held_extension_is_listed_as_held_naming_the_new_grant() {
 }
 
 /// Enabled everywhere, the reports say what of it needs a checkout, and in
-/// a folder that is no repository, why that part is absent there.
+/// a project that is no repository, why that part is absent there.
 #[test]
-fn the_reports_say_what_needs_a_checkout_and_why_it_is_absent_in_a_plain_folder() {
+fn the_reports_say_what_needs_a_checkout_and_why_it_is_absent_outside_one() {
     let outside = uze_testkit::temp::TempDir::outside_the_temporary_directory("cli-anywhere");
     let root = uze_platform::path::canonical(outside.path()).unwrap();
     let world = World::rooted_at(root.join("world"), str::to_owned);
@@ -292,24 +198,21 @@ fn the_reports_say_what_needs_a_checkout_and_why_it_is_absent_in_a_plain_folder(
     world.band_enabled_everywhere();
     let notes = world.root.join("notes");
     std::fs::create_dir_all(&notes).unwrap();
+    std::fs::write(notes.join("agents.yaml"), "marketplaces: {}\n").unwrap();
 
     let said = |cwd: &Path, args: &[&str]| {
         let output = world.uze(cwd, args);
         assert!(output.status.success(), "{}", stderr(&output));
         stdout(&output)
     };
-    for text in [
-        said(&world.project, &["status"]),
-        said(&world.project, &["inspect", "gsd"]),
-    ] {
-        assert!(text.contains("enabled everywhere"), "{text}");
-        assert!(text.contains("needs a checkout: read:checkout"), "{text}");
-        assert!(
-            !text.contains("absent here"),
-            "a checkout has it all: {text}"
-        );
-    }
-    let text = said(&notes, &["inspect", "gsd"]);
+    let text = said(&world.project, &["status"]);
+    assert!(text.contains("enabled everywhere"), "{text}");
+    assert!(text.contains("needs a checkout: read:checkout"), "{text}");
+    assert!(
+        !text.contains("absent here"),
+        "a checkout has it all: {text}"
+    );
+    let text = said(&notes, &["status"]);
     assert!(text.contains("enabled everywhere"), "{text}");
     assert!(text.contains("needs a checkout: read:checkout"), "{text}");
     let why = format!(
@@ -317,11 +220,49 @@ fn the_reports_say_what_needs_a_checkout_and_why_it_is_absent_in_a_plain_folder(
         notes.display()
     );
     assert!(text.contains(&why), "{text}");
-    let inspected = said(&notes, &["inspect", "gsd", "--format", "json"]);
-    let inspected: serde_json::Value = serde_json::from_str(&inspected).unwrap();
-    assert_eq!(
-        inspected["extensions_project"],
-        serde_json::json!(notes),
-        "judged where it was asked: {inspected}"
-    );
+}
+
+/// Every verb that takes a plugin says an extension is managed in the
+/// workspace, as a mistake in the command, and changes nothing.
+#[test]
+fn a_plugin_verb_given_an_extension_names_the_workspace() {
+    let world = World::new("cli-extensions-verbs", str::to_owned);
+    for args in [
+        &["add", BAND][..],
+        &["add", "-m", BAND],
+        &[BAND],
+        &["update", BAND],
+        &["update", "-m", BAND],
+        &["remove", BAND],
+        &["remove", "-m", BAND],
+    ] {
+        let refused = world.uze(&world.project, args);
+        let said = stderr(&refused);
+        assert_eq!(refused.status.code(), Some(2), "{args:?}: {said}");
+        assert!(
+            said.contains("gsd-band") && said.contains("extension") && said.contains("workspace"),
+            "{args:?}: {said}"
+        );
+    }
+    assert!(!world.project.join("agents.yaml").exists());
+}
+
+/// A project that declared one of uze's own extensions as a plugin, which
+/// they once were, installs the rest and says where it stands now.
+#[test]
+fn a_declared_plugin_that_is_an_extension_now_is_skipped_and_said() {
+    let world = World::new("cli-extensions-declared", str::to_owned);
+    std::fs::write(
+        world.project.join("agents.yaml"),
+        format!(
+            "marketplaces:\n  studio:\n    path: {}\n    plugins: [gsd-band]\n",
+            world.root.join("market").display()
+        ),
+    )
+    .unwrap();
+    let installed = world.uze(&world.project, &["install"]);
+    assert!(installed.status.success(), "{}", stderr(&installed));
+    let said = format!("{}{}", stdout(&installed), stderr(&installed));
+    assert!(said.contains("gsd-band"), "{said}");
+    assert!(said.contains("recommends: [gsd-band@studio]"), "{said}");
 }

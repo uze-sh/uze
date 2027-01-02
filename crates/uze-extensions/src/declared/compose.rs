@@ -248,6 +248,7 @@ mod tests {
             id: "board".into(),
             name: "Board".into(),
             description: String::new(),
+            needs: Vec::new(),
             wants: Vec::new(),
             surfaces: Vec::new(),
             sources: Vec::new(),

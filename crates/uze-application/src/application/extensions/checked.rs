@@ -1,6 +1,6 @@
-//! A plugin's declared extensions checked before any install: compiled by
-//! the rules the workspace hosts them with, their fixtures read the way the
-//! workspace reads them, and their test files decoded.
+//! An extension checked before any install: compiled by the rules the
+//! workspace hosts it with, its fixtures read the way the workspace reads
+//! them, and its test files decoded.
 //!
 //! Binding a view to its fixture and running a test are the engine's and
 //! the renderer's, which this crate does not reach; what compiled is handed
@@ -14,17 +14,18 @@ use std::path::{Path, PathBuf};
 
 use uze_contract::{CompiledExtension, Identity, TestFile};
 use uze_core::capability::extension::{self, Diagnostic};
+use uze_core::path::Canonical as _;
 
 pub use uze_core::capability::extension::Overlay;
 
 use super::compiled::{fixture_bytes, parse_fixture};
 use crate::application::services::Extensions;
 
-/// The marketplace an extension is compiled under when its plugin is
-/// checked from a directory: the one a plugin installed from a path gets.
+/// The marketplace an extension is compiled under when it is checked from a
+/// directory, which no registration names.
 const CHECKED_MARKETPLACE: &str = "local";
 
-/// One extension a plugin carries, as the check found it.
+/// One extension, as the check found it.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct CheckedExtension {
     pub id: String,
@@ -87,44 +88,29 @@ impl CheckedExtension {
 }
 
 impl Extensions<'_> {
-    /// Every extension `plugin_dir` carries, compiled, with its fixtures
-    /// read and its tests decoded. Compiles every time: an author checking
-    /// is fixing what the last check said.
-    #[tracing::instrument(name = "extensions.check", skip_all, fields(plugin = %plugin_dir.display()))]
-    pub fn check(&self, plugin_dir: &Path) -> Vec<CheckedExtension> {
-        let plugin = plugin_name(plugin_dir);
-        extension::discover(plugin_dir)
-            .into_iter()
-            .map(|found| {
-                check_one(
-                    identity(&plugin, &found.id),
-                    &found.dir,
-                    &Overlay::new(),
-                    &self.harness_programs(),
-                )
-            })
-            .collect()
-    }
-
-    /// The extension in `dir`, checked as [`Self::check`] does, with each
-    /// file `overlay` holds read from it instead of disk. Its plugin is the
-    /// directory two levels up, as `extensions/<id>/` sits in one.
-    pub fn check_extension(&self, dir: &Path, overlay: &Overlay) -> CheckedExtension {
+    /// The extension in `dir`, compiled, with its fixtures read and its tests
+    /// decoded, each file `overlay` holds read from it instead of disk.
+    /// Compiles every time: an author checking is fixing what the last check
+    /// said.
+    #[tracing::instrument(name = "extensions.check", skip_all, fields(dir = %dir.display()))]
+    pub fn check(&self, dir: &Path, overlay: &Overlay) -> CheckedExtension {
         let id = dir
+            .canonical()
+            .unwrap_or_else(|_| dir.to_path_buf())
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let plugin = dir
-            .parent()
-            .and_then(Path::parent)
-            .map(plugin_name)
-            .unwrap_or_default();
-        check_one(
-            identity(&plugin, &id),
-            dir,
-            overlay,
-            &self.harness_programs(),
-        )
+        self.check_as(&id, dir, overlay)
+    }
+
+    /// [`check`](Self::check), for one offered under `id`, whatever its
+    /// directory is called.
+    pub(crate) fn check_as(&self, id: &str, dir: &Path, overlay: &Overlay) -> CheckedExtension {
+        let identity = Identity {
+            marketplace: CHECKED_MARKETPLACE.to_owned(),
+            id: id.to_owned(),
+        };
+        check_one(identity, dir, overlay, &self.harness_programs())
     }
 
     /// The programs a harness is started by: no extension is granted one,
@@ -169,7 +155,7 @@ impl Extensions<'_> {
             .into_iter()
             .find(|installed| installed.identity == *identity)
         else {
-            return Err(format!("no installed plugin carries {identity}"));
+            return Err(super::install::not_installed(identity).to_string());
         };
         if !installed.linked {
             return Err("only a linked extension's fixtures are written".to_owned());
@@ -214,25 +200,6 @@ impl Extensions<'_> {
 /// Where an extension keeps its fixtures, and the one place the workspace
 /// writes one.
 const FIXTURES_DIR: &str = "fixtures";
-
-fn plugin_name(plugin_dir: &Path) -> String {
-    uze_core::store::read_plugin_manifest(plugin_dir)
-        .map(|manifest| manifest.name)
-        .unwrap_or_else(|_| {
-            plugin_dir
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        })
-}
-
-fn identity(plugin: &str, id: &str) -> Identity {
-    Identity {
-        marketplace: CHECKED_MARKETPLACE.to_owned(),
-        plugin: plugin.to_owned(),
-        id: id.to_owned(),
-    }
-}
 
 fn check_one(
     identity: Identity,
@@ -556,9 +523,10 @@ surface "board" slot="view" view="board.uze" source="board"
 source "board" { fixture "fixtures/board.json"; }
 "#;
 
-    fn plugin_with(root: &std::path::Path, manifest: &str, fixture: &str) -> std::path::PathBuf {
-        let plugin = root.join("greet");
-        let extension = plugin.join("extensions/board");
+    /// The extension `board` under `root`, made of `manifest`, one view and
+    /// one fixture.
+    fn board_with(root: &std::path::Path, manifest: &str, fixture: &str) -> std::path::PathBuf {
+        let extension = root.join("board");
         fs::create_dir_all(extension.join("fixtures")).unwrap();
         fs::write(extension.join("extension.kdl"), manifest).unwrap();
         fs::write(
@@ -567,18 +535,16 @@ source "board" { fixture "fixtures/board.json"; }
         )
         .unwrap();
         fs::write(extension.join("fixtures/board.json"), fixture).unwrap();
-        plugin
+        extension
     }
 
     #[test]
     fn a_clean_extension_comes_back_compiled_with_its_fixture() {
         let root = uze_testkit::temp::scratch("extensions-check-clean");
-        let plugin = plugin_with(&root, MANIFEST, r#"{"title": "Week"}"#);
+        let dir = board_with(&root, MANIFEST, r#"{"title": "Week"}"#);
         let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
 
-        let checked = app.extensions().check(&plugin);
-        assert_eq!(checked.len(), 1);
-        let board = &checked[0];
+        let board = app.extensions().check(&dir, &super::Overlay::new());
         assert!(board.is_clean(), "{:?}", board.errors);
         assert!(board.compiled.is_some());
         assert_eq!(
@@ -593,10 +559,10 @@ source "board" { fixture "fixtures/board.json"; }
     fn every_diagnostic_and_a_broken_fixture_are_errors() {
         let root = uze_testkit::temp::scratch("extensions-check-broken");
         let broken = MANIFEST.replace("slot=\"view\"", "slot=\"panel\"");
-        let plugin = plugin_with(&root, &broken, "{}");
+        let dir = board_with(&root, &broken, "{}");
         let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
-        let checked = app.extensions().check(&plugin);
-        let errors = &checked[0].errors;
+        let checked = app.extensions().check(&dir, &super::Overlay::new());
+        let errors = &checked.errors;
         assert!(
             errors
                 .iter()
@@ -605,15 +571,15 @@ source "board" { fixture "fixtures/board.json"; }
             "{errors:?}"
         );
 
-        let plugin = plugin_with(&root.join("again"), MANIFEST, "{ \"title\": }");
-        let checked = app.extensions().check(&plugin);
-        assert!(checked[0].compiled.is_some());
+        let dir = board_with(&root.join("again"), MANIFEST, "{ \"title\": }");
+        let checked = app.extensions().check(&dir, &super::Overlay::new());
+        assert!(checked.compiled.is_some());
         assert!(
-            checked[0].errors[0]
+            checked.errors[0]
                 .to_string()
                 .starts_with("fixtures/board.json:1:"),
             "{:?}",
-            checked[0].errors
+            checked.errors
         );
         fs::remove_dir_all(root).unwrap();
     }
@@ -621,9 +587,8 @@ source "board" { fixture "fixtures/board.json"; }
     #[test]
     fn an_editors_text_is_read_in_place_of_the_file_and_tests_are_decoded() {
         let root = uze_testkit::temp::scratch("extensions-check-overlay");
-        let plugin = plugin_with(&root, MANIFEST, r#"{"title": "Week"}"#);
+        let dir = board_with(&root, MANIFEST, r#"{"title": "Week"}"#);
         let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
-        let dir = plugin.join("extensions/board");
         let overlay = super::Overlay::from([
             (
                 "board.uze".to_owned(),
@@ -634,7 +599,7 @@ source "board" { fixture "fixtures/board.json"; }
                 "test \"a\" {\n    surface \"board\"\n    expect-text \"Week\"\n}\n".to_owned(),
             ),
         ]);
-        let checked = app.extensions().check_extension(&dir, &overlay);
+        let checked = app.extensions().check(&dir, &overlay);
         assert!(
             checked
                 .errors
@@ -649,9 +614,7 @@ source "board" { fixture "fixtures/board.json"; }
             Some((2, 5)),
             "`surface`"
         );
-        let saved = app
-            .extensions()
-            .check_extension(&dir, &super::Overlay::new());
+        let saved = app.extensions().check(&dir, &super::Overlay::new());
         assert!(saved.is_clean(), "{:?}", saved.errors);
         fs::remove_dir_all(root).unwrap();
     }
@@ -662,12 +625,14 @@ source "board" { fixture "fixtures/board.json"; }
         let manifest = format!(
             "{MANIFEST}\naction \"poke\" label=\"Poke\" on=\"board\" {{ call \"poke\"; }}\n"
         );
-        let plugin = plugin_with(&root, &manifest, r#"{"title": "Week"}"#);
-        let component = plugin.join("extensions/board/board.uze");
+        let dir = board_with(&root, &manifest, r#"{"title": "Week"}"#);
+        let component = dir.join("board.uze");
         let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
 
         // The surface's component has no script: the call has nothing to run.
-        let errors: Vec<String> = app.extensions().check(&plugin)[0]
+        let errors: Vec<String> = app
+            .extensions()
+            .check(&dir, &super::Overlay::new())
             .errors
             .iter()
             .map(ToString::to_string)
@@ -685,7 +650,9 @@ source "board" { fixture "fixtures/board.json"; }
             "<view>\nText \"{title}\"\n</view>\n<script>\nfn other(input, context) { #{ data: () } }\n</script>\n",
         )
         .unwrap();
-        let errors: Vec<String> = app.extensions().check(&plugin)[0]
+        let errors: Vec<String> = app
+            .extensions()
+            .check(&dir, &super::Overlay::new())
             .errors
             .iter()
             .map(ToString::to_string)
@@ -701,7 +668,9 @@ source "board" { fixture "fixtures/board.json"; }
             "<view>\nText \"{title}\"\n</view>\n<script>\nfn poke(input, context) { #{ data: ( }\n</script>\n",
         )
         .unwrap();
-        let errors: Vec<String> = app.extensions().check(&plugin)[0]
+        let errors: Vec<String> = app
+            .extensions()
+            .check(&dir, &super::Overlay::new())
             .errors
             .iter()
             .map(ToString::to_string)
@@ -718,7 +687,7 @@ source "board" { fixture "fixtures/board.json"; }
             "<view>\nText \"{title}\"\n</view>\n<script>\nfn answer(input, context) { #{ data: () } }\n</script>\n",
         )
         .unwrap();
-        let checked = &app.extensions().check(&plugin)[0];
+        let checked = app.extensions().check(&dir, &super::Overlay::new());
         assert!(checked.is_clean(), "{:?}", checked.errors);
         assert!(
             checked
@@ -737,8 +706,8 @@ source "board" { fixture "fixtures/board.json"; }
             "source \"board\" { fixture \"fixtures/board.json\"; }",
             "source \"board\" { script \"board.uze\"; }",
         );
-        let plugin = plugin_with(&root, &manifest, "{}");
-        let script = plugin.join("extensions/board/board.uze");
+        let dir = board_with(&root, &manifest, "{}");
+        let script = dir.join("board.uze");
         fs::write(
             &script,
             "<view>\nStack {\n    Text \"{title}\"\n}\n</view>\n\n<script>\n// counts the plan\nfn answer(input, context) {\n    let text = read_checkout(\"PLAN.md\");\n    #{ data: #{ size: text.len() } }\n}\n</script>\n",
@@ -746,8 +715,8 @@ source "board" { fixture "fixtures/board.json"; }
         .unwrap();
         let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
 
-        let checked = app.extensions().check(&plugin);
-        let errors: Vec<String> = checked[0].errors.iter().map(ToString::to_string).collect();
+        let checked = app.extensions().check(&dir, &super::Overlay::new());
+        let errors: Vec<String> = checked.errors.iter().map(ToString::to_string).collect();
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].starts_with("board.uze:10:16:"), "{errors:?}");
         assert!(
@@ -755,7 +724,7 @@ source "board" { fixture "fixtures/board.json"; }
             "{errors:?}"
         );
         assert_eq!(
-            checked[0].errors[0].suggestion.as_deref(),
+            checked.errors[0].suggestion.as_deref(),
             Some("add `wants \"read:checkout\"` to extension.kdl")
         );
 
@@ -763,9 +732,9 @@ source "board" { fixture "fixtures/board.json"; }
             "source \"board\"",
             "wants \"read:checkout\"\nsource \"board\"",
         );
-        fs::write(plugin.join("extensions/board/extension.kdl"), granted).unwrap();
-        let checked = app.extensions().check(&plugin);
-        assert!(checked[0].is_clean(), "{:?}", checked[0].errors);
+        fs::write(dir.join("extension.kdl"), granted).unwrap();
+        let checked = app.extensions().check(&dir, &super::Overlay::new());
+        assert!(checked.is_clean(), "{:?}", checked.errors);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -776,10 +745,10 @@ source "board" { fixture "fixtures/board.json"; }
             "source \"board\" { fixture \"fixtures/board.json\"; }",
             "wants \"exec:claude\"\nsource \"board\" { run \"claude\" \"-p\"; }",
         );
-        let plugin = plugin_with(&root, &manifest, "{}");
+        let dir = board_with(&root, &manifest, "{}");
         let checked = super::check_one(
-            super::identity("greet", "board"),
-            &plugin.join("extensions/board"),
+            uze_contract::Identity::parse("board@local").unwrap(),
+            &dir,
             &super::Overlay::new(),
             &["claude", "codex"],
         );
@@ -789,15 +758,6 @@ source "board" { fixture "fixtures/board.json"; }
             errors[0].contains("`exec:claude` is never granted"),
             "{errors:?}"
         );
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn a_plugin_without_extensions_has_none_to_check() {
-        let root = uze_testkit::temp::scratch("extensions-check-none");
-        fs::create_dir_all(root.join("greet")).unwrap();
-        let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
-        assert!(app.extensions().check(&root.join("greet")).is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -870,11 +830,11 @@ source "board" { fixture "fixtures/board.json"; }
             "source \"board\" { fixture \"fixtures/board.json\"; }",
             "wants \"exec:pilot\"\nsource \"board\" { run \"pilot\" \"-p\"; }",
         );
-        let plugin = plugin_with(&root, &manifest, "{}");
+        let dir = board_with(&root, &manifest, "{}");
         let app = UzeApplication::new(UzeHome::at(root.join("home")), vec![Box::new(Pilot)]);
 
         assert_eq!(app.extensions().harness_programs(), ["pilot"]);
-        let checked = &app.extensions().check(&plugin)[0];
+        let checked = app.extensions().check(&dir, &super::Overlay::new());
         assert!(!checked.is_clean());
         assert!(
             checked
@@ -888,27 +848,9 @@ source "board" { fixture "fixtures/board.json"; }
     }
 
     #[test]
-    fn a_checked_extension_carries_the_plugin_its_manifest_names() {
-        let root = uze_testkit::temp::scratch("extensions-check-plugin-name");
-        let plugin = plugin_with(&root, MANIFEST, r#"{"title": "Week"}"#);
-        let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
-        let plugin_of = |app: &UzeApplication| {
-            app.extensions().check(&plugin)[0]
-                .compiled
-                .as_ref()
-                .map(|compiled| compiled.identity.plugin.clone())
-        };
-
-        assert_eq!(plugin_of(&app).as_deref(), Some("greet"), "its directory");
-        fs::write(plugin.join("plugin.json"), r#"{"name": "greeter"}"#).unwrap();
-        assert_eq!(plugin_of(&app).as_deref(), Some("greeter"), "its manifest");
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
     fn an_editors_fixture_is_not_read_as_a_test() {
         let root = uze_testkit::temp::scratch("extensions-check-overlay-fixture");
-        let plugin = plugin_with(&root, MANIFEST, r#"{"title": "Week"}"#);
+        let dir = board_with(&root, MANIFEST, r#"{"title": "Week"}"#);
         let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
         let overlay = super::Overlay::from([
             (
@@ -918,9 +860,7 @@ source "board" { fixture "fixtures/board.json"; }
             ("notes.test.kdl".to_owned(), "not a test".to_owned()),
         ]);
 
-        let checked = app
-            .extensions()
-            .check_extension(&plugin.join("extensions/board"), &overlay);
+        let checked = app.extensions().check(&dir, &overlay);
         assert!(checked.is_clean(), "{:?}", checked.errors);
         assert!(checked.tests.is_empty(), "{:?}", checked.tests.keys());
         fs::remove_dir_all(root).unwrap();
@@ -929,9 +869,9 @@ source "board" { fixture "fixtures/board.json"; }
     #[test]
     fn a_warning_is_placed_where_its_text_is_known() {
         let root = uze_testkit::temp::scratch("extensions-check-warn-at");
-        let plugin = plugin_with(&root, MANIFEST, r#"{"title": "Week"}"#);
+        let dir = board_with(&root, MANIFEST, r#"{"title": "Week"}"#);
         let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
-        let mut checked = app.extensions().check(&plugin).remove(0);
+        let mut checked = app.extensions().check(&dir, &super::Overlay::new());
         let before = checked.warnings.len();
 
         checked.warn_at("board.uze", 19, "looked at".to_owned());
@@ -951,8 +891,8 @@ source "board" { fixture "fixtures/board.json"; }
     fn a_resident_sources_component_is_reached() {
         let root = uze_testkit::temp::scratch("extensions-check-resident");
         let manifest = "protocol 1\nid \"board\"\nname \"Board\"\ndescription \"A board\"\nwants \"resident\"\nsurface \"board\" slot=\"view\" view=\"board.uze\" source=\"board\"\nsource \"board\" {\n    resident \"board.uze\"\n}\n";
-        let plugin = plugin_with(&root, manifest, "{}");
-        let component = plugin.join("extensions/board/board.uze");
+        let dir = board_with(&root, manifest, "{}");
+        let component = dir.join("board.uze");
         fs::write(
             &component,
             "<view>\nText \"a\"\n</view>\n<script>\nfn start(context) { true }\nfn render(size) { #{ type: \"text\", args: [\"a\"] } }\n</script>\n",
@@ -960,7 +900,7 @@ source "board" { fixture "fixtures/board.json"; }
         .unwrap();
         let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
 
-        let checked = &app.extensions().check(&plugin)[0];
+        let checked = app.extensions().check(&dir, &super::Overlay::new());
         assert!(checked.is_clean(), "{:?}", checked.errors);
         assert!(checked.warnings.is_empty(), "{:?}", checked.warnings);
 
@@ -969,7 +909,7 @@ source "board" { fixture "fixtures/board.json"; }
             "<view>\nText \"a\"\n</view>\n<script>\nfn start(context) { ( }\n</script>\n",
         )
         .unwrap();
-        let checked = &app.extensions().check(&plugin)[0];
+        let checked = app.extensions().check(&dir, &super::Overlay::new());
         assert!(
             checked
                 .errors
@@ -990,15 +930,15 @@ source "board" { fixture "fixtures/board.json"; }
             "source \"board\" { fixture \"fixtures/board.json\"; }",
             "wants \"read:checkout\"\nsource \"board\" { script \"board.uze\"; }",
         );
-        let plugin = plugin_with(&root, &manifest, "{}");
+        let dir = board_with(&root, &manifest, "{}");
         fs::write(
-            plugin.join("extensions/board/board.uze"),
+            dir.join("board.uze"),
             "<view>\nText \"{title}\"\n</view>\n<script>\nfn answer(input, context) { #{ data: #{ title: \"a\" } } }\n</script>\n",
         )
         .unwrap();
         let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
 
-        let checked = &app.extensions().check(&plugin)[0];
+        let checked = app.extensions().check(&dir, &super::Overlay::new());
         assert!(checked.is_clean(), "{:?}", checked.errors);
         assert!(checked.warnings.is_empty(), "{:?}", checked.warnings);
         fs::remove_dir_all(root).unwrap();
@@ -1012,15 +952,15 @@ source "board" { fixture "fixtures/board.json"; }
         let manifest = format!(
             "{MANIFEST}\naction \"poke\" label=\"Poke\" on=\"board\" {{ call \"poke\"; }}\n"
         );
-        let plugin = plugin_with(&root, &manifest, r#"{"title": "Week"}"#);
+        let dir = board_with(&root, &manifest, r#"{"title": "Week"}"#);
         fs::write(
-            plugin.join("extensions/board/board.uze"),
+            dir.join("board.uze"),
             "<view>\nText \"{title}\"\n</view>\n<script>\nfn other(input, context) { #{ data: () } }\n</script>\n",
         )
         .unwrap();
         let app = UzeApplication::new(UzeHome::at(root.join("home")), Vec::new());
 
-        let checked = &app.extensions().check(&plugin)[0];
+        let checked = app.extensions().check(&dir, &super::Overlay::new());
         let missing = checked
             .errors
             .iter()

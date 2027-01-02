@@ -145,7 +145,7 @@ mod tests {
         let _turn = SERIAL
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let owner = "active@m/x";
+        let owner = "active@m";
         let action = crate::extension::intern(&crate::extension::action_name(owner, "go"));
         register_extension(ExtensionTable {
             owner: owner.to_owned(),

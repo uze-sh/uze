@@ -1,6 +1,6 @@
-//! A plugin's status rows, one line each in the sidebar's header for the
+//! An extension's status rows, one line each in the sidebar's header for the
 //! checkout in front, in the order the operator gave them on the
-//! Extensions screen.
+//! Marketplace.
 //!
 //! A row is folded to the column, never wrapped: every text in it is cut
 //! with an ellipsis where the column ends. An answer that draws nothing

@@ -119,7 +119,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
-    /// Manage marketplace sources
+    /// Manage where plugins and extensions come from
     Market {
         #[command(subcommand)]
         action: MarketAction,
@@ -312,6 +312,12 @@ pub(crate) enum AgentAction {
         #[command(subcommand)]
         action: AgentPluginAction,
     },
+    /// Authoring: an extension inside a marketplace, its offline check and
+    /// its language server
+    Extension {
+        #[command(subcommand)]
+        action: AgentExtensionAction,
+    },
     /// Say what this agent is doing, for the workspace to draw: a turn
     /// started or finished, a tool called, an approval asked. Only for an
     /// agent `uze workspace` launched; it never fails a harness's hook
@@ -430,24 +436,45 @@ pub(crate) enum AgentPluginAction {
         /// checkout of every project that declares the plugin
         #[arg(long)]
         rules: bool,
-        /// Also scaffold extensions/<id>/: a manifest declaring a view and
-        /// a sidebar section, the view they draw and its fixture
-        #[arg(long, value_name = "ID")]
+        /// Retired: refused with the verb that scaffolds one
+        #[arg(long, hide = true, value_name = "ID")]
         extension: Option<String>,
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
     },
     /// Validate an authored plugin offline — the same parsers the install
-    /// would run, and every extension it carries bound to its fixtures and
-    /// put through its tests
+    /// would run
     Check {
         path: PathBuf,
-        /// Write each extension snapshot that is missing or differs,
-        /// instead of failing on it
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum AgentExtensionAction {
+    /// Create one extension inside a linked marketplace: a manifest
+    /// declaring a view and a sidebar section, the view they draw, its
+    /// fixture and a test
+    Create {
+        id: String,
+        /// The marketplace the extension is authored into; linked, or
+        /// registered from a local path
+        #[arg(long, value_parser = typed_name)]
+        market: String,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+    /// Validate an authored extension offline — compiled as the install
+    /// would, bound to its fixtures and put through its tests
+    Check {
+        path: PathBuf,
+        /// Write each snapshot that is missing or differs, instead of
+        /// failing on it
         #[arg(long)]
         update_snapshots: bool,
-        /// Run each extension's scripts in the engine against a checkout,
-        /// and draw its tests from what they answer
+        /// Run its scripts in the engine against a checkout, and draw its
+        /// tests from what they answer
         #[arg(long)]
         run: bool,
         /// The checkout `--run` reads; the one this is run in by default
@@ -749,7 +776,7 @@ pub(crate) enum MarketAction {
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
     },
-    /// Inspect one marketplace's own source and plugin count.
+    /// Inspect one marketplace's own source, and how much it offers.
     ///
     /// Distinct from inspecting one plugin within a marketplace
     /// (`uze inspect <plugin>`).

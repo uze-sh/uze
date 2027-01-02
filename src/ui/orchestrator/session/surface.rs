@@ -387,7 +387,7 @@ impl Attach<'_> {
     }
 
     /// The view standing in a slot: its own door closes it, the doors lead
-    /// to the other surfaces, a plugin's key opens the inspector beside it,
+    /// to the other surfaces, an extension's key opens the inspector beside it,
     /// and everything else is a command its engine answers. Esc puts the
     /// inspector away before the view, and the page keys scroll it while it
     /// is open, since it was opened last.
@@ -432,7 +432,7 @@ impl Attach<'_> {
 }
 
 impl Attach<'_> {
-    /// A plugin's overlay, holding every key: Esc puts it away, its
+    /// An extension's overlay, holding every key: Esc puts it away, its
     /// declared actions are its own, and every other key is a command its
     /// engine answers.
     pub(super) fn overlay_action(&mut self, action: Action) {
@@ -452,7 +452,7 @@ impl Attach<'_> {
         self.model.dirty = true;
     }
 
-    /// A press while a plugin's overlay stands: what it drew is its
+    /// A press while an extension's overlay stands: what it drew is its
     /// engine's, its footer's keys are pressed, its mark closes it, and a
     /// press anywhere outside it puts it away without reaching what is
     /// under it.

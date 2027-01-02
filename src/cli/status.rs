@@ -412,14 +412,23 @@ pub(crate) fn render_market_list(marketplaces: &[MarketplaceSummary]) -> String 
                 None if market.source.starts_with("embedded:") => progress::label("built in"),
                 None => progress::label(&market.source),
             };
-            vec![
-                progress::title(&market.name),
-                count(market.plugin_count, "plugin"),
-                source,
-            ]
+            vec![progress::title(&market.name), offered(market), source]
         })
         .collect();
     format!("{}\n", progress::aligned_rows(rows))
+}
+
+/// How much of each kind a marketplace offers, a kind it has none of left
+/// out.
+fn offered(market: &MarketplaceSummary) -> String {
+    if market.extension_count == 0 {
+        return count(market.plugin_count, "plugin");
+    }
+    let extensions = count(market.extension_count, "extension");
+    if market.plugin_count == 0 {
+        return extensions;
+    }
+    format!("{} · {extensions}", count(market.plugin_count, "plugin"))
 }
 
 /// The marketplace teardown's answer, in product terms: each package it
@@ -438,11 +447,11 @@ pub(crate) fn render_market_removal(report: &MarketplaceRemovalReport) -> String
         ));
     }
     let outcome = if report.record_removed && report.removed.is_empty() {
-        "1 marketplace removed, no plugins affected".to_owned()
+        "1 marketplace removed, nothing of it was installed".to_owned()
     } else if report.record_removed {
         format!(
-            "1 marketplace removed, {} taken off the machine",
-            count(report.removed.len(), "plugin")
+            "1 marketplace removed, {} of its packages taken off the machine",
+            report.removed.len()
         )
     } else {
         format!(
@@ -485,7 +494,7 @@ pub(crate) fn render_market_detail(detail: &MarketplaceSummary) -> String {
         None => detail.source.clone(),
     };
     let mut text = progress::report_title(&detail.name, Some(&source));
-    text.push_str(&format!("  {}\n", count(detail.plugin_count, "plugin")));
+    text.push_str(&format!("  {}\n", offered(detail)));
     text
 }
 
@@ -1336,6 +1345,7 @@ pub(crate) fn render_declared_plugins(
                 .find(|held| held.plugin == plugin.plugin);
             let state = match held {
                 Some(held) => attention(held.summary()),
+                None if plugin.not_a_plugin.is_some() => attention("not a plugin".to_owned()),
                 None if plugin.installed => format!(
                     "{} {}",
                     progress::success_icon(),
@@ -1347,6 +1357,16 @@ pub(crate) fn render_declared_plugins(
         })
         .collect();
     let mut text = format!("{}\n", progress::aligned_rows_from(rows, label));
+    for plugin in plugins {
+        if let Some(reason) = &plugin.not_a_plugin {
+            text.push_str(&format!(
+                "{} {}: {}\n",
+                progress::label("·"),
+                plugin.plugin,
+                progress::label(reason)
+            ));
+        }
+    }
     for held in held_differently {
         text.push_str(&format!(
             "{} {}: {}\n",
@@ -1646,7 +1666,6 @@ mod extension_cost_tests {
         MeasuredCost {
             identity: ExtensionIdentity {
                 marketplace: "studio".to_owned(),
-                plugin: "gsd".to_owned(),
                 id: id.to_owned(),
             },
             runs_per_minute: 6.25,

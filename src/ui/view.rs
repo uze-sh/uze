@@ -12,13 +12,13 @@ use crate::ui::theme::{self, Token};
 use crate::ui::widget::{Button, Field, drawer};
 use uze_application::application::offers::ActionOffer;
 
+pub mod bands;
 pub mod catalog;
-pub mod extensions;
 pub mod harnesses;
 pub mod health;
 pub mod keys;
+pub mod marketplace;
 pub mod overview;
-pub mod plugins;
 pub mod settings;
 
 /// How wide `panel`'s drawer is drawn over `content`: where it was dragged
@@ -98,7 +98,7 @@ pub(crate) fn drawer(
 /// A drawer's content split into its body and the footer
 /// [`render_drawer_footer`] draws beneath it.
 pub(crate) fn drawer_body_and_footer(inner: Rect, offers: &[ActionOffer]) -> (Rect, Rect) {
-    drawer::split(inner, !drawer_buttons(offers).is_empty())
+    drawer::split(inner, &offered_buttons(offers, None, None))
 }
 
 /// A list's search row: what has been typed, or `placeholder` when
@@ -121,8 +121,7 @@ pub(crate) fn filter_box(
 }
 
 /// A label over a block — a drawer's or a list's section — in the
-/// lowercase the Marketplace tree heads its own with, so every screen
-/// reads alike.
+/// same lowercase on every screen.
 pub(crate) fn section_label(text: &str) -> Line<'static> {
     Line::from(Span::styled(text.to_lowercase(), theme::fg(Token::TextDim)))
 }
@@ -136,16 +135,16 @@ pub(crate) const FILTER_ROWS: u16 = 2;
 
 pub(crate) use drawer::Status as DrawerStatus;
 
-/// The offers a drawer draws as buttons: the available ones, what builds
-/// before what destroys. `Activate` is left out — it is what opened the
-/// drawer, and a button that opens what is already open does nothing.
-fn drawer_buttons(offers: &[ActionOffer]) -> Vec<uze_keys::Action> {
-    let mut buttons: Vec<uze_keys::Action> = offers
+/// The offers a drawer draws as buttons: what can be done and what waits for
+/// something first, what builds before what destroys. `Activate` is left
+/// out — it is what opened the drawer, and a button that opens what is
+/// already open does nothing.
+pub(crate) fn drawer_buttons(offers: &[ActionOffer]) -> Vec<&ActionOffer> {
+    let mut buttons: Vec<&ActionOffer> = offers
         .iter()
-        .filter(|offer| offer.is_available() && offer.action != uze_keys::Action::Activate)
-        .map(|offer| offer.action)
+        .filter(|offer| offer.is_shown() && offer.action != uze_keys::Action::Activate)
         .collect();
-    buttons.sort_by_key(|action| action.destructive());
+    buttons.sort_by_key(|offer| offer.action.destructive());
     buttons
 }
 
@@ -168,11 +167,23 @@ pub(crate) fn render_drawer_footer(
     engaged: Option<uze_keys::Action>,
     hits: &mut Vec<(Rect, Hit)>,
 ) {
-    let buttons: Vec<_> = drawer_buttons(offers)
+    let buttons = offered_buttons(offers, hovered, engaged);
+    hits.extend(drawer::foot(frame, area, status, &buttons));
+}
+
+fn offered_buttons(
+    offers: &[ActionOffer],
+    hovered: Option<uze_keys::Action>,
+    engaged: Option<uze_keys::Action>,
+) -> Vec<(Button, Hit)> {
+    drawer_buttons(offers)
         .into_iter()
         .enumerate()
-        .map(|(index, action)| {
-            let hue = if engaged == Some(action) {
+        .map(|(index, offer)| {
+            let action = offer.action;
+            let hue = if !offer.is_available() {
+                Token::TextDim
+            } else if engaged == Some(action) {
                 Token::StateWarning
             } else if action.destructive() {
                 Token::StateDanger
@@ -188,8 +199,7 @@ pub(crate) fn render_drawer_footer(
                 Hit::OfferedAction(action),
             )
         })
-        .collect();
-    hits.extend(drawer::foot(frame, area, status, &buttons));
+        .collect()
 }
 
 /// The plural suffix a count takes in a screen's English: `""` for one.

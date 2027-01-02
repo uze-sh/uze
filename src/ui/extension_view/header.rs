@@ -80,7 +80,7 @@ pub(crate) fn render_title(frame: &mut ratatui::Frame<'_>, area: Rect, title: &s
 
 /// Draws `header` across the top of `area`, `title` being the surface's own
 /// name: muted, as UZE's own surfaces head theirs. Whose the surface is (the
-/// plugin and its marketplace) is the Extensions screen's and the consent's
+/// extension and its marketplace) is the Marketplace's and the consent's
 /// to say, never this row's. With no header there is no row.
 pub(crate) fn render_header(
     frame: &mut ratatui::Frame<'_>,

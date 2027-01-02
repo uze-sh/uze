@@ -97,7 +97,7 @@ scenes:
       - click: "  Install  "
         say: answer the question with its own button
         in: pane
-        expect: "flow .* installed "
+        expect: "● Installed"
         expect_timeout: 45
         pause: 1.5
     then:

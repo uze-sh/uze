@@ -3,15 +3,13 @@
 use std::path::PathBuf;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
-use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+use ratatui::layout::Rect;
 
 use uze_application::application::{DoctorReport, MaintenanceReport, MarketplacePluginSummary};
 
 use crate::ui::hit::Hit;
 use crate::ui::management::render;
-use crate::ui::model::{
-    Confirmation, Focus, ListScreen, Overlay, PluginPane, Remembered, Route, TrustedRetry, TuiModel,
-};
+use crate::ui::model::{Confirmation, Focus, Overlay, Route, Status, TrustedRetry, TuiModel};
 use crate::ui::theme::{self, Token};
 use crate::ui::worker::{Intent, TrustGrant};
 
@@ -78,22 +76,27 @@ fn remove_confirmed_emits_remove_intent() {
 
 #[test]
 fn update_only_offered_when_available() {
-    let mut model = model_with_plugins(&["one"]);
+    let mut model = offering(Vec::new(), vec![marketplace_plugin("ai", "one", true)]);
     model.apply_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE));
     assert_eq!(
         model.overlay,
         Overlay::None,
         "no update available, no overlay"
     );
-    model.remembered.plugins[0].freshness = behind();
+    assert!(
+        matches!(&model.status, Status::Success(why) if why.contains("compared")),
+        "the key says why: {:?}",
+        model.status
+    );
+    model.offer_plugins(vec![outdated("ai", "one")]);
     model.apply_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE));
     assert!(
-        matches!(model.overlay, Overlay::Confirm { kind: Confirmation::UpdatePlugin(ref id), .. } if id == "one")
+        matches!(model.overlay, Overlay::Confirm { kind: Confirmation::UpdatePlugin(ref id), .. } if id == "one@ai")
     );
 }
 
 #[test]
-fn an_auto_updated_plugin_badges_until_the_plugins_screen_has_shown_it() {
+fn an_auto_updated_plugin_badges_until_the_marketplace_has_shown_it() {
     use crate::ui::model::{RefreshData, UPDATE_BADGE_TTL, UpdateBadge};
 
     let mut model = model_with_plugins(&["one"]);
@@ -105,7 +108,7 @@ fn an_auto_updated_plugin_badges_until_the_plugins_screen_has_shown_it() {
     });
     assert!(model.was_just_updated("one"));
 
-    // Off the Plugins screen the badge never starts its countdown — an
+    // Off the Marketplace the badge never starts its countdown — an
     // operator who has not looked at it yet has not been told anything.
     for _ in 0..3 {
         model.expire_update_badges();
@@ -116,7 +119,7 @@ fn an_auto_updated_plugin_badges_until_the_plugins_screen_has_shown_it() {
     );
     assert!(model.was_just_updated("one"));
 
-    model.route = Route::Plugins;
+    model.route = Route::Marketplace;
     model.expire_update_badges();
     assert!(model.remembered.update_badges[0].seen_at.is_some());
 
@@ -185,8 +188,8 @@ fn the_wheel_scrolls_the_plugins_without_moving_or_mutating() {
         Rect::new(0, 0, 100, 40),
     );
     assert_eq!(intent, Intent::None);
-    assert_eq!(model.remembered.plugin_screen.selected, 0);
-    assert_eq!(model.remembered.plugin_screen.scroll.get().first, 1);
+    assert_eq!(model.market().list.selected, 0);
+    assert_eq!(model.market().list.scroll.get().first, 1);
     assert!(!model.selection_settling(std::time::Instant::now()));
 }
 
@@ -194,10 +197,10 @@ fn the_wheel_scrolls_the_plugins_without_moving_or_mutating() {
 fn attachment_health_is_never_unknown_after_a_refresh() {
     use uze_application::application::{ManagedStateSummary, PackageManagedState};
     // Every refresh carries the full doctor with attachments (served by
-    // the inspection cache), so the Plugins drawer's status line derives
+    // the inspection cache), so the drawer's status line derives
     // real health from it instead of the masked "unknown" placeholder.
     let mut model = model_with_plugins(&["one"]);
-    model.route = Route::Plugins;
+    model.route = Route::Marketplace;
     model.remembered.doctor = Some(DoctorReport {
         program_confinement: Default::default(),
         extension_costs: None,
@@ -245,28 +248,7 @@ fn attachment_health_is_never_unknown_after_a_refresh() {
 /// plugin is described — and only what can run now.
 #[test]
 fn the_drawer_offers_what_can_be_done_as_buttons() {
-    let summary = MarketplacePluginSummary {
-        marketplace: "team".to_owned(),
-        name: "kit".to_owned(),
-        description: None,
-        keywords: Vec::new(),
-        category: None,
-        installed: true,
-        freshness: behind(),
-        installed_at_unix: None,
-        is_default: false,
-    };
-    let mut model = TuiModel {
-        route: Route::Plugins,
-        focus: Focus::Content,
-        plugin_pane: PluginPane::Plugins,
-        remembered: Remembered {
-            plugin_screen: ListScreen::default(),
-            marketplace_plugins: vec![summary],
-            ..TuiModel::default().remembered
-        },
-        ..TuiModel::default()
-    };
+    let mut model = offering(Vec::new(), vec![outdated("team", "kit")]);
     let (mut terminal, hits) = drawn_at(&model, 120, 40);
     model.hits = hits;
     let buttons: Vec<_> = model
@@ -299,10 +281,8 @@ fn the_drawer_offers_what_can_be_done_as_buttons() {
         "the update stands in the row of actions, not beside its note: {buttons:?}"
     );
     assert_eq!(
-        model
-            .selected_marketplace_plugin()
-            .and_then(|plugin| crate::ui::view::plugins::primary_offer(&plugin.offers())),
-        Some(uze_keys::Action::UpdatePlugin),
+        model.market_activate_label().as_deref(),
+        Some("update"),
         "and Enter takes the update rather than the removal"
     );
 
@@ -345,106 +325,6 @@ fn the_drawer_offers_what_can_be_done_as_buttons() {
     );
 }
 
-/// An unfolded plugin's resources are grouped by kind, each kind headed
-/// with how many there are, so a skill never reads as a hook because the
-/// two shared one line.
-#[test]
-fn an_unfolded_plugin_groups_its_resources_by_kind() {
-    use uze_application::CapabilityKind;
-    use uze_application::application::PluginCapability;
-
-    let capability = |name: &str, kind| PluginCapability {
-        identity: name.to_owned(),
-        name: name.to_owned(),
-        kind,
-        preview: Default::default(),
-    };
-    let mut model = TuiModel {
-        route: Route::Plugins,
-        focus: Focus::Content,
-        remembered: Remembered {
-            marketplace_plugins: vec![MarketplacePluginSummary {
-                category: Some("productivity".to_owned()),
-                ..marketplace_plugin("team", "kit", false)
-            }],
-            ..TuiModel::default().remembered
-        },
-        ..TuiModel::default()
-    };
-    model.expanded_plugins.insert("kit@team".to_owned());
-    model.plugin_resources.insert(
-        "kit@team".to_owned(),
-        vec![
-            capability("review", CapabilityKind::AgentSkill),
-            capability("guard", CapabilityKind::Hook),
-            capability("plan", CapabilityKind::AgentSkill),
-        ],
-    );
-    let (terminal, _hits) = drawn_at(&model, 140, 40);
-    let rows = buffer_rows(&terminal);
-    let tree = |row: &String| row.split('│').next().unwrap_or_default().to_owned();
-
-    let skills = rows
-        .iter()
-        .position(|row| tree(row).contains("skills"))
-        .unwrap_or_else(|| panic!("the skills branch: {rows:#?}"));
-    assert!(tree(&rows[skills]).contains(" 2 "), "{rows:#?}");
-    assert!(tree(&rows[skills + 1]).contains("review") && tree(&rows[skills + 2]).contains("plan"));
-    assert!(
-        tree(&rows[skills + 3]).contains("hooks") && tree(&rows[skills + 4]).contains("guard"),
-        "hooks under a heading of their own: {rows:#?}"
-    );
-    assert!(
-        rows.iter()
-            .any(|row| tree(row).contains("kit") && tree(row).contains("productivity")),
-        "the plugin's row says what kind of work it is for: {rows:#?}"
-    );
-}
-
-/// Inspecting a resource keeps its plugin's actions, labelled the way the
-/// plugin's own row labels them rather than repeating the plugin's name.
-#[test]
-fn a_selected_resource_offers_its_plugins_action_by_its_plain_label() {
-    let mut model = TuiModel {
-        route: Route::Plugins,
-        focus: Focus::Content,
-        remembered: Remembered {
-            marketplace_plugins: vec![marketplace_plugin("team", "kit", false)],
-            ..TuiModel::default().remembered
-        },
-        ..TuiModel::default()
-    };
-    model.expanded_plugins.insert("kit@team".to_owned());
-    model.plugin_resources.insert(
-        "kit@team".to_owned(),
-        vec![uze_application::application::PluginCapability {
-            identity: "review".to_owned(),
-            name: "review".to_owned(),
-            kind: uze_application::CapabilityKind::AgentSkill,
-            preview: Default::default(),
-        }],
-    );
-    model.select_plugin_row(0, Some("review".to_owned()));
-    assert!(model.selected_resource().is_some());
-
-    let (terminal, hits) = drawn_at(&model, 140, 40);
-    let (rect, _) = hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::OfferedAction(uze_keys::Action::InstallPlugin))
-        .unwrap_or_else(|| panic!("the install button: {hits:?}"));
-    let row = &buffer_rows(&terminal)[rect.y as usize];
-    let label: String = row
-        .chars()
-        .skip(rect.x as usize)
-        .take(rect.width as usize)
-        .collect();
-    assert_eq!(
-        label.trim(),
-        uze_keys::Action::InstallPlugin.label(),
-        "{row}"
-    );
-}
-
 fn resource(
     identity: &str,
     kind: uze_application::CapabilityKind,
@@ -462,385 +342,17 @@ fn resource(
     }
 }
 
-/// `git` unfolded, with a skill and an MCP server under it.
-fn unfolded_git() -> TuiModel {
-    use uze_application::CapabilityKind;
-    let mut model = two_market_model();
-    model.expanded_plugins.insert("git@ai".to_owned());
-    model.plugin_resources.insert(
-        "git@ai".to_owned(),
-        vec![
-            resource(
-                "term",
-                CapabilityKind::Mcp,
-                "mcp.json",
-                "{\n  \"command\": \"npx\"\n}",
-            ),
-            resource(
-                "commit",
-                CapabilityKind::AgentSkill,
-                "skills/commit/SKILL.md",
-                "---\nname: commit\ndescription: Conventional commit messages.\n---\n\n# Commit\n\nWrite one from the staged diff.\n",
-            ),
-        ],
-    );
-    model
-}
-
-/// The arrows walk an unfolded plugin's resources in the order the tree
-/// draws them — skills before MCP servers, whatever order they arrived in
-/// — and the step back from a resource lands on its plugin.
-#[test]
-fn the_arrows_walk_an_unfolded_plugins_resources_in_drawn_order() {
-    let mut model = unfolded_git();
-    model.select_plugin_row(1, None);
-
-    model.act(uze_keys::Action::SelectNext);
-    assert_eq!(
-        model.selected_resource().map(|r| r.name).as_deref(),
-        Some("commit")
-    );
-    model.act(uze_keys::Action::SelectNext);
-    assert_eq!(
-        model.selected_resource().map(|r| r.name).as_deref(),
-        Some("term")
-    );
-    model.act(uze_keys::Action::SelectNext);
-    assert_eq!(
-        model.remembered.plugin_screen.selected, 2,
-        "then the next plugin"
-    );
-    assert!(model.selected_resource().is_none());
-
-    model.act(uze_keys::Action::SelectPrevious);
-    assert_eq!(
-        model.selected_resource().map(|r| r.name).as_deref(),
-        Some("term")
-    );
-    model.act(uze_keys::Action::FocusSidebar);
-    assert!(
-        model.selected_resource().is_none(),
-        "left returns to the plugin"
-    );
-    assert_eq!(model.remembered.plugin_screen.selected, 1);
-    assert!(
-        model.expanded_plugins.contains("git@ai"),
-        "which stays unfolded"
-    );
-}
-
-/// A resource the keyboard is on is previewed in the drawer: what it is,
-/// where it sits, and its text rendered — the frontmatter as a key/value
-/// table rather than read as a rule, the body as Markdown.
-#[test]
-fn a_selected_resource_is_previewed_in_the_drawer() {
-    let mut model = unfolded_git();
-    model.select_plugin_row(1, Some("commit".to_owned()));
-    let (terminal, hits) = drawn_at(&model, 150, 30);
-    let rows = buffer_rows(&terminal);
-    // The drawer is right of the list's rule; the frontmatter's own table
-    // draws rules inside it, so the cut is at the first one past the list.
-    let drawer: Vec<String> = rows
-        .iter()
-        .map(|row| row.split_once('│').map_or("", |(_, rest)| rest).to_owned())
-        .collect();
-
-    assert!(
-        drawer
-            .iter()
-            .any(|row| row.contains("│ description ") && row.contains("Conventional commit")),
-        "the frontmatter is a table: {drawer:#?}"
-    );
-    for expected in [
-        "SKILL",
-        "skills/commit/SKILL.md",
-        "Write one from the staged diff.",
-    ] {
-        assert!(
-            drawer.iter().any(|row| row.contains(expected)),
-            "{expected:?} in the drawer: {drawer:#?}"
-        );
-    }
-    assert!(
-        !drawer.iter().any(|row| row.trim() == "---"),
-        "the frontmatter's fences are not drawn as a rule: {drawer:#?}"
-    );
-    assert!(hits.iter().any(|(_, hit)| *hit == Hit::ResourcePreview));
-}
-
-/// A long preview scrolls to where its last row meets the drawer's bottom
-/// and no further, so the way back up costs no presses spent past its end.
-#[test]
-fn a_resource_preview_scrolls_to_its_end_and_stops() {
-    let mut model = unfolded_git();
-    let long: String = (0..80).map(|n| format!("Line {n}.\n\n")).collect();
-    model.plugin_resources.get_mut("git@ai").unwrap()[1]
-        .preview
-        .text = long;
-    model.select_plugin_row(1, Some("commit".to_owned()));
-    let mut terminal = Terminal::new(TestBackend::new(150, 30)).unwrap();
-    let mut draw = |model: &TuiModel| {
-        let mut hits = Vec::new();
-        terminal
-            .draw(|frame| {
-                render(frame, frame.area(), model, false, &mut hits);
-            })
-            .unwrap();
-    };
-    draw(&model);
-
-    for _ in 0..40 {
-        model.act(uze_keys::Action::ScrollPageDown);
-    }
-    let limit = crate::ui::view::plugins::preview_scroll_limit();
-    assert!(limit > 0, "the preview is longer than the drawer");
-    assert_eq!(model.resource_scroll, limit);
-
-    model.act(uze_keys::Action::ScrollPageUp);
-    assert!(
-        model.resource_scroll < limit,
-        "one page back is a page back"
-    );
-    draw(&model);
-}
-
-/// The whole row answers, not the chevron alone: a click puts the keyboard
-/// on a plugin, and a click on the plugin it is already on opens or folds
-/// its resources.
-#[test]
-fn a_click_on_the_selected_plugin_row_opens_and_folds_it() {
-    let mut model = TuiModel {
-        route: Route::Plugins,
-        focus: Focus::Sidebar,
-        overlay: Overlay::None,
-        ..model_with_data()
-    };
-    let click_row = |model: &mut TuiModel, index: usize| {
-        let mut terminal = Terminal::new(TestBackend::new(150, 26)).unwrap();
-        let mut hits = Vec::new();
-        terminal
-            .draw(|frame| {
-                render(frame, frame.area(), model, false, &mut hits);
-            })
-            .unwrap();
-        let rect = hits
-            .iter()
-            .find(|(_, hit)| *hit == Hit::MarketplaceRow(index))
-            .map(|(rect, _)| *rect)
-            .expect("the row is a target");
-        model.hits = hits;
-        // Past the chevron, on the name.
-        model.click(rect.x + 6, rect.y);
-    };
-    let expanded = |model: &TuiModel| {
-        let plugin = model.selected_marketplace_plugin().expect("a plugin");
-        model
-            .expanded_plugins
-            .contains(&model.marketplace_plugin_id(&plugin))
-    };
-
-    click_row(&mut model, 1);
-    assert_eq!(model.remembered.plugin_screen.selected, 1);
-    assert!(
-        !expanded(&model),
-        "the first click selects and nothing more"
-    );
-    click_row(&mut model, 1);
-    assert!(expanded(&model), "a click on the selected row opens it");
-    click_row(&mut model, 1);
-    assert!(!expanded(&model), "and another folds it");
-}
-
-/// The group the keyboard is in stands on a recessed ground, heading and
-/// all, so the reader does not lose which marketplace they are looking
-/// into; the row the keyboard is on takes the selection's ground and the
-/// cursor ahead of it.
-#[test]
-fn the_active_group_keeps_its_ground_while_a_plugin_is_selected() {
-    let mut model = TuiModel {
-        route: Route::Plugins,
-        focus: Focus::Content,
-        overlay: Overlay::None,
-        ..model_with_data()
-    };
-    let rows = model.marketplace_rows();
-    let one = model
-        .visible_indices_in(&rows)
-        .iter()
-        .position(|&raw| rows[raw].name == "one")
-        .expect("the local plugin is listed");
-    model.select_plugin_row(one, None);
-    let (terminal, hits) = drawn_at(&model, 150, 30);
-    let rows = buffer_rows(&terminal);
-    let heading = hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::PluginMarket(Some("local".to_owned())))
-        .map(|(rect, _)| *rect)
-        .expect("the heading is a target");
-    let buffer = terminal.backend().buffer();
-    for x in [heading.x, heading.right() - 1] {
-        assert_eq!(
-            buffer[(x, heading.y)].bg,
-            theme::color(Token::SurfaceRecessed),
-            "the group's ground spans its heading at column {x}"
-        );
-    }
-    let other = hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::PluginMarket(Some("uze".to_owned())))
-        .map(|(rect, _)| *rect)
-        .expect("the other heading is a target");
-    assert_ne!(
-        buffer[(other.x + 2, other.y)].bg,
-        theme::color(Token::SurfaceRecessed),
-        "a group the keyboard is not in keeps the surface's ground"
-    );
-    let selected = hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::MarketplaceRow(one))
-        .map(|(rect, _)| *rect)
-        .expect("the plugin is a target");
-    assert_eq!(
-        buffer[(selected.x + 4, selected.y)].bg,
-        theme::color(Token::SurfaceSelected)
-    );
-    let cursor = format!(
-        "{} {}",
-        theme::glyph(theme::Symbol::Prompt),
-        theme::glyph(theme::Symbol::ChevronCollapsed)
-    );
-    assert!(
-        rows[selected.y as usize].contains(&cursor),
-        "the cursor stands just ahead of the plugin: {:?}",
-        rows[selected.y as usize]
-    );
-}
-
-/// The updated column says when each plugin was installed or last updated
-/// here — not when uze last checked for updates — and nothing for one that
-/// is not installed; its marketplace says its most recent.
-#[test]
-fn the_updated_column_is_when_a_plugin_was_installed() {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    let mut installed = marketplace_plugin("team", "kit", true);
-    installed.installed_at_unix = Some(now - 3 * 86_400);
-    installed.freshness.established_at_unix = Some(now - 600);
-    let mut newer = marketplace_plugin("team", "lint", true);
-    newer.installed_at_unix = Some(now - 2 * 3_600);
-    let available = marketplace_plugin("team", "draft", false);
-    let model = TuiModel {
-        route: Route::Plugins,
-        focus: Focus::Content,
-        remembered: Remembered {
-            marketplace_plugins: vec![installed, newer, available],
-            ..TuiModel::default().remembered
-        },
-        ..TuiModel::default()
-    };
-    let (terminal, _hits) = drawn_at(&model, 150, 30);
-    let rows = buffer_rows(&terminal);
-    let tree = |needle: &str| {
-        rows.iter()
-            .map(|row| row.split('│').next().unwrap_or_default().to_owned())
-            .find(|row| row.contains(needle))
-            .unwrap_or_else(|| panic!("{needle} not drawn: {rows:#?}"))
-    };
-    assert!(tree("▸ kit").contains("3d ago"), "{}", tree("▸ kit"));
-    assert!(!tree("▸ kit").contains("10m ago"), "not the update check");
-    assert!(tree("▸ lint").contains("2h ago"));
-    assert!(!tree("▸ draft").contains("ago"), "{}", tree("▸ draft"));
-    assert!(tree("team  ").contains("2h ago"), "its most recent");
-}
-
-/// The selection lights the container it is: the whole marketplace card
-/// while its heading is selected, and a plugin with every resource under
-/// it while the keyboard is anywhere inside that plugin — siblings keep
-/// the group's ground, and the cursor alone says which row it is.
-#[test]
-fn the_selection_lights_its_whole_container() {
-    use uze_application::CapabilityKind;
-    use uze_application::application::PluginCapability;
-
-    let mut model = two_market_model();
-    model.expanded_plugins.insert("git@ai".to_owned());
-    model.plugin_resources.insert(
-        "git@ai".to_owned(),
-        vec![PluginCapability {
-            identity: "commit".to_owned(),
-            name: "commit".to_owned(),
-            kind: CapabilityKind::AgentSkill,
-            preview: Default::default(),
-        }],
-    );
-    let selected = theme::color(Token::SurfaceSelected);
-    let ground_of = |model: &TuiModel, needle: &str| {
-        let (terminal, hits) = drawn_at(model, 150, 30);
-        let rows = buffer_rows(&terminal);
-        let y = rows
-            .iter()
-            .position(|row| {
-                row.split('│')
-                    .next()
-                    .is_some_and(|tree| tree.contains(needle))
-            })
-            .unwrap_or_else(|| panic!("{needle} not drawn: {rows:#?}"));
-        let x = hits
-            .iter()
-            .find_map(|(rect, hit)| matches!(hit, Hit::PluginMarket(_)).then_some(rect.x + 1))
-            .expect("a group is drawn");
-        terminal.backend().buffer()[(x, y as u16)].bg
-    };
-
-    model.select_plugin_market(Some("ai".to_owned()));
-    for row in ["ai ", "git", "commit", "env"] {
-        assert_eq!(
-            ground_of(&model, row),
-            selected,
-            "{row} is inside the selected card"
-        );
-    }
-    assert_ne!(ground_of(&model, "uze"), selected, "the other card is not");
-
-    let rows = model.marketplace_rows();
-    let git = model
-        .visible_indices_in(&rows)
-        .iter()
-        .position(|&raw| rows[raw].name == "git")
-        .expect("git is listed");
-    model.select_plugin_row(git, Some("commit".to_owned()));
-    assert_eq!(
-        ground_of(&model, "git"),
-        selected,
-        "the plugin the cursor is in"
-    );
-    assert_eq!(ground_of(&model, "commit"), selected, "and its resources");
-    assert_eq!(
-        ground_of(&model, "env"),
-        theme::color(Token::SurfaceRecessed),
-        "a sibling keeps the group's ground"
-    );
-}
-
 /// The panel's action stands a row apart from what is above it, so a long
 /// preview scrolling in the body never runs into the button.
 #[test]
 fn the_panel_action_has_a_row_of_air_above_it() {
-    let model = TuiModel {
-        route: Route::Plugins,
-        focus: Focus::Content,
-        plugin_pane: PluginPane::Plugins,
-        remembered: Remembered {
-            marketplace_plugins: vec![MarketplacePluginSummary {
-                description: Some("word ".repeat(400)),
-                ..marketplace_plugin("team", "kit", false)
-            }],
-            ..TuiModel::default().remembered
-        },
-        ..TuiModel::default()
-    };
+    let model = offering(
+        Vec::new(),
+        vec![MarketplacePluginSummary {
+            description: Some("word ".repeat(400)),
+            ..marketplace_plugin("team", "kit", false)
+        }],
+    );
     let (terminal, hits) = drawn_at(&model, 150, 30);
     let button = hits
         .iter()
@@ -883,24 +395,13 @@ fn a_missing_requirement_reads_on_the_plugin_and_hands_its_install_to_a_shell() 
         ),
         gap("uze-lab-tool", None, &[]),
     ];
-    model.remembered.marketplace_plugins = vec![MarketplacePluginSummary {
-        marketplace: "uze".to_owned(),
-        name: "flow".to_owned(),
-        description: Some("A flow plugin".to_owned()),
-        keywords: Vec::new(),
-        category: None,
-        installed: true,
-        freshness: up_to_date(),
-        installed_at_unix: None,
-        is_default: true,
-    }];
-    model.select_plugin_row(0, None);
+    model.offer_plugins(vec![marketplace_plugin("uze", "flow", true)]);
     let (terminal, hits) = drawn_at(&model, 200, 40);
     model.hits = hits;
     let rows = buffer_rows(&terminal);
 
     assert!(
-        rows.iter().any(|row| row.contains("needs python3")),
+        rows.iter().any(|row| row.contains("Needs python3")),
         "the row's status names what is missing: {rows:#?}"
     );
     assert!(
@@ -923,236 +424,137 @@ fn a_missing_requirement_reads_on_the_plugin_and_hands_its_install_to_a_shell() 
         model.click(rect.x, rect.y),
         Intent::TypeInShell("sudo apt-get install -y python3".to_owned()),
     );
-    assert_eq!(
-        model
-            .hits
-            .iter()
-            .filter(|(_, hit)| matches!(hit, Hit::TypeInShell(_)))
-            .count(),
-        1,
+    assert!(
+        model.hits.iter().all(|(_, hit)| match hit {
+            Hit::TypeInShell(command) => command.contains("python3"),
+            _ => true,
+        }),
         "a gap installed by hand hands nothing over"
     );
 }
 
-fn extension(plugin: &str, market: &str, id: &str) -> uze_application::ExtensionIdentity {
-    uze_application::ExtensionIdentity {
-        marketplace: market.to_owned(),
-        plugin: plugin.to_owned(),
-        id: id.to_owned(),
-    }
-}
-
-/// `gsd` from `uze`, installed and unfolded, declaring one extension and
-/// the skills given.
-fn unfolded_gsd(skills: &[&str]) -> TuiModel {
-    let mut model = TuiModel {
-        route: Route::Plugins,
-        focus: Focus::Content,
-        remembered: Remembered {
-            marketplaces: vec![registered("uze")],
-            marketplace_plugins: vec![marketplace_plugin("uze", "gsd", true)],
-            ..TuiModel::default().remembered
-        },
-        ..TuiModel::default()
-    };
-    model.expanded_plugins.insert("gsd@uze".to_owned());
+/// `git` selected, with a skill and an MCP server to read.
+fn git_to_read() -> TuiModel {
+    use uze_application::CapabilityKind;
+    let mut model = two_market_model();
+    model.select_card(1);
     model.plugin_resources.insert(
-        "gsd@uze".to_owned(),
-        skills
-            .iter()
-            .map(|name| {
-                resource(
-                    name,
-                    uze_application::CapabilityKind::AgentSkill,
-                    &format!("skills/{name}/SKILL.md"),
-                    "",
-                )
-            })
-            .collect(),
+        "git@ai".to_owned(),
+        vec![
+            resource(
+                "term",
+                CapabilityKind::Mcp,
+                "mcp.json",
+                "{\n  \"command\": \"npx\"\n}",
+            ),
+            resource(
+                "commit",
+                CapabilityKind::AgentSkill,
+                "skills/commit/SKILL.md",
+                "---\nname: commit\ndescription: Conventional commit messages.\n---\n\n# Commit\n\nWrite one from the staged diff.\n",
+            ),
+        ],
     );
-    model.plugin_extensions.insert(
-        "gsd@uze".to_owned(),
-        vec![extension("gsd", "uze", "gsd-band")],
-    );
-    model.select_plugin_row(0, None);
     model
 }
 
-fn tree_rows(model: &TuiModel) -> Vec<String> {
-    let (terminal, _) = drawn_at(model, 140, 40);
-    buffer_rows(&terminal)
-        .iter()
-        .map(|row| row.split('│').next().unwrap_or_default().to_owned())
-        .collect()
-}
-
-/// A package that carries only an extension brings that, and its tree
-/// says so as a kind like any other, never as a package that brings
-/// nothing.
-#[test]
-fn an_extension_only_plugin_lists_its_extension_as_a_kind() {
-    let rows = tree_rows(&unfolded_gsd(&[]));
-    let heading = rows
-        .iter()
-        .position(|row| row.contains("extensions"))
-        .unwrap_or_else(|| panic!("the extensions branch: {rows:#?}"));
-    assert!(rows[heading].contains(" 1 "), "{rows:#?}");
-    assert!(rows[heading + 1].contains("gsd-band"), "{rows:#?}");
-    let unsupported = theme::glyph(theme::Symbol::MarkUnsupported);
-    assert!(
-        !rows.iter().any(|row| row.contains(unsupported.as_str())),
-        "{rows:#?}"
-    );
-    // Lined up with the kinds a harness receives: the count in their
-    // column, the heading at their indent.
-    let skills = tree_rows(&unfolded_gsd(&["plan"]));
-    let skills_row = skills.iter().find(|row| row.contains("skills")).unwrap();
-    let extensions_row = skills
-        .iter()
-        .find(|row| row.contains("extensions"))
-        .unwrap();
-    assert_eq!(skills_row.find("skills"), extensions_row.find("extensions"));
-    assert_eq!(skills_row.find(" 1 "), extensions_row.find(" 1 "));
-}
-
-/// A package with skills and an extension shows both, what an agent
-/// invokes first.
-#[test]
-fn a_plugin_with_skills_and_an_extension_shows_both_kinds() {
-    let rows = tree_rows(&unfolded_gsd(&["plan", "ship"]));
-    let skills = rows.iter().position(|row| row.contains("skills"));
-    let extensions = rows.iter().position(|row| row.contains("extensions"));
-    assert!(
-        matches!((skills, extensions), (Some(s), Some(e)) if s < e),
-        "{rows:#?}"
-    );
-    assert!(rows[skills.unwrap()].contains(" 2 "), "{rows:#?}");
-}
-
-/// What brings nothing at all still says so.
-#[test]
-fn a_plugin_that_provides_nothing_still_says_so() {
-    let mut model = unfolded_gsd(&[]);
+fn reading(model: &TuiModel) -> Option<&str> {
     model
-        .plugin_extensions
-        .insert("gsd@uze".to_owned(), Vec::new());
-    let unsupported = theme::glyph(theme::Symbol::MarkUnsupported);
-    assert!(
-        tree_rows(&model)
-            .iter()
-            .any(|row| row.contains(unsupported.as_str())),
-        "{:#?}",
-        tree_rows(&model)
-    );
+        .resource_in_front()
+        .map(|resource| resource.name.as_str())
 }
 
-/// The Extensions screen lists `gsd-band`, as a refresh found it.
-fn listing_gsd_band(model: &mut TuiModel) {
-    model.declared_extensions = vec![uze_application::DeclaredExtensionSummary {
-        identity: extension("gsd", "uze", "gsd-band"),
-        linked: false,
-        official: false,
-        name: "GSD".to_owned(),
-        description: String::new(),
-        views: Vec::new(),
-        sections: Vec::new(),
-        drawers: Vec::new(),
-        statuses: Vec::new(),
-        bands: Vec::new(),
-        overlays: Vec::new(),
-        bars: Vec::new(),
-        errors: Vec::new(),
-    }];
-}
-
-fn on_gsd_band(model: &TuiModel) -> bool {
-    model.route == Route::Extensions
-        && matches!(
-            model.selected_extension(),
-            Some(crate::ui::model::ExtensionEntry::Declared(summary))
-                if summary.identity.id == "gsd-band"
-        )
-}
-
-/// The keyboard walks onto a plugin's extension like any resource, and
-/// Enter opens the Extensions screen on it; the footer names it.
+/// The card counts what its plugin brings, leaving out what it has none
+/// of, and the drawer lists it a kind at a time.
 #[test]
-fn enter_on_a_plugins_extension_opens_the_extensions_screen_on_it() {
-    let mut model = unfolded_gsd(&["plan"]);
-    listing_gsd_band(&mut model);
+fn a_plugins_card_counts_what_it_brings_and_its_drawer_lists_it() {
+    let mut model = git_to_read();
+    model.remembered.marketplace_plugins[1].brings.skills = 3;
+    model.remembered.marketplace_plugins[1].brings.agents = 1;
+    let (terminal, _) = drawn_at(&model, 200, 40);
+    let screen = buffer_rows(&terminal).join("\n");
+    assert!(screen.contains("3 skills · 1 agent"), "{screen}");
+    assert!(!screen.contains("0 hook"), "{screen}");
+    let row_of = |said: &str| screen.lines().position(|row| row.ends_with(said));
+    let skills = row_of(" skills").expect("a kind's heading");
+    assert!(
+        row_of(" commit") == Some(skills + 1),
+        "what it brings of that kind under it: {screen}"
+    );
+    assert!(Some(skills) < row_of(" term"), "{screen}");
+}
+
+/// Right walks from the card into what the plugin brings, skills before MCP
+/// servers whatever order they arrived in; up and down go from one to the
+/// next, and left comes back to the card.
+#[test]
+fn right_reads_what_a_plugin_brings_and_left_comes_back() {
+    let mut model = git_to_read();
+    model.act(uze_keys::Action::FocusContent);
+    assert_eq!(reading(&model), Some("commit"));
     model.act(uze_keys::Action::SelectNext);
+    assert_eq!(reading(&model), Some("term"));
     model.act(uze_keys::Action::SelectNext);
-    assert_eq!(
-        model.selected_package_extension().map(|e| e.id).as_deref(),
-        Some("gsd-band"),
-        "past the skill, onto the extension"
-    );
-    let rows = buffer_rows(&drawn_at(&model, 140, 40).0);
-    assert!(
-        rows.iter()
-            .any(|row| row.contains("open") && row.contains("Extensions")),
-        "the panel's way across: {rows:#?}"
-    );
-    model.apply_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert!(on_gsd_band(&model), "{:?}", model.route);
+    assert_eq!(reading(&model), Some("term"), "the last is where it stops");
+    model.act(uze_keys::Action::FocusSidebar);
+    assert_eq!(reading(&model), None);
+    assert_eq!(model.selected_id().as_deref(), Some("git@ai"));
 }
 
-/// The panel's link is the key: hovered, it lights; clicked, it does what
-/// Enter does on the row.
+/// A resource is read in the drawer: what it is, where it sits, its
+/// frontmatter as a table and its body as Markdown. A click on its name
+/// opens it, and the plugin's name over it goes back.
 #[test]
-fn clicking_the_panels_extensions_link_is_pressing_enter_on_the_row() {
-    let start = || {
-        let mut model = unfolded_gsd(&[]);
-        listing_gsd_band(&mut model);
-        model.select_package_extension(0, extension("gsd", "uze", "gsd-band"));
-        model
-    };
-    let mut clicked = start();
-    let (_, hits) = drawn_at(&clicked, 140, 40);
-    let (rect, _) = *hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::OfferedAction(uze_keys::Action::ShowExtension))
-        .expect("the link is a target");
-    clicked.hits = hits;
-    let at = |kind| MouseEvent {
-        kind,
-        column: rect.x + 1,
-        row: rect.y,
-        modifiers: KeyModifiers::NONE,
-    };
-    clicked.apply_mouse(at(MouseEventKind::Moved), Rect::new(0, 0, 140, 40));
-    assert_eq!(clicked.hovered_offer, Some(uze_keys::Action::ShowExtension));
-    clicked.apply_mouse(
-        at(MouseEventKind::Down(crossterm::event::MouseButton::Left)),
-        Rect::new(0, 0, 140, 40),
-    );
-
-    let mut pressed = start();
-    pressed.apply_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-
-    assert!(on_gsd_band(&clicked));
-    assert!(on_gsd_band(&pressed));
-    assert_eq!(clicked.route, pressed.route);
-    assert_eq!(
-        clicked.remembered.extension_screen.selected,
-        pressed.remembered.extension_screen.selected
-    );
-}
-
-/// An extension of a plugin on offer is nowhere on the Extensions screen
-/// yet: no link is drawn for it, and Enter installs as on the plugin.
-#[test]
-fn an_extension_of_a_plugin_on_offer_links_nowhere() {
-    let mut model = unfolded_gsd(&[]);
-    model.remembered.marketplace_plugins = vec![marketplace_plugin("uze", "gsd", false)];
-    model.select_package_extension(0, extension("gsd", "uze", "gsd-band"));
-    let (_, hits) = drawn_at(&model, 140, 40);
-    assert!(
-        !hits
+fn a_resource_is_read_in_the_drawer_and_a_click_goes_back() {
+    let mut model = git_to_read();
+    let click = |model: &mut TuiModel, target: Hit| {
+        let (_, hits) = drawn_at(model, 150, 30);
+        let (rect, _) = *hits
             .iter()
-            .any(|(_, hit)| *hit == Hit::OfferedAction(uze_keys::Action::ShowExtension)),
-        "{hits:?}"
+            .find(|(_, hit)| *hit == target)
+            .unwrap_or_else(|| panic!("{target:?} is a target"));
+        model.hits = hits;
+        model.click(rect.x + 1, rect.y);
+    };
+    click(&mut model, Hit::PluginResource(Some("commit".to_owned())));
+    assert_eq!(reading(&model), Some("commit"));
+    let (terminal, _) = drawn_at(&model, 150, 30);
+    let screen = buffer_rows(&terminal).join("\n");
+    for expected in [
+        "skill · git",
+        "skills/commit/SKILL.md",
+        "│ description ",
+        "Write one from the staged diff.",
+    ] {
+        assert!(screen.contains(expected), "{expected:?}: {screen}");
+    }
+    click(&mut model, Hit::PluginResource(None));
+    assert_eq!(reading(&model), None);
+}
+
+/// A long resource scrolls to where its last row meets the drawer's foot
+/// and no further, so the way back up costs no press spent past its end;
+/// another is read from its top.
+#[test]
+fn a_long_resource_scrolls_to_its_end_and_another_starts_at_its_top() {
+    let mut model = git_to_read();
+    let long: String = (0..80).map(|n| format!("Line {n}.\n\n")).collect();
+    model.plugin_resources.get_mut("git@ai").unwrap()[1]
+        .preview
+        .text = long;
+    model.act(uze_keys::Action::FocusContent);
+    let screen = |model: &TuiModel| buffer_rows(&drawn_at(model, 150, 30).0).join("\n");
+    assert!(!screen(&model).contains("Line 79."));
+    for _ in 0..40 {
+        model.act(uze_keys::Action::ScrollPageDown);
+        screen(&model);
+    }
+    assert!(screen(&model).contains("Line 79."));
+    model.act(uze_keys::Action::ScrollPageUp);
+    assert!(
+        !screen(&model).contains("Line 79."),
+        "one page back is a page back"
     );
-    model.apply_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert_eq!(model.route, Route::Plugins);
+    model.act(uze_keys::Action::SelectNext);
+    assert!(screen(&model).contains("mcp.json"), "from its top");
 }

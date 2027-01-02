@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 
 use uze_core::{
     PackageSource, Result, UzeError,
+    acquisition::marketplace::{self, Kind, MarketplaceEntry},
     authoring::{self, ScaffoldCapabilities},
+    capability::extension,
     manifest::BUILT_IN_MARKETPLACE,
     project_root,
 };
@@ -128,11 +130,27 @@ impl Project<'_> {
         description: Option<&str>,
         category: Option<&str>,
         caps: ScaffoldCapabilities,
-    ) -> Result<PluginCreated> {
+    ) -> Result<EntryCreated> {
         let checkout = self.marketplace_checkout(market)?;
         let root = authoring::scaffold_plugin(&checkout, name, description, category, &caps)?;
-        Ok(PluginCreated {
+        Ok(EntryCreated {
             name: name.to_owned(),
+            market: market.to_owned(),
+            root,
+        })
+    }
+
+    /// Scaffolds one extension inside a marketplace this machine knows by
+    /// `name`, and adds the entry that makes it installable.
+    #[tracing::instrument(name = "authoring.extension_create", skip_all, fields(id = %id, market = %market), err)]
+    pub fn create_extension(&self, market: &str, id: &str) -> Result<EntryCreated> {
+        let checkout = self.marketplace_checkout(market)?;
+        let root = authoring::scaffold_entry(&checkout, Kind::Extension, id, None, |dir| {
+            extension::scaffold(dir, id)?;
+            extension::describe_components(&checkout)
+        })?;
+        Ok(EntryCreated {
+            name: id.to_owned(),
             market: market.to_owned(),
             root,
         })
@@ -163,11 +181,52 @@ impl Project<'_> {
     #[tracing::instrument(name = "authoring.check", skip_all, fields(path = %path.display()), err)]
     pub fn check(&self, path: &Path, as_marketplace: bool) -> Result<authoring::ValidationReport> {
         if as_marketplace {
-            return authoring::check_marketplace(path);
+            let mut report = authoring::check_marketplace(path)?;
+            self.check_offered_extensions(path, &mut report);
+            return Ok(report);
         }
         let mut report = authoring::check_plugin(path)?;
+        report
+            .warnings
+            .extend(extension::discover(path).into_iter().map(|found| {
+                format!(
+                    "extensions/{id}: a plugin installs no extension; move it to the \
+                     marketplace's own `extensions/{id}` and list it under `extensions`",
+                    id = found.id
+                )
+            }));
         self.check_per_harness(path, &mut report);
         Ok(report)
+    }
+
+    /// The `extensions` half of a marketplace's check: each entry's source
+    /// resolving inside the marketplace, and what it holds compiling under
+    /// the name it is offered by.
+    fn check_offered_extensions(&self, root: &Path, report: &mut authoring::ValidationReport) {
+        let Ok(manifest) = std::fs::read(root.join("marketplace.json"))
+            .map_err(UzeError::read(root))
+            .and_then(|bytes| marketplace::parse_manifest(&bytes))
+        else {
+            return;
+        };
+        for MarketplaceEntry { name, .. } in &manifest.extensions {
+            let dir =
+                match marketplace::resolve_entry_source(&manifest, Kind::Extension, name, root) {
+                    Ok(dir) => dir,
+                    Err(error) => {
+                        report.findings.push(format!("{name}: {error}"));
+                        continue;
+                    }
+                };
+            report.delivers.push(format!("extension:{name}"));
+            let checked = self
+                .0
+                .extensions()
+                .check_as(name, &dir, &extension::Overlay::new());
+            let located = |problem: &extension::Diagnostic| format!("{name}: {problem}");
+            report.findings.extend(checked.errors.iter().map(located));
+            report.warnings.extend(checked.warnings.iter().map(located));
+        }
     }
 
     /// Every integration's own layer over the common check, prefixed with
@@ -239,10 +298,10 @@ pub struct MarketplaceCreated {
     pub committed: bool,
 }
 
-/// A scaffolded plugin: where it is, and the marketplace it is installable
-/// from right now.
+/// A scaffolded plugin or extension: where it is, and the marketplace it is
+/// installable from right now.
 #[derive(Clone, Debug, serde::Serialize)]
-pub struct PluginCreated {
+pub struct EntryCreated {
     pub name: String,
     pub market: String,
     pub root: PathBuf,
@@ -375,6 +434,65 @@ mod tests {
         };
         assert!(about("elsewhere"), "{:?}", report.warnings);
         assert!(!about("known"), "{:?}", report.warnings);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A plugin installs no extension, so one it still holds is said, with
+    /// where it goes, and fails nothing.
+    #[test]
+    fn a_plugin_still_holding_an_extension_is_told_where_it_goes() {
+        let root = uze_testkit::temp::scratch("authoring-held-extension");
+        let plugin = root.join("flow");
+        uze_testkit::fixtures::copy_tree(
+            &uze_testkit::fixtures::extension("gsd-band"),
+            &plugin.join("extensions/gsd-band"),
+        );
+        std::fs::write(plugin.join("plugin.json"), r#"{"name":"flow"}"#).unwrap();
+        let app = UzeApplication::new(UzeHome::at(root.join("uze")), Vec::new());
+
+        let report = app.project().check(&plugin, false).unwrap();
+
+        assert!(report.findings.is_empty(), "{:?}", report.findings);
+        assert!(
+            report.warnings.iter().any(|warning| {
+                warning.contains("extensions/gsd-band") && warning.contains("marketplace")
+            }),
+            "{:?}",
+            report.warnings
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Each extension a marketplace lists is checked with it: under the name
+    /// it is offered by, and only from inside the marketplace.
+    #[test]
+    fn a_marketplace_check_places_what_is_wrong_with_its_extensions() {
+        let root = uze_testkit::temp::scratch("authoring-market-extensions");
+        let market = root.join("market");
+        uze_testkit::marketplace::stage_extensions(&market, "studio", &["gsd-band"]);
+        let app = UzeApplication::new(UzeHome::at(root.join("uze")), Vec::new());
+        let findings = || app.project().check(&market, true).unwrap().findings;
+        assert!(findings().is_empty(), "{:?}", findings());
+
+        std::fs::write(
+            market.join("marketplace.json"),
+            r#"{"name":"studio","extensions":[
+                {"name":"board","source":"./extensions/gsd-band"},
+                {"name":"outside","source":"../elsewhere"}]}"#,
+        )
+        .unwrap();
+
+        let found = findings();
+        assert!(
+            found
+                .iter()
+                .any(|finding| finding.starts_with("board:") && finding.contains("gsd-band")),
+            "{found:?}"
+        );
+        assert!(
+            found.iter().any(|finding| finding.starts_with("outside:")),
+            "{found:?}"
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -41,9 +41,6 @@ fn every_scaffold_passes_its_own_check() -> Result<()> {
             mcp: flags & 2 != 0,
             agent: flags & 4 != 0,
             rules: flags & 8 != 0,
-            // Every other layout carries an extension too: its directory
-            // must not cost the plugin its check or its standard.
-            extension: (flags % 2 == 0).then(|| "board".to_owned()),
         };
         let root = scratch(&format!("authoring-scaffold-{flags}"));
         let market = scaffold_marketplace("tools", Some("Test tools"), &root.join("market"))?;
@@ -505,136 +502,41 @@ fn a_name_the_manifest_already_carries_is_refused_before_any_write() -> Result<(
     Ok(())
 }
 
-/// The extension a scaffold writes compiles by the rules the workspace
-/// hosts it with, and its fixture is where the manifest says it is.
+/// An extension is listed apart from the plugins and kept in its own
+/// directory, whatever the one the plugins are in; a name of either list is
+/// taken for both.
 #[test]
-fn a_scaffolded_extension_compiles() -> Result<()> {
-    let _git_identity = git_identity();
-    let root = scratch("authoring-extension");
-    let market = scaffold_marketplace("tools", None, &root.join("market"))?;
-    let plugin = scaffold_plugin(
-        &market,
-        "greet",
-        None,
-        None,
-        &ScaffoldCapabilities {
-            extension: Some("board".to_owned()),
-            ..ScaffoldCapabilities::default()
-        },
-    )?;
-
-    let found = crate::capability::extension::discover(&plugin);
-    assert_eq!(found.len(), 1, "{found:?}");
-    let identity = uze_contract::Identity {
-        marketplace: "tools".to_owned(),
-        plugin: "greet".to_owned(),
-        id: "board".to_owned(),
+fn an_entry_goes_to_the_list_of_its_kind_under_a_name_neither_holds() -> Result<()> {
+    let root = scratch("authoring-entry-kinds");
+    let project = root.join("project");
+    fs::create_dir_all(&project).unwrap();
+    scaffold_local_marketplace("tools", None, &project, "tools-plugins")?;
+    let write = |dir: &Path| {
+        fs::create_dir_all(dir).unwrap();
+        Ok(())
     };
-    let compiled = crate::capability::extension::compile(identity, &found[0].dir)
-        .unwrap_or_else(|diagnostics| panic!("{diagnostics:#?}"));
-    let surfaces: Vec<_> = compiled
-        .manifest
-        .surfaces
-        .iter()
-        .map(|surface| surface.id.as_str())
-        .collect();
-    assert_eq!(surfaces, ["board", "summary"]);
-    assert!(found[0].dir.join("fixtures/board.json").is_file());
-    let live = compiled.manifest.source("live").expect("a script source");
-    assert_eq!(live.script(), Some("board.uze"));
-    assert!(found[0].dir.join("board.uze").is_file());
-    fs::remove_dir_all(&root).expect("teardown");
-    Ok(())
-}
 
-/// The first extension describes `.uze` files in the marketplace's
-/// `.gitattributes`; a later one finds them described and adds nothing.
-#[test]
-fn an_extension_describes_its_components_once() -> Result<()> {
-    let _git_identity = git_identity();
-    let root = scratch("authoring-attributes");
-    let market = scaffold_marketplace("tools", None, &root.join("market"))?;
-    scaffold_plugin(
-        &market,
-        "plain",
-        None,
-        None,
-        &ScaffoldCapabilities::default(),
-    )?;
-    assert!(!market.join(".gitattributes").exists(), "no component yet");
+    let board = scaffold_entry(&project, Kind::Extension, "board", None, write)?;
+    assert_eq!(board, project.join("extensions/board"));
+    scaffold_entry(&project, Kind::Plugin, "greet", None, write)?;
+    let manifest = read_json(&project.join(MARKETPLACE_MANIFEST))?;
+    assert_eq!(
+        manifest["extensions"],
+        serde_json::json!([{ "name": "board", "source": "./extensions/board" }])
+    );
+    assert_eq!(
+        manifest["plugins"],
+        serde_json::json!([{ "name": "greet", "source": "./tools-plugins/greet" }])
+    );
 
-    for name in ["greet", "wave"] {
-        scaffold_plugin(
-            &market,
-            name,
-            None,
-            None,
-            &ScaffoldCapabilities {
-                extension: Some("board".to_owned()),
-                ..ScaffoldCapabilities::default()
-            },
-        )?;
-    }
-
-    let attributes = fs::read_to_string(market.join(".gitattributes")).unwrap();
-    assert_eq!(attributes, include_str!("gitattributes"));
-    fs::remove_dir_all(&root).expect("teardown");
-    Ok(())
-}
-
-/// A project's own `.gitattributes` is added to, never rewritten, and one
-/// that already names `*.uze` is the operator's answer and stays as it is.
-#[test]
-fn a_projects_own_attributes_are_kept() -> Result<()> {
-    let root = scratch("authoring-attributes-local");
-    let extension = ScaffoldCapabilities {
-        extension: Some("board".to_owned()),
-        ..ScaffoldCapabilities::default()
-    };
-    for (existing, expected) in [
-        (
-            "* text=auto",
-            format!("* text=auto\n\n{}", include_str!("gitattributes")),
-        ),
-        (
-            "*.uze linguist-language=Vue\n",
-            "*.uze linguist-language=Vue\n".to_owned(),
-        ),
-    ] {
-        let project = root.join(format!("project-{}", existing.len()));
-        fs::create_dir_all(&project).unwrap();
-        fs::write(project.join(".gitattributes"), existing).unwrap();
-        scaffold_local_marketplace("tools", None, &project, "plugins")?;
-        scaffold_plugin(&project, "greet", None, None, &extension)?;
-
-        let attributes = fs::read_to_string(project.join(".gitattributes")).unwrap();
-        assert_eq!(attributes, expected, "{existing:?}");
-    }
-    fs::remove_dir_all(&root).expect("teardown");
-    Ok(())
-}
-
-/// An extension id a built-in already answers to, or one the manifest
-/// would refuse, is refused before the plugin is written at all.
-#[test]
-fn a_reserved_or_malformed_extension_id_is_refused_before_any_write() -> Result<()> {
-    let _git_identity = git_identity();
-    let root = scratch("authoring-extension-reserved");
-    let market = scaffold_marketplace("tools", None, &root.join("market"))?;
-    for id in ["code", "uze", "timeline", "Board", "../board"] {
-        let refused = scaffold_plugin(
-            &market,
-            "greet",
-            None,
-            None,
-            &ScaffoldCapabilities {
-                extension: Some(id.to_owned()),
-                ..ScaffoldCapabilities::default()
-            },
+    for (kind, taken) in [(Kind::Plugin, "board"), (Kind::Extension, "greet")] {
+        let refused = scaffold_entry(&project, kind, taken, None, |_| unreachable!("refused"));
+        assert!(
+            refused
+                .unwrap_err()
+                .to_string()
+                .contains(&format!("already names `{taken}`"))
         );
-        let message = refused.expect_err(id).to_string();
-        assert!(message.contains(&format!("`{id}`")), "{message}");
-        assert!(!market.join("plugins/greet").exists(), "{id} wrote nothing");
     }
     fs::remove_dir_all(&root).expect("teardown");
     Ok(())
@@ -1152,36 +1054,6 @@ fn a_scaffolded_marketplace_starts_with_its_first_commit() -> Result<()> {
     );
     let status = read(&["status", "--porcelain"]);
     assert!(status.trim().is_empty(), "{status}");
-    fs::remove_dir_all(&root).expect("teardown");
-    Ok(())
-}
-
-/// A file ending in a newline is followed by one blank line, and one
-/// that cannot be read as text is never written over.
-#[test]
-fn a_projects_attributes_are_added_to_after_one_blank_line_or_left_alone() -> Result<()> {
-    let root = scratch("authoring-attributes-added");
-    let extension = ScaffoldCapabilities {
-        extension: Some("board".to_owned()),
-        ..ScaffoldCapabilities::default()
-    };
-    let project = root.join("project");
-    fs::create_dir_all(&project).unwrap();
-    fs::write(project.join(".gitattributes"), "* text=auto\n").unwrap();
-    scaffold_local_marketplace("tools", None, &project, "plugins")?;
-    scaffold_plugin(&project, "greet", None, None, &extension)?;
-    assert_eq!(
-        fs::read_to_string(project.join(".gitattributes")).unwrap(),
-        format!("* text=auto\n\n{}", include_str!("gitattributes"))
-    );
-
-    let unreadable = root.join("unreadable");
-    fs::create_dir_all(&unreadable).unwrap();
-    let bytes = [0xff, 0xfe, b'\n'];
-    fs::write(unreadable.join(".gitattributes"), bytes).unwrap();
-    scaffold_local_marketplace("tools", None, &unreadable, "plugins")?;
-    assert!(scaffold_plugin(&unreadable, "greet", None, None, &extension).is_err());
-    assert_eq!(fs::read(unreadable.join(".gitattributes")).unwrap(), bytes);
     fs::remove_dir_all(&root).expect("teardown");
     Ok(())
 }

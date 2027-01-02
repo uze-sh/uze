@@ -1,9 +1,6 @@
-//! TUI view — the catalog of cards Integrations and Extensions share.
-//!
-//! One grid and one card, so the two screens that list what UZE works
-//! with cannot drift apart in how they list it: the Extensions copy had
-//! already grown a one-column width, brighter text and a badge glued to
-//! the name on a narrow card before the two were one.
+//! TUI view — the catalog of cards Integrations and the Marketplace share,
+//! so the screens that list what UZE works with cannot drift apart in how
+//! they list it.
 
 use ratatui::{
     layout::Rect,
@@ -21,8 +18,14 @@ use crate::ui::widget::{
 
 const CARD_HEIGHT: u16 = 7;
 
-fn columns(width: u16) -> u16 {
-    if width >= 110 { 3 } else { 2 }
+/// The narrowest a card shares its row: what its longest state, "Enabled
+/// everywhere", takes with the card's own air.
+const LEAST_SHARED: u16 = 22;
+
+/// How cards fall over `width` columns.
+pub(crate) fn shape(width: u16) -> Shape {
+    let most = if width >= 110 { 3 } else { 2 };
+    Shape::fitting(width, LEAST_SHARED, most, CARD_HEIGHT)
 }
 
 /// `count` cards laid out over `area` a row at a time, from the row
@@ -35,10 +38,7 @@ pub(crate) fn cards(
     selected: usize,
     scroll: &std::cell::Cell<crate::ui::extension_view::NavigatorScroll>,
 ) -> Grid {
-    let shape = Shape {
-        columns: columns(area.width),
-        height: CARD_HEIGHT,
-    };
+    let shape = shape(area.width);
     let row = shape.row_of(selected);
     let first = super::settle(
         scroll,
@@ -133,22 +133,20 @@ fn description_rows(description: &str, width: u16) -> Vec<String> {
     rows
 }
 
-/// The caption on the left and the state pinned to the right edge, or the
-/// state alone where both do not fit: the state is what a person scans the
-/// catalog for, and a word clipped to "Ena" says nothing. Pinned so every
+/// The caption on the left and the state pinned to the right edge, the
+/// caption elided where both do not fit: the state is what a person scans
+/// the catalog for, and a word clipped to "Ena" says nothing. Pinned so every
 /// card in a row says it in the same column, whatever its caption's
 /// length.
-fn foot<'a>(caption: Span<'a>, state: Option<Span<'a>>, width: u16) -> Line<'a> {
-    let Some(state) = state else {
+fn foot<'a>(mut caption: Span<'a>, state: Option<Span<'a>>, width: u16) -> Line<'a> {
+    let Some(mut state) = state else {
         return Line::from(caption);
     };
     const GAP: usize = 2;
     let width = usize::from(width);
-    let caption = if caption.width() + GAP + state.width() <= width {
-        caption
-    } else {
-        Span::raw("")
-    };
+    state.content = text::elide(&state.content, width).into();
+    let room = width.saturating_sub(GAP + state.width());
+    caption.content = text::elide(&caption.content, room).into();
     let gap = width.saturating_sub(caption.width() + state.width());
     Line::from(vec![caption, Span::raw(" ".repeat(gap)), state])
 }
@@ -192,6 +190,24 @@ mod tests {
         let ellipsis = crate::ui::theme::glyph(crate::ui::theme::Symbol::Ellipsis);
         assert!(rows[1].ends_with(&ellipsis), "{rows:?}");
         assert!(rows.iter().all(|row| text::columns(row) <= 40), "{rows:?}");
+    }
+
+    /// The state keeps its edge and the caption what is left, ended with an
+    /// ellipsis: dropped whole, it read as a thing that stands nowhere.
+    #[test]
+    fn a_caption_gives_way_to_the_state_a_letter_at_a_time() {
+        let said = |width| {
+            foot("view · sidebar".into(), Some("Needs consent".into()), width)
+                .spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>()
+        };
+        assert_eq!(said(30), "view · sidebar   Needs consent");
+        let ellipsis = crate::ui::theme::glyph(crate::ui::theme::Symbol::Ellipsis);
+        assert_eq!(said(24), format!("view · s{ellipsis}  Needs consent"));
+        assert_eq!(said(14), " Needs consent");
+        assert_eq!(said(8), format!("Needs c{ellipsis}"));
     }
 
     /// A card grid longer than its area scrolls to the selected card instead

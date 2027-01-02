@@ -35,6 +35,7 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
+use super::bands::{Band, Bands};
 use crate::ui::chime;
 use crate::ui::hit::Hit;
 use crate::ui::model::{ResizablePanel, Route, SettingsRow, TuiModel};
@@ -106,25 +107,17 @@ const CARD_GAP: u16 = 1;
 /// everything past the last one was invisible and unreachable at once —
 /// the selection walked off the bottom and nothing followed it.
 ///
-/// The window moves in whole bands — a heading, a blank, or a line of
-/// cards — rather than in rows. A card is four rows tall, and a window
-/// free to stop between them would either clip one or drop it and leave
-/// the gap where it stood.
+/// The window moves in whole bands (see [`Bands`]).
 fn render_catalog(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     model: &TuiModel,
     hits: &mut Vec<(Rect, Hit)>,
 ) -> (usize, usize) {
-    let bands = bands_of(model, area.width);
-    let total: u16 = bands.iter().map(Band::height).sum();
-    let first = first_band(&bands, model, area.height);
-    let mut y = area.y;
-    let skipped: u16 = bands.iter().take(first).map(Band::height).sum();
-    for band in bands.iter().skip(first) {
-        if y + band.height() > area.bottom() {
-            break;
-        }
+    let columns = (area.width + CARD_GAP) / (CARD_WIDTH + CARD_GAP);
+    let bands = Bands::of(sections(model), columns, CARD_HEIGHT, false);
+    let window = bands.window(&model.settings_scroll, model.settings_selected, area.height);
+    for (y, band) in bands.shown(&window, area) {
         match band {
             Band::Gap => {}
             Band::Heading(title) => frame.render_widget(
@@ -141,90 +134,25 @@ fn render_catalog(
                 }
             }
         }
-        y += band.height();
     }
-    (usize::from(total), usize::from(skipped))
+    (window.rows, window.above)
 }
 
-/// The band the window starts at, kept in bands rather than lines so the
-/// window always starts on a whole one: wherever the wheel left it, until
-/// the selection moves, which pulls it just far enough to show the
-/// selected card whole. Never further than the last band ending at the
-/// foot.
-fn first_band(bands: &[Band<'_>], model: &TuiModel, height: u16) -> usize {
-    let fits = |from: usize, to: usize| -> bool {
-        bands[from..to].iter().map(Band::height).sum::<u16>() <= height
-    };
-    let last_start = (0..bands.len())
-        .find(|from| fits(*from, bands.len()))
-        .unwrap_or(bands.len());
-    let selected = bands.iter().position(
-        |band| matches!(band, Band::Cards(cards) if cards.contains(&model.settings_selected)),
-    );
-    let previous = model.settings_scroll.get();
-    let mut first = previous.first.min(last_start);
-    if selected != previous.revealed
-        && let Some(selected) = selected
-    {
-        if selected < first {
-            first = selected;
-        }
-        while first < selected && !fits(first, selected + 1) {
-            first += 1;
-        }
-    }
-    model
-        .settings_scroll
-        .set(crate::ui::extension_view::NavigatorScroll {
-            first,
-            revealed: selected,
-        });
-    first
-}
-
-/// One stretch of the catalogue that moves as a unit: a group heading,
-/// the blank row between two groups, or one line of cards.
-enum Band<'a> {
-    Heading(&'a str),
-    Gap,
-    Cards(Vec<usize>),
-}
-
-impl Band<'_> {
-    fn height(&self) -> u16 {
-        match self {
-            Self::Heading(_) => 1,
-            Self::Gap => 1,
-            Self::Cards(_) => CARD_HEIGHT,
-        }
-    }
-}
-
-/// The catalogue laid out for a column `width` wide, in reading order.
-fn bands_of(model: &TuiModel, width: u16) -> Vec<Band<'_>> {
-    let columns = usize::from(((width + CARD_GAP) / (CARD_WIDTH + CARD_GAP)).max(1));
-    let mut bands = Vec::new();
-    let mut line: Vec<usize> = Vec::new();
+/// The groups of the catalogue, each over its choices' places in
+/// `settings_rows`.
+fn sections(model: &TuiModel) -> Vec<(Option<&'static str>, Vec<usize>)> {
+    let mut sections: Vec<(Option<&'static str>, Vec<usize>)> = Vec::new();
     for (index, row) in model.settings_rows().iter().enumerate() {
-        if let SettingsRow::Heading(title) = row {
-            if !line.is_empty() {
-                bands.push(Band::Cards(std::mem::take(&mut line)));
+        match row {
+            SettingsRow::Heading(title) => sections.push((Some(title), Vec::new())),
+            _ => {
+                if let Some((_, cards)) = sections.last_mut() {
+                    cards.push(index);
+                }
             }
-            if !bands.is_empty() {
-                bands.push(Band::Gap);
-            }
-            bands.push(Band::Heading(title));
-            continue;
-        }
-        line.push(index);
-        if line.len() == columns {
-            bands.push(Band::Cards(std::mem::take(&mut line)));
         }
     }
-    if !line.is_empty() {
-        bands.push(Band::Cards(line));
-    }
-    bands
+    sections
 }
 
 /// One card of the catalogue, by its index into `settings_rows`: which
@@ -287,7 +215,6 @@ fn render_row(frame: &mut ratatui::Frame<'_>, rect: Rect, model: &TuiModel, inde
     }
 }
 
-/// One choice: its name in the frame, what it is beneath, and — the whole
 /// One choice: its name in the frame, what it is beneath, and — the whole
 /// reason this is a card — what it actually looks like on the last line.
 ///

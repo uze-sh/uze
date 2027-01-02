@@ -1,4 +1,4 @@
-//! The surfaces plugins declare, hosted: opening and closing a view, a
+//! The surfaces extensions declare, hosted: opening and closing a view, a
 //! gesture that runs nothing, answers that arrive too late, a reload that
 //! keeps the viewer's place, and an error that keeps the last draw.
 
@@ -190,7 +190,6 @@ fn board(_compiled: CompiledExtension, _locale: &str) -> Box<dyn Hosted> {
 fn identity() -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "market".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     }
 }
@@ -198,7 +197,7 @@ fn identity() -> ExtensionIdentity {
 fn installed() -> InstalledExtension {
     InstalledExtension {
         identity: identity(),
-        dir: PathBuf::from("/market/plugins/gsd/extensions/gsd-band"),
+        dir: PathBuf::from("/market/extensions/gsd-band"),
         linked: true,
     }
 }
@@ -226,6 +225,7 @@ fn compiled() -> CompiledExtension {
                 surface("board", uze_contract::Slot::View),
                 surface("band", uze_contract::Slot::Section),
             ],
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: vec![uze_contract::SourceDecl::new(
                 "board",
@@ -374,7 +374,7 @@ fn a_declared_view_opens_from_the_index() {
         panic!("one view, one entry: {doors:?}");
     };
     assert!(door.label().starts_with("Open "), "{}", door.label());
-    assert_eq!(door.description(), "gsd@market/gsd-band");
+    assert_eq!(door.description(), "gsd-band@market");
 
     driven.press_key(key_event(uze_keys::Chord::parse("f1").unwrap()));
     let index = driven.attach.model.action_index.as_ref().expect("open");
@@ -411,10 +411,10 @@ fn a_declared_extensions_toasts_are_attributed() {
     model.follow_surface(Outcome::Copy("phase 12".to_owned()));
     let said = format!("{:?}", model.toast_stack());
     assert!(
-        said.contains("gsd@market/gsd-band: phase 12 is in use"),
+        said.contains("gsd-band@market: phase 12 is in use"),
         "{said}"
     );
-    assert!(said.contains("gsd@market/gsd-band: phase 12"), "{said}");
+    assert!(said.contains("gsd-band@market: phase 12"), "{said}");
     assert_eq!(
         model.clipboard.as_deref(),
         Some("phase 12"),
@@ -480,7 +480,7 @@ fn a_view_that_asks_for_a_copy_or_a_path_gets_the_clipboard_or_the_code_surface(
     model.tell_surface(Command::Activate, space);
     assert_eq!(model.clipboard.as_deref(), Some("tab 0"));
 
-    // A plugin's opens a file of a checkout it may read, and nothing where
+    // An extension's opens a file of a checkout it may read, and nothing where
     // there is none or where that is not known yet.
     model.tell_surface(Command::Back, space);
     assert_eq!(model.open_slot, Some(slot), "not known yet: nothing opens");
@@ -683,9 +683,7 @@ fn a_switched_off_extension_takes_its_button_and_its_view() {
     let mut model = hosting_the_board();
     let slot = view_slot(&model);
     super::open_surface(&mut model, slot);
-    model.follow_extension_switch(std::collections::BTreeSet::from([super::switch_id(
-        &identity(),
-    )]));
+    model.follow_extension_switch(std::collections::BTreeSet::from([identity().to_string()]));
     assert_eq!(model.open_slot, None);
     assert!(model.declared_views().next().is_none());
 }
@@ -717,12 +715,11 @@ fn the_inspector_stands_beside_the_view_and_esc_puts_it_away_first() {
     assert_eq!(driven.attach.model.open_slot, None, "then the view");
 }
 
-/// The `gsd` fixture plugin installed from a marketplace linked to its
+/// The `gsd` fixture extensions installed from a marketplace linked to its
 /// working tree under `root`, answering with the view file an author edits.
 fn the_gsd_band_installed(root: &std::path::Path, home: &uze_application::UzeHome) -> PathBuf {
-    let working = uze_testkit::fixtures::canonical("gsd");
-    installed_from_a_market(root, home, "gsd", working)
-        .join("plugins/gsd/extensions/gsd-band/board.uze")
+    let [band, panel] = ["gsd-band", "gsd-panel"].map(uze_testkit::fixtures::extension);
+    installed_from_a_market(root, home, &[&band, &panel]).join("extensions/gsd-band/board.uze")
 }
 
 fn shown(rows: &[String], wanted: &str) -> bool {
@@ -828,15 +825,14 @@ fn the_real_gsd_band_opens_switches_its_tab_and_redraws_a_save() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// A second plugin's extension, installed while the workspace is open.
+/// A second extension, installed while the workspace is open.
 fn notes() -> InstalledExtension {
     InstalledExtension {
         identity: ExtensionIdentity {
             marketplace: "market".to_owned(),
-            plugin: "notes".to_owned(),
             id: "notes".to_owned(),
         },
-        dir: PathBuf::from("/market/plugins/notes/extensions/notes"),
+        dir: PathBuf::from("/market/extensions/notes"),
         linked: false,
     }
 }
@@ -1479,9 +1475,7 @@ fn a_switched_off_extension_takes_its_drawer_away() {
     let mut model = hosting_the_drawer();
     let slot = drawer_slot(&model);
     model.toggle_drawer(slot, ratatui::layout::Rect::new(0, 0, 200, 60));
-    model.follow_extension_switch(std::collections::BTreeSet::from([super::switch_id(
-        &identity(),
-    )]));
+    model.follow_extension_switch(std::collections::BTreeSet::from([identity().to_string()]));
     assert_eq!(model.open_drawer(), None);
     assert!(model.declared_drawers().next().is_none());
     model.follow_extension_switch(std::collections::BTreeSet::new());
@@ -1841,7 +1835,7 @@ fn a_failed_discovery_lets_the_next_one_be_asked() {
     let declared = &model.remembered.declared;
     assert!(!declared.discovery_pending);
     assert!(
-        declared.discovery_due(declared.plugins_seen + 1, std::time::Instant::now()),
+        declared.discovery_due(declared.installed_seen + 1, std::time::Instant::now()),
         "a plugin installed since is looked for"
     );
 }
@@ -1984,7 +1978,6 @@ fn a_section_is_drawn_from_a_script_that_reads_the_checkout_once_enabled() {
     let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
     let identity = ExtensionIdentity {
         marketplace: "studio".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     };
     let extensions = app.extensions();
@@ -2057,7 +2050,6 @@ fn an_update_waiting_for_consent_leaves_the_bar_and_its_door_standing() {
     let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
     let identity = ExtensionIdentity {
         marketplace: "studio".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     };
     let extensions = app.extensions();
@@ -2167,7 +2159,6 @@ fn a_section_asks_again_once_its_extension_is_enabled_or_disabled() {
     let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
     let identity = ExtensionIdentity {
         marketplace: "studio".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     };
     let project = uze_application::project_root_of(&checkout);
@@ -2231,7 +2222,6 @@ fn inspecting_the_linked_band(label: &str) -> (Driven<'static>, PathBuf, PathBuf
     let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
     let identity = ExtensionIdentity {
         marketplace: "studio".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     };
     app.extensions()

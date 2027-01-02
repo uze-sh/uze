@@ -156,23 +156,21 @@ impl Attach<'_> {
             // Said once for each new set of reasons, not on every pass:
             // the manifest is read again each time, and an unchanged typo
             // is not news.
-            if evaluation.ignored_actions.is_empty() {
-                self.model.remembered.ignored_actions.remove(&primary);
-            } else if self.model.remembered.ignored_actions.get(&primary)
-                != Some(&evaluation.ignored_actions)
-            {
-                if let Some(first) = evaluation.ignored_actions.first() {
+            if evaluation.left_out.is_empty() {
+                self.model.remembered.left_out.remove(&primary);
+            } else if self.model.remembered.left_out.get(&primary) != Some(&evaluation.left_out) {
+                if let Some(first) = evaluation.left_out.first() {
                     self.model.raise_toast(
                         ToastKind::Warned,
-                        "actions left out",
+                        "agents.yaml: left out",
                         first.clone(),
                         None,
                     );
                 }
                 self.model
                     .remembered
-                    .ignored_actions
-                    .insert(primary.clone(), evaluation.ignored_actions);
+                    .left_out
+                    .insert(primary.clone(), evaluation.left_out);
             }
             if evaluation.unheld {
                 let retry = &mut self.model.remembered.occupancy_retry;
@@ -845,7 +843,7 @@ impl Attach<'_> {
     pub(super) fn schedule_surface_reads(&mut self) {
         self.model.schedule_extension_jobs(
             self.home,
-            crate::ui::extension_switch::plugins_revision(),
+            crate::ui::extension_switch::installed_revision(),
             &self.channels.extension_jobs.sender,
             &self.channels.extension_stamps.sender,
         );

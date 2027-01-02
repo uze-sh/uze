@@ -89,6 +89,14 @@
           },
           "description": "Where the MCP servers its `mcp:` grants call come from, and how long\na call may take, by server.",
           "default": []
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The plugins it names as needed, each `<plugin>@<marketplace>`.",
+          "default": []
         }
       },
       "required": [
@@ -179,7 +187,8 @@
           "preferences": [],
           "sprites": [],
           "icons": [],
-          "mcp": []
+          "mcp": [],
+          "needs": []
         },
         {
           "protocol": 1,
@@ -221,7 +230,8 @@
           "preferences": [],
           "sprites": [],
           "icons": [],
-          "mcp": []
+          "mcp": [],
+          "needs": []
         },
         {
           "protocol": 1,
@@ -289,7 +299,8 @@
           "preferences": [],
           "sprites": [],
           "icons": [],
-          "mcp": []
+          "mcp": [],
+          "needs": []
         },
         {
           "protocol": 1,
@@ -362,7 +373,8 @@
           "preferences": [],
           "sprites": [],
           "icons": [],
-          "mcp": []
+          "mcp": [],
+          "needs": []
         },
         {
           "protocol": 1,
@@ -438,7 +450,8 @@
           "preferences": [],
           "sprites": [],
           "icons": [],
-          "mcp": []
+          "mcp": [],
+          "needs": []
         },
         {
           "protocol": 1,
@@ -546,7 +559,8 @@
             }
           ],
           "icons": [],
-          "mcp": []
+          "mcp": [],
+          "needs": []
         }
       ]
     },
@@ -1570,7 +1584,7 @@
         },
         "label": {
           "type": "string",
-          "description": "What the Extensions screen calls it."
+          "description": "What the Marketplace calls it."
         },
         "kind": {
           "$ref": "#/$defs/PreferenceKind"
@@ -1777,11 +1791,8 @@
           "type": "string"
         },
         "plugin": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "The installed plugin that delivers it, `<plugin>@<marketplace>`;\nthe extension's own plugin when absent."
+          "type": "string",
+          "description": "The plugin that delivers it, `<plugin>@<marketplace>`."
         },
         "timeout": {
           "anyOf": [
@@ -1796,9 +1807,10 @@
         }
       },
       "required": [
-        "server"
+        "server",
+        "plugin"
       ],
-      "description": "`mcp \"<server>\" plugin=\"<plugin>@<marketplace>\" timeout=\"5m\"`: whose\nserver an `mcp:` grant calls, when not the extension's own plugin's,\nand how long one call may take (`extension-mcp` D2, D7)."
+      "description": "`mcp \"<server>\" plugin=\"<plugin>@<marketplace>\" timeout=\"5m\"`: whose\nserver an `mcp:` grant calls, and how long one call may take (`extension-mcp` D2, D7)."
     },
     "Envelope": {
       "type": "object",

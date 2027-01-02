@@ -70,7 +70,6 @@ Stack {
 fn identity(id: &str) -> Identity {
     Identity {
         marketplace: "market".into(),
-        plugin: "gsd".into(),
         id: id.into(),
     }
 }

@@ -79,7 +79,7 @@ impl Stage {
     }
 
     /// A workspace whose space has an overview, with a view and an overlay
-    /// of a plugin's to open.
+    /// of an extension's to open.
     fn workspace(&self) -> Driven<'_> {
         let declared = MANIFEST.replace("slot=\"drawer\"", "slot=\"overlay\"").replace(
             "source \"mail\" {",

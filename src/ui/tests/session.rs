@@ -12,7 +12,7 @@ use super::support::*;
 fn a_return_visit_draws_what_the_last_one_resolved() {
     let mut model = model_with_plugins(&["one", "two"]);
     model.remembered.resolved_at = Some(std::time::Instant::now());
-    model.remembered.plugin_screen.selected = 1;
+    model.select_card(1);
     model.drawer_width = Some(46);
     // What one visit ends holding — including work it was in the middle
     // of, which the next visit must not inherit.
@@ -23,7 +23,7 @@ fn a_return_visit_draws_what_the_last_one_resolved() {
     };
     model.maintenance_in_flight = true;
     model.inspection_in_flight = Some(Intent::InspectPlugin("one".to_owned()));
-    model.hits = vec![(Rect::new(0, 0, 1, 1), Hit::Route(Route::Plugins))];
+    model.hits = vec![(Rect::new(0, 0, 1, 1), Hit::Route(Route::Marketplace))];
 
     let layout = model.management_layout();
     let model = TuiModel::recall(Some(model.remember()), &layout);
@@ -37,8 +37,8 @@ fn a_return_visit_draws_what_the_last_one_resolved() {
         model.remembered.resolved_at.is_some(),
         "and so is when it was resolved — the next visit decides on it"
     );
-    assert_eq!(model.route, Route::Plugins);
-    assert_eq!(model.remembered.plugin_screen.selected, 1);
+    assert_eq!(model.route, Route::Marketplace);
+    assert_eq!(model.market().list.selected, 1);
     assert_eq!(
         model.drawer_width,
         Some(46),
@@ -91,7 +91,6 @@ fn the_next_run_opens_on_the_screen_the_last_one_left() {
     let mut model = TuiModel::default();
     model.set_route(Route::Harnesses);
     model.drawer_width = Some(38);
-    model.plugin_market = Some("uze".to_owned());
 
     let layout = model.management_layout();
     assert_eq!(layout.route.as_deref(), Some("integrations"));
@@ -103,7 +102,6 @@ fn the_next_run_opens_on_the_screen_the_last_one_left() {
         Some(38),
         "a drawer stays the width it was dragged to"
     );
-    assert_eq!(model.plugin_market.as_deref(), Some("uze"));
 
     let unknown = uze_application::ManagementLayout {
         route: Some("a screen this build does not have".to_owned()),
@@ -172,7 +170,7 @@ fn a_reading_that_began_before_the_shown_one_is_dropped() {
     let here = model.context();
     let reading = |revision, project: &str| crate::ui::model::RefreshData {
         read_for: here.clone(),
-        plugins_revision: revision,
+        installed_revision: revision,
         extension_project: Some(std::path::PathBuf::from(project)),
         ..Default::default()
     };
@@ -242,9 +240,10 @@ fn an_opening_over_another_place_enables_nothing_in_the_last_one() {
         model.refreshed(data);
     };
     let enter = |model: &mut TuiModel| {
-        model.route = Route::Extensions;
+        model.route = Route::Marketplace;
         model.focus = Focus::Content;
-        model.remembered.extension_screen.selected = model.extension_entries().len() - 1;
+        model.remembered.market = on_the_cards(crate::ui::marketplace::Kind::Extensions);
+        model.select_card(model.listed().len() - 1);
         model.apply_key(crossterm::event::KeyCode::Enter.into())
     };
     let mut first = open(&mut memory, over(Some("/work/a")));
@@ -267,7 +266,7 @@ fn an_opening_over_another_place_enables_nothing_in_the_last_one() {
         assert_eq!(enter(&mut model), crate::ui::worker::Intent::None);
         let (terminal, _) = super::support::drawn_at(&model, 220, 44);
         let screen = super::support::buffer_rows(&terminal).join("\n");
-        assert!(screen.contains("Reading where it stands"), "{screen}");
+        assert!(screen.contains("Reading…"), "{screen}");
         assert!(!screen.contains("Enabled here"), "{screen}");
         // A reading that failed says so, and the next opening asks again.
         model.maintenance_in_flight = false;

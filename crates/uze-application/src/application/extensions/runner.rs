@@ -241,16 +241,13 @@ impl ExtensionRunner {
             .into_iter()
             .find(|installed| installed.identity == *identity)
         else {
-            return Err(format!("no installed plugin carries {identity}"));
+            return Err(super::install::not_installed(identity).to_string());
         };
         if let Some(file) = name.strip_prefix(uze_contract::SCRATCH_PREFIX) {
             if !super::program::is_picture_name(file) {
                 return Err(format!("`{name}` names no picture of its scratch"));
             }
-            let kept = extensions
-                .0
-                .home
-                .extension_pictures_dir(&super::consent::plugin_key(identity), &identity.id);
+            let kept = extensions.0.home.extension_pictures_dir(identity);
             return read_bounded(&kept.join(file))
                 .map_err(|_| format!("its program has not written `{file}`"));
         }
@@ -376,7 +373,7 @@ impl ExtensionRunner {
         }
         let identity = &question.identity;
         let Some(installed) = self.installed(extensions, identity) else {
-            return Answer::withheld(format!("no installed plugin carries {identity}"));
+            return Answer::withheld(super::install::not_installed(identity).to_string());
         };
         let (load, files) = match extensions.load_with_files(&installed) {
             Ok(read) => read,
@@ -518,14 +515,12 @@ impl ExtensionRunner {
             input: input_digest(&question.input),
             files: load.digest.clone(),
         };
-        let plugin = super::consent::plugin_key(identity);
         let store_of = manifest.store().map(|scope| StoreOf {
-            plugin: &plugin,
-            id: &identity.id,
+            extension: identity,
             project: (scope == StoreScope::Project).then_some(place.as_path()),
         });
         let home = &extensions.0.home;
-        let pictures = home.extension_pictures_dir(&plugin, &identity.id);
+        let pictures = home.extension_pictures_dir(identity);
         let read_store = || {
             store_of
                 .as_ref()
@@ -613,8 +608,7 @@ impl ExtensionRunner {
         };
         match answerer {
             Answerer::Resident(file) => {
-                let plugin = plugin.clone();
-                let id = identity.id.clone();
+                let extension = identity.clone();
                 let owned_home = home.clone();
                 let scope = manifest.store();
                 let stored_in = place.clone();
@@ -622,8 +616,7 @@ impl ExtensionRunner {
                 let keep = move |envelope: Envelope| {
                     let envelope = super::fetch::untainted(&tainted, envelope);
                     let of = scope.map(|scope| StoreOf {
-                        plugin: &plugin,
-                        id: &id,
+                        extension: &extension,
                         project: (scope == StoreScope::Project).then_some(stored_in.as_path()),
                     });
                     keep_store(&owned_home, of.as_ref(), envelope)
@@ -886,7 +879,7 @@ impl ExtensionRunner {
             .map(|name| (name.to_owned(), manifest.reads_of(name).to_vec()))
             .collect();
         let id = identity.id.clone();
-        let pictures = home.extension_pictures_dir(&super::consent::plugin_key(identity), &id);
+        let pictures = home.extension_pictures_dir(identity);
         let checkout = checkout.clone();
         let helper = self.helper.clone();
         Arc::new(move |name: &str, args: &[String]| {
@@ -973,7 +966,7 @@ impl ExtensionRunner {
     }
 
     /// Runs the script that answers `source` of the extension in `dir`,
-    /// as `uze agent plugin check --run` does: the author's files as they
+    /// as `uze agent extension check --run` does: the author's files as they
     /// are on disk, asked with the input the source declares, over the
     /// checkout `directory` sits in, when it sits in one. No consent is
     /// asked: a check runs what the person running it is writing, and the
@@ -1467,7 +1460,7 @@ mod tests {
     use crate::application::extensions::checkout::{Surroundings, extension_checkout};
     use crate::{Asker, ExtensionPlace, UzeApplication};
 
-    /// The `gsd` fixture plugin installed from a marketplace linked to its
+    /// The `gsd-band` and `gsd-panel` fixtures installed from a marketplace linked to its
     /// working tree, and a checkout of a project whose state file its
     /// `state.uze` counts the lines of, in a world whose temporary
     /// directory is elsewhere.
@@ -1484,23 +1477,21 @@ mod tests {
             let scratch =
                 uze_platform::path::canonical(&uze_testkit::temp::scratch(label)).unwrap();
             let market = scratch.join("market");
-            let manifest = serde_json::json!({
-                "name": "studio",
-                "plugins": [{ "name": "gsd", "source": "./plugins/gsd", "description": "GSD." }],
-            });
-            uze_testkit::marketplace::stage(
+            uze_testkit::marketplace::stage_extensions(
                 &market,
-                &manifest.to_string(),
-                &[("gsd".to_owned(), uze_testkit::fixtures::canonical("gsd"))],
+                "studio",
+                &["gsd-band", "gsd-panel"],
             );
             let app = UzeApplication::new(uze_core::UzeHome::at(scratch.join("uze")), Vec::new());
             app.marketplace()
                 .add(&market.display().to_string())
                 .unwrap();
             app.marketplace().link("studio", &market).unwrap();
-            app.marketplace()
-                .install_plugin("gsd@studio", &crate::AlwaysTrust)
-                .unwrap();
+            for id in ["gsd-band", "gsd-panel"] {
+                app.extensions()
+                    .install(&Identity::parse(&format!("{id}@studio")).unwrap())
+                    .unwrap();
+            }
             let checkout = scratch.join("project");
             fs::create_dir_all(checkout.join(".planning")).unwrap();
             uze_testkit::git::isolated_git_in(&checkout, &["init", "-q"]);
@@ -1512,7 +1503,7 @@ mod tests {
                 volume_roots: Vec::new(),
             };
             Self {
-                band: market.join("plugins/gsd/extensions/gsd-band"),
+                band: market.join("extensions/gsd-band"),
                 scratch,
                 app,
                 checkout,
@@ -1523,7 +1514,6 @@ mod tests {
         pub(crate) fn band(&self) -> Identity {
             Identity {
                 marketplace: "studio".to_owned(),
-                plugin: "gsd".to_owned(),
                 id: "gsd-band".to_owned(),
             }
         }
@@ -1673,7 +1663,6 @@ mod tests {
         let runner = ExtensionRunner::new();
         let band = Identity {
             marketplace: "studio".to_owned(),
-            plugin: "gsd".to_owned(),
             id: "gsd-band".to_owned(),
         };
         let compile = |file: &str, bytes: &[u8]| {
@@ -1743,7 +1732,7 @@ mod tests {
     }
 
     /// Enabled in every project, an extension answers in a project it was
-    /// never named in, and the Extensions screen's Disable takes it from
+    /// never named in, and the Marketplace's Disable takes it from
     /// all of them while keeping what was accepted.
     #[test]
     fn enabled_everywhere_answers_in_any_project_until_disabled_everywhere() {
@@ -2198,7 +2187,7 @@ mod tests {
         );
         let home = uze_core::UzeHome::at(world.scratch.join("uze"));
         let accepted =
-            uze_workspace::extensions::consent::consent(&home, &crate::consent_key(&world.band()))
+            uze_workspace::extensions::consent::consent(&home, &world.band().to_string())
                 .expect("recorded")
                 .accepted_digest;
         assert_eq!(accepted, Loaded::read(&world.band).unwrap().digest());
@@ -2935,11 +2924,11 @@ mod tests {
             }),
             ("switched-off", 1, "no longer allowed here", |world, app| {
                 app.extensions()
-                    .set_enabled(&crate::consent_key(&world.band()), false)
+                    .set_enabled(&world.band().to_string(), false)
                     .unwrap();
             }),
-            ("consent-forgotten", 1, "needs consent", |_, app| {
-                app.extensions().forget_plugin("gsd", "studio").unwrap();
+            ("consent-forgotten", 1, "needs consent", |world, _| {
+                uze_workspace::extensions::forget(&world.app.home, &world.band()).unwrap();
             }),
             ("grant-dropped", 1, ANSWERED, |world, _| {
                 fs::write(
@@ -2968,9 +2957,9 @@ mod tests {
             (
                 "extension-removed",
                 1,
-                "no installed plugin carries",
-                |_, app| {
-                    app.plugins().remove("gsd").unwrap();
+                "gsd-band@studio is not installed",
+                |world, app| {
+                    app.extensions().remove(&world.band()).unwrap();
                 },
             ),
             (
@@ -3169,15 +3158,11 @@ mod tests {
                 extensions.disable(&world.band(), &world.checkout).unwrap();
             }),
             ("switched-off", |world| {
-                let key = crate::consent_key(&world.band());
+                let key = world.band().to_string();
                 world.app.extensions().set_enabled(&key, false).unwrap();
             }),
             ("forgotten", |world| {
-                world
-                    .app
-                    .extensions()
-                    .forget_plugin("gsd", "studio")
-                    .unwrap();
+                uze_workspace::extensions::forget(&world.app.home, &world.band()).unwrap();
             }),
         ];
         for (how, take) in takes {
@@ -3527,8 +3512,8 @@ mod tests {
             runner.media(&extensions, &world.band(), "cat.png").unwrap(),
             b"cat"
         );
-        let kept = uze_core::UzeHome::at(world.scratch.join("uze"))
-            .extension_pictures_dir("gsd@studio", "gsd-band");
+        let kept =
+            uze_core::UzeHome::at(world.scratch.join("uze")).extension_pictures_dir(&world.band());
         fs::create_dir_all(&kept).unwrap();
         fs::write(kept.join("shot.png"), b"shot").unwrap();
         assert_eq!(
@@ -3636,10 +3621,7 @@ mod tests {
     fn a_kept_picture_is_read_no_further_than_one_past_the_bound() {
         let world = World::new("runner-media-bound");
         let runner = ExtensionRunner::new();
-        let kept = world
-            .app
-            .home
-            .extension_pictures_dir("gsd@studio", "gsd-band");
+        let kept = world.app.home.extension_pictures_dir(&world.band());
         fs::create_dir_all(&kept).unwrap();
         fs::File::create(kept.join("big.png"))
             .unwrap()

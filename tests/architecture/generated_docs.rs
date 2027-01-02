@@ -70,7 +70,6 @@ fn the_check_the_editor_and_the_reference_read_one_table() {
             .unwrap();
             let identity = uze_contract::Identity {
                 marketplace: "m".to_owned(),
-                plugin: "p".to_owned(),
                 id: "board".to_owned(),
             };
             let told = uze_core::capability::extension::compile(identity, &root);

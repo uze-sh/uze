@@ -216,7 +216,6 @@ fn probe(_compiled: CompiledExtension, _locale: &str) -> Box<dyn Hosted> {
 fn identity(id: &str) -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "proving".to_owned(),
-        plugin: "proof".to_owned(),
         id: id.to_owned(),
     }
 }
@@ -260,6 +259,7 @@ fn compiled(id: &str, surfaces: Vec<uze_contract::SurfaceDecl>) -> CompiledExten
             name: id.to_owned(),
             description: String::new(),
             surfaces,
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: vec![uze_contract::SourceDecl::new(
                 "notes",
@@ -420,8 +420,7 @@ fn the_status_rows_follow_the_operators_order_and_discovery_without_one() {
         "in the order they were found: {rows:#?}"
     );
 
-    model.management_layout.status_order =
-        vec![crate::ui::extension_switch::declared_id(&identity("notes"))];
+    model.management_layout.status_order = vec![identity("notes").to_string()];
     let rows = sidebar_rows(&mut model);
     assert!(
         at(&rows, "GPU 9%") < at(&rows, "12:00"),
@@ -631,9 +630,7 @@ fn a_band_stands_over_an_agents_own_pane_in_a_project_it_is_enabled_in() {
     // Switched off, it takes its rows back.
     let first = model.agent_tab_in_front.expect("the agent");
     select_tab(&mut model, first);
-    model.follow_extension_switch(std::collections::BTreeSet::from([
-        crate::ui::extension_switch::declared_id(&notes),
-    ]));
+    model.follow_extension_switch(std::collections::BTreeSet::from([notes.to_string()]));
     assert!(model.reserved().bands.is_empty());
 }
 
@@ -693,7 +690,7 @@ fn an_overlay_opens_from_its_action_attributed_and_esc_gives_the_view_back() {
     super::open_surface(&mut model, board);
     let mut driven = driven(model, &home);
     driven.area = ROOMY;
-    let owner = crate::keymap::extension_owner(&identity("notes"));
+    let owner = identity("notes").to_string();
     let action =
         uze_keys::extension::intern(&uze_keys::extension::action_name(&owner, "open-picker"));
     driven.attach.model.press_declared_action(action);
@@ -739,7 +736,7 @@ fn an_overlay_is_offered_in_the_index_and_opens_from_it() {
         .iter()
         .find(|door| door.label() == "Open Notes")
         .unwrap_or_else(|| panic!("offered: {doors:?}"));
-    assert_eq!(door.description(), "proof@proving/notes");
+    assert_eq!(door.description(), "notes@proving");
     let home = uze_application::UzeHome::at(uze_testkit::temp::scratch("overlay-index"));
     let mut driven = driven(model, &home);
     let uze_keys::Action::Extension(id) = *door else {
@@ -816,7 +813,7 @@ fn an_overlay_card_keeps_its_least_room_on_a_small_frame() {
     );
 }
 
-/// A plugin's view and drawer as `notes` declares them, with an item of the
+/// An extension's view and drawer as `notes` declares them, with an item of the
 /// bar on `align`'s side that opens the drawer.
 fn hosting_a_bar(align: uze_contract::BarAlign) -> WorkspaceModel {
     let mut item = surface("today", uze_contract::Slot::Bar);
@@ -957,7 +954,7 @@ fn without_a_plugin_in_it_the_bar_holds_only_the_modals_door() {
     assert_eq!(
         layout(&with_one).pane.height,
         layout(&model).pane.height,
-        "a plugin's item does not take a second row"
+        "an extension's item does not take a second row"
     );
     let bar = bar_row(&mut model);
     assert_eq!(
@@ -979,7 +976,7 @@ fn no_bar() -> WorkspaceModel {
 }
 
 /// An installed release puts its restart at the bar's right end, ahead of
-/// every plugin's item there, and stands the bar up for it when no plugin
+/// every extension's item there, and stands the bar up for it when no extension
 /// does.
 #[test]
 fn the_restart_stands_beside_the_modals_door_ahead_of_every_plugin_item() {
@@ -1355,7 +1352,7 @@ fn cells(said: &str) -> u16 {
 /// Whatever extensions put in the bar and however narrow the terminal,
 /// UZE's own parts are drawn wherever the row holds them, the button ahead
 /// of the warning and the warning ahead of the restart, each whole and
-/// answering, and nothing of a plugin's stands over them, over the sidebar
+/// answering, and nothing of an extension's stands over them, over the sidebar
 /// or over one another.
 #[test]
 fn the_bars_own_parts_stand_wherever_the_row_holds_them_whatever_extensions_do() {

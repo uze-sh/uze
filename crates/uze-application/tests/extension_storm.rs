@@ -61,46 +61,37 @@ fn checkout(label: &str) -> PathBuf {
     checkout
 }
 
-/// Fifteen plugins carrying the `gsd` fixture's band, installed from one
+/// Fifteen extensions of the `gsd-band` fixture's files, installed from one
 /// linked marketplace, each consented to and enabled in `checkout`.
 fn fifteen_bands(scratch: &Path, checkout: &Path) -> (UzeApplication, Vec<ExtensionIdentity>) {
-    let gsd = uze_testkit::fixtures::canonical("gsd");
-    let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(gsd.join("plugin.json")).unwrap()).unwrap();
-    let mut plugins = Vec::new();
-    let mut listed = Vec::new();
-    for index in 0..EXTENSIONS {
-        let name = format!("gsd{index}");
-        let copy = scratch.join("plugins").join(&name);
-        uze_testkit::fixtures::copy_tree(&gsd, &copy);
-        let mut renamed = manifest.clone();
-        renamed["name"] = name.clone().into();
-        std::fs::write(copy.join("plugin.json"), renamed.to_string()).unwrap();
-        listed.push(serde_json::json!({
-            "name": name, "source": format!("./plugins/{name}"), "description": "GSD.",
-        }));
-        plugins.push((name, copy));
-    }
+    let band = uze_testkit::fixtures::extension("gsd-band");
+    let text = std::fs::read_to_string(band.join("extension.kdl")).unwrap();
     let market = scratch.join("market");
-    let marketplace = serde_json::json!({ "name": "studio", "plugins": listed });
-    uze_testkit::marketplace::stage(&market, &marketplace.to_string(), &plugins);
+    let ids: Vec<String> = (0..EXTENSIONS).map(|index| format!("gsd{index}")).collect();
+    let mut listed = Vec::new();
+    for id in &ids {
+        let copy = market.join("extensions").join(id);
+        uze_testkit::fixtures::copy_tree(&band, &copy);
+        let renamed = text.replace("id \"gsd-band\"", &format!("id \"{id}\""));
+        std::fs::write(copy.join("extension.kdl"), renamed).unwrap();
+        listed.push(serde_json::json!({ "name": id, "source": format!("./extensions/{id}") }));
+    }
+    let marketplace = serde_json::json!({ "name": "studio", "extensions": listed });
+    uze_testkit::marketplace::stage(&market, &marketplace.to_string(), &[]);
     let app = UzeApplication::new(uze_core::UzeHome::at(scratch.join("uze")), Vec::new());
     app.marketplace()
         .add(&market.display().to_string())
         .unwrap();
     app.marketplace().link("studio", &market).unwrap();
     let project = uze_application::project_root_of(checkout);
-    let identities = plugins
-        .iter()
-        .map(|(name, _)| {
-            app.marketplace()
-                .install_plugin(&format!("{name}@studio"), &uze_application::AlwaysTrust)
-                .unwrap();
+    let identities = ids
+        .into_iter()
+        .map(|id| {
             let identity = ExtensionIdentity {
                 marketplace: "studio".to_owned(),
-                plugin: name.clone(),
-                id: "gsd-band".to_owned(),
+                id,
             };
+            app.extensions().install(&identity).unwrap();
             app.extensions()
                 .consent(
                     &identity,

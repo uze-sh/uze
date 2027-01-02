@@ -908,7 +908,6 @@ mod tests {
         environment.home(&home);
         let asking = uze_contract::Identity {
             marketplace: "studio".to_owned(),
-            plugin: "pulse".to_owned(),
             id: "pulse".to_owned(),
         };
         assert!(host.checkout_has(&asking, &checkout, Path::new("marker")));

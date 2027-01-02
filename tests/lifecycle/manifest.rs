@@ -922,7 +922,7 @@ fn adding_a_built_in_plugin_declares_it_with_no_source() {
     let report = application
         .project()
         .add(
-            "workspace",
+            "pingpong",
             manifest::BUILT_IN_MARKETPLACE,
             &root,
             &AlwaysTrust,
@@ -933,7 +933,7 @@ fn adding_a_built_in_plugin_declares_it_with_no_source() {
     assert!(report.declared);
     let declared = manifest::load(&root).unwrap().unwrap();
     let uze = &declared.marketplaces[manifest::BUILT_IN_MARKETPLACE];
-    assert_eq!(uze.plugins, ["workspace"]);
+    assert_eq!(uze.plugins, ["pingpong"]);
     assert!(uze.git.is_none() && uze.path.is_none(), "{uze:?}");
 }
 
@@ -964,13 +964,13 @@ fn a_built_in_plugin_installs_from_the_manifest_alone() {
     let root = repository.root().to_path_buf();
     fs::write(
         manifest::manifest_path_for(&root),
-        "marketplaces:\n  uze:\n    plugins: [workspace]\n",
+        "marketplaces:\n  uze:\n    plugins: [pingpong]\n",
     )
     .unwrap();
 
     let first = application.project().install(&root, &AlwaysTrust).unwrap();
-    assert_eq!(plugins_installed(&first), ["workspace"]);
-    assert!(stored_built_in(&home, "workspace").is_some());
+    assert_eq!(plugins_installed(&first), ["pingpong"]);
+    assert!(stored_built_in(&home, "pingpong").is_some());
 
     let again = application.project().install(&root, &AlwaysTrust).unwrap();
     assert!(
@@ -992,16 +992,16 @@ fn a_built_in_plugin_follows_the_binary_it_runs() {
     let root = repository.root().to_path_buf();
     fs::write(
         manifest::manifest_path_for(&root),
-        "marketplaces:\n  uze:\n    plugins: [workspace]\n",
+        "marketplaces:\n  uze:\n    plugins: [pingpong]\n",
     )
     .unwrap();
     application.project().install(&root, &AlwaysTrust).unwrap();
     let leave_another_builds_bytes = || {
-        let stored = stored_built_in(&home, "workspace").unwrap();
+        let stored = stored_built_in(&home, "pingpong").unwrap();
         fs::write(stored.root.join("README.md"), "another build's readme\n").unwrap();
     };
     let holds_this_binarys = || {
-        let stored = stored_built_in(&home, "workspace").unwrap();
+        let stored = stored_built_in(&home, "pingpong").unwrap();
         !fs::read_to_string(stored.root.join("README.md"))
             .unwrap()
             .contains("another build")
@@ -1011,7 +1011,7 @@ fn a_built_in_plugin_follows_the_binary_it_runs() {
     let report = application.project().install(&root, &AlwaysTrust).unwrap();
     assert!(
         matches!(&report, InstallReport::Installed(done)
-            if done.plugins.is_empty() && done.updated == ["workspace"]),
+            if done.plugins.is_empty() && done.updated == ["pingpong"]),
         "{report:?}"
     );
     assert!(holds_this_binarys());
@@ -1019,7 +1019,7 @@ fn a_built_in_plugin_follows_the_binary_it_runs() {
     leave_another_builds_bytes();
     let report = application
         .project()
-        .update(&root, Some("workspace"), false, &AlwaysTrust)
+        .update(&root, Some("pingpong"), false, &AlwaysTrust)
         .unwrap();
     assert!(
         matches!(report.outcomes.as_slice(), [UpdateOutcome::Moved { .. }]),

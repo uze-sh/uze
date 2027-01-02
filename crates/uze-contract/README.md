@@ -1,7 +1,7 @@
 # uze-contract
 
 The contract between a declared extension and everything that handles it.
-A plugin declares an extension in KDL: `uze-core` reads and checks it,
+An extension is declared in KDL: `uze-core` reads and checks it,
 `uze-extensions` binds it to data and describes what to draw, and the
 workspace client draws that. This crate is the one definition all three
 share, so none of them has to reach another.

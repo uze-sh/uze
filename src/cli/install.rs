@@ -240,10 +240,7 @@ pub(crate) fn install_package(app: &UzeApplication, install: PackageInstall<'_>)
             )))
         );
     }
-    let package = report.plugin.id.clone();
-    if text && !install.machine {
-        ask_about_extensions(app, std::slice::from_ref(&package));
-    }
+    let package = &report.plugin.id;
     match undelivered_failure(
         report
             .undelivered()
@@ -299,20 +296,18 @@ pub(crate) fn context_path(path: Option<PathBuf>) -> PathBuf {
 }
 
 /// What an installed report is followed by: the executables its plugins
-/// lack here, and the extensions they bring.
+/// lack here.
 pub(crate) fn follow_up_on_installed(
     app: &UzeApplication,
     done: &uze_application::application::InstalledProject,
 ) {
-    let placed: Vec<String> = done.plugins.iter().chain(&done.updated).cloned().collect();
     print!(
         "{}",
         progress::for_terminal(&render_requirement_gaps_of(
             app,
-            placed.iter().map(String::as_str)
+            done.plugins.iter().chain(&done.updated).map(String::as_str)
         ))
     );
-    ask_about_extensions(app, &placed);
 }
 
 /// What names a plugin nobody typed: the file of the project here, or the

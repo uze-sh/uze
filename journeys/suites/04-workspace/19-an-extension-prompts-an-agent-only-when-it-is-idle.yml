@@ -3,11 +3,11 @@ tags: [gate, tui, workspace]
 about: |
   The operator's side of the agent bridge, with a harness that reports
   nothing of itself, so its turns are read from how its pane paints.
-  `agents-hud` draws every agent in the sidebar's header and is asked again
-  when a turn starts; `flightdeck` lists the agents with an `Ask` button
-  that asks to type a fixed prompt into the agent of its row. Both come
-  from `bridge`, the bridge's reference plugin, installed disabled and
-  enabled from the workspace's offer.
+  `agents-hud` draws every agent in the sidebar's header and is asked
+  again when a turn starts; `flightdeck` lists the agents with an `Ask`
+  button that asks to type a fixed prompt into the agent of its row. The
+  project recommends both: the workspace installs them disabled and
+  enables them from its offer.
 
   The prompt is shown before it is typed, and typed only into an agent
   that is ready: asked while the agent works, it is refused and nothing
@@ -22,25 +22,25 @@ world:
     - message: "chore: initial commit"
       files:
         README.md: "# demo-app\n"
+  manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
+    workspace:
+      recommends: [agents-hud@studio, flightdeck@studio]
   # Two of `tests/_fixtures/canonical/bridge`'s extensions, staged as a
-  # marketplace's plugin: a container mounts only `journeys/`.
+  # marketplace's extensions: a container mounts only `journeys/`.
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "bridge", "source": "./plugins/bridge", "description": "The agent bridge's reference extensions." }
+        "extensions": [
+          { "name": "agents-hud", "source": "./extensions/agents-hud" },
+          { "name": "flightdeck", "source": "./extensions/flightdeck" }
         ]
       }
-    market/plugins/bridge/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "bridge",
-        "version": "1.0.0",
-        "description": "The agent bridge's reference extensions: every agent's state and a flight deck."
-      }
-    market/plugins/bridge/extensions/agents-hud/extension.kdl: |
+    market/extensions/agents-hud/extension.kdl: |
       protocol 1
       id "agents-hud"
       name "Agents"
@@ -56,7 +56,7 @@ world:
           refresh-on "agent.turn.started"
           refresh-on "agent.turn.finished"
       }
-    market/plugins/bridge/extensions/agents-hud/row.uze: |
+    market/extensions/agents-hud/row.uze: |
       <view>
       lookup "tone" default="muted" {
           working "warning"
@@ -73,7 +73,7 @@ world:
           Text "No agents" role="faint" unless="."
       }
       </view>
-    market/plugins/bridge/extensions/agents-hud/crew.uze: |
+    market/extensions/agents-hud/crew.uze: |
       <view>
       lookup "tone" default="muted" {
           working "warning"
@@ -100,7 +100,7 @@ world:
           }
       }
       </view>
-    market/plugins/bridge/extensions/flightdeck/extension.kdl: |
+    market/extensions/flightdeck/extension.kdl: |
       protocol 1
       id "flightdeck"
       name "Flight deck"
@@ -122,7 +122,7 @@ world:
       action "ask" label="Ask where it stands" on="deck" {
           agent-prompt "Say in two lines where you are and what comes next" target="{id}"
       }
-    market/plugins/bridge/extensions/flightdeck/deck.uze: |
+    market/extensions/flightdeck/deck.uze: |
       <view>
       lookup "tone" default="muted" {
           working "warning"
@@ -147,7 +147,7 @@ world:
           }
       }
       </view>
-    market/plugins/bridge/extensions/flightdeck/calls.uze: |
+    market/extensions/flightdeck/calls.uze: |
       <view>
       lookup "event" default="" {
           "agent.tool.started" "started"
@@ -169,21 +169,7 @@ world:
       </view>
 
 scenes:
-  - scene: a plugin installed from a marketplace's clone leaves its agent extensions disabled
-    when:
-      - shell: "{uze} market add {world}/market"
-        say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add bridge@studio > {world}/install.log 2>&1"
-        say: add the plugin to the project, with nobody at a terminal to answer
-    then:
-      - file: "{uze_home}/sources/plugins/studio/bridge/extensions/flightdeck/extension.kdl"
-        contains: "agent-prompt"
-        about: the extensions were installed from the clone, into UZE's sources
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-
-  - scene: and then the workspace offers them, and the operator allows and enables both in the project
+  - scene: the workspace offers the extensions the project recommends, and installing them leaves them disabled
     when:
       - open: ["{uze}", "workspace"]
         expect: demo-app
@@ -195,10 +181,28 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place an agent on the project
-        expect: "2 extensions run nothing there"
+        expect: "recommended extension"
         expect_timeout: 90
       - click: "Review"
-        say: review the extensions the project offers, both in one list
+        say: review what the project recommends
+        expect: "Install 2"
+        expect_timeout: 10
+      - click: "Install 2"
+        say: install them, which runs nothing
+        expect: "2 extensions installed"
+        expect_timeout: 30
+    then:
+      - file: "{uze_home}/sources/extensions/studio/flightdeck/extension.kdl"
+        contains: "agent-prompt"
+        about: the extensions were installed from the clone, into UZE's sources
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: nobody consented to anything, and nothing was enabled
+
+  - scene: and then the workspace offers them, and the operator allows and enables both in the project
+    when:
+      - click: "Review"
+        say: review what installing them offers, enabling them, both in one list
         expect: "Enable extensions in demo-app"
         expect_timeout: 10
       - key: "Down"
@@ -213,12 +217,12 @@ scenes:
         expect_timeout: 10
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.bridge@studio/agents-hud.accepted_grants.*
+        at: extensions.agents-hud@studio.accepted_grants.*
         count: 1
         includes: ["agent:observe"]
         about: the status row's consent holds the one grant its question showed
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.bridge@studio/flightdeck.accepted_grants.*
+        at: extensions.flightdeck@studio.accepted_grants.*
         count: 2
         includes: ["agent:observe", "agent:prompt"]
         about: and the flight deck's, the two of its own

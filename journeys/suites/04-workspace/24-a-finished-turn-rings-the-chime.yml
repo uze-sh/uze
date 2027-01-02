@@ -1,12 +1,12 @@
 journey: chimes rings the terminal's bell when an agent's turn finishes, and its status row says so
 tags: [gate, tui, workspace]
 about: |
-  The operator's side of `chimes`, from the agent bridge's gallery: asked
-  once for every turn that finishes, its script answers a cue and the
-  status row's words. Installed without a terminal it is disabled; the
-  workspace offers it, the operator allows `agent:observe` and `notify`
-  and enables it, and its row in the sidebar's header is quiet until the
-  agent's first turn is over.
+  The operator's side of `chimes`, from the agent bridge's gallery:
+  asked once for every turn that finishes, its script answers a cue and
+  the status row's words. The project recommends it: the workspace
+  installs it disabled, then asks, and the operator allows
+  `agent:observe` and `notify` and enables it, and its row in the
+  sidebar's header is quiet until the agent's first turn is over.
 
   A cue is the terminal's bell, so what proves it rang is read off the
   bytes the app wrote to its terminal: a BEL standing on its own, outside
@@ -22,25 +22,24 @@ world:
     - message: "chore: initial commit"
       files:
         README.md: "# demo-app\n"
+  manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
+    workspace:
+      recommends: [chimes@studio]
   # `tests/_fixtures/canonical/bridge`'s `chimes`, staged as a
-  # marketplace's plugin: a container mounts only `journeys/`.
+  # marketplace's extension: a container mounts only `journeys/`.
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "bridge", "source": "./plugins/bridge", "description": "The agent bridge's chimes." }
+        "extensions": [
+          { "name": "chimes", "source": "./extensions/chimes" }
         ]
       }
-    market/plugins/bridge/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "bridge",
-        "version": "1.0.0",
-        "description": "The agent bridge's reference extension: a cue when a turn ends."
-      }
-    market/plugins/bridge/extensions/chimes/extension.kdl: |
+    market/extensions/chimes/extension.kdl: |
       protocol 1
       id "chimes"
       name "Chimes"
@@ -56,14 +55,14 @@ world:
           refresh-on "agent.turn.finished"
           refresh-on "agent.approval.asked"
       }
-    market/plugins/bridge/extensions/chimes/last.uze: |
+    market/extensions/chimes/last.uze: |
       <view>
       Row gap=1 {
           Text "{said}" role="muted" when="said"
           Text "Quiet" role="faint" unless="said"
       }
       </view>
-    market/plugins/bridge/extensions/chimes/chime.uze: |
+    market/extensions/chimes/chime.uze: |
       <script>
       fn answer(input, context) {
           if !("event" in input) {
@@ -104,24 +103,7 @@ world:
       sys.exit(0 if bells >= int(sys.argv[2]) and bells <= int(sys.argv[3]) else 1)
 
 scenes:
-  - scene: a plugin installed from a marketplace's clone leaves its chimes disabled
-    when:
-      - shell: "{uze} market add {world}/market"
-        say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add bridge@studio > {world}/install.log 2>&1"
-        say: add the plugin to the project, with nobody at a terminal to answer
-    then:
-      - file: "{uze_home}/sources/plugins/studio/bridge/extensions/chimes/chime.uze"
-        contains: "turn finished"
-        about: the extension's script was installed from the clone, into UZE's sources
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-      - file: "{uze_home}/config.toml"
-        exists: false
-        about: and the workspace's own chime was never chosen, so it is silent
-
-  - scene: and then the operator allows and enables it, and its row is quiet while no turn has finished
+  - scene: the workspace offers the extension the project recommends, and installing it leaves it disabled
     when:
       - open: ["{uze}", "workspace"]
         tap: "{world}/terminal.bytes"
@@ -134,10 +116,31 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place an agent on the project
-        expect: "Chimes runs nothing there yet"
+        expect: "recommended extension"
         expect_timeout: 90
       - click: "Review"
-        say: review the extension the project offers
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it, which runs nothing
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - file: "{uze_home}/sources/extensions/studio/chimes/chime.uze"
+        contains: "turn finished"
+        about: the extension's script was installed from the clone, into UZE's sources
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: nobody consented to anything, and nothing was enabled
+      - file: "{uze_home}/config.toml"
+        exists: false
+        about: and the workspace's own chime was never chosen, so it is silent
+
+  - scene: and then the operator allows and enables it, and its row is quiet while no turn has finished
+    when:
+      - click: "Review"
+        say: review what installing it offers, which is enabling it
         expect: "Enable Chimes in demo-app"
         expect_timeout: 10
       - wait: screen
@@ -155,12 +158,12 @@ scenes:
         say: its row in the sidebar's header is quiet
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.bridge@studio/chimes.accepted_grants.*
+        at: extensions.chimes@studio.accepted_grants.*
         count: 2
         includes: ["agent:observe", "notify"]
         about: the consent holds exactly the grants its question showed
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.bridge@studio/chimes.enabled_in.*
+        at: extensions.chimes@studio.enabled_in.*
         equals: "{project}"
         count: 1
         about: and it is enabled in this project

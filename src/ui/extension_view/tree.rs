@@ -611,14 +611,14 @@ fn picture_columns(picture: &Picture, rows: u16) -> u16 {
     cells_of(columns.max(1))
 }
 
-/// The blank rows between a plugin's drawer's header and what it draws: the
+/// The blank rows between an extension's drawer's header and what it draws: the
 /// header is all the head a drawer has.
 pub(crate) const AIR_UNDER_DRAWER_TITLE: u16 = 0;
 
 /// Whose a declared extension is, where that is the question (the
-/// Extensions screen, a consent, what it asks an agent): the extension, and
-/// the plugin and marketplace it came from, as the identity spells itself. Never the
-/// name the extension gives itself, which any plugin may choose.
+/// Marketplace, a consent, what it asks an agent): the extension, and
+/// its id and the marketplace it came from, as the identity spells itself. Never the
+/// name the extension gives itself, which any may choose.
 pub(crate) fn attribution(identity: &uze_contract::Identity) -> String {
     identity.to_string()
 }
@@ -1473,7 +1473,7 @@ fn glyph_runs(glyphs: &[CellGlyph]) -> Vec<TextSpan<'static>> {
     spans
 }
 
-/// How a plugin's button stands: what it does is recorded, never run, so
+/// How an extension's button stands: what it does is recorded, never run, so
 /// none of them builds or destroys anything, and each is neutral at rest,
 /// save the one the surface means to be pressed next, in the accent UZE's
 /// own buttons wear for what builds. The one with focus is filled with the

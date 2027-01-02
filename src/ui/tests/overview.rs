@@ -471,7 +471,7 @@ fn overview_install_intent_reaches_install_project_environment() {
 #[test]
 fn the_footer_says_the_machines_health_and_opens_what_needs_attention() {
     let mut model = TuiModel {
-        route: Route::Plugins,
+        route: Route::Marketplace,
         focus: Focus::Content,
         overlay: Overlay::None,
         ..model_with_data()

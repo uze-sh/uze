@@ -1,0 +1,54 @@
+// Surfaces: one of every place an extension can stand. A view that fills
+// the frame is what most of the showcase extension beside this one is, and
+// a drawer docked on the right is its Structure and its Runs.
+//
+// An extension of its own so the band and the sidebar rows can be switched
+// off in the Marketplace and the component screens kept.
+protocol 1
+id "surfaces"
+name "Surfaces"
+description "One of every place an extension can stand in the workspace"
+
+// In the bar under the agent area. A click opens the surface it names.
+surface "item" slot="bar" view="bar.uze" source="place" opens="card"
+
+// ── Drawers ─────────────────────────────────────────────────────────────
+// Every shape of a drawer and of its header stands in this group.
+
+// Floating, and only as big as what it holds.
+surface "card" slot="drawer" float=#true size="fit" view="card.uze" source="place" title="Card"
+
+// Along the bottom, docked: the pane gives up the room.
+surface "bottom" slot="drawer" side="bottom" view="bottom.uze" source="place" title="Bottom"
+
+// Docked on the right, the row over each written by its view: a title with
+// controls at its end, tabs in the title's place, and no row at all.
+surface "headed" slot="drawer" view="headed.uze" source="place" title="Headed"
+surface "switched" slot="drawer" view="switched.uze" source="place" title="Switched"
+surface "bare" slot="drawer" view="bare.uze" source="place" title="Bare"
+
+// ── Around the agent ────────────────────────────────────────────────────
+
+// Over each agent's pane, its row taken before the pane is sized.
+surface "band" slot="band" rows=1 place="top" view="band.uze" source="place"
+
+// A row of the sidebar's header, and a block of the sidebar.
+surface "row" slot="status" view="status.uze" source="place"
+surface "block" slot="section" view="section.uze" source="place" title="Surfaces"
+
+// A card over the frame, opened by the section's button and closed by Esc.
+surface "over" slot="overlay" view="overlay.uze" source="place" title="Overlay"
+
+source "place" {
+    fixture "fixtures/place.json"
+}
+
+action "open-over" label="Open the overlay" on="block" {
+    open "over"
+}
+
+// A button in a header names an action with a `key`, which answers where the
+// drawer is too narrow to draw the button.
+action "open-check" label="Open the check" on="headed" key="ctrl-y" {
+    open "over"
+}

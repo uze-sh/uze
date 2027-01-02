@@ -184,8 +184,16 @@ pub const CLASSIFICATION: &[(&str, PerformanceClass)] = &[
              artifact's own",
         ),
     ),
+    ("agent extension create", PerformanceClass::Budgeted),
     (
-        "agent plugin lsp",
+        "agent extension check",
+        PerformanceClass::JustifiedSlow(
+            "compiles the extension and runs its tests, and its scripts with --run; the cost is \
+             the artifact's own",
+        ),
+    ),
+    (
+        "agent extension lsp",
         PerformanceClass::JustifiedSlow(
             "a language server: it runs until the editor shuts it down, and each change \
              checks the edited extension, which costs what the check costs",
@@ -404,6 +412,10 @@ pub const BUDGETED_COMMAND_TESTS: &[(&str, &str)] = &[
     ),
     (
         "agent plugin create",
+        "crates/uze-core/tests/performance.rs::authoring_scaffold_meets_the_budget",
+    ),
+    (
+        "agent extension create",
         "crates/uze-core/tests/performance.rs::authoring_scaffold_meets_the_budget",
     ),
     (

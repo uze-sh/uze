@@ -308,6 +308,21 @@ pub fn read_file(directory: &Path, commit: &str, path: &str) -> Result<Vec<u8>> 
     )
 }
 
+/// Every file at `commit`, by its path from the repository's root: read
+/// from its trees, which a blobless mirror holds.
+pub fn paths(directory: &Path, commit: &str) -> Result<Vec<String>> {
+    reject_option_shaped(commit, "commit")?;
+    let listing = run(
+        &["ls-tree", "-r", "-z", "--name-only", commit],
+        Some(directory),
+    )?;
+    Ok(listing
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
 /// Brings every blob the checkout of `subdirectory` at `commit` will need
 /// in one fetch.
 ///

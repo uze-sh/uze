@@ -18,15 +18,15 @@ reads, and writes nothing into it: what only means something inside UZE
 reaches an agent through its launch, and what a plugin tells every agent is
 an `always_on` rule.
 
-This repository is itself the official uze marketplace: `marketplace.json` +
-`plugins/**` at the root, with `plugins/uze` (the `uze:init`, `uze:rules`,
-`uze:worktree`, `uze:architect`, `uze:author` and `uze:try` Skills) as the
-one official plugin, and beside it `workspace` (the `gsd`, `focus` and
-`contributions` extensions in one package) and two examples (category
-`example`): `pingpong`, one of every capability, and `showcase`, one of
-every component an extension can draw, recorded in
+This repository is itself the official uze marketplace: `marketplace.json` at
+the root lists `plugins/**` and `extensions/**`. `plugins/uze` (the `uze:init`,
+`uze:rules`, `uze:worktree`, `uze:architect`, `uze:author` and `uze:try`
+Skills) is the one official plugin; `gsd`, `focus` and `contributions` are its
+workspace extensions. The examples (category `example`) are `pingpong`, one of
+every capability a plugin has, and the `showcase` and `surfaces` extensions, one
+of every component an extension can draw, recorded in
 `docs/extensions/components/`. Each is checked by
-`every_plugin_of_the_repositorys_marketplace_checks_clean`.
+`every_entry_of_the_repositorys_marketplace_checks_clean`.
 
 ## Commands
 
@@ -153,7 +153,7 @@ for a crate arrives when you touch it.
 - `crates/uze-theme`, `crates/uze-keys` — the design and input
   vocabularies (`Token`, `Symbol`; `Action`, `Chord`, `Keymap`).
 - `crates/uze-extensions` — built-in TUI extensions (`code`, `architect`,
-  `spec`) and the engine for extensions a plugin declares, which describe
+  `spec`) and the engine for the extensions a marketplace offers, which describe
   and never draw.
 - `crates/uze-contract` — the extension contract: manifest and
   compiled-view types, the binding grammar, the catalog, the sanitizer.

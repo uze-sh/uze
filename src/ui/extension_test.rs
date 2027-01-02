@@ -1,4 +1,4 @@
-//! An extension's tests, run by `uze agent plugin check`: each surface
+//! An extension's tests, run by `uze agent extension check`: each surface
 //! drawn by the engine and the renderer the workspace uses, on a test
 //! backend, driven by the gestures an operator could make.
 //!
@@ -8,8 +8,6 @@
 //! means the workspace draws and answers the same way.
 
 mod snapshot;
-
-use std::collections::BTreeMap;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -381,7 +379,7 @@ fn scrolls(slot: Slot) -> bool {
 
 /// `relative` under the extension's `dir`, refused when it, or a directory
 /// on the way to it, is a link: a snapshot is read and written there, and
-/// a plugin's link would aim that write at a file of the operator's.
+/// an extension's link would aim that write at a file of the operator's.
 fn unlinked(dir: &std::path::Path, relative: &str) -> Result<std::path::PathBuf, String> {
     let mut at = dir.to_path_buf();
     for part in relative.split('/') {
@@ -730,15 +728,12 @@ impl Stage {
     }
 }
 
-/// The extensions' tests a check runs, by extension id.
-pub type Runs = BTreeMap<String, TestRun>;
-
 /// What a test's click on `text` reaches on `surface`, drawn at `size` in
 /// the dark theme: for proving a test and the workspace agree.
 #[cfg(test)]
 pub(crate) fn hit_for_text(
     compiled: &uze_contract::CompiledExtension,
-    data: BTreeMap<String, serde_json::Value>,
+    data: std::collections::BTreeMap<String, serde_json::Value>,
     surface: &str,
     (width, height): (u16, u16),
     text: &str,
@@ -748,7 +743,7 @@ pub(crate) fn hit_for_text(
         engine: DeclaredExtension::new(compiled.clone(), DEFAULT_LOCALE),
         surface: surface.to_owned(),
         slot,
-        owner: crate::keymap::extension_owner(&compiled.identity),
+        owner: compiled.identity.to_string(),
         footer: vec![Action::ToggleInspector],
         theme: ThemeName::Dark,
         width,

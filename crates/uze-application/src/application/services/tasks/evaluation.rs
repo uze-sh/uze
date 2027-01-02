@@ -40,7 +40,12 @@ impl Workspace<'_> {
         let target = target_of(&primary, &policy);
         let declared = declaration::actions(&primary).unwrap_or_default();
         let instructions = declared.with_fallbacks();
-        let ignored_actions = declared.ignored;
+        let mut left_out = declared.ignored;
+        left_out.extend(
+            declaration::recommended(&primary)
+                .unwrap_or_default()
+                .ignored,
+        );
         let mut arrived = Vec::new();
         let mut ask_the_remote: Vec<(AgentId, Isolation)> = Vec::new();
         let completion = policy.completion;
@@ -129,7 +134,7 @@ impl Workspace<'_> {
         Evaluation {
             tasks: task_views(&primary, &recorded, completion, &instructions, &target),
             arrived,
-            ignored_actions,
+            left_out,
             unreadable: None,
             recovered: recovery.set_aside.map(|set_aside| {
                 let kept = set_aside.path.file_name().map_or_else(

@@ -8,10 +8,11 @@ C4Component
   Container(terminal, "Terminal server", "Rust, portable-pty", "uze terminal serve, detached, one per UZE_HOME: owns every pane's pseudoterminal, so a pane outlives its client", $link="crates/uze-terminal/src/lib.rs")
   ContainerDb(state, "Records", "Filesystem, JSON", "UZE_HOME/state: receipts, consents, each project's agents and conversations, the terminal's open spaces", $link="crates/uze-core/src/machine/home.rs")
   ContainerDb(runtime, "Generated tier", "Filesystem, JSON, JSONL", "UZE_HOME/runtime: plugins and mirrors harnesses read, rebuilt from the Store; each agent's report journal", $link="crates/uze-core/src/machine/home.rs")
+  ContainerDb(sources, "Sources", "Filesystem", "UZE_HOME/sources: installed plugins and extensions, as acquired; no harness reads them", $link="crates/uze-core/src/machine/home.rs")
   Container_Boundary(cli, "uze CLI") {
     Component(client, "Workspace client", "Rust, ratatui, crossterm", "Spaces, agents and panes, and the review, spec, architect and code surfaces", $link="src/ui.rs")
     Component(commands, "Command line", "Rust, clap", "Parses each command and dispatches it to the application", $link="src/main.rs")
-    Component(app, "uze-application", "Rust library", "The workspace's services: tasks, checkouts, work, reports", $link="crates/uze-application/src/lib.rs")
+    Component(app, "uze-application", "Rust library", "The workspace's services: tasks, checkouts, work, reports, extensions", $link="crates/uze-application/src/lib.rs")
     Component(core, "uze-core", "Rust library", "The shared foundation and the package manager, IntegrationPort among it", $link="crates/uze-core/src/lib.rs")
     Boundary(workspace, "uze-workspace", "Crate, main modules") {
       Component(task, "task", "Rust module", "The agents UZE launched in a project, and their state", $link="crates/uze-workspace/src/task.rs")
@@ -23,6 +24,7 @@ C4Component
       Component(briefing, "briefing", "Rust module", "What an agent continuing on another harness is told about its work", $link="crates/uze-workspace/src/briefing.rs")
       Component(agent_context, "agent context", "Rust module", "The context composed for each launch, given through its harness's channel", $link="crates/uze-workspace/src/agent_context.rs")
       Component(declaration, "declaration", "Rust module", "agents.yaml's worktrees and artifacts sections, read by their owner", $link="crates/uze-workspace/src/declaration.rs")
+      Component(extensions, "extensions", "Rust module", "What the operator allowed each extension, where it is enabled, and what it keeps", $link="crates/uze-workspace/src/extensions.rs")
       Component(reports, "reports", "Rust module", "What each agent reports about itself, as a bounded journal", $link="crates/uze-workspace/src/reports.rs")
     }
   }
@@ -35,6 +37,8 @@ C4Component
   Rel(app, landing, "Delivers finished work through")
   Rel(app, briefing, "Writes a briefing on a change of harness through")
   Rel(app, reports, "Appends and reads agents' reports through")
+  Rel(app, extensions, "Records consents and enabling, and reads stores and secrets, through")
+  Rel(app, sources, "Installs, updates and removes extensions in", "Filesystem")
   Rel(app, continuity, "Refreshes an agent's conversation through")
   Rel(task, checkout, "Places each isolated agent in a slot of")
   Rel(checkout, worktree, "Lays out each slot by")
@@ -46,6 +50,7 @@ C4Component
   Rel(continuity, core, "Hands each launch's context to the harness's channel through")
   Rel(task, state, "Records each project's agents in", "Filesystem, JSON")
   Rel(conversation, state, "Records each agent's conversation in", "Filesystem, JSON")
+  Rel(extensions, state, "Keeps each extension's consent and store in", "Filesystem, JSON")
   Rel(reports, runtime, "Appends to and reads each agent's journal in", "Filesystem, JSONL")
   Rel(checkout, repo, "Creates worktrees and branches in", "Git")
   Rel(landing, repo, "Rebases onto the target and pushes to its remote in", "Git")

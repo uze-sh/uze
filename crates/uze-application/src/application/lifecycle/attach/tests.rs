@@ -898,36 +898,16 @@ fn a_capability_short_of_native_is_a_shortfall_and_a_native_one_is_not() {
 }
 
 #[test]
-fn a_package_of_extensions_alone_reaches_no_harness() {
-    let machine = Machine::new("attach-extensions-only", &["alpha"]);
-    let only_extensions = machine.root.join("extensions-only");
-    fs::create_dir_all(only_extensions.join("extensions").join("board")).unwrap();
-    fs::write(
-        only_extensions
-            .join("extensions")
-            .join("board")
-            .join("extension.kdl"),
-        "",
-    )
-    .unwrap();
-    let extensions = StoredPackage {
-        root: only_extensions,
-        ..machine.package.clone()
-    };
-    let empty = StoredPackage {
-        root: machine.root.join("empty"),
-        ..machine.package.clone()
-    };
+fn a_plugin_reaches_a_harness_with_a_resource_or_its_own_envelope() {
+    let machine = Machine::new("attach-delivers-to", &["alpha"]);
+    let package = machine.package.clone();
     let resource = machine.resource();
-
-    assert!(!reaches_a_harness(&extensions, &[]));
-    assert!(reaches_a_harness(&extensions, &[&resource]));
-    assert!(reaches_a_harness(&empty, &[]));
-    assert!(!delivers_to(&extensions, &[], machine.harness(0)));
     machine.provides_the_capability(0);
-    assert!(!delivers_to(&extensions, &[], machine.harness(0)));
+
+    assert!(delivers_to(&package, &[&resource], machine.harness(0)));
+    assert!(!delivers_to(&package, &[], machine.harness(0)));
     machine.script(0).package_plan.as_mut().unwrap().envelope = PackageEnvelope::Own;
-    assert!(delivers_to(&extensions, &[], machine.harness(0)));
+    assert!(delivers_to(&package, &[], machine.harness(0)));
 }
 
 #[test]

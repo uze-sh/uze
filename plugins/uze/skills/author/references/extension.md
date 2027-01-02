@@ -1,6 +1,6 @@
 # Writing a declared extension
 
-An extension is a surface a plugin adds to the workspace: a full-frame
+An extension is what a marketplace adds to the workspace: a full-frame
 `view` opened from the bar under the agent area, a `section` of the
 sidebar, a drawer, a line in the bar. It never draws: it declares what it
 shows, and the workspace draws it. What it shows and the logic behind it
@@ -10,11 +10,14 @@ component's script or a program; what a person can do on it are
 **actions**; what its scripts may reach are **grants**, which the operator
 consents to before anything runs.
 
-The plugin itself (its marketplace, scaffold, install and update loop) is
-`SKILL.md`'s subject, beside this file. When there is no plugin yet,
-`uze agent plugin create <name> --market <market> --extension <id>`
-scaffolds an extension with a fixture source and a script source that
-already pass the check.
+The marketplace it lives in is `SKILL.md`'s subject, beside this file.
+`uze agent extension create <id> --market <market>` scaffolds
+`extensions/<id>/` there and adds its entry to `marketplace.json`, with a
+fixture source and a script source that already pass the check. The id is
+lowercase with single hyphens, equals the entry's name, and is none of `code`,
+`architect`, `spec`, `timeline` and `uze`. The first extension also adds
+`*.uze linguist-language=KDL` to the marketplace's `.gitattributes`, so forges
+highlight components as KDL.
 
 ## The manifest
 
@@ -64,7 +67,7 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
   | `overlay` | a card over the frame, opened by an `open` action, closed by Esc |
   | `bar` | one line in the bar under the agent area, `align="left"` (the default) or `"right"`, folded to at most 32 cells; a click opens the view or drawer `opens="<surface>"` names |
 
-  The bar is where everything a plugin adds stands, apart from UZE's own
+  The bar is where everything an extension adds stands, apart from UZE's own
   tab strip: the doors to its views and drawers on the left, then its
   items, in the order extensions were found. UZE's own controls keep their
   room at any width and extensions share the rest: an item with no room, or
@@ -217,9 +220,9 @@ preferences {
 }
 ```
 
-The operator sets them on the Extensions screen, or by hand in
-`~/.uze/config.toml` under `[preferences."<plugin>@<marketplace>/<id>"]`;
-they stay there when the plugin is removed. A view reads `{pref.warn-at}`;
+The operator sets them in the Marketplace, or by hand in
+`~/.uze/config.toml` under `[preferences."<id>@<marketplace>"]`;
+they stay there when the extension is removed. A view reads `{pref.warn-at}`;
 a source that writes `preferences` inside its block is asked with
 `input.preferences`. A value the declaration may not hold reads as its
 default. A `secret` is never written to `config.toml`.
@@ -313,7 +316,8 @@ action "jump" label="Jump" on="crew-view" key="alt-j" { open "picker"; }
   agent's checkout, `call`, `outcome`). A harness that reports nothing
   still has its turns, read from its pane.
 - `agent-prompt` types text (or, with `skill="<plugin>:<skill>"`, the
-  harness's own way of invoking that plugin's skill; a harness's built-in
+  harness's own way of invoking that plugin's skill, which the manifest
+  then `needs`; a harness's built-in
   commands are not skills and cannot be reached) into the agent `target` names: `"self"` for the
   agent in front or the band's, `"{id}"` for one from the `agents` source.
   The workspace shows the exact text first, types it only into an agent
@@ -541,7 +545,7 @@ path and recorded (`nvidia-smi → /usr/lib/wsl/lib/nvidia-smi`); a run
 never searches `PATH` again, and a name found only inside the project,
 UZE's home or a temporary directory is refused. A name not found leaves
 its source saying "`gh` not found" until the operator presses **Resolve
-again** on the Extensions screen.
+again** in the Marketplace.
 
 Where the machine confines (Linux with Landlock, macOS), a program reads
 the checkout, its Git directory, its extension's files and the system,
@@ -564,7 +568,7 @@ machine is.
 
 An extension that wants `store` keeps one JSON object per project, or per
 folder where the agent is in none (`store:global`: one for the machine,
-asked about on its own), at most 1 MiB, removed with its plugin. Any answer's envelope may carry `store`,
+asked about on its own), at most 1 MiB, removed with the extension. Any answer's envelope may carry `store`,
 an object whose keys replace the store's (`null` removes one), applied in
 the order answers arrive. A script reads it with `store()`; a program
 source that declares `store` gets it on its input.
@@ -613,7 +617,7 @@ if runs.status != 200 { return #{ notice: `GitHub said ${runs.status}` }; }
   `https://` on a granted host, follows no redirect and answers
   `#{ status, body, json }` (`json` when the body is JSON). Options:
   `method` (`GET` or `POST`), `headers`, `body`, and `secret`.
-- A `secret` preference is typed once on the Extensions screen into a
+- A `secret` preference is typed once in the Marketplace into a
   masked field and kept in the system's keychain. Nothing reads it back:
   `{pref.*}` and `input.preferences` never hold it, and a script names it
   only in `fetch`'s `secret` option, which sends it as a header. Its value
@@ -638,9 +642,12 @@ let month = mcp("rtc", "rtc_timesheet", #{ month: "2026-10" });
 - One grant per tool, `mcp:<server>/<tool>`: the operator consents to each
   by name, and a tool no grant names is refused before the server hears
   of it. Never grant a server's writing tools to read with.
-- The server is the extension's own plugin's, or the one an `mcp` node
-  names with `plugin="<plugin>@<marketplace>"`. It is started from that
-  plugin's `mcp.json` exactly as a harness starts it (a stdio server with
+- The `mcp` node is required: it names the plugin that delivers the server,
+  `plugin="<plugin>@<marketplace>"`. Until that plugin is installed the call
+  fails saying so, and the extension's drawer shows what is missing. A plugin
+  the extension relies on in any other way is named by a node of its own,
+  `needs "<plugin>@<marketplace>"`. Neither installs anything.
+- The server is started from that plugin's `mcp.json` exactly as a harness starts it (a stdio server with
   no `env` or `cwd` of its own), unconfined, on the first call, and kept
   alive between calls.
 - It ends after five idle minutes and when a call times out. It also ends
@@ -668,13 +675,14 @@ let month = mcp("rtc", "rtc_timesheet", #{ month: "2026-10" });
 - A call may take 30 s, or what the `mcp` node's `timeout` says, up to
   `10m`. A check starts no server: give the source a fixture to test with.
 
-To use a CLI that is signed in (`gh`, `glab`), write a tool of the plugin's
-own MCP server that runs it, and call that tool. An `exec:gh` grant does
+To use a CLI that is signed in (`gh`, `glab`), write a tool of an
+MCP server a plugin delivers that runs it, and call that tool. An `exec:gh` grant does
 not do it: a confined program has no network, by design, and is handed no
 token.
 
 ```kdl
 wants "mcp:forge/open_requests"
+mcp "forge" plugin="forge@team"
 ```
 
 ```rhai
@@ -695,14 +703,14 @@ what the operator is asked about.
 ## The check loop
 
 ```bash
-uze agent plugin check <the plugin's directory>
+uze agent extension check <the extension's directory>
 ```
 
-It compiles every extension with the rules the workspace hosts it with,
+It compiles the extension with the rules the workspace hosts it with,
 scans every script for a host function its grants do not register, binds
 each surface's view to its fixture, and runs every `tests/*.test.kdl`.
 Each finding is `file:line:column: message (suggestion)`; fix it and check
-again. A test runs nothing the plugin ships, so a surface fed by a script
+again. A test runs nothing the extension ships, so a surface fed by a script
 is given its data from a fixture:
 
 ```kdl
@@ -723,13 +731,13 @@ test "refresh is the action its key presses" {
 `press` spells a key the way the keymap does (`ctrl+r`), not the way the
 manifest suggests one. The rest of the test vocabulary, snapshots and
 `--update-snapshots` are in *Test an extension*, below.
-`uze agent plugin check --run` executes the scripts in the engine against
+`uze agent extension check --run` executes the scripts in the engine against
 a checkout, and the programs too where this machine confines them, their
 `exec:` names resolved on the spot; elsewhere their recorded answers
 stand in. A script that reads nothing of the checkout answers outside one
 too; one that reads it fails the check there, saying it needs a checkout.
-Then `uze update <plugin> -m` puts the change in the
-workspace (`SKILL.md`, *Install and iterate*).
+While its marketplace is linked, an installed extension is read from the
+working tree, so what you save is what the workspace draws.
 
 ## What a view can draw
 
@@ -737,7 +745,7 @@ A view is built from the catalog's nodes, PascalCase, each documented in
 the language server's hover and, with every property and icon, in
 [`reference.md`](reference.md). Each one is recorded, with the KDL that
 draws it, in the [component catalog](https://github.com/uze-sh/uze/blob/main/docs/extensions/components/README.md),
-whose source is the `showcase` plugin (`uze add -m showcase@uze`):
+whose source is the `showcase` and `surfaces` extensions of the `uze` marketplace:
 
 - layout: `Box`, `Stack`, `Row`, `Grid`, `Tabs`/`Tab`, `Rule`
 - text: `Text`, `Markdown`, `Code`, `Log`, `Kbd`
@@ -951,28 +959,28 @@ A `scroll` stops at the first and last rows, as the workspace's does, so
 
 A failing step is said at its line with what was drawn. A snapshot lives
 at `tests/snapshots/<name>.<slot>.<width>x<height>.<theme>.snap`; after a
-change you meant, `uze agent plugin check <plugin> --update-snapshots`
+change you meant, `uze agent extension check <path> --update-snapshots`
 writes it again, and the diff is yours to review. Tests run nothing the
-plugin ships, so they pass the same on any machine.
+extension ships, so they pass the same on any machine.
 
 ## Point your editor at the language server
 
-`uze agent plugin lsp` serves completion, hover and the check's own
+`uze agent extension lsp` serves completion, hover and the check's own
 diagnostics for `extension.kdl`, components and tests, as you type;
 inside a component's `<view>` it completes and hovers as in a view, and
 inside its `<script>` it answers nothing yet. Editors know no `.uze`
 language, so name one:
 
 - **Helix** (`languages.toml`): `[language-server.uze] command = "uze"`,
-  `args = ["agent", "plugin", "lsp"]`, `language-servers = ["uze"]` on the
+  `args = ["agent", "extension", "lsp"]`, `language-servers = ["uze"]` on the
   `kdl` language, and a `[[language]] name = "uze"`, `file-types =
   ["uze"]`, `language-servers = ["uze"]`.
 - **Neovim**: `vim.filetype.add({ extension = { uze = "uze" } })`, then
-  `vim.lsp.start({ name = "uze", cmd = { "uze", "agent", "plugin", "lsp"
+  `vim.lsp.start({ name = "uze", cmd = { "uze", "agent", "extension", "lsp"
   }, root_dir = vim.fs.root(0, "extension.kdl") })` in an autocommand for
   `*.kdl` and `*.uze`.
 - **VS Code**: `"files.associations": { "*.uze": "uze" }`, and any generic
-  LSP client extension with the command `uze agent plugin lsp` for the
+  LSP client extension with the command `uze agent extension lsp` for the
   `kdl` and `uze` languages.
 
 ## Consent and enabling
@@ -982,21 +990,21 @@ has a script source, or an action that runs a script runs nothing until
 the operator has **consented** to its grants and **enabled** it where the
 agent stands: its project, or its folder where it is in none. Until then
 its surfaces say `needs consent` or `needs enabling here` where the data
-would be. Consent is recorded per extension, by `plugin@marketplace/id`,
+would be. Consent is recorded per extension, by `<id>@<marketplace>`,
 with the grants and the digest of the files consented to. The workspace's
 offer enables in the project, or everywhere when the operator chooses so;
-the Extensions screen enables and disables everywhere. One wanting an
+the Marketplace enables and disables everywhere. One wanting an
 `agent:*` grant is only ever enabled by name, one place at a time.
 
-- An update that wants the same grants or fewer is applied without
-  asking. One that wants a new grant is **held** (`held: its update wants
+- An update is applied when the operator asks for it in the Marketplace.
+  One that wants the same grants or fewer needs no new consent. One that wants a new grant is **held** (`held: its update wants
   …`) and runs nothing until the operator consents again.
 - Programs are asked about on a step of their own, after the other
   grants, each with where it was pinned and whether it runs confined. One
   allowed to run as the operator is asked again on every update, and one
   allowed confined is asked again if the machine stops confining.
 - Both answers are the operator's: they are given on the workspace's
-  Extensions screen, which shows the grants, and asked by `uze add` or
-  `uze install` on a terminal. From an agent's pane both are refused. An agent writing
+  Marketplace, which shows the grants, or in the offer it makes for a
+  project that recommends the extension. No command gives either, so an agent writing
   an extension tells the person what to consent to and where, and does
   not try to answer for them.

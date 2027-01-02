@@ -2,7 +2,7 @@
 //! letter per cell naming the colour token of its glyph, with a legend.
 //!
 //! Tokens, never colour values: a palette tweak would otherwise break every
-//! plugin's snapshots, and a token is what the author chose (through a
+//! extension's snapshots, and a token is what the author chose (through a
 //! role). A colour two tokens share in one theme reads as the first of them
 //! in `Token`'s order, which is the same every run.
 
@@ -107,7 +107,7 @@ pub(super) fn difference(held: &str, taken: &str) -> String {
             said.push_str("\n  …");
             break;
         }
-        // The held file is the plugin's: what it says is cleaned like any
+        // The held file is the extension's: what it says is cleaned like any
         // other string of it before it reaches a terminal.
         said.push_str(&format!(
             "\n  line {}\n  - {}\n  + {}",

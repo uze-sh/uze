@@ -1,10 +1,11 @@
-//! The Extensions screen: selecting and switching an extension.
+//! The Marketplace's extensions: installing, allowing, switching and setting one up.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
 use crate::ui::hit::Hit;
-use crate::ui::model::{Focus, Route, TuiModel};
+use crate::ui::marketplace::Kind;
+use crate::ui::model::TuiModel;
 use crate::ui::worker::Intent;
 
 #[test]
@@ -13,13 +14,10 @@ fn mouse_click_on_extension_row_selects_and_opens_drawer_without_fetch() {
     // selection opens the drawer, but never an async fetch (there is
     // nothing to fetch: the catalog is static, and no "Inspecting…"
     // status flash belongs on every click).
-    let mut model = TuiModel {
-        focus: Focus::Content,
-        ..TuiModel::default()
-    };
+    let mut model = the_extensions();
     model.hits = vec![
-        (Rect::new(0, 0, 20, 1), Hit::ExtensionRow(0)),
-        (Rect::new(0, 1, 20, 1), Hit::ExtensionRow(1)),
+        (Rect::new(0, 0, 20, 1), Hit::MarketCard(0)),
+        (Rect::new(0, 1, 20, 1), Hit::MarketCard(1)),
     ];
     let intent = model.apply_mouse(
         MouseEvent {
@@ -30,7 +28,7 @@ fn mouse_click_on_extension_row_selects_and_opens_drawer_without_fetch() {
         },
         Rect::new(0, 0, 100, 40),
     );
-    assert_eq!(model.remembered.extension_screen.selected, 1);
+    assert_eq!(model.remembered.market.list.selected, 1);
     assert_eq!(intent, Intent::None);
 }
 
@@ -41,14 +39,7 @@ fn mouse_click_on_extension_row_selects_and_opens_drawer_without_fetch() {
 fn enter_switches_an_extension_whichever_way_it_is_not() {
     use crate::ui::worker::Intent;
 
-    let mut model = TuiModel {
-        route: Route::Extensions,
-        focus: Focus::Content,
-        extensions: uze_extensions::registry::ExtensionRegistry::builtin()
-            .all()
-            .to_vec(),
-        ..TuiModel::default()
-    };
+    let mut model = the_extensions();
     let selected = model.selected_extension().expect("a selection");
     let (id, name) = (selected.id(), selected.name().to_owned());
     let switched = |enabled| Intent::SwitchExtension {
@@ -75,14 +66,7 @@ fn enter_switches_an_extension_whichever_way_it_is_not() {
 fn walking_the_extensions_never_switches_one() {
     use crate::ui::worker::Intent;
 
-    let mut model = TuiModel {
-        route: Route::Extensions,
-        focus: Focus::Content,
-        extensions: uze_extensions::registry::ExtensionRegistry::builtin()
-            .all()
-            .to_vec(),
-        ..TuiModel::default()
-    };
+    let mut model = the_extensions();
     assert_eq!(
         model.apply_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
         Intent::None
@@ -111,41 +95,52 @@ fn walking_the_extensions_never_switches_one() {
     );
 }
 
-fn declared(errors: &[&str]) -> uze_application::DeclaredExtensionSummary {
-    uze_application::DeclaredExtensionSummary {
+/// The Marketplace on the extensions this machine lists: the built-ins.
+fn the_extensions() -> TuiModel {
+    let mut model = super::support::offering(Vec::new(), Vec::new());
+    model.remembered.market = super::support::on_the_cards(Kind::Extensions);
+    model
+}
+
+fn surface(slot: uze_application::ExtensionSlot, title: &str) -> uze_application::ListedSurface {
+    uze_application::ListedSurface {
+        slot,
+        title: title.to_owned(),
+        rows: None,
+    }
+}
+
+fn declared(errors: &[&str]) -> uze_application::ExtensionSummary {
+    use uze_application::ExtensionSlot as Slot;
+    uze_application::ExtensionSummary {
         identity: uze_application::ExtensionIdentity {
             marketplace: "market".to_owned(),
-            plugin: "gsd".to_owned(),
             id: "gsd-band".to_owned(),
         },
+        listing: uze_application::ExtensionListing {
+            name: "GSD".to_owned(),
+            description: "Phases and plans".to_owned(),
+            surfaces: vec![surface(Slot::View, "Board"), surface(Slot::Section, "Band")],
+            wants: vec!["read:checkout".to_owned()],
+            ..Default::default()
+        },
+        category: None,
+        installed: true,
         linked: true,
-        official: false,
-        name: "GSD".to_owned(),
-        description: "Phases and plans".to_owned(),
-        views: vec!["Board".to_owned()],
-        sections: vec!["Band".to_owned()],
-        drawers: Vec::new(),
-        statuses: Vec::new(),
-        bands: Vec::new(),
-        overlays: Vec::new(),
-        bars: Vec::new(),
+        freshness: super::support::up_to_date(),
+        unmet: Vec::new(),
         errors: errors.iter().map(|error| (*error).to_owned()).collect(),
     }
 }
 
-/// The built-ins and, after them, one extension a plugin declares, with
-/// that one selected.
+/// The built-ins and, after them, one extension of a marketplace, with that
+/// one selected.
 fn listing_a_declared_extension(errors: &[&str]) -> TuiModel {
     let mut model = TuiModel {
-        route: Route::Extensions,
-        focus: Focus::Content,
-        extensions: uze_extensions::registry::ExtensionRegistry::builtin()
-            .all()
-            .to_vec(),
-        declared_extensions: vec![declared(errors)],
-        ..TuiModel::default()
+        marketplace_extensions: vec![declared(errors)],
+        ..the_extensions()
     };
-    model.remembered.extension_screen.selected = model.extensions.len();
+    model.remembered.market.list.selected = model.extensions.len();
     model
 }
 
@@ -160,8 +155,8 @@ fn a_declared_extension_is_listed_after_the_built_ins_with_whose_it_is() {
     let (terminal, _) = super::support::drawn_at(&model, 140, 40);
     let rows = super::support::buffer_rows(&terminal);
     let screen = rows.join("\n");
-    assert!(screen.contains("1 from plugins"), "{screen}");
-    assert!(screen.contains("gsd@market/gsd-band · linked"), "{screen}");
+    assert!(screen.contains("extension · market"), "{screen}");
+    assert!(screen.contains("redrawn on every save"), "{screen}");
     assert!(screen.contains("Board · view"), "the drawer: {screen}");
     assert!(screen.contains("Band · sidebar section"), "{screen}");
     assert!(!screen.contains("last compile"), "{screen}");
@@ -171,23 +166,15 @@ fn a_declared_extension_is_listed_after_the_built_ins_with_whose_it_is() {
 /// they do in the drawer and the switch Enter flips.
 #[test]
 fn the_bits_are_listed_with_the_built_ins() {
-    let mut model = TuiModel {
-        route: Route::Extensions,
-        focus: Focus::Content,
-        extensions: uze_extensions::registry::ExtensionRegistry::builtin()
-            .all()
-            .to_vec(),
-        ..TuiModel::default()
-    };
+    let mut model = the_extensions();
     let bits = uze_extensions::bits::CATALOG;
-    model.remembered.extension_screen.selected = model
+    model.remembered.market.list.selected = model
         .extensions
         .iter()
         .position(|extension| extension.id == bits.id)
         .expect("the bits are listed");
     let screen =
         super::support::buffer_rows(&super::support::drawn_at(&model, 140, 40).0).join("\n");
-    assert!(screen.contains("5 bundled"), "{screen}");
     assert!(
         screen
             .lines()
@@ -217,7 +204,7 @@ fn bundled_and_official_extensions_wear_their_own_seals() {
     let third_party = screen(&model);
     assert!(third_party.contains("Bundled"), "{third_party}");
     assert!(!third_party.contains("Official"), "{third_party}");
-    model.declared_extensions[0].official = true;
+    model.marketplace_extensions[0].identity.marketplace = "uze".to_owned();
     let official = screen(&model);
     assert!(
         official
@@ -247,14 +234,12 @@ fn a_declared_extension_that_failed_says_so_on_its_card_and_in_its_drawer() {
     // card says only that it is off.
     model
         .disabled_extensions
-        .insert(crate::ui::extension_switch::declared_id(
-            &declared(&[]).identity,
-        ));
+        .insert(declared(&[]).identity.to_string());
     let (terminal, _) = super::support::drawn_at(&model, 140, 40);
     let rows = super::support::buffer_rows(&terminal);
     assert!(
         rows.iter()
-            .any(|row| row.contains("gsd@market/gsd-band") && row.contains("Disabled")),
+            .any(|row| row.contains("view · sidebar") && row.contains("Disabled")),
         "{rows:#?}"
     );
 }
@@ -267,18 +252,18 @@ fn enter_switches_a_declared_extension_by_its_identity() {
     assert_eq!(
         model.apply_key(enter),
         Intent::SwitchExtension {
-            id: "gsd@market/gsd-band".to_owned(),
+            id: "gsd-band@market".to_owned(),
             name: "GSD".to_owned(),
             enabled: false,
         }
     );
     model
         .disabled_extensions
-        .insert("gsd@market/gsd-band".to_owned());
+        .insert("gsd-band@market".to_owned());
     assert_eq!(
         model.apply_key(enter),
         Intent::SwitchExtension {
-            id: "gsd@market/gsd-band".to_owned(),
+            id: "gsd-band@market".to_owned(),
             name: "GSD".to_owned(),
             enabled: true,
         }
@@ -286,14 +271,11 @@ fn enter_switches_a_declared_extension_by_its_identity() {
 }
 
 #[test]
-fn the_filter_finds_a_declared_extension_by_its_plugin() {
+fn the_filter_finds_a_declared_extension_by_its_marketplace() {
     let mut model = listing_a_declared_extension(&[]);
-    model.remembered.extension_screen.selected = 0;
-    model.remembered.extension_screen.filter = "gsd@market".to_owned();
-    assert_eq!(
-        model.extension_visible_indices(),
-        vec![model.extensions.len()]
-    );
+    model.remembered.market.list.selected = 0;
+    model.remembered.market.list.filter = "band@market".to_owned();
+    assert_eq!(model.listed().len(), 1);
     assert_eq!(
         model
             .selected_extension()
@@ -332,7 +314,7 @@ fn clicking_the_drawers_switch_on_a_declared_extension_is_pressing_its_key() {
     assert_eq!(
         intent,
         Intent::SwitchExtension {
-            id: "gsd@market/gsd-band".to_owned(),
+            id: "gsd-band@market".to_owned(),
             name: "GSD".to_owned(),
             enabled: false,
         }
@@ -342,7 +324,6 @@ fn clicking_the_drawers_switch_on_a_declared_extension_is_pressing_its_key() {
 fn standing(condition: uze_application::ExtensionCondition) -> uze_application::ExtensionReport {
     uze_application::ExtensionReport {
         id: "gsd-band".to_owned(),
-        plugin: "gsd".to_owned(),
         marketplace: "market".to_owned(),
         name: "GSD".to_owned(),
         grants: vec!["read:checkout".to_owned()],
@@ -361,6 +342,7 @@ fn standing(condition: uze_application::ExtensionCondition) -> uze_application::
         preferences: Vec::new(),
         band_rows: None,
         digest: Some("sha256:shown".to_owned()),
+        registers: None,
     }
 }
 
@@ -370,7 +352,7 @@ const PROJECT: &str = "/work/acme";
 /// the project the screen was opened in.
 fn standing_in_a_project(standing: uze_application::ExtensionReport) -> TuiModel {
     let mut model = listing_a_declared_extension(&[]);
-    model.declared_extensions[0].linked = false;
+    model.marketplace_extensions[0].linked = false;
     model.extension_standings = vec![standing];
     model.extension_project = Some(std::path::PathBuf::from(PROJECT));
     model
@@ -384,7 +366,7 @@ pub(super) fn reading_of_an_enabled_one(
 ) -> crate::ui::model::RefreshData {
     crate::ui::model::RefreshData {
         read_for: context,
-        declared_extensions: vec![declared(&[])],
+        marketplace_extensions: vec![declared(&[])],
         extension_standings: vec![standing(uze_application::ExtensionCondition::Enabled)],
         extension_project: Some(std::path::PathBuf::from(place)),
         ..Default::default()
@@ -416,7 +398,7 @@ fn an_extension_that_needs_consent_says_so_and_shows_its_grants() {
     assert!(
         screen
             .lines()
-            .any(|row| row.contains("gsd@market/gsd-band") && row.contains("Needs consent")),
+            .any(|row| row.contains("view · sidebar") && row.contains("Needs consent")),
         "{screen}"
     );
     assert!(screen.contains("grants"), "{screen}");
@@ -442,7 +424,7 @@ fn enabling_an_unconsented_extension_asks_with_its_grants_first() {
     assert_eq!(model.apply_key(enter), Intent::None, "nothing recorded yet");
     let screen = screen_of(&model);
     assert!(screen.contains("Allow GSD to run?"), "{screen}");
-    assert!(screen.contains("gsd@market"), "{screen}");
+    assert!(screen.contains("gsd-band@market"), "{screen}");
     assert!(
         screen.contains("Runs a script everywhere"),
         "this screen answers for the machine: {screen}"
@@ -547,7 +529,7 @@ fn a_held_extension_names_what_its_update_wants_and_asks_for_it() {
     assert!(
         screen
             .lines()
-            .any(|row| row.contains("gsd@market/gsd-band") && row.contains("Held")),
+            .any(|row| row.contains("view · sidebar") && row.contains("Held")),
         "{screen}"
     );
     assert!(screen.contains("clipboard, not allowed yet"), "{screen}");
@@ -641,6 +623,30 @@ fn enabling_with_no_agent_in_front_says_where_it_is_enabled() {
     );
     let screen = screen_of(&model);
     assert!(screen.contains("Open an agent, then enable"), "{screen}");
+    assert!(
+        screen
+            .lines()
+            .any(|row| row.contains("view · sidebar") && row.contains("Needs an agent")),
+        "its card says what its drawer does: {screen}"
+    );
+    assert!(!screen.contains("Needs consent"), "{screen}");
+
+    let button = |action| {
+        offered_button(&model, action).unwrap_or_else(|| panic!("{action:?} is drawn: {screen}"))
+    };
+    let enable = button(uze_keys::Action::EnableExtension);
+    let disable = button(uze_keys::Action::DisableExtension);
+    assert!(enable.x < disable.x, "what is waited for leads");
+    let intent = click(
+        &mut model,
+        &Hit::OfferedAction(uze_keys::Action::EnableExtension),
+    );
+    assert_eq!(intent, Intent::None);
+    assert!(
+        matches!(&model.status, crate::ui::model::Status::Success(why) if why.contains("where an agent stands")),
+        "{:?}",
+        model.status
+    );
 }
 
 /// A consented extension's drawer lists its programs where they were
@@ -747,7 +753,7 @@ fn focus_preferences() -> TuiModel {
         number("goal", "Sessions a day", 4, 4, 12),
     ];
     let mut model = standing_in_a_project(standing);
-    model.declared_extensions[0].name = "Focus".to_owned();
+    model.marketplace_extensions[0].listing.name = "Focus".to_owned();
     model.edit_selected_preferences();
     model
 }
@@ -990,7 +996,7 @@ fn a_preference_is_set_from_the_drawer_without_opening_anything() {
         model.preferences.as_ref().map(|editor| editor.selected),
         Some(1)
     );
-    click(&mut model, &Hit::ExtensionRow(0));
+    click(&mut model, &Hit::MarketCard(0));
     assert_eq!(model.preferences, None);
 }
 
@@ -1033,12 +1039,12 @@ fn a_refresh_that_moves_the_selection_puts_the_preferences_away() {
     let mut model = focus_preferences();
     let mut other = declared(&[]);
     other.identity.id = "gpu-meter".to_owned();
-    other.name = "GPU".to_owned();
+    other.listing.name = "GPU".to_owned();
     let mut standing = model.extension_standings[0].clone();
     standing.id = "gpu-meter".to_owned();
     model.refreshed(crate::ui::model::RefreshData {
         read_for: model.context(),
-        declared_extensions: vec![other],
+        marketplace_extensions: vec![other],
         extension_standings: vec![standing],
         extension_project: model.extension_project.clone(),
         ..Default::default()
@@ -1083,7 +1089,7 @@ fn twenty_preferences() -> TuiModel {
 fn stepping_twice_on_the_same_spot_steps_the_same_preference() {
     let mut model = twenty_preferences();
     let plus = Hit::ExtensionPreferenceStep {
-        index: 6,
+        index: 2,
         forward: true,
     };
     let (_, hits) = super::support::drawn_at(&model, 220, 44);
@@ -1287,7 +1293,7 @@ fn a_refresh_that_keeps_the_selection_keeps_the_preferences() {
     model.apply_key(key(KeyCode::Down));
     model.refreshed(crate::ui::model::RefreshData {
         read_for: model.context(),
-        declared_extensions: model.declared_extensions.clone(),
+        marketplace_extensions: model.marketplace_extensions.clone(),
         extension_standings: model.extension_standings.clone(),
         extension_project: model.extension_project.clone(),
         ..Default::default()
@@ -1360,7 +1366,7 @@ fn the_wheel_scrolls_an_overflowing_drawer() {
     let (_, hits) = super::support::drawn_at(&model, 220, 44);
     let (body, _) = *hits
         .iter()
-        .find(|(_, hit)| *hit == Hit::ExtensionDrawerBody)
+        .find(|(_, hit)| *hit == Hit::DrawerBody)
         .expect("the body answers the wheel");
     model.hits = hits;
     let before = screen_of(&model);
@@ -1512,14 +1518,14 @@ fn clicking_a_toggles_option_chooses_it() {
 /// one found second selected: `gpu-meter` sorts before `gsd-band`.
 fn two_status_rows() -> TuiModel {
     let mut first = declared(&[]);
-    first.statuses = vec!["Load".to_owned()];
+    first.listing.surfaces = vec![surface(uze_application::ExtensionSlot::Status, "Load")];
     let mut second = declared(&[]);
     second.identity.id = "gpu-meter".to_owned();
-    second.name = "GPU".to_owned();
-    second.statuses = vec!["GPU".to_owned()];
+    second.listing.name = "GPU".to_owned();
+    second.listing.surfaces = vec![surface(uze_application::ExtensionSlot::Status, "GPU")];
     let mut model = listing_a_declared_extension(&[]);
-    model.declared_extensions = vec![first, second];
-    model.remembered.extension_screen.selected = model.extensions.len();
+    model.marketplace_extensions = vec![first, second];
+    model.remembered.market.list.selected = model.extensions.len();
     model
 }
 
@@ -1539,7 +1545,7 @@ fn moving_a_status_row_orders_the_sidebars_header_and_a_click_is_the_action() {
     let screen = screen_of(&model);
     assert!(screen.contains("Load · sidebar header row"), "{screen}");
     let selected = model.selected_extension().expect("a selection").id();
-    assert_eq!(selected, "gsd@market/gsd-band");
+    assert_eq!(selected, "gsd-band@market");
     assert!(
         offered_button(&model, uze_keys::Action::MoveItemDown).is_none(),
         "already the last"
@@ -1557,10 +1563,7 @@ fn moving_a_status_row_orders_the_sidebars_header_and_a_click_is_the_action() {
         Rect::new(0, 0, 220, 44),
     );
     assert_eq!(clicked, Intent::None);
-    let moved = vec![
-        "gsd@market/gsd-band".to_owned(),
-        "gsd@market/gpu-meter".to_owned(),
-    ];
+    let moved = vec!["gsd-band@market".to_owned(), "gpu-meter@market".to_owned()];
     assert_eq!(model.status_order, moved);
     assert_eq!(model.management_layout().status_order, moved, "kept");
     assert!(
@@ -1571,10 +1574,7 @@ fn moving_a_status_row_orders_the_sidebars_header_and_a_click_is_the_action() {
     model.move_selected_status(false);
     assert_eq!(
         model.status_order,
-        vec![
-            "gsd@market/gpu-meter".to_owned(),
-            "gsd@market/gsd-band".to_owned(),
-        ],
+        vec!["gpu-meter@market".to_owned(), "gsd-band@market".to_owned(),],
         "Move down, as the key would"
     );
 }
@@ -1597,17 +1597,17 @@ fn consenting_to_a_band_says_the_rows_it_takes_over_each_agent() {
 }
 
 #[test]
-fn a_reopened_extensions_screen_still_lists_the_plugins_extensions() {
+fn a_reopened_marketplace_still_lists_the_extensions() {
     let layout = uze_application::ManagementLayout::default();
     let mut first = TuiModel::recall(None, &layout);
     first.refreshed(crate::ui::model::RefreshData {
         read_for: first.context(),
-        declared_extensions: vec![declared(&[])],
+        marketplace_extensions: vec![declared(&[])],
         ..Default::default()
     });
     let again = TuiModel::recall(Some(first.remember()), &layout);
     assert_eq!(
-        again.declared_extensions.len(),
+        again.marketplace_extensions.len(),
         1,
         "a reopening inside the resolution's life asks nothing again, so it keeps what it read"
     );
@@ -1618,140 +1618,30 @@ fn a_reopened_extensions_screen_still_lists_the_plugins_extensions() {
 #[test]
 fn revealing_an_extension_selects_it_now_or_once_the_list_holds_it() {
     let mut model = two_status_rows();
-    let gpu = model.declared_extensions[1].identity.clone();
-    model.remembered.extension_screen.selected = 0;
-    model.reveal_extension(gpu.clone());
+    let gpu = model.marketplace_extensions[1].identity.to_string();
+    model.remembered.market.list.selected = 0;
+    model.reveal(Kind::Extensions, &gpu);
     assert_eq!(
         model.selected_extension().expect("a selection").id(),
-        "gsd@market/gpu-meter"
+        "gpu-meter@market"
     );
 
-    let held = std::mem::take(&mut model.declared_extensions);
-    model.remembered.extension_screen.selected = 0;
-    model.reveal_extension(gpu.clone());
+    let held = std::mem::take(&mut model.marketplace_extensions);
+    model.remembered.market.list.selected = 0;
+    model.reveal(Kind::Extensions, &gpu);
     assert!(model.revealing.is_some(), "waits for a list that holds it");
-    model.declared_extensions = held;
+    model.marketplace_extensions = held;
     model.reveal_pending();
     assert_eq!(
         model.selected_extension().expect("a selection").id(),
-        "gsd@market/gpu-meter"
+        "gpu-meter@market"
     );
 }
 
-/// The drawer names the plugin an extension comes with, and that line is
-/// the way to it: hovered it lights, clicked it opens the Marketplace on
-/// that plugin, unfolded on the extension, as the index's entry does.
-#[test]
-fn clicking_the_drawers_plugin_line_is_the_index_entry_that_shows_the_plugin() {
-    let start = || {
-        let mut model = listing_a_declared_extension(&[]);
-        model.remembered.marketplace_plugins =
-            vec![super::support::marketplace_plugin("market", "gsd", true)];
-        model
-    };
-    let mut clicked = start();
-    let (terminal, hits) = super::support::drawn_at(&clicked, 140, 40);
-    let (rect, _) = *hits
-        .iter()
-        .find(|(_, hit)| *hit == Hit::OfferedAction(uze_keys::Action::ShowPlugin))
-        .expect("the plugin line is a target");
-    let row = &super::support::buffer_rows(&terminal)[rect.y as usize];
-    assert!(row.contains("from") && row.contains("gsd@market"), "{row}");
-    clicked.hits = hits;
-    let at = |kind| MouseEvent {
-        kind,
-        column: rect.x + 1,
-        row: rect.y,
-        modifiers: KeyModifiers::NONE,
-    };
-    clicked.apply_mouse(at(MouseEventKind::Moved), Rect::new(0, 0, 140, 40));
-    assert_eq!(clicked.hovered_offer, Some(uze_keys::Action::ShowPlugin));
-    let lit = super::support::drawn(&clicked);
-    let resting = super::support::drawn(&start());
-    let cell = |buffer: &ratatui::buffer::Buffer| {
-        // The drawn buffer is 100 wide; find the line there.
-        let rows: Vec<String> = (0..buffer.area.height)
-            .map(|y| {
-                (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect()
-            })
-            .collect();
-        let y = rows
-            .iter()
-            .position(|row| row.contains("from") && row.contains("gsd@market"))
-            .expect("the plugin line");
-        let x = rows[y].find("gsd@market").unwrap();
-        let x = rows[y][..x].chars().count() as u16;
-        buffer[(x, y as u16)].fg
-    };
-    assert_ne!(cell(&lit), cell(&resting), "the hover lights the line");
-    assert_eq!(
-        cell(&lit),
-        crate::ui::theme::color(crate::ui::theme::Token::TextBright)
-    );
-    clicked.apply_mouse(
-        at(MouseEventKind::Down(MouseButton::Left)),
-        Rect::new(0, 0, 140, 40),
-    );
-
-    let mut pressed = start();
-    let scopes = pressed.scopes();
-    assert!(
-        pressed
-            .action_index_rows(&scopes, "")
-            .iter()
-            .any(|(action, _)| *action == uze_keys::Action::ShowPlugin),
-        "the keyboard's way across is the index"
-    );
-    pressed.act(uze_keys::Action::ShowPlugin);
-
-    for model in [&mut clicked, &mut pressed] {
-        assert_eq!(model.route, Route::Plugins);
-        assert_eq!(
-            model
-                .selected_marketplace_plugin()
-                .map(|plugin| plugin.name)
-                .as_deref(),
-            Some("gsd")
-        );
-        assert!(model.expanded_plugins.contains("gsd@market"));
-        // Its contents arrive, and the keyboard stands on the extension.
-        model
-            .plugin_extensions
-            .insert("gsd@market".to_owned(), vec![declared(&[]).identity]);
-        assert_eq!(
-            model.plugin_tree_cursor(),
-            crate::ui::model::PluginTreeRow::Extension(0, declared(&[]).identity)
-        );
-    }
-}
-
-/// A built-in comes with no plugin: nothing leads to the Marketplace.
-#[test]
-fn a_built_in_extension_links_to_no_plugin() {
-    let mut model = listing_a_declared_extension(&[]);
-    model.remembered.extension_screen.selected = 0;
-    let (_, hits) = super::support::drawn_at(&model, 140, 40);
-    assert!(
-        !hits
-            .iter()
-            .any(|(_, hit)| *hit == Hit::OfferedAction(uze_keys::Action::ShowPlugin))
-    );
-    assert_eq!(model.selected_link(), None);
-}
-
-/// The Extensions screen on the review, its preference read as on.
+/// The Marketplace on the review, its preference read as on.
 fn on_the_reviews_preferences() -> TuiModel {
     let review = uze_extensions::review::CATALOG;
-    let mut model = TuiModel {
-        route: Route::Extensions,
-        focus: Focus::Content,
-        extensions: uze_extensions::registry::ExtensionRegistry::builtin()
-            .all()
-            .to_vec(),
-        ..TuiModel::default()
-    };
+    let mut model = the_extensions();
     let declared = review.preferences();
     model.builtin_preferences.insert(
         review.id.to_owned(),
@@ -1821,4 +1711,148 @@ fn a_builtins_preferences_are_set_in_its_drawer() {
             value: serde_json::json!(false),
         }
     );
+}
+
+/// The drawer lights the places an extension takes, names what it still
+/// needs with the command that brings it, and its card says the project in
+/// front recommends it, installed or not.
+#[test]
+fn an_extension_to_install_says_its_places_its_gap_and_who_recommends_it() {
+    let mut model = listing_a_declared_extension(&[]);
+    let extension = &mut model.marketplace_extensions[0];
+    extension.installed = false;
+    extension.linked = false;
+    extension.unmet = vec!["std@cardinal".to_owned()];
+    let identity = extension.identity.clone();
+    model.extension_project = Some(std::path::PathBuf::from(PROJECT));
+    assert!(!screen_of(&model).contains("Recommended"));
+    model.recommended.extensions = vec![identity.clone()];
+    let screen = screen_of(&model);
+    assert!(screen.contains("Recommended"), "{screen}");
+    assert!(screen.contains("view · sidebar"), "{screen}");
+    assert!(screen.contains("This project recommends it"), "{screen}");
+    assert_eq!(
+        click(
+            &mut model,
+            &Hit::TypeInShell("uze add std@cardinal".to_owned())
+        ),
+        Intent::TypeInShell("uze add std@cardinal".to_owned()),
+        "uze never installs what an extension needs by itself"
+    );
+    assert_eq!(
+        model.apply_key(key(KeyCode::Enter)),
+        Intent::Extension(
+            crate::ui::worker::ExtensionVerb::Install {
+                recommended_by: model.extension_project.clone()
+            },
+            identity
+        )
+    );
+}
+
+/// Removing an extension is asked about, and one that ships inside uze is
+/// never removed: its drawer says so and offers only the switch.
+#[test]
+fn an_extension_is_removed_after_a_question_and_a_built_in_never() {
+    let mut model = standing_in_a_project(standing(uze_application::ExtensionCondition::Enabled));
+    let identity = declared(&[]).identity;
+    assert_eq!(
+        model.act(uze_keys::Action::RemovePlugin),
+        Intent::None,
+        "asked first"
+    );
+    assert_eq!(
+        click(&mut model, &Hit::Answer(true)),
+        Intent::Extension(crate::ui::worker::ExtensionVerb::Remove, identity)
+    );
+    model.select_card(0);
+    assert!(offered_button(&model, uze_keys::Action::RemovePlugin).is_none());
+    assert!(screen_of(&model).contains("never removed"));
+}
+
+/// Every button of a drawer stands whole inside it, one under another where
+/// a row holds no more.
+#[test]
+fn a_narrow_drawer_cuts_none_of_its_buttons() {
+    let mut reaching = standing(uze_application::ExtensionCondition::NeedsEnabling);
+    reaching.grants.push("exec:nvidia-smi".to_owned());
+    let mut waiting = standing_in_a_project(reaching);
+    waiting.extension_project = None;
+
+    for (name, model) in [("waiting", waiting), ("a status row", two_status_rows())] {
+        let selected = model.selected_extension().expect("a selection");
+        let mut offered: Vec<_> = model
+            .extension_offers(selected)
+            .into_iter()
+            .filter(|offer| offer.is_shown() && offer.action != uze_keys::Action::EditPreferences)
+            .map(|offer| offer.action)
+            .collect();
+        offered.sort_by_key(|action| action.destructive());
+        for (width, height) in [(220, 44), (84, 26), (66, 26)] {
+            let (terminal, hits) = super::support::drawn_at(&model, width, height);
+            let rows = super::support::buffer_rows(&terminal);
+            let screen = rows.join("\n");
+            let drawn: Vec<_> = hits
+                .iter()
+                .filter_map(|(rect, hit)| match hit {
+                    Hit::OfferedAction(action) if offered.contains(action) => {
+                        Some((*action, *rect))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let actions: Vec<_> = drawn.iter().map(|(action, _)| *action).collect();
+            assert_eq!(actions, offered, "{name} at {width}x{height}: {screen}");
+            for (action, rect) in drawn {
+                let said: String = rows[usize::from(rect.y)]
+                    .chars()
+                    .skip(usize::from(rect.x))
+                    .take(usize::from(rect.width))
+                    .collect();
+                assert_eq!(said.trim(), action.label(), "{name} at {width}: {screen}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_card_says_where_an_extension_stands_in_full_on_a_narrow_screen() {
+    for (condition, everywhere, said) in [
+        (
+            uze_application::ExtensionCondition::NeedsEnabling,
+            false,
+            "Needs an agent",
+        ),
+        (
+            uze_application::ExtensionCondition::Enabled,
+            true,
+            "Enabled everywhere",
+        ),
+    ] {
+        let mut stands = standing(condition);
+        stands.enabled_everywhere = everywhere;
+        let mut model = standing_in_a_project(stands);
+        model.extension_project = None;
+        let (terminal, hits) = super::support::drawn_at(&model, 84, 26);
+        let rows = super::support::buffer_rows(&terminal);
+        let card = hits
+            .iter()
+            .find(|(_, hit)| *hit == Hit::MarketCard(model.remembered.market.list.selected))
+            .map(|(rect, _)| *rect)
+            .expect("its card is drawn");
+        let drawn: Vec<String> = rows[usize::from(card.y)..usize::from(card.bottom())]
+            .iter()
+            .map(|row| {
+                row.chars()
+                    .skip(usize::from(card.x))
+                    .take(usize::from(card.width))
+                    .collect()
+            })
+            .collect();
+        assert!(
+            drawn.iter().any(|row| row.trim_end().ends_with(said)),
+            "{said}: {}",
+            rows.join("\n")
+        );
+    }
 }

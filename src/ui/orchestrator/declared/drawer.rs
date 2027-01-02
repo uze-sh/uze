@@ -1,4 +1,4 @@
-//! A plugin's drawer, docked beside the pane: the one open in the space in
+//! An extension's drawer, docked beside the pane: the one open in the space in
 //! front, where its viewer was in every space, and the navigation keys a
 //! click in it borrows from the pane.
 //!
@@ -82,7 +82,7 @@ impl WorkspaceModel {
             .map(|session| session.workspace.selected_space)
     }
 
-    /// The plugins' drawers the bar has doors for, in slot order. A
+    /// The extensions' drawers the bar has doors for, in slot order. A
     /// bundled extension's drawer is opened by its own item instead.
     pub(in crate::ui::orchestrator) fn declared_drawers(
         &self,
@@ -173,7 +173,7 @@ impl WorkspaceModel {
             .is_some_and(|(slot, engine)| engine.done_with_the_keys(&slot.surface.id))
     }
 
-    /// The plugin's drawer in front of the keyboard: the one holding the
+    /// The extension's drawer in front of the keyboard: the one holding the
     /// keys, or that held them when the index was opened over it, whose
     /// actions the index then lists and runs.
     pub(in crate::ui::orchestrator) fn drawer_in_keys(&self) -> Option<&HostedSlot> {

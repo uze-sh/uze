@@ -17,14 +17,18 @@
 //! record rather than absorbed by it, because a built-in's switch is a
 //! preference, not a consent.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, path::Path};
+
+use uze_core::capability::extension::Identity;
 
 pub mod consent;
+pub(crate) mod earlier;
+pub mod installed;
 pub mod preferences;
 pub mod secrets;
 pub mod store;
 
-use crate::{Result, config, home::UzeHome};
+use crate::{Result, UzeError, config, home::UzeHome};
 
 const SECTION: &str = "extensions";
 
@@ -52,6 +56,41 @@ pub fn disabled(home: &UzeHome) -> Result<BTreeSet<String>> {
 
 pub fn set_enabled(home: &UzeHome, id: &str, enabled: bool) -> Result<()> {
     config::set_bool(home, SECTION, id, enabled)
+}
+
+/// Every extension of `marketplace` this machine keeps anything about,
+/// installed or not.
+pub fn kept_from(home: &UzeHome, marketplace: &str) -> Result<BTreeSet<Identity>> {
+    let mut kept: BTreeSet<Identity> = installed::repositories(home)?.into_keys().collect();
+    kept.extend(consent::answered(home));
+    kept.extend(
+        std::fs::read_dir(home.extensions_state_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| Identity::parse(&entry.file_name().to_string_lossy())),
+    );
+    kept.retain(|extension| extension.marketplace == marketplace);
+    Ok(kept)
+}
+
+/// Forgets everything kept about `extension`, as it leaves the machine:
+/// what was answered for it, its secrets and what it remembered. Its
+/// preferences stay, being the operator's own text in `config.toml`.
+pub fn forget(home: &UzeHome, extension: &Identity) -> Result<()> {
+    consent::forget(home, &extension.to_string())?;
+    secrets::forget(home, extension)?;
+    remove_dir(&home.extension_state_dir(extension))
+}
+
+fn remove_dir(dir: &Path) -> Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(source) if source.kind() != std::io::ErrorKind::NotFound => Err(UzeError::Write {
+            path: dir.to_path_buf(),
+            source,
+        }),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -110,16 +149,37 @@ mod tests {
         assert!(!disabled(&home).expect("readable").contains("spec"));
     }
 
-    /// A declared extension is switched by its attribution, spaces, `·`
-    /// and `@` included.
+    /// A declared extension is switched by its identity, `@` included.
     #[test]
     fn a_declared_extension_s_identity_round_trips_as_its_key() {
         let home = home("extensions-declared-key");
-        let key = "gsd-band · gsd@market";
+        let key = "gsd-band@market";
         set_enabled(&home, key, false).expect("written");
         assert!(disabled(&home).expect("readable").contains(key));
         set_enabled(&home, key, true).expect("written");
         assert!(!disabled(&home).expect("readable").contains(key));
+    }
+
+    #[test]
+    fn a_forgotten_extension_leaves_nothing_and_its_neighbour_everything() {
+        let home = home("extensions-forgotten");
+        let band = Identity::parse("gsd-band@acme").unwrap();
+        let panel = Identity::parse("gsd-panel@acme").unwrap();
+        let kept = serde_json::json!({ "last": 5 })
+            .as_object()
+            .unwrap()
+            .clone();
+        for extension in [&band, &panel] {
+            let store = store::StoreOf {
+                extension,
+                project: None,
+            };
+            store::patch(&home, &store, &kept).expect("patched");
+        }
+        forget(&home, &band).expect("forgotten");
+        assert!(!home.extension_state_dir(&band).exists());
+        assert!(home.extension_state_dir(&panel).is_dir());
+        forget(&home, &band).expect("nothing left to forget");
     }
 
     #[test]

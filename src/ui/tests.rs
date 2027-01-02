@@ -13,7 +13,7 @@ mod layout;
 #[cfg(test)]
 mod machine_overview;
 #[cfg(test)]
-mod marketplaces;
+mod marketplace;
 #[cfg(test)]
 mod navigation;
 #[cfg(test)]

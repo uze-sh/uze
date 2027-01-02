@@ -1048,7 +1048,7 @@ fn a_declared_extensions_question_is_attributed() {
             render_confirm(
                 frame,
                 &confirm,
-                Some("gsd@studio/gsd-band"),
+                Some("gsd-band@studio"),
                 frame.area(),
                 uze_keys::Scope::Declared,
                 &mut Vec::new(),
@@ -1062,7 +1062,7 @@ fn a_declared_extensions_question_is_attributed() {
         .iter()
         .map(|cell| cell.symbol())
         .collect();
-    assert!(screen.contains("phase 12  gsd@studio/gsd-band"), "{screen}");
+    assert!(screen.contains("phase 12  gsd-band@studio"), "{screen}");
 }
 
 fn draw_with_menu(view: &View, at: Option<Rect>) -> (Vec<String>, Vec<(Rect, ViewHit)>) {
@@ -2495,7 +2495,7 @@ fn the_list_follows_the_anchor_only_when_it_changes() {
         "a new anchor is brought on screen: {rows:?}"
     );
     assert!(settled.first > 0);
-    assert_eq!(settled.revealed, Some(30));
+    assert_eq!(settled.revealed.map(|(anchor, _)| anchor), Some(30));
 
     let scrolled_away = NavigatorScroll {
         first: 0,

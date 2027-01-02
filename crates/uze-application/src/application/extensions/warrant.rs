@@ -10,7 +10,6 @@ use uze_core::store::{PackageId, StoredPackage, UzeStore};
 use uze_workspace::extensions::consent;
 
 use super::compiled::ExtensionLoad;
-use super::consent::consent_key;
 use super::place::JudgedIn;
 use super::{ExtensionState, InstalledExtension};
 use crate::application::services::Extensions;
@@ -76,7 +75,7 @@ pub(super) fn read(
     identity: &Identity,
     found: Option<&InstalledExtension>,
 ) -> Result<ExtensionLoad, String> {
-    let found = found.ok_or_else(|| format!("no installed plugin carries {identity}"))?;
+    let found = found.ok_or_else(|| super::install::not_installed(identity).to_string())?;
     extensions
         .load(found)
         .map_err(|_| format!("{identity} does not compile"))
@@ -94,7 +93,7 @@ pub(super) fn warrant<L: Borrow<ExtensionLoad>>(
     judged_in: &JudgedIn,
 ) -> Warrant {
     let home = &extensions.0.home;
-    let key = consent_key(identity);
+    let key = identity.to_string();
     let calls = |grant: &Grant| {
         grant
             .mcp_tool()
@@ -130,18 +129,17 @@ pub(super) fn warrant<L: Borrow<ExtensionLoad>>(
             Err(error) => return Warrant::Unseen(error.to_string()),
         }
     }
-    match (served_by(home, identity, manifest, server), switches) {
+    match (served_by(home, manifest, server), switches) {
         (Err(why), _) => Warrant::Unseen(why),
         (Ok(served), Ok(_)) => Warrant::Given(Box::new(served)),
         (Ok(served), Err(error)) => Warrant::Undecided(Box::new(served), error.to_string()),
     }
 }
 
-/// The installed package that delivers `server` to `identity`: the plugin
-/// an `mcp` node names, or the extension's own.
+/// The installed package that delivers `server`: the plugin its `mcp` node
+/// names.
 pub(super) fn served_by(
     home: &UzeHome,
-    identity: &Identity,
     manifest: &Manifest,
     server: &str,
 ) -> Result<Served, String> {
@@ -149,25 +147,25 @@ pub(super) fn served_by(
         .mcp
         .iter()
         .find(|decl| decl.server == server)
-        .and_then(|decl| decl.plugin.as_deref());
-    let (plugin, marketplace) = match named {
-        Some(named) => named
-            .split_once('@')
-            .ok_or_else(|| format!("`{named}` is not a plugin as `<plugin>@<marketplace>`"))?,
-        None => (identity.plugin.as_str(), identity.marketplace.as_str()),
-    };
+        .map(|decl| decl.plugin.as_str())
+        .ok_or_else(|| {
+            format!("no plugin is named for `{server}`; its manifest declares `mcp \"{server}\" plugin=\"<plugin>@<marketplace>\"`")
+        })?;
+    let (plugin, marketplace) = named
+        .split_once('@')
+        .ok_or_else(|| format!("`{named}` is not a plugin as `<plugin>@<marketplace>`"))?;
     let id = PackageId::from_marketplace_plugin(marketplace, plugin, &home.plugins_dir())
         .map_err(|error| error.to_string())?;
     let store = UzeStore::new(home.clone());
     let package = store
         .package(&id)
-        .map_err(|_| format!("{plugin}@{marketplace} is not installed"))?;
+        .map_err(|_| format!("{named} is not installed; `uze add {named}` brings it"))?;
     let content = match store.recorded_digest(&id) {
         Ok(Some(recorded)) => Ok(recorded),
         Ok(None) => store.digest(&package),
         Err(error) => Err(error),
     }
-    .map_err(|error| format!("{plugin}@{marketplace} cannot be read: {error}"))?;
+    .map_err(|error| format!("{named} cannot be read: {error}"))?;
     Ok(Served {
         package,
         from: ServedFrom {

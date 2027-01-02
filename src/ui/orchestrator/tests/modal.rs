@@ -98,7 +98,7 @@ fn the_header_control_opens_the_modal_and_a_click_beside_it_closes_it() {
         .find_map(|(rect, hit)| {
             matches!(
                 hit,
-                crate::ui::hit::Hit::Route(crate::ui::model::Route::Plugins)
+                crate::ui::hit::Hit::Route(crate::ui::model::Route::Marketplace)
             )
             .then_some(*rect)
         })
@@ -106,7 +106,7 @@ fn the_header_control_opens_the_modal_and_a_click_beside_it_closes_it() {
     driven.press(plugins.x, plugins.y);
     assert_eq!(
         manage_route(&driven),
-        crate::ui::model::Route::Plugins,
+        crate::ui::model::Route::Marketplace,
         "a click inside the modal reaches the modal"
     );
 
@@ -404,7 +404,7 @@ fn a_waiting_plugin_updates_review_opens_the_plugins_screen() {
         .find_map(|(rect, hit)| (*hit == WorkspaceHit::ToastAction(0)).then_some(*rect))
         .expect("the toast offers its review");
     driven.press(review.x, review.y);
-    assert_eq!(manage_route(&driven), crate::ui::model::Route::Plugins);
+    assert_eq!(manage_route(&driven), crate::ui::model::Route::Marketplace);
 }
 
 /// The notes and the index are modals like every other: their way out is

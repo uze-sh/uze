@@ -1,4 +1,4 @@
-//! Consent to the `gsd` plugin's extensions, from install to removal, on
+//! Consent to the `gsd` extensions, from install to removal, on
 //! real files: the band wants `read:checkout` and declares a script, so it
 //! asks for consent and then for enabling in each project; the panel draws
 //! from fixtures alone and asks for nothing. Saves in the linked working
@@ -8,25 +8,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use uze_application::{
-    Asker, ExtensionIdentity, ExtensionState, InstalledExtension, UzeApplication, consent_key,
+    Asker, ExtensionIdentity, ExtensionState, InstalledExtension, UzeApplication,
 };
 use uze_contract::Grant;
-use uze_core::{UzeHome, trust::AlwaysTrust};
+use uze_core::UzeHome;
 use uze_testkit::temp::TestEnvironment;
 
 const MARKET: &str = "studio";
 
 fn installed_from_a_linked_marketplace(env: &TestEnvironment) -> (UzeApplication, PathBuf) {
     let market = env.root().join("market");
-    let manifest = serde_json::json!({
-        "name": MARKET,
-        "plugins": [{ "name": "gsd", "source": "./plugins/gsd", "description": "GSD band." }],
-    });
-    uze_testkit::marketplace::stage(
-        &market,
-        &manifest.to_string(),
-        &[("gsd".to_owned(), uze_testkit::fixtures::canonical("gsd"))],
-    );
+    uze_testkit::marketplace::stage_extensions(&market, MARKET, &["gsd-band", "gsd-panel"]);
     let app = UzeApplication::new(UzeHome::at(&env.uze_home), Vec::new());
     app.marketplace()
         .add(&market.display().to_string())
@@ -34,10 +26,13 @@ fn installed_from_a_linked_marketplace(env: &TestEnvironment) -> (UzeApplication
     app.marketplace()
         .link(MARKET, &market)
         .expect("the marketplace links to its working tree");
-    app.marketplace()
-        .install_plugin(&format!("gsd@{MARKET}"), &AlwaysTrust)
-        .expect("the gsd plugin installs");
-    (app, market.join("plugins/gsd/extensions/gsd-band"))
+    for id in ["gsd-band", "gsd-panel"] {
+        let identity = ExtensionIdentity::parse(&format!("{id}@{MARKET}")).unwrap();
+        app.extensions()
+            .install(&identity)
+            .expect("the extension installs");
+    }
+    (app, market.join("extensions/gsd-band"))
 }
 
 fn the(app: &UzeApplication, id: &str) -> InstalledExtension {
@@ -240,7 +235,7 @@ fn an_update_is_held_by_a_new_grant_and_applied_under_the_same_or_fewer() {
         .enable(&band, &here, Asker::Operator)
         .unwrap();
     let digest = || {
-        uze_workspace::extensions::consent::consent(&home, &consent_key(&band))
+        uze_workspace::extensions::consent::consent(&home, &band.to_string())
             .expect("recorded")
             .accepted_digest
     };
@@ -411,13 +406,10 @@ fn a_packaged_program_is_listed_for_consent_and_an_update_adding_one_is_held() {
         .enable(&band, &here, Asker::Operator)
         .unwrap();
     assert!(
-        uze_workspace::extensions::consent::consent(
-            &UzeHome::at(&env.uze_home),
-            &consent_key(&band)
-        )
-        .unwrap()
-        .enforced_at_accept
-        .is_some(),
+        uze_workspace::extensions::consent::consent(&UzeHome::at(&env.uze_home), &band.to_string())
+            .unwrap()
+            .enforced_at_accept
+            .is_some(),
         "whether it was accepted confined is recorded, so an unconfined one is asked again"
     );
 
@@ -464,7 +456,7 @@ fn consent_to_files_that_changed_while_the_operator_was_asked_is_refused() {
 }
 
 #[test]
-fn removing_the_plugin_forgets_its_extensions() {
+fn removing_an_extension_forgets_what_was_accepted() {
     let env = TestEnvironment::isolated();
     let (app, _) = installed_from_a_linked_marketplace(&env);
     let band = the(&app, "gsd-band").identity;
@@ -476,47 +468,12 @@ fn removing_the_plugin_forgets_its_extensions() {
             Asker::Operator,
         )
         .unwrap();
-    assert!(uze_workspace::extensions::consent::consent(&home, &consent_key(&band)).is_some());
+    assert!(uze_workspace::extensions::consent::consent(&home, &band.to_string()).is_some());
 
-    let removed = app.plugins().remove("gsd").expect("the plugin is removed");
-    assert!(matches!(
-        removed,
-        uze_application::application::RemovePluginReport::Removed { .. }
-    ));
+    app.extensions().remove(&band).expect("it is removed");
     assert_eq!(
-        uze_workspace::extensions::consent::consent(&home, &consent_key(&band)),
+        uze_workspace::extensions::consent::consent(&home, &band.to_string()),
         None,
         "installed again, it is consented to from nothing"
-    );
-}
-
-#[test]
-fn a_plugin_whose_extensions_cannot_be_forgotten_is_still_removed() {
-    let env = TestEnvironment::isolated();
-    let (app, _) = installed_from_a_linked_marketplace(&env);
-    let home = UzeHome::at(&env.uze_home);
-    // A file where the plugin's stores are kept: removing them fails.
-    let stores = home.extension_plugin_stores_dir(&format!("gsd@{MARKET}"));
-    fs::create_dir_all(stores.parent().unwrap()).unwrap();
-    fs::write(&stores, "not a directory").unwrap();
-
-    let removed = app
-        .plugins()
-        .remove("gsd")
-        .expect("the plugin is removed whatever is left of its extensions");
-    let uze_application::application::RemovePluginReport::Removed { unforgotten, .. } = removed
-    else {
-        panic!("removed: {removed:?}");
-    };
-    assert!(
-        unforgotten.is_some(),
-        "what was not forgotten is said, not hidden"
-    );
-    assert!(
-        app.extensions()
-            .installed()
-            .iter()
-            .all(|extension| extension.identity.plugin != "gsd"),
-        "the package is gone"
     );
 }

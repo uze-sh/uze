@@ -14,6 +14,7 @@ use uze_testkit::{
 };
 
 use super::*;
+use crate::application::SkipKind;
 
 /// Repositories somebody shared, and machines that bring them.
 struct World {
@@ -772,4 +773,105 @@ fn a_yes_holds_for_the_files_as_they_were_and_only_in_the_dots() {
 
     write(&root, "two");
     assert!(awaiting(&root).is_some());
+}
+
+/// A dots whose marketplace lists `flow` no more and offers `board` as an
+/// extension, both of them under its `plugins:`.
+fn with_an_extension_and_a_plugin_gone(label: &str) -> (World, UzeApplication) {
+    let world = World::new(label);
+    let declared = world
+        .declaring(&[])
+        .replace("[flow]", "[flow, board, review]");
+    world.publish(
+        "market",
+        &[
+            (
+                "marketplace.json",
+                r#"{"name": "acme", "plugins": [{"name": "review", "source": "review"}],
+                    "extensions": [{"name": "board", "source": "board"}]}"#,
+            ),
+            ("review/plugin.json", r#"{"name": "review"}"#),
+            (
+                "review/skills/review/SKILL.md",
+                "---\nname: review\ndescription: The review.\n---\nBody\n",
+            ),
+        ],
+    );
+    world.publish("acme", &[("dots.yaml", &declared)]);
+    let app = world.machine();
+    (world, app)
+}
+
+/// What a project's install says of each, a dots' says too: the extension is
+/// named and nothing is missing for it, the plugin gone fails the command,
+/// and the rest is installed.
+#[test]
+fn a_dots_goes_on_past_an_extension_and_a_plugin_its_marketplace_lists_no_more() {
+    let (world, app) = with_an_extension_and_a_plugin_gone("dots-not-plugins");
+
+    let brought = world.bring(&app, &nobody());
+
+    assert_eq!(brought.plugins.plugins, ["review"]);
+    let skipped = |name: &str| {
+        let one = brought
+            .plugins
+            .skipped
+            .iter()
+            .find(|one| one.plugin == name);
+        one.unwrap_or_else(|| panic!("{brought:?}"))
+    };
+    assert_eq!(skipped("board").kind, SkipKind::NotAPlugin);
+    assert_eq!(skipped("flow").kind, SkipKind::NotInCatalogue);
+    assert_eq!(brought.plugins.lacking(), 1);
+    assert!(brought.is_incomplete());
+    assert!(matches!(
+        brought.plugins.not_in_catalogue(),
+        Some(UzeError::NotInCatalogue { name, .. }) if name == "flow"
+    ));
+
+    let summary = app.dots().status("acme").unwrap();
+    let missing: Vec<&str> = summary
+        .plugins
+        .iter()
+        .filter(|plugin| plugin.is_missing())
+        .map(|plugin| plugin.plugin.as_str())
+        .collect();
+    assert_eq!(missing, ["flow"], "{summary:?}");
+
+    let updated = app
+        .project()
+        .update(&brought.path, None, false, &AlwaysTrust)
+        .unwrap();
+    assert!(updated.not_in_catalogue().is_some(), "{updated:?}");
+}
+
+#[test]
+fn an_extension_is_neither_added_to_a_dots_nor_taken_out_of_one() {
+    let (world, app) = with_an_extension_and_a_plugin_gone("dots-refuses-extension");
+    let dots = world.bring(&app, &nobody()).path;
+    let file = dots.join("dots.yaml");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, text.replace("[flow, board, review]", "[]")).unwrap();
+    let before = fs::read_to_string(&file).unwrap();
+
+    let added = app.project().add(
+        "board",
+        "acme",
+        &dots,
+        &AlwaysTrust,
+        &NoNameCollisionAuthority,
+    );
+    let removed = app.project().remove("board", &dots);
+
+    for refused in [added.map(drop), removed.map(drop)] {
+        assert!(
+            matches!(refused, Err(UzeError::IsAnExtension { .. })),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        before,
+        "nothing was declared"
+    );
 }

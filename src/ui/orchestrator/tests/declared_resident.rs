@@ -19,7 +19,6 @@ const ROOT: &str = "/repo";
 fn identity() -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "arcade".to_owned(),
-        plugin: "games".to_owned(),
         id: "snake".to_owned(),
     }
 }
@@ -56,6 +55,7 @@ fn compiled_as(slot: uze_contract::Slot, resident: bool) -> CompiledExtension {
                 title: None,
                 applies_when: None,
             }],
+            needs: Vec::new(),
             wants: vec![uze_contract::Grant::Resident],
             sources: vec![uze_contract::SourceDecl::new(
                 "board",

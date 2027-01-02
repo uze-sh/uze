@@ -1,10 +1,10 @@
-//! `uze agent plugin lsp`: a language server for an extension's manifest,
+//! `uze agent extension lsp`: a language server for an extension's manifest,
 //! views and tests, over stdio.
 //!
 //! Its diagnostics are the check's own: on every change it checks the
 //! edited file's extension with the editor's unsaved text in place of
 //! disk, binds its fixtures and runs its tests, exactly as
-//! `uze agent plugin check` does. Completion and hover come from the
+//! `uze agent extension check` does. Completion and hover come from the
 //! catalog the decoder checks against. It runs nothing a plugin ships and
 //! writes no file.
 
@@ -247,7 +247,7 @@ impl<'a> Server<'a> {
         }
     }
 
-    /// The extension checked as `uze agent plugin check` checks it, with
+    /// The extension checked as `uze agent extension check` checks it, with
     /// every open file's text in place of disk.
     fn check(&self, extension: &Path) -> CheckedExtension {
         let overlay: ExtensionOverlay = self
@@ -256,8 +256,8 @@ impl<'a> Server<'a> {
             .filter(|document| document.extension == extension)
             .map(|document| (document.relative.clone(), document.text.clone()))
             .collect();
-        let mut checked = self.app.extensions().check_extension(extension, &overlay);
-        super::extension_check::bind_fixtures(&mut checked);
+        let mut checked = self.app.extensions().check(extension, &overlay);
+        super::extension::bind_fixtures(&mut checked);
         let run = uze::ui::extension_test::run_tests(self.app, &checked, false);
         checked.errors.extend(run.failures);
         checked

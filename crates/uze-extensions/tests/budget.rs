@@ -28,24 +28,16 @@ const MEMORY_TARGET: usize = 1024 * 1024;
 /// Builds measured per surface.
 const BUILDS: usize = 41;
 
-/// Every extension the gallery ships, by its directory: each canonical
-/// fixture's, and the showcase's, which draws every component there is.
+/// Every extension the gallery ships, by its directory: the canonical
+/// fixtures, and the official ones, whose showcase draws every component
+/// there is.
 fn gallery() -> Vec<PathBuf> {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let canonical = std::fs::read_dir(repository.join("tests/_fixtures/canonical")).unwrap();
-    let showcase = repository.join("plugins/showcase");
-    assert!(showcase.join("extensions").is_dir(), "the showcase moved");
-    let mut found = Vec::new();
-    for plugin in canonical
-        .flatten()
+    let mut found: Vec<PathBuf> = ["tests/_fixtures/canonical/extensions", "extensions"]
+        .into_iter()
+        .flat_map(|held| std::fs::read_dir(repository.join(held)).unwrap().flatten())
         .map(|entry| entry.path())
-        .chain([showcase])
-    {
-        let Ok(extensions) = std::fs::read_dir(plugin.join("extensions")) else {
-            continue;
-        };
-        found.extend(extensions.flatten().map(|entry| entry.path()));
-    }
+        .collect();
     found.sort();
     assert!(found.len() >= 10, "the gallery is found: {found:?}");
     found
@@ -57,7 +49,6 @@ fn loaded(dir: &Path) -> DeclaredExtension {
     let id = dir.file_name().unwrap().to_string_lossy().into_owned();
     let identity = Identity {
         marketplace: "gallery".to_owned(),
-        plugin: id.clone(),
         id,
     };
     let compiled = uze_core::capability::extension::compile(identity, dir)
@@ -169,7 +160,6 @@ fn binding_a_head_over_a_full_view_costs_what_the_same_view_does_without_one() {
         .unwrap();
         let identity = Identity {
             marketplace: "gallery".to_owned(),
-            plugin: name.to_owned(),
             id: "full".to_owned(),
         };
         let compiled = uze_core::capability::extension::compile(identity, &dir)
@@ -204,7 +194,6 @@ fn binding_a_header_of_many_tabs_keeps_to_the_budget_and_the_cap() {
     .unwrap();
     let identity = Identity {
         marketplace: "gallery".to_owned(),
-        plugin: "full".to_owned(),
         id: "full".to_owned(),
     };
     let compiled = uze_core::capability::extension::compile(identity, &root)

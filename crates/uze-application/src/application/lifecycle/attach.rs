@@ -94,28 +94,16 @@ pub(crate) fn refuses_one_name(error: &uze_core::UzeError) -> bool {
     )
 }
 
-/// Whether a package is one for a harness. One that carries only workspace
-/// extensions is UZE's own: stored, locked and discovered by the workspace,
-/// and never delivered to a harness — no plugin generated for it, no
-/// receipt, on any harness. What decides is that it carries extensions and
-/// nothing UZE reads for a harness: a plugin of a harness's own envelope
-/// holding only what no resource names (`commands/`, an LSP) carries none
-/// either, and is the harness's to read.
-pub(crate) fn reaches_a_harness(package: &StoredPackage, resources: &[&Resource]) -> bool {
-    !resources.is_empty() || uze_core::capability::extension::discover(&package.root).is_empty()
-}
-
-/// Whether `package` is delivered to `integration`: one for a harness
-/// ([`reaches_a_harness`]), or one that brings this harness's own plugin
-/// envelope, which is that harness's plugin whatever else it carries.
-/// Only a plugin UZE would have to generate for extensions alone is held
-/// back.
+/// Whether `package` is delivered to `integration`: one that carries something
+/// a harness reads, or one that brings this harness's own plugin envelope,
+/// which may hold only what no resource names (`commands/`, an LSP). One
+/// that brings another harness's envelope is that harness's alone.
 pub(crate) fn delivers_to(
     package: &StoredPackage,
     resources: &[&Resource],
     integration: &dyn IntegrationPort,
 ) -> bool {
-    reaches_a_harness(package, resources)
+    !resources.is_empty()
         || integration
             .package_exposure_plan(package, resources)
             .is_some_and(|plan| plan.envelope == uze_core::exposure::PackageEnvelope::Own)

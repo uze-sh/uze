@@ -172,12 +172,13 @@ that replaces it. It does not stop the other plugins.
 
 - Tabs lose Extensions: `Overview · Marketplace · Integrations · Shortcuts ·
   Settings`.
-- Nothing folds. A menu column lists the kinds and, under `from`, `all` and each
-  marketplace. Choosing a marketplace narrows the grid and puts its source and
+- Nothing folds. A menu column lists the kinds and, with more than one
+  marketplace, `all` and each under `from`. Choosing a marketplace narrows the grid and puts its source and
   actions in the drawer. With `all`, a marketplace is a section's heading.
 - Everything is a card from `view::catalog`. A plugin's foot counts what it
-  brings. An extension's says where it stands, and its drawer draws the
-  workspace with those areas lit.
+  brings. An extension's names its places, and its drawer draws the
+  workspace with those areas lit. Both end in where it stands, in the word the
+  drawer's foot says.
 - A filter `all · installed · updates` stands over the grid.
 - The screen answers both "what can I get" and "what runs", which replaces the
   design system's "Marketplace says what a package brings; Extensions says what
@@ -187,6 +188,80 @@ that replaces it. It does not stop the other plugins.
 *Rejected:* keeping the Extensions tab beside a new view; a tree that folds; a
 plain list per kind. *Cost:* a plugin's resources stop being rows of their own
 and are read in its drawer.
+
+## Decisions taken while implementing
+
+**Installing and updating**
+
+- I1. An install materializes outside the mutation lock, compiles what it read,
+  and writes only those bytes, so what was checked is what consent is asked over.
+- I2. A linked marketplace is read from its working tree while it is linked. The
+  copy its install made is what remains after an unlink.
+- I3. Extensions are not updated on their own; the workspace shows that one is
+  behind and the operator updates it. Plugins and extensions share how that is
+  known.
+- I4. A marketplace added from a directory is listed as it stands, so installing
+  from it fetches its last commit every time. Nothing compares the two, so an
+  extension of it always offers an update: `uze update` refuses it, and the
+  workspace would otherwise have no way.
+- I5. An extension that draws fixtures alone asks for nothing and draws once
+  installed.
+- I6. Installing and enabling are two answers, in the offer too. Installing a
+  recommendation registers the marketplace the project declares, whose source the
+  dialog shows, and refuses a name this machine has for another repository. What
+  a confirmed answer leaves unticked is put away; closing the dialog answers
+  nothing, and it is not asked again in the session.
+
+**State**
+
+- I7. What an extension keeps lives in `state/extensions/<id>@<marketplace>/`.
+  Removing it forgets consent, offers, secrets and that directory; its
+  preferences are the operator's file and stay.
+- I8. Consent's second shape drops keys of the earlier identity when it is read.
+  What `plugin@marketplace/id` remembered and its secrets are a person's data,
+  and move once to `id@marketplace`, where they are read only after the
+  extension is allowed again. Nothing already kept is written over: a collision,
+  a marketplace this machine no longer knows, a record that cannot be read and a
+  secret the keychain refuses are set aside in `state/extensions/uncarried`,
+  named in one warning and never tried again. Preference tables and key bindings
+  under the earlier identity are left in `config.toml`, unread, and the docs name
+  the edit.
+- I9. Put-away offers reuse the record of declined ones, by project.
+
+**Root verbs and authoring**
+
+- I10. An extension's name yields to an installed or declared plugin of the same
+  name, so a person can always remove what they have.
+- I11. The two official packages that only carried extensions are skipped by
+  name, through an `Earlier` entry: they are no longer in any list that would say
+  what they were.
+- I12. `agent extension create` takes an id, a marketplace and the output format
+  alone. An extension's id follows the
+  manifest's rule, which is stricter than a plugin's name.
+- I13. `uze status` lists the installed extensions and where they stand, which
+  answers the open question; `uze inspect` is about plugins.
+
+**Screen**
+
+- I14. The marketplace chosen in the menu lasts as long as the session. The drawer
+  describes the marketplace while the keys are on the menu, and a card once they
+  are on it.
+- I15. Installing and updating an extension act at once, since neither runs
+  anything; removing is confirmed. Enter never removes or switches off in place
+  of an enabling that cannot be done: with no agent in front, Enable stays drawn
+  and says to open one.
+  What the person asks for waits for another mutation to end rather than being
+  refused: opening the workspace after an update holds the lock for a moment.
+- I16. What a plugin brings is counted when its catalogue is listed, and kept with
+  the listing.
+
+- I17. What is kept for an extension belongs to a repository, recorded beside the
+  installed list. A marketplace's name is this machine's and can come to mean
+  another one: then, or where nothing says whose something was, an install or an
+  update forgets it first, and a link to it is not where an installed extension
+  is read. A directory that gains an `origin` is the same repository.
+- I18. A declared plugin that its marketplace lists no more is named, the rest is
+  installed or updated, and the command still fails. What is installed stays.
 
 ## Decisions marked for review
 
@@ -230,11 +305,16 @@ the workspace's install path; `install-pipeline.mmd` loses the kind it guesses.
 
 ## Order
 
-After `remove-agents-lock`, so no lock has to learn a second kind. The in-flight
-`extension-*` changes carry delta specs saying `plugin@marketplace`, or that a plugin a
-project declares offers its extensions. They are archived first, and this change then
-gains the `MODIFIED` deltas for what they put in main. Today's deltas assume only what
-`openspec/specs/` holds.
+After `remove-agents-lock`, so no lock has to learn a second kind.
+
+`extension-view-layout`, `extension-surface-regions` and `extension-view-keyboard` are
+archived here, and this change carries the `MODIFIED` deltas for what they put in main.
+
+The other `extension-*` changes are not. Each holds decisions still `pending` in its
+`decisions.md`, or open tasks, and `openspec/config.yaml` archives neither: the decisions
+are a person's to accept. Their deltas say `plugin@marketplace`, or that a declared plugin
+offers its extensions, so this change is archived after them and gains the `MODIFIED`
+deltas for what they put in main. Two have open tasks:
 
 | Change | Its open tasks |
 | --- | --- |
@@ -265,8 +345,3 @@ gains the `MODIFIED` deltas for what they put in main. Today's deltas assume onl
 
 Rollback before release is a revert. After it, a machine keeps its
 `sources/extensions/` bytes as inert files, and consent is asked again.
-
-## Open Questions
-
-- Should `uze status` and `uze doctor` list installed extensions, read only?
-  The design-system skill decides this when the report is written.

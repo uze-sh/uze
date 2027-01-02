@@ -1,7 +1,7 @@
-# The sandbox the example plugins' demos record in: the agents' sandbox,
+# The sandbox the extensions' demos record in: the agents' sandbox,
 # with `demo-tasks` — the project `uze:try` makes — as the project, and the
-# workspace package declared and installed in it from the marketplace this
-# checkout's uze carries built in, the way a person trying uze gets it.
+# three extensions it recommends offered from the marketplace this checkout's
+# uze carries built in, the way a person trying uze gets them.
 #
 # One spec per example, each published to web/public/examples/ for its
 # README. Never run two at once: they share the sandbox and its tmux session.
@@ -35,16 +35,7 @@ sandbox:
     # dates stay relative to the day the demos are recorded; the base's reset
     # rewinds it between takes like the other fixtures.
     - rm -rf {fixtures}/demo-tasks && python3 -I {project}/plugins/uze/skills/try/demo.py {fixtures}/demo-tasks
-    # The workspace package, declared by the project and installed. The manifest is
-    # committed, as a project would: the base's reset cleans every
-    # untracked file before a take.
-    - |
-      cd {fixtures}/demo-tasks
-      {project}/target/release/uze add workspace@uze >/dev/null
-      git add -A
-      git -c commit.gpgsign=false -c user.name=ana -c user.email=ana@example.invalid \
-        commit -q -m "chore: declare uze's plugins"
-      git rev-parse HEAD > {root}/base-demo-tasks.sha
+    - git -C {fixtures}/demo-tasks rev-parse HEAD > {root}/base-demo-tasks.sha
   reset:
     # An agent works in the project itself, not in a checkout of its own,
     # and gsd's take has it execute a phase: the project goes back to
@@ -53,11 +44,10 @@ sandbox:
     - git -C {fixtures}/demo-tasks reset -q --hard "$(cat {root}/base-demo-tasks.sha)"
     # Every take starts before the person consented to anything, so the
     # offer the workspace makes when an agent opens in the project is the
-    # same on every take: what each extension may reach, then enabled. The
+    # same on every take: installed, what each extension may reach, then enabled. The
     # stores go too: focus's sessions and contributions' chosen day; and
     # the preferences a take set in the operator's config.
-    - rm -f {home}/.uze/state/extensions.json
-    - rm -rf {home}/.uze/state/extensions/store
+    - rm -rf {home}/.uze/state/extensions {home}/.uze/sources/extensions
     - "f={home}/.uze/config.toml; [ -f $f ] && awk '/^\\[/{skip=/^\\[preferences\\./} !skip' $f > $f.take && mv $f.take $f || true"
   patch_json:
     # Claude Code's first run in the project, pre-answered as the base does
@@ -74,7 +64,19 @@ macros:
     - use: launch-claude
       with: {say: '{say}', menu_pause: 0.4, pause: 0.6,
              typed: /tmp/demos/demo-tasks, completed: demo-tasks}
-    - say: the project offers the extensions its plugins bring
+    - say: the project recommends three extensions
+      click: Review
+      in: screen
+      expect: Install these extensions\?
+      expect_timeout: 15
+      pause: '{review_pause}'
+    - say: installed, and off
+      click: Install 3
+      in: screen
+      expect: 3 extensions installed
+      expect_timeout: 15
+      pause: 0.8
+    - say: then reviewed, each with what it may reach
       click: Review
       in: screen
       expect: Enable extensions in demo-tasks\?

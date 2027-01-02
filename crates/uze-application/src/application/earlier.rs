@@ -4,22 +4,78 @@
 //! ([`regions`]).
 
 pub use uze_core::document::earlier::{Earlier, FLOOR, Lasts, Release};
-pub use uze_core::earlier::{carry_all, holds_uncarried_records, remove_retired_files};
+pub use uze_core::earlier::{holds_uncarried_records, remove_retired_files};
 
 pub(crate) mod regions;
+
+/// Brings the home to today's names and identities, and answers with what
+/// the person is told could not be. See [`uze_core::earlier::carry_all`] for
+/// when.
+pub fn carry_all(home: &uze_core::UzeHome) -> Vec<String> {
+    uze_core::earlier::carry_all(home);
+    let left = uze_workspace::earlier::carry_all(home);
+    let mut said = Vec::new();
+    if left.secrets > 0 {
+        let (secrets, them) = match left.secrets {
+            1 => ("1 secret of an extension".to_owned(), "it"),
+            several => (format!("{several} secrets of extensions"), "them"),
+        };
+        said.push(format!(
+            "{secrets} could not be carried over; the workspace asks for {them} again"
+        ));
+    }
+    if !left.extensions.is_empty() {
+        said.push(format!(
+            "what {} kept could not all be carried over; what stayed is in {}",
+            left.extensions.join(", "),
+            home.uncarried_extensions_dir().display()
+        ));
+    }
+    said
+}
 
 /// This crate's entries. The AGENTS.md regions are declared where they are
 /// named, in `uze-core`.
 pub fn earlier() -> Vec<Earlier> {
-    vec![Earlier {
-        name: "package copies in runtime/packages kept for beta.22's MCP servers",
-        // beta.22 starts an installed package's server from its copy
-        // there; once it is below the floor, `collect_package_copies`
-        // keeps only what a receipt names.
-        lasts: Lasts::Until(Release::beta(1, 0, 0, 22)),
-        spelled: &[],
-        site: file!(),
-    }]
+    vec![
+        Earlier {
+            name: "the official packages that only carried extensions, still declared or installed",
+            // A project's own file names them until somebody edits it, and a
+            // machine keeps its copy until somebody removes it.
+            lasts: Lasts::Unbounded,
+            spelled: &[],
+            site: file!(),
+        },
+        Earlier {
+            name: "package copies in runtime/packages kept for beta.22's MCP servers",
+            // beta.22 starts an installed package's server from its copy
+            // there; once it is below the floor, `collect_package_copies`
+            // keeps only what a receipt names.
+            lasts: Lasts::Until(Release::beta(1, 0, 0, 22)),
+            spelled: &[],
+            site: file!(),
+        },
+    ]
+}
+
+/// The extensions `plugin` carried and nothing else, when it is one of the
+/// built-in marketplace that left the catalogue for them.
+pub(crate) fn extensions_once_in(
+    plugin: &str,
+    marketplace: &str,
+) -> Option<&'static [&'static str]> {
+    match plugin {
+        _ if marketplace != uze_core::manifest::BUILT_IN_MARKETPLACE => None,
+        "workspace" => Some(&["gsd", "focus", "contributions"]),
+        "showcase" => Some(&["showcase", "surfaces"]),
+        _ => None,
+    }
+}
+
+/// Whether the installed package `id` is one of them.
+pub(crate) fn only_carried_extensions(id: &str) -> bool {
+    id.split_once('@')
+        .is_some_and(|(plugin, marketplace)| extensions_once_in(plugin, marketplace).is_some())
 }
 
 /// The owned map's name for one of [`package_copies_dir`]'s copies, which

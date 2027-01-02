@@ -85,13 +85,7 @@ macros:
   manage-marketplace:
     - click: Marketplace
       in: screen
-      expect: Marketplace\s+\d+ marketplaces?\s+·
-      expect_timeout: 8
-      pause: '{pause}'
-  manage-extensions:
-    - click: Extensions
-      in: screen
-      expect: Extensions\s+\d+ bundled
+      expect: Marketplace\s+\d+ marketplaces?
       expect_timeout: 8
       pause: '{pause}'
   manage-integrations:

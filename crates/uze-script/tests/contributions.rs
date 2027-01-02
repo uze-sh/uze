@@ -1,6 +1,6 @@
-//! The official `contributions` extension (`plugins/workspace`) counts a
+//! The official `contributions` extension (`extensions/contributions`) counts a
 //! person once, however each machine they committed from spelled their
-//! name: a plugin check runs its views against fixtures, never its script
+//! name: a check runs its views against fixtures, never its script
 //! against a log, so the grouping is proved here.
 
 use std::path::PathBuf;
@@ -12,7 +12,7 @@ use uze_script::{CheckoutPath, Entry, Grant, Grants, ProgramReply, Reach, ReachE
 
 fn heatmap() -> Script {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../plugins/workspace/extensions/contributions/heatmap.uze");
+        .join("../../extensions/contributions/heatmap.uze");
     let script = uze_script::script_of("heatmap.uze", &std::fs::read(&path).unwrap()).unwrap();
     Script::compile(&script).unwrap()
 }

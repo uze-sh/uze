@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 
 use uze_core::{
+    acquisition::marketplace::Kind,
     harness_runtime,
     integration::{AttachmentState, ManagedArtifact, is_build_receipt},
     persistence::MutationLock,
@@ -353,7 +354,7 @@ impl Health<'_> {
         let ledger = state::receipts(&self.0.home, None);
         for package in packages.iter().flatten() {
             if let uze_core::PackageSource::Embedded { id } = &package.provenance.requested
-                && crate::bootstrap::has_update(id, &package.root).unwrap_or(false)
+                && crate::bootstrap::has_update(Kind::Plugin, id, &package.root).unwrap_or(false)
             {
                 report.outcomes.push(MaintenanceOutcome::UpdateAvailable {
                     plugin: package.id.as_str().to_owned(),

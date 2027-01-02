@@ -935,7 +935,7 @@ pub(super) enum WorkspaceHit {
     /// opens the question about it.
     ReviewExtensions,
     /// The bar's warning that extensions need the operator: opens the
-    /// Extensions screen on the first of them.
+    /// Marketplace on the first of them.
     ReviewAttention,
     /// The bar's restart into the installed release: what
     /// [`Action::RestartUze`] does.
@@ -1021,9 +1021,9 @@ pub(super) enum WorkspaceHit {
     OpenArchitect,
     /// The tab strip's spec button, first of the three.
     OpenSpec,
-    /// A tab strip button for a view a plugin declared, by its slot.
+    /// A tab strip button for a view an extension declared, by its slot.
     OpenDeclared(SlotId),
-    /// A tab strip button for a drawer a plugin declared, by its slot:
+    /// A tab strip button for a drawer an extension declared, by its slot:
     /// opens it beside the pane, or closes it.
     ToggleDrawer(SlotId),
     /// The docked drawer's left edge, dragged to resize it.
@@ -1031,12 +1031,12 @@ pub(super) enum WorkspaceHit {
     /// The docked drawer itself, behind what it drew: a click there lends
     /// it the navigation keys and does nothing else.
     DockBody,
-    /// The mark that closes a plugin's drawer.
+    /// The mark that closes an extension's drawer.
     CloseDrawer,
-    /// A plugin's overlay itself, behind what it drew: a click there keeps
+    /// An extension's overlay itself, behind what it drew: a click there keeps
     /// it open and does nothing else.
     OverlayBody,
-    /// The mark that closes a plugin's overlay.
+    /// The mark that closes an extension's overlay.
     CloseOverlay,
     /// The tab strip's overview button, before the three: the space's
     /// overview, lit while it stands in the pane.
@@ -1671,7 +1671,7 @@ struct Channels {
     labels: Answers<LabelResolution>,
     occupancy: Answers<OccupancyResolution>,
     placements: Answers<PlacementResolution>,
-    /// The declared extensions installed plugins carry: found, compiled and
+    /// The declared extensions this machine has installed: found, compiled and
     /// their fixtures read, or one of them compiled again after a save.
     extension_jobs: Answers<ExtensionAnswer>,
     /// The linked ones' stamps, polled on [`DECLARED_POLL`].
@@ -1771,7 +1771,7 @@ struct Remembered {
     agent_overrides_pending: Option<OverridesOf>,
     /// Per-pane reconstruction of the line being typed, flushed on Enter.
     prompt_buffers: BTreeMap<PaneId, PromptBuffer>,
-    /// The surfaces plugins declare, each with the engine that answers for
+    /// The surfaces extensions declare, each with the engine that answers for
     /// it, and where the viewer was on each per checkout.
     declared: HostedExtensions,
     /// Preserved work across the machine, as last swept. The last good
@@ -1791,9 +1791,9 @@ struct Remembered {
     /// Every repository's tasks as last evaluated, keyed by its primary
     /// checkout. Display state: the truth is Git and the task store.
     tasks: BTreeMap<PathBuf, Vec<AgentView>>,
-    /// What each project's `workspace.actions` left out, as last said, so
+    /// What each project's `workspace:` left out, as last said, so
     /// an unchanged set is not said again on every evaluation.
-    ignored_actions: BTreeMap<PathBuf, Vec<String>>,
+    left_out: BTreeMap<PathBuf, Vec<String>>,
     /// The branch checked out at each evaluation key (see
     /// [`evaluation_key`]) — the primary's for every slot of a repository,
     /// a directory's own outside any slot. Read for an agent outside any
@@ -2079,7 +2079,7 @@ struct WorkspaceModel {
     /// the operator has seen it here.
     extension_notice: Option<(String, String)>,
     /// The extension a click on why it is withheld asked to review: the
-    /// session opens the Extensions screen on it, on its next pass.
+    /// session opens the Marketplace on it, on its next pass.
     review_extension: Option<uze_application::ExtensionIdentity>,
     /// The spaces minimized to their header row, by id, flipped by the
     /// fold in front of the name. A view of the column, not of the work:
@@ -2192,7 +2192,7 @@ struct WorkspaceModel {
     inspecting: bool,
     /// Where the author is in the inspector.
     inspector: InspectorState,
-    /// The width a plugin's docked drawer was dragged to, kept for the
+    /// The width an extension's docked drawer was dragged to, kept for the
     /// rest of the run. Apart from the overview's drawer width because the
     /// inspector, which shares that one, can stand open beside it.
     dock_width: Option<u16>,

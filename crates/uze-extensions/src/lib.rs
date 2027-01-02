@@ -16,7 +16,7 @@
 //! rows are drawn without it. Another is a module with its own `CATALOG` entry, one
 //! registration in `ExtensionRegistry::builtin`, and its surfaces tagged
 //! with the slot the host stands them in ([`ExtensionHit`]), not a new
-//! crate. An extension a plugin declares is none of these: [`declared`]
+//! crate. An extension a marketplace offers is none of these: [`declared`]
 //! compiles its manifest into the same contract, and its logic answers
 //! through [`Host::answer`].
 //!
@@ -76,7 +76,7 @@ pub use uze_contract::{Answer, Asking, Envelope, Question};
 /// The slot is what routes: with two surfaces open in one session, "row 3
 /// was clicked" is meaningless without saying whose row 3. Which extension
 /// and which of its surfaces a slot is, built-in or declared, is the
-/// host's map to keep, since two plugins may declare the same ids.
+/// host's map to keep, since two of them may declare the same ids.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExtensionHit {
     pub slot: u32,
@@ -408,7 +408,6 @@ mod tests {
         assert_eq!(host.delivery_target(root), None);
         let identity = uze_contract::Identity {
             marketplace: "market".to_owned(),
-            plugin: "gsd".to_owned(),
             id: "gsd".to_owned(),
         };
         assert!(host.media(&identity, "pet.png").is_err());
