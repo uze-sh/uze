@@ -216,6 +216,36 @@ terminal, `uze workspace allow` does the same, and `uze workspace revoke`
 takes the approval back; see
 [Approving the commands](/docs/reference/project-files#approving-the-commands).
 
+### Signed commits
+
+If you sign your commits (`commit.gpgsign`, in your Git configuration or the
+repository's), what uze delivers is signed. An agent often cannot reach your
+key, so its commits may have no signature. Once the gate passes, and right
+before it pushes or merges, uze gives them yours:
+
+- Each commit without a signature gets one, including one somebody else made,
+  and so does every commit after it. The content, message, author and date of
+  each stay the same, and merges stay merges.
+- Commits before the first unsigned one are left as they are, with the
+  signature they have. uze checks that a signature is there, not whose it is.
+- A branch that follows its target while the agent works is not signed until
+  you deliver it.
+
+As in any Git repository, its own `commit.gpgsign=false` outranks yours, and
+its commits are then delivered unsigned.
+
+Unlock your key before you deliver. uze has no terminal to ask for a passphrase
+on, so a key that would ask there fails at once; one that asks in a window of
+its own, or for a touch, asks once per commit, and uze waits up to a minute for
+each. If nothing could be signed, nothing is delivered and the branch stays as
+it was:
+
+| uze says | What to do |
+| --- | --- |
+| `signing failed` | Unlock your key and deliver again. |
+| `the agent moved its branch` | The agent committed after the gate started. Deliver again. |
+| `cannot sign` a commit | Signing it would change it, as with a merged signed tag. Sign that commit yourself, then deliver. |
+
 Repository hooks never run in uze's own Git, so a `pre-push` hook (Git LFS,
 lefthook) does not run when uze pushes. Put those checks in `gate`. See
 [Security](/docs/concepts/security#git-runs-nothing-the-repository-names).

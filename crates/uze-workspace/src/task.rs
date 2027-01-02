@@ -229,8 +229,9 @@ pub struct Isolation {
     /// repository's remote-tracking refs, so a push somebody else made
     /// counts exactly as much as one UZE made.
     pub published_as: Option<String>,
-    /// The commit UZE last pushed under `published_as`: the only remote tip
-    /// a delivery may overwrite. A branch whose remote tip is anything else
+    /// The commit UZE last pushed under `published_as`, or found there and
+    /// held by the branch before rebasing it: the only remote tip a
+    /// delivery may overwrite. A branch whose remote tip is anything else
     /// is somebody's — a colleague's of the same name, or commits pushed
     /// by hand — and is pushed to only by fast-forward. Additive rather
     /// than a new shape: an older build that drops it costs one force a

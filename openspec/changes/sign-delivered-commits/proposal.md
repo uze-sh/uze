@@ -8,10 +8,12 @@ conflict, which the workspace reports as a conflict of no files.
 
 ## What Changes
 
-- **With signing on, what UZE delivers is signed**: a branch with a commit that has no signature
-  is written again before it is pushed or merged, also where nothing else would move it.
-- **A signature that fails is told from a conflict.** Nothing is delivered, no rebase stays
-  paused, and the reason names signing.
+- **With signing on, what UZE delivers is signed**: after the gate, and right before the push or
+  the merge, each commit with no signature is written again with the person's, and so is each one
+  above it. Nothing else of them changes, and the checkout is not touched.
+- **No rebase of UZE's signs**, so none can stop for a key.
+- **A signature that fails is told from a conflict.** Nothing is delivered, the branch is as it
+  was, and the reason names signing.
 - **Waiting for a key has a bound.**
 
 It serves every isolated agent there is today, and needs nothing of a solution. `add-maestro` needs
@@ -31,6 +33,8 @@ None.
 
 ## Impact
 
-- `uze-workspace`: `landing/deliver.rs`, and how a paused rebase is read.
-- `uze-application`, `src/ui`: the reason shown.
+- `uze-workspace`: `landing/signing.rs`, called by a delivery; the rebases of `landing` and of a
+  subagent's join.
+- `uze-git`: an entry that carries bytes, and the person's `gpg.program`.
+- `src/ui`: what Recents calls a rebase paused on no file.
 - Docs, tests. No file, setting or verb is added.
