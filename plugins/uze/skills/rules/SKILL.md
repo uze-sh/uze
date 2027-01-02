@@ -19,10 +19,10 @@ globs: "**/src/ui/**/*.rs"
 Colours come from the theme: name a `Token`, never an RGB value.
 ```
 
-Antigravity reads `.agents/rules/` itself. Claude Code, Codex and OpenCode
-receive the same files through the rules engine `uze setup` installs. Every
-harness reads the one directory and the one format, so a rule is written
-once.
+Antigravity reads `.agents/rules/` itself, except for `glob` rules, which a
+launch of the workspace's hands it. Claude Code, Codex and OpenCode receive
+the same files through the rules engine `uze setup` installs. Every harness is
+given the one directory in the one format, so a rule is written once.
 
 A subfolder of `.agents/rules/` is read only once `.agents/rules.json`
 registers it, the way Antigravity reads it and so UZE and the engine too:
@@ -111,8 +111,9 @@ non-zero on a manifest that does not parse or naming each file that is not
 a deliverable rule and why
 (no frontmatter, an unknown trigger, a missing `globs` or `description`, a
 pattern outside the dialect). On success it lists each rule with its
-trigger and patterns. Run it after every change to a rule, and before you
-say a rule is done. `uze status` reports the same findings for a person.
+trigger and patterns, and then the rules this checkout is given from outside
+it, by the plugin each is from: those are not the project's to edit. Run it
+after every change to a rule, and before you say a rule is done. `uze status` reports the same findings for a person.
 
 ## Moving rules from a harness-specific directory
 
@@ -129,14 +130,25 @@ A pattern outside the dialect is flagged for the person to decide, never
 silently rewritten. Propose the move, wait for agreement, then run the
 check.
 
-## A rule several projects share belongs in a plugin
+## A rule several projects share belongs in a dots or a plugin
 
 A rule in `.agents/rules/` belongs to this project. When the same
-convention holds for every repository of a team or a stack, and someone is
-about to copy the file into a second project, it belongs in a plugin
-instead: written once in the plugin's `rules/`, and copied into every
-project that declares the plugin. Keep a rule in the project when it names
-this project's own layout, or when only this project follows it.
+convention holds for a second one, and someone is about to copy the file
+there, it belongs in one of two places instead:
+
+- **The projects of one team, which has a dots** → the dots'
+  `.agents/rules/<rule>.md`. It applies in the dots and in every project it
+  declares, read where it is, with nothing copied. `uze status` in the project
+  names its dots, and the dots is in `~/.uze/dots/<name>`, a repository of the
+  team's: propose the change there. What is only for an agent working in the
+  dots itself goes in its `AGENTS.md`, which reaches no project.
+- **Whoever uses a stack or a tool, in any team** → a plugin, written once
+  in the plugin's `rules/`. It reaches every project of whoever adds the
+  plugin, outside a dots; every project of a dots that declares it; and, as
+  copies, every project that declares it itself.
+
+Keep a rule in the project when it names this project's own layout, or when
+only this project follows it.
 
 A plugin's rules arrive in a folder of the plugin's own,
 `.agents/rules/<plugin>@<market>/<rule>.md`, registered in

@@ -55,10 +55,6 @@ SPAWN_PROMPT = f"{INSTRUCTIONS['spawn']} delegate this to a subagent"
 CLEARED_PROMPT = f"{INSTRUCTIONS['cleared_turn']} {SPAWN_PROMPT}"
 
 
-def _records():
-    return f"{continuity.UZE_HOME}/state/projects/{continuity.project_id(continuity.PROJECT)}"
-
-
 def slot_prelude(bindings):
     """The continuity scene, with the primary's and the slot's `AGENTS.md`
     told apart, as two branches would carry them."""
@@ -83,28 +79,9 @@ cd {continuity.PROJECT}
 def primary_prelude(bindings):
     """The continuity scene's repository with the agent recorded in the
     operator's own checkout: no checkout of its own."""
-    record = {
-        "schema_version": 4,
-        "agents": [
-            {
-                "id": continuity.SLOT_NAME,
-                "harness": bindings.launcher_name(),
-                "label": "in place",
-                "created_at_unix": 1,
-                "ended_at_unix": None,
-                "state": {"state": "running"},
-                "launch_key": continuity.LAUNCH_KEY_DIGEST,
-                "isolation": None,
-            }
-        ],
-    }
-    return (
-        continuity.prelude(bindings.launcher_name())
-        + f"""
-cat > {_records()}/tasks.json <<'UZE_EOF'
-{json.dumps(record, indent=1)}
-UZE_EOF
-"""
+    harness = bindings.launcher_name()
+    return continuity.prelude(harness) + continuity.in_place(
+        continuity.PROJECT, harness
     )
 
 

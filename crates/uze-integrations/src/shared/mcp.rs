@@ -530,6 +530,7 @@ mod tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local { path: root.clone() },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         let (command, args) = stdio_server_launch(&package, "rtc").unwrap();
         assert_eq!(

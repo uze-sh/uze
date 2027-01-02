@@ -315,9 +315,21 @@ pub struct MaterializedPackage {
     /// The symbolic links the package holds that its checkout could not
     /// make, relative to `root` (see [`crate::digest::tree_sha256_with_links`]).
     links: crate::digest::Links,
+    /// Whether a person named it to `uze add`, rather than a project or a
+    /// dots declaring it. The Store keeps it with the registration.
+    asked_by_person: bool,
 }
 
 impl MaterializedPackage {
+    pub fn asked_by_person(mut self, asked: bool) -> Self {
+        self.asked_by_person = asked;
+        self
+    }
+
+    pub fn is_asked_by_person(&self) -> bool {
+        self.asked_by_person
+    }
+
     /// The symbolic links the package holds that its checkout could not
     /// make, relative to [`MaterializedPackage::root`].
     pub fn links(&self) -> &crate::digest::Links {
@@ -338,6 +350,7 @@ impl MaterializedPackage {
             root,
             provenance,
             links: crate::digest::Links::new(),
+            asked_by_person: false,
         }
     }
 
@@ -348,6 +361,7 @@ impl MaterializedPackage {
             provenance,
             owned_scratch: None,
             links: crate::digest::Links::new(),
+            asked_by_person: false,
         }
     }
 

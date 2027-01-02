@@ -82,7 +82,7 @@ The workers of the proof edited and ran Git. None built or tested anything.
    the project's pool (ADR-062), as every other isolated agent's does, so the record, the
    shelf, the delivery and the screens need nothing new to know it. It gets the project's
    `AGENTS.md`, skills, agents and rules, and the solution's rules, its own and its plugins'
-   (`solution-rules`). It inherits nothing else of the solution's. What is only for the
+   (`dots-rules`). It inherits nothing else of the solution's. What is only for the
    maestro is therefore never a rule there: it goes in `AGENTS.md`, a skill or an agent.
 
    A worktree shares the clone's `.git`, so:

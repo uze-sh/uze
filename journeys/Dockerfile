@@ -14,7 +14,7 @@ FROM ubuntu:24.04
 
 RUN apt-get update \
     && apt-get install --no-install-recommends -y \
-        ca-certificates git openssh-client tmux python3 python3-yaml procps \
+        ca-certificates git jq openssh-client tmux python3 python3-yaml procps \
     && rm -rf /var/lib/apt/lists/*
 
 # Not root by default: the guard that refuses a sandbox overlapping a real

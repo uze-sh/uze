@@ -197,30 +197,6 @@ impl IntegrationPort for OpenCodeIntegration {
         ContextDelivery::Native { files: &[] }
     }
 
-    /// OpenCode's own Skills docs (opencode.ai/docs/skills, 2026) document
-    /// loading `.agents/skills/*/SKILL.md` "along the way" walking up from
-    /// cwd — a project-local convention read directly by the `opencode`
-    /// binary, with no UZE involvement, independent of the user-scope skills
-    /// this integration writes elsewhere. Measured on 2.0.18 (Lab
-    /// `context-project-skill-reaches-model`).
-    ///
-    /// It does not read `./.agents/agents`, and no launch can hand it a
-    /// project's agents: `OPENCODE_CONFIG_DIR` replaces the user's
-    /// configuration directory, and the additive `OPENCODE_CONFIG` and
-    /// `OPENCODE_CONFIG_CONTENT` are read by the process that starts the
-    /// server. A default launch attaches to the shared background service,
-    /// which keeps the environment of whichever launch started it and
-    /// serves every project from it: one project's agents would reach the
-    /// next, and a later launch's would reach none (measured,
-    /// `experiments/opencode/project-agents`). The one path left,
-    /// `.opencode/agents` inside the checkout, is a write UZE never makes.
-    fn withheld_paths(
-        &self,
-        package: &uze_core::store::StoredPackage,
-    ) -> Vec<uze_core::integration::WithheldPath> {
-        crate::rules::withheld(package).into_iter().collect()
-    }
-
     fn rules_route(&self) -> uze_core::integration::RulesRoute {
         crate::rules::adapted_route(hooks::RULES_REASON)
     }
@@ -265,9 +241,10 @@ impl IntegrationPort for OpenCodeIntegration {
         arguments::words(arguments)
     }
 
-    /// OpenCode reads `./.agents/skills` itself; `./.agents/agents` it
-    /// never reads, and UZE's plugin registers them for each project the
-    /// shared service serves.
+    /// OpenCode reads `./.agents/skills` itself (measured on 2.0.18, Lab
+    /// `context-project-skill-reaches-model`); `./.agents/agents` it never
+    /// reads, and UZE's plugin registers them for each project the shared
+    /// service serves.
     fn project_resource_route(&self, resource: AgentsDirectoryResource) -> ProjectResourceRoute {
         match resource {
             AgentsDirectoryResource::Skills => ProjectResourceRoute::Native,
@@ -862,7 +839,11 @@ impl OpenCodeIntegration {
                     name: "rules",
                     source: crate::rules::plugin::source(
                         &RULES.engine_path(&self.uze_home),
-                        &self.uze_home.rules_sessions_dir(),
+                        &crate::rules::engine::arguments(
+                            &self.uze_home.rules_sessions_dir(),
+                            None,
+                            &self.uze_home.clones_path(),
+                        ),
                     ),
                 }),
             )
@@ -1643,6 +1624,7 @@ mod lifecycle_tests {
                     link: &root.join("link"),
                     launch: "l",
                     session: Some(&session),
+                    rules: None,
                 },
             )
             .unwrap();
@@ -1868,22 +1850,6 @@ mod lifecycle_tests {
             [uze_core::integration::WorktreePlace::Outside(
                 root.join(".local/share/opencode/worktree")
             )]
-        );
-        let _ = fs::remove_dir_all(root);
-    }
-
-    /// A package's `rules/` reaches OpenCode by the project's rules, never
-    /// machine-wide, and inspect says so.
-    #[test]
-    fn a_packages_rules_are_reported_withheld() {
-        let root = uze_testkit::temp::scratch("opencode-withheld");
-        let package_root = root.join("pkg");
-        fs::create_dir_all(package_root.join("rules")).unwrap();
-        let package = crate::shared::test_support::stored_at(&package_root, "flow");
-        let withheld = integration(&root).withheld_paths(&package);
-        assert!(
-            withheld.iter().any(|path| path.path == "rules"),
-            "{withheld:?}"
         );
         let _ = fs::remove_dir_all(root);
     }

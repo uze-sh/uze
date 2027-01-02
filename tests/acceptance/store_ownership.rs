@@ -38,13 +38,19 @@ pub(crate) fn slashed(text: &str) -> String {
     text.replace("\\\\", "\\").replace('\\', "/")
 }
 
-/// Scratch directories a reader recreates on demand: the one declared
-/// exception to "a harness reads only its store".
-pub(crate) fn is_on_demand_scratch(path: &str, uze_home: &str) -> bool {
+/// The declared exceptions to "a harness reads only its store": scratch
+/// directories a reader recreates on demand, and the clones record, which
+/// the rules engine asks at each call and finds nothing in while it is not
+/// there.
+pub(crate) fn may_be_absent(path: &str, uze_home: &str) -> bool {
     let uze_home = slashed(uze_home);
-    ["runtime/sessions", "runtime/rules/sessions"]
-        .iter()
-        .any(|scratch| path.starts_with(&format!("{uze_home}/{scratch}")))
+    [
+        "runtime/sessions",
+        "runtime/rules/sessions",
+        "state/clones.json",
+    ]
+    .iter()
+    .any(|scratch| path.starts_with(&format!("{uze_home}/{scratch}")))
 }
 
 fn files_under(root: &Path, skip: &[PathBuf], out: &mut Vec<PathBuf>) {
@@ -127,7 +133,7 @@ fn no_harness_artifact_names_outside_its_store() {
     let strays: Vec<_> = references
         .into_iter()
         .filter(|(file, path)| {
-            if is_on_demand_scratch(path, &uze_home) {
+            if may_be_absent(path, &uze_home) {
                 return false;
             }
             let relative = file.strip_prefix(env.root()).unwrap_or(file);
@@ -291,7 +297,7 @@ fn every_path_a_build_names_is_a_file_it_holds() {
                 })
                 .collect::<Vec<_>>()
         })
-        .filter(|(_, path)| !is_on_demand_scratch(path, &uze_home))
+        .filter(|(_, path)| !may_be_absent(path, &uze_home))
         .filter(|(_, path)| !Path::new(path).exists())
         .collect();
     assert!(

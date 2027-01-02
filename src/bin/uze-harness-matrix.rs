@@ -191,6 +191,7 @@ fn stub_package() -> StoredPackage {
             resolved: ResolvedSource::Local { path: root },
             declared_ref: None,
         },
+        asked_by_person: false,
     }
 }
 
@@ -572,15 +573,7 @@ fn harness_tab(integration: &dyn IntegrationPort, fixtures: &Fixtures) -> String
         "| Project `AGENTS.md` | {NATIVE} | read natively |\n"
     ));
     let rules = integration.rules_route();
-    out.push_str(&row(
-        "Project `.agents/rules`",
-        rules.route,
-        if rules.route == CompatibilityRoute::Native {
-            "read natively".to_owned()
-        } else {
-            rules.reason
-        },
-    ));
+    out.push_str(&row("Project `.agents/rules`", rules.route, rules.reason));
     out.push_str(&format!(
         "| Workspace: resume a relaunched agent | {} | |\n",
         continuity_symbol(integration)

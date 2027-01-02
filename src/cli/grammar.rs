@@ -867,7 +867,9 @@ pub(crate) struct AddArgs {
     /// Authorize executable capabilities
     #[arg(long)]
     pub(crate) trust: bool,
-    /// Machine scope: install the package and declare nothing, project or not
+    /// Machine scope: install the package and declare nothing, project or
+    /// not. Either way, the rules it ships apply in every project outside a
+    /// dots
     #[arg(short = 'm', long)]
     pub(crate) machine: bool,
     /// If the package's bare name is already active from a different

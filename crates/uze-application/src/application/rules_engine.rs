@@ -6,9 +6,13 @@
 
 use std::time::{Duration, SystemTime};
 
-use super::*;
+use super::{dots::clones_record, *};
 use uze_core::exposure::ManagedArtifact;
 use uze_core::integration::{AttachmentInspection, AttachmentReceipt, RulesRoute};
+use uze_core::requirement::Requirement;
+use uze_core::requirement_check::RequirementChecker;
+use uze_core::router::CompatibilityRoute;
+use uze_dots::Dots;
 
 /// What one `setup` did about a harness's rules.
 #[derive(Clone, Debug, Serialize)]
@@ -27,6 +31,15 @@ pub struct RulesSetup {
 pub(crate) const SESSION_RECORD_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 impl UzeApplication {
+    /// Says again in the clones record where the rules of the installed
+    /// plugins are. A record that does not read stays as it is: what is
+    /// installed never depends on it, and the schema report names it.
+    pub(crate) fn bring_rule_folders_in_step(&self) {
+        if let Err(error) = clones_record(&self.home).bring_rules_in_step() {
+            tracing::warn!(%error, "where the plugins' rules are could not be recorded");
+        }
+    }
+
     /// Delivers the rules engine to `integration` when its route needs one,
     /// and records a receipt per artifact. A route that needs none (native,
     /// unsupported) is reported as it is, with nothing delivered.
@@ -143,30 +156,82 @@ impl UzeApplication {
                 }
             }
         }
-        let dependency = uze_core::hook::WRAPPER_DEPENDENCY;
-        if let Some(concern) = missing_dependency(
-            dependency,
-            &delivered_to,
-            uze_core::subprocess::program_on_path(dependency),
-        ) {
-            concerns.insert(0, concern);
+        if !delivered_to.is_empty() {
+            let status = RequirementChecker::new(&self.home).status(&engine_dependency());
+            concerns.splice(0..0, unmet_dependency(&status, &delivered_to));
         }
+        concerns.extend(self.rules_from_outside_unreached());
         concerns
+    }
+
+    /// The harnesses here that no rule from outside a checkout reaches,
+    /// while this machine has some to hand over.
+    fn rules_from_outside_unreached(&self) -> Vec<MachineConcern> {
+        let unreached: Vec<MachineConcern> = self
+            .integrations
+            .iter()
+            .filter_map(|integration| {
+                let route = integration.rules_route();
+                let why = match route.route {
+                    CompatibilityRoute::Unsupported => format!(": {}", route.reason),
+                    _ if integration.takes_rules_with_the_launch() => {
+                        format!(" while {}", integration.context_channel_unavailable()?)
+                    }
+                    _ => return None,
+                };
+                self.detect_cached(integration.as_ref())
+                    .present
+                    .then(|| MachineConcern {
+                        subject: "rules".to_owned(),
+                        detail: format!(
+                            "{}: no rule of a plugin or a dots reaches it{why}",
+                            integration.display_name()
+                        ),
+                    })
+            })
+            .collect();
+        if unreached.is_empty() || !self.has_rules_from_outside() {
+            return Vec::new();
+        }
+        unreached
+    }
+
+    fn has_rules_from_outside(&self) -> bool {
+        self.installed_packages()
+            .iter()
+            .any(StoredPackage::ships_rules)
+            || Dots::all(&self.home.dots_dir())
+                .unwrap_or_default()
+                .iter()
+                .any(|dots| uze_core::rules::has_rules(dots.root()))
     }
 }
 
-/// The concern a delivered engine's missing `dependency` is, naming every
+/// What the engine needs to answer at all: it reads the clones file with an
+/// option `jq` has since 1.6.
+fn engine_dependency() -> Requirement {
+    Requirement {
+        version: Some(">=1.6".to_owned()),
+        ..Requirement::named(uze_core::hook::WRAPPER_DEPENDENCY)
+    }
+}
+
+/// The concern a delivered engine without its dependency is, naming every
 /// harness it was delivered to: the engine fails open, so without this a
 /// person sees rules silently stop arriving.
-fn missing_dependency(
-    dependency: &str,
-    delivered_to: &[&str],
-    installed: bool,
-) -> Option<MachineConcern> {
-    (!delivered_to.is_empty() && !installed).then(|| MachineConcern {
+fn unmet_dependency(status: &RequirementStatus, delivered_to: &[&str]) -> Option<MachineConcern> {
+    let dependency = uze_core::hook::WRAPPER_DEPENDENCY;
+    let lacking = match status {
+        RequirementStatus::Met { .. } => return None,
+        RequirementStatus::Missing => format!("{dependency} is not installed"),
+        RequirementStatus::TooOld { found, minimum } => {
+            format!("{dependency} is {found} and {minimum} is the oldest that will do")
+        }
+    };
+    Some(MachineConcern {
         subject: "rules".to_owned(),
         detail: format!(
-            "{dependency} is not installed, so the rules engine hands no rules to {}",
+            "{lacking}, so the rules engine hands no rules to {}",
             delivered_to.join(", ")
         ),
     })
@@ -271,7 +336,7 @@ mod tests {
     use std::collections::BTreeMap;
     use uze_core::capability::Resource;
     use uze_core::exposure::{ExposureMechanism, ExposurePlan};
-    use uze_core::router::{CompatibilityRoute, HarnessCapabilities};
+    use uze_core::router::HarnessCapabilities;
 
     /// A harness whose rules route needs the engine, and which hands back
     /// one artifact for the engine and one of setup's own.
@@ -361,6 +426,75 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// One that takes the rules with its launch, which cannot run here.
+    struct Stopped;
+
+    impl IntegrationPort for Stopped {
+        fn id(&self) -> &'static str {
+            "stopped"
+        }
+
+        fn capabilities(&self) -> HarnessCapabilities {
+            HarnessCapabilities::default()
+        }
+
+        fn exposure_plan(&self, resource: &Resource) -> ExposurePlan {
+            EngineHarness("stopped").exposure_plan(resource)
+        }
+
+        fn attach_receipt(&self, _resource: &Resource) -> Result<Option<AttachmentReceipt>> {
+            Ok(None)
+        }
+
+        fn detect(&self) -> HarnessDetection {
+            HarnessDetection {
+                present: true,
+                version: None,
+            }
+        }
+
+        fn rules_route(&self) -> RulesRoute {
+            RulesRoute::native("it reads the checkout's own")
+        }
+
+        fn takes_rules_with_the_launch(&self) -> bool {
+            true
+        }
+
+        fn context_channel_unavailable(&self) -> Option<String> {
+            Some("it is signed out; sign in".to_owned())
+        }
+    }
+
+    #[test]
+    fn a_harness_nothing_from_outside_reaches_is_named_once_there_is_a_rule_to_miss() {
+        let scratch = uze_testkit::temp::TempDir::new("rules-engine-unreached");
+        let home = UzeHome::at(scratch.join("uze"));
+        let app = UzeApplication::new(home.clone(), vec![Box::new(Stopped)]);
+        assert!(app.rules_engine_concerns().is_empty());
+
+        let dots = home.dots_dir().join("acme");
+        std::fs::create_dir_all(dots.join(".agents/rules")).unwrap();
+        std::fs::write(dots.join("dots.yaml"), "projects: {}\n").unwrap();
+        std::fs::write(
+            dots.join(".agents/rules/ui.md"),
+            "---\ntrigger: always_on\n---\nSay it.\n",
+        )
+        .unwrap();
+        let said: Vec<String> = app
+            .rules_engine_concerns()
+            .into_iter()
+            .map(|concern| concern.detail)
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "stopped: no rule of a plugin or a dots reaches it while it is signed out; \
+                 sign in"
+            ]
+        );
+    }
+
     #[test]
     fn a_session_record_exactly_as_old_as_the_limit_is_kept() {
         let dir = uze_testkit::temp::scratch("rules-sessions-boundary");
@@ -394,7 +528,7 @@ mod tests {
 
     #[test]
     fn a_missing_dependency_names_every_harness_the_engine_was_delivered_to() {
-        let concern = missing_dependency("jq", &["Claude Code", "Codex"], false)
+        let concern = unmet_dependency(&RequirementStatus::Missing, &["Claude Code", "Codex"])
             .expect("a delivered engine without its dependency is a concern");
         assert_eq!(concern.subject, "rules");
         assert!(
@@ -406,11 +540,6 @@ mod tests {
             concern.detail.contains("Claude Code, Codex"),
             "{}",
             concern.detail
-        );
-        assert!(missing_dependency("jq", &["Claude Code"], true).is_none());
-        assert!(
-            missing_dependency("jq", &[], false).is_none(),
-            "no engine delivered, nothing to warn about"
         );
     }
 }

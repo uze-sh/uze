@@ -14,7 +14,8 @@
 //! record it names, reading `agents.yaml` and the checkout's `HEAD` file for
 //! the agent's instructions, and writing its context: small reads and
 //! writes, and no Git process unless a channel created `.worktrees/` this
-//! launch. It reads no environment: the shim decides what
+//! launch, or a harness takes its rules with the launch on a machine that has
+//! a dots. It reads no environment: the shim decides what
 //! the launch claims and hands it in.
 //!
 //! [`refresh`] is the other half, and runs where a background answer already
@@ -37,7 +38,8 @@ use crate::{
     harness_runtime::HarnessRuntimeContribution,
     home::UzeHome,
     integration::{
-        AgentContext, ContextContribution, IntegrationPort, ObservationContext, SessionContinuity,
+        AgentContext, ContextContribution, IntegrationPort, LaunchRules, ObservationContext,
+        SessionContinuity,
     },
     overrides::{self, LaunchOverrides},
     worktree::{self, Placement},
@@ -163,18 +165,35 @@ fn starts_bare(turn: &[OsString]) -> bool {
 /// each answers with the launch that would have happened anyway.
 /// Continuity is never a precondition for an agent starting.
 pub fn plan(home: &UzeHome, claim: Claim<'_>, integration: &dyn IntegrationPort) -> LaunchPlan {
-    plan_with(home, claim, integration, &|_| Vec::new())
+    plan_with(
+        home,
+        claim,
+        integration,
+        Gathered {
+            sections: &|_| Vec::new(),
+            rules: &|_| None,
+        },
+    )
 }
 
-/// [`plan`], with the sections a caller adds to the agent's context beside
-/// its briefing, asked with the room the briefing leaves once the launch is
-/// known to be UZE's. The workspace composes sections and knows nothing
-/// of what they hold.
+/// What a caller gathers for a launch once it is known to be UZE's. The
+/// workspace hands it over and knows nothing of what it holds.
+#[derive(Clone, Copy)]
+pub struct Gathered<'a> {
+    /// The sections of the agent's context beside its briefing, asked with
+    /// the room the briefing leaves.
+    pub sections: &'a dyn Fn(&SectionAsk<'_>) -> Vec<Section>,
+    /// The rules the launch carries in the checkout a directory is in, asked
+    /// only for a harness that takes them that way.
+    pub rules: &'a dyn Fn(&Path) -> Option<LaunchRules>,
+}
+
+/// [`plan`], with what the caller gathers.
 pub fn plan_with(
     home: &UzeHome,
     claim: Claim<'_>,
     integration: &dyn IntegrationPort,
-    sections: &dyn Fn(&SectionAsk<'_>) -> Vec<Section>,
+    gathered: Gathered<'_>,
 ) -> LaunchPlan {
     // Not an agent UZE launched, or not where its record put it: an
     // ordinary invocation stays ordinary.
@@ -192,7 +211,7 @@ pub fn plan_with(
         }
         return plan;
     };
-    let mut plan = plan_for(home, claim, integration, &owner, sections);
+    let mut plan = plan_for(home, claim, integration, &owner, gathered);
     plan.owned = true;
     plan.overrides = overrides_for(home, &owner, integration, &plan);
     for left_out in plan.overrides.left_out.clone() {
@@ -271,7 +290,7 @@ fn plan_for(
     claim: Claim<'_>,
     integration: &dyn IntegrationPort,
     owner: &conversation::Owner,
-    sections: &dyn Fn(&SectionAsk<'_>) -> Vec<Section>,
+    gathered: Gathered<'_>,
 ) -> LaunchPlan {
     let continuity = integration.session_continuity();
     // A harness that carries no conversation over can still be told what
@@ -286,7 +305,7 @@ fn plan_for(
             integration,
             None,
             Conversation::New,
-            sections,
+            gathered,
         );
         return plan;
     }
@@ -321,7 +340,7 @@ fn plan_for(
                 integration,
                 Some(&recorded),
                 Conversation::Resumed,
-                sections,
+                gathered,
             );
             return plan;
         }
@@ -332,7 +351,7 @@ fn plan_for(
             cwd = %claim.cwd.display(),
             "the recorded conversation is no longer there; starting a new one"
         );
-        let mut plan = start(home, claim.cwd, integration, owner, sections);
+        let mut plan = start(home, claim.cwd, integration, owner, gathered);
         plan.add_note(format!(
             "the recorded conversation ({recorded}) is no longer there; starting a new one"
         ));
@@ -345,7 +364,7 @@ fn plan_for(
         cwd = %claim.cwd.display(),
         "no conversation recorded for this agent; starting one"
     );
-    start(home, claim.cwd, integration, owner, sections)
+    start(home, claim.cwd, integration, owner, gathered)
 }
 
 /// Fills in the conversation `integration`'s entry is still waiting to have
@@ -406,7 +425,7 @@ fn start(
     cwd: &Path,
     integration: &dyn IntegrationPort,
     owner: &conversation::Owner,
-    sections: &dyn Fn(&SectionAsk<'_>) -> Vec<Section>,
+    gathered: Gathered<'_>,
 ) -> LaunchPlan {
     let id = integration.id();
     let (plan, origin, session, preceded_by) = match integration.session_continuity() {
@@ -446,7 +465,7 @@ fn start(
         integration,
         session.as_ref(),
         Conversation::New,
-        sections,
+        gathered,
     );
     plan
 }
@@ -473,7 +492,7 @@ fn give_context(
     integration: &dyn IntegrationPort,
     session: Option<&SessionId>,
     conversation: Conversation,
-    extra: &dyn Fn(&SectionAsk<'_>) -> Vec<Section>,
+    gathered: Gathered<'_>,
 ) {
     let id = integration.id();
     let agent = owner.agent.as_str();
@@ -499,12 +518,17 @@ fn give_context(
         .into_iter()
         .collect();
     let room = agent_context::room_after(&instructions, &sections);
-    sections.extend(extra(&SectionAsk {
+    sections.extend((gathered.sections)(&SectionAsk {
         project_root: &owner.project_root,
         checkout: cwd,
         room,
     }));
-    let Some(text) = agent_context::compose(&instructions, &sections) else {
+    let rules = integration
+        .takes_rules_with_the_launch()
+        .then(|| (gathered.rules)(cwd))
+        .flatten();
+    let composed = agent_context::compose(&instructions, &sections);
+    if composed.is_none() && rules.is_none() {
         // A context an earlier launch was given must not outlive what it
         // said: a retired briefing is no longer the agent's to be told.
         let _ = std::fs::remove_file(
@@ -512,7 +536,8 @@ fn give_context(
         );
         integration.withdraw_context(home, session);
         return;
-    };
+    }
+    let text = composed.unwrap_or_default();
     let opening = agent_context::instructions_part(&instructions);
     let notes = agent_context::notes(&sections);
     let checkout = checkout_root(&owner.project_root, cwd);
@@ -537,6 +562,7 @@ fn give_context(
                     link: &link,
                     launch: launch.as_str(),
                     session,
+                    rules: rules.as_ref(),
                 },
             )
         });
@@ -798,6 +824,7 @@ mod tests {
         unavailable: Option<String>,
         /// Whether delivering the context links it where the launch says.
         links: bool,
+        takes_rules: bool,
     }
 
     impl Harness {
@@ -811,6 +838,7 @@ mod tests {
                 channel: ContextChannel::FirstTurn,
                 unavailable: None,
                 links: false,
+                takes_rules: false,
             }
         }
 
@@ -866,6 +894,9 @@ mod tests {
         fn context_channel_unavailable(&self) -> Option<String> {
             self.unavailable.clone()
         }
+        fn takes_rules_with_the_launch(&self) -> bool {
+            self.takes_rules
+        }
         fn flag_catalog(&self) -> FlagCatalog {
             HARNESS_FLAGS
         }
@@ -882,7 +913,10 @@ mod tests {
                 uze_platform::fs::link_entry(ctx.dir, ctx.link).unwrap();
             }
             Ok(ContextContribution {
-                args: vec![OsString::from("--context"), ctx.file.as_os_str().to_owned()],
+                args: [OsString::from("--context"), ctx.file.as_os_str().to_owned()]
+                    .into_iter()
+                    .chain(ctx.rules.map(|_| OsString::from("--rules")))
+                    .collect(),
                 env: vec![(OsString::from("CONTEXT_FLAG"), OsString::from("1"))],
             })
         }
@@ -1125,6 +1159,13 @@ mod tests {
         );
     }
 
+    fn asking<'a>(sections: &'a dyn Fn(&SectionAsk<'_>) -> Vec<Section>) -> Gathered<'a> {
+        Gathered {
+            sections,
+            rules: &|_| None,
+        }
+    }
+
     #[test]
     fn the_sections_are_asked_with_the_launching_checkout_and_the_room_left() {
         let (home, primary, slot, id) = managed("continuity-context-asked");
@@ -1139,9 +1180,9 @@ mod tests {
             Vec::new()
         };
 
-        plan_with(&home, claim(&id, &slot), &harness, &ask);
+        plan_with(&home, claim(&id, &slot), &harness, asking(&ask));
         briefed(&home, &primary, "harness");
-        plan_with(&home, claim(&id, &slot), &harness, &ask);
+        plan_with(&home, claim(&id, &slot), &harness, asking(&ask));
 
         let asked = asked.into_inner();
         let briefing = Section {
@@ -1167,6 +1208,33 @@ mod tests {
             ],
             "asked from the agent's own checkout, with what the instructions and the briefing leave"
         );
+    }
+
+    #[test]
+    fn only_a_harness_that_takes_them_is_asked_for_its_rules() {
+        let (home, _, slot, id) = managed("continuity-context-rules");
+        let rules = |checkout: &Path| {
+            assert_eq!(checkout, slot);
+            Some(LaunchRules {
+                by_glob: true,
+                ..LaunchRules::default()
+            })
+        };
+        let gathered = Gathered {
+            sections: &|_| Vec::new(),
+            rules: &rules,
+        };
+        for takes_rules in [true, false] {
+            let harness = Harness {
+                takes_rules,
+                ..Harness::with_channel(SessionContinuity::Assigned)
+            };
+            let launch = plan_with(&home, claim(&id, &slot), &harness, gathered);
+            assert_eq!(
+                launch.args.contains(&OsString::from("--rules")),
+                takes_rules
+            );
+        }
     }
 
     #[test]

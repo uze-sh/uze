@@ -17,6 +17,7 @@ struct Checkout {
     root: PathBuf,
     engine: PathBuf,
     sessions: PathBuf,
+    clones: PathBuf,
 }
 
 impl Checkout {
@@ -37,6 +38,7 @@ impl Checkout {
         uze_testkit::process::install_executable(&engine, engine::SOURCE.as_bytes());
         Self {
             sessions: scratch.join("sessions"),
+            clones: scratch.join("clones.json"),
             scratch,
             root,
             engine,
@@ -105,21 +107,31 @@ impl Checkout {
     }
 
     fn ask_with(&self, payload: &str, environment: &[(&str, &str)]) -> Answer {
-        self.ask_from(&self.root, &[], payload, environment)
+        self.ask_from(&self.root, None, payload, environment)
     }
 
-    /// The engine started in `directory`, as a harness starts its hook, with
-    /// `arguments` after the sessions directory.
+    /// The engine started in `directory`, as a harness that keeps the
+    /// session's workspace in `workspace` starts its hook.
     fn ask_from(
         &self,
         directory: &Path,
-        arguments: &[&str],
+        workspace: Option<&str>,
+        payload: &str,
+        environment: &[(&str, &str)],
+    ) -> Answer {
+        let arguments = engine::arguments(&self.sessions, workspace, &self.clones);
+        self.start(directory, &arguments, payload, environment)
+    }
+
+    fn start(
+        &self,
+        directory: &Path,
+        arguments: &[String],
         payload: &str,
         environment: &[(&str, &str)],
     ) -> Answer {
         let mut command = Command::new(&self.engine);
         command
-            .arg(&self.sessions)
             .args(arguments)
             .current_dir(directory)
             .stdin(Stdio::piped())
@@ -532,7 +544,7 @@ fn a_checkout_without_rules_or_outside_git_pays_nothing() {
     });
     assert!(
         checkout
-            .ask_from(&outside, &[], &payload.to_string(), &[])
+            .ask_from(&outside, None, &payload.to_string(), &[])
             .is_silent()
     );
     let _ = fs::remove_dir_all(outside);
@@ -787,7 +799,10 @@ fn the_opencode_plugin_hands_the_engines_answer_to_the_model() {
         checkout.scratch.join("rules.ts"),
         crate::opencode::runtime_plugin::source(&[crate::opencode::runtime_plugin::Section {
             name: "rules",
-            source: plugin::source(&checkout.engine, &checkout.sessions),
+            source: plugin::source(
+                &checkout.engine,
+                &engine::arguments(&checkout.sessions, None, &checkout.clones),
+            ),
         }]),
     )
     .unwrap();
@@ -899,6 +914,164 @@ fn the_engine_reads_the_manifest_as_the_rust_model_does() {
     }
 }
 
+/// The clones record read by the engine as `uze-dots` and `uze-core` read
+/// it: every case of the shared table, the same rules in the same order.
+#[test]
+fn the_engine_hands_over_what_the_rust_readers_say_beside_the_checkouts_own() {
+    let cases = uze_testkit::fixtures::handed_rules_cases();
+    assert!(cases.len() >= 20, "the table is read: {}", cases.len());
+    for case in cases {
+        let mut asked = Checkout::new("rules-engine-handed");
+        let world = asked.scratch.join("world");
+        fs::create_dir_all(&world).unwrap();
+        let world = case.stage(&world.canonicalize().unwrap());
+        asked.root = world.checkout;
+        asked.clones = world.record;
+        let answer = asked.ask(&asked.session_start("claude", "s", "startup"));
+        assert_eq!(
+            handed(&answer, "SessionStart"),
+            world.expected,
+            "{}: {}",
+            case.name,
+            answer.0
+        );
+    }
+}
+
+/// A dots holding the checkout, with a rule by glob and one on demand of
+/// its own and of a plugin, and another plugin of the person's.
+fn in_a_dots(checkout: &Checkout) -> PathBuf {
+    let world = checkout.scratch.canonicalize().unwrap();
+    let by_glob = |says: &str| format!("---\ntrigger: glob\nglobs: **/src/ui/**\n---\n{says}\n");
+    let on_demand = "---\ntrigger: model_decision\ndescription: When testing\n---\nTest it.\n";
+    for (folder, says) in [
+        ("dots/acme/.agents/rules", "From the dots."),
+        ("store/web", "From its plugin."),
+        ("store/mine", "From the person's plugin."),
+    ] {
+        let folder = world.join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("ui.md"), by_glob(says)).unwrap();
+        fs::write(folder.join("tests.md"), on_demand).unwrap();
+    }
+    let record = serde_json::json!({
+        "schema_version": 1,
+        "dots": { "acme": {
+            "path": world.join("dots/acme"),
+            "read": "",
+            "projects": { "back": checkout.root },
+            "rules": { "web@corp": world.join("store/web") },
+        }},
+        "personal": { "mine@corp": world.join("store/mine") },
+    });
+    fs::write(&checkout.clones, record.to_string()).unwrap();
+    world
+}
+
+#[test]
+fn a_rule_from_outside_the_checkout_is_read_against_the_files_in_it() {
+    let checkout = Checkout::with_every_trigger("rules-engine-handed-glob");
+    let world = in_a_dots(&checkout);
+    let payload = checkout.recorded("claude-edit", "s", "src/ui/button.ts");
+    let answer = checkout.ask(&payload);
+    assert_eq!(
+        handed(&answer, "PostToolUse"),
+        [
+            ".agents/rules/ui.md".to_owned(),
+            format!("{}/dots/acme/.agents/rules/ui.md", world.display()),
+            format!("{}/store/web/ui.md", world.display()),
+        ]
+    );
+    assert!(checkout.ask(&payload).is_silent(), "once per session");
+    assert!(
+        checkout
+            .ask(&checkout.recorded("claude-edit", "s2", "src/core/math.ts"))
+            .is_silent()
+    );
+}
+
+/// macOS takes one path in any case; a link is a second spelling everywhere.
+/// The dots' own directory is no project of it, so nothing arrives twice there.
+#[test]
+fn a_clone_is_the_recorded_one_however_its_path_is_spelled() {
+    for inside in ["work", "dots/acme"] {
+        let checkout = Checkout::new("rules-engine-handed-spelling");
+        let world = in_a_dots(&checkout);
+        let directory = world.join(inside);
+        uze_testkit::git::isolated_git_in(&directory, &["init", "-q"]);
+        let respelled = world.join("respelled");
+        std::os::unix::fs::symlink(&directory, &respelled).unwrap();
+        let quoted = |path: &Path| serde_json::to_string(path).unwrap();
+        let record = fs::read_to_string(&checkout.clones).unwrap();
+        fs::write(
+            &checkout.clones,
+            record.replace(&quoted(&directory), &quoted(&respelled)),
+        )
+        .unwrap();
+        let started = checkout
+            .ask_from(
+                &directory,
+                None,
+                &checkout.session_start("claude", "s", "startup"),
+                &[],
+            )
+            .context("SessionStart");
+        assert_eq!(started.matches("/tests.md").count(), 2, "{started}");
+    }
+}
+
+#[test]
+fn an_on_demand_rule_from_outside_the_checkout_is_named_where_it_can_be_opened() {
+    let checkout = Checkout::new("rules-engine-handed-demand");
+    let world = in_a_dots(&checkout);
+    let started = checkout
+        .ask(&checkout.session_start("claude", "s", "startup"))
+        .context("SessionStart");
+    for file in ["dots/acme/.agents/rules/tests.md", "store/web/tests.md"] {
+        let named = world.join(file).display().to_string();
+        assert!(started.contains(&named), "{started}");
+    }
+    assert!(!started.contains("store/mine"), "{started}");
+}
+
+#[test]
+fn a_worktree_is_handed_what_its_clone_is() {
+    let checkout = Checkout::with_every_trigger("rules-engine-handed-worktree");
+    let world = in_a_dots(&checkout);
+    uze_testkit::git::commit_everything_in(&checkout.root);
+    let worktree = world.join("far/slot");
+    uze_testkit::git::isolated_git_in(
+        &checkout.root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &worktree.display().to_string(),
+        ],
+    );
+    let payload = checkout
+        .recorded("claude-edit", "s", "src/ui/button.ts")
+        .replace(
+            &checkout.root.display().to_string(),
+            &worktree.display().to_string(),
+        );
+    for directory in [worktree.clone(), worktree.join("src/ui")] {
+        let _ = fs::remove_dir_all(&checkout.sessions);
+        let answer = checkout.ask_from(&directory, None, &payload, &[]);
+        assert_eq!(handed(&answer, "PostToolUse").len(), 3, "{}", answer.0);
+    }
+    let _ = fs::remove_dir_all(&checkout.sessions);
+    let nested = checkout.root.join("src/ui");
+    let answer = checkout.ask_from(
+        &nested,
+        None,
+        &checkout.recorded("claude-edit", "s", "src/ui/button.ts"),
+        &[],
+    );
+    assert_eq!(handed(&answer, "PostToolUse").len(), 3, "{}", answer.0);
+}
+
 #[test]
 fn a_rule_in_a_registered_folder_answers_a_tool_call_like_a_flat_one() {
     let checkout = Checkout::new("rules-engine-manifest-glob");
@@ -920,6 +1093,32 @@ fn a_rule_in_a_registered_folder_answers_a_tool_call_like_a_flat_one() {
     );
 }
 
+/// An update writes the engine and a harness's entry at different moments, and
+/// one harness's `setup` may fail: the entry of the build before the clones
+/// file still names the workspace variable second.
+#[test]
+fn an_entry_of_the_build_before_keeps_the_checkouts_rules() {
+    let checkout = Checkout::with_every_trigger("rules-engine-earlier-entry");
+    let start = checkout.session_start("claude", "s", "startup");
+    let root = checkout.root.display().to_string();
+    let sessions = checkout.sessions.display().to_string();
+    for (directory, arguments) in [
+        (&checkout.root, vec![sessions.clone()]),
+        (
+            &checkout.scratch,
+            vec![sessions.clone(), "LAB_WORKSPACE".to_owned()],
+        ),
+    ] {
+        let answer = checkout.start(directory, &arguments, &start, &[("LAB_WORKSPACE", &root)]);
+        assert!(
+            answer
+                .context("SessionStart")
+                .contains("Prefer small functions."),
+            "{arguments:?}"
+        );
+    }
+}
+
 #[test]
 fn the_checkout_is_the_workspace_the_harness_names_whatever_directory_a_command_ran_in() {
     let workspace = Checkout::with_every_trigger("rules-engine-workspace");
@@ -935,20 +1134,25 @@ fn the_checkout_is_the_workspace_the_harness_names_whatever_directory_a_command_
     let environment = [("LAB_WORKSPACE", root.as_str())];
     for answer in [
         workspace.ask(&start),
-        workspace.ask_from(&workspace.scratch, &["LAB_WORKSPACE"], &start, &environment),
+        workspace.ask_from(
+            &workspace.scratch,
+            Some("LAB_WORKSPACE"),
+            &start,
+            &environment,
+        ),
     ] {
         let context = answer.context("SessionStart");
         assert!(!context.contains("OTHER"), "{context}");
     }
     assert!(
         workspace
-            .ask_from(&other.root, &["LAB_WORKSPACE"], &start, &[])
+            .ask_from(&other.root, Some("LAB_WORKSPACE"), &start, &[])
             .is_silent(),
         "a variable that names no directory names no checkout"
     );
     assert!(
         workspace
-            .ask_from(&workspace.root, &["not a name"], &start, &[])
+            .ask_from(&workspace.root, Some("not a name"), &start, &[])
             .is_silent()
     );
 

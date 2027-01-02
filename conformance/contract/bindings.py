@@ -421,6 +421,11 @@ class Bindings:
         )
         return Turn(seen, settled, detail, approvals)
 
+    #: Whether this harness is handed the rules that apply by glob, and a
+    #: plugin's, only with a launch of the workspace's: no hook of its own
+    #: asks the rules engine.
+    rules_come_with_a_launch = False
+
     #: The command a person types to compact this harness's conversation;
     #: empty where the harness offers none a session can be driven with.
     compact_command = ""

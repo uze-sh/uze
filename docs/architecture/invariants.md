@@ -706,7 +706,7 @@ check nor `status` writes a byte into the checkout, no harness is given a second
 (`.claude/rules/` or any other), and reading an absent directory creates
 nothing. The rules engine setup delivers writes only machine files, beside
 each harness's foreign hooks and plugins, and Antigravity, which reads the
-directory itself, is given nothing.
+directory itself, is given nothing by setup.
 
 > `tests/acceptance/project_rules.rs::reading_rules_writes_nothing_into_the_project`
 > `crates/uze-core/src/project/rules/tests.rs::a_checkout_without_a_rules_directory_has_no_rules_and_nothing_wrong`
@@ -719,8 +719,9 @@ directory itself, is given nothing.
 The engine `uze setup` delivers never denies or delays a tool call: missing
 `jq` or Git, an unknown payload, a file that is not a rule or a session id
 it cannot use each answer nothing and let the call proceed. It reads the
-rules of the checkout the session stands in, paths outside it are
-discarded, and a checkout without rules costs one directory check.
+rules of the checkout the session stands in, and those its machine's clones
+record hands that checkout; paths outside it are discarded. A checkout without
+rules, on a machine with no such record, costs two file checks.
 
 > `crates/uze-integrations/src/rules/engine_tests.rs::every_failure_lets_the_call_proceed_with_nothing_added`
 > `crates/uze-integrations/src/rules/engine_tests.rs::a_file_that_is_not_a_rule_is_skipped_and_the_rules_beside_it_still_answer`
@@ -751,14 +752,50 @@ the same order.
 > `crates/uze-integrations/src/rules/engine_tests.rs::the_engine_reads_the_manifest_as_the_rust_model_does`
 > `crates/uze-core/src/project/rules/tests.rs::a_manifest_that_does_not_parse_adds_nothing_and_is_reported`
 
-### A plugin's rules reach only a project that declares it
+### A checkout is handed rules by level, and nothing is written in it
+
+A rule from outside a checkout has one reason to be there. A dots' rules,
+its own and those of the plugins it declares, reach the dots' directory and
+its projects. The rules of the plugins a person added themselves reach every
+checkout of no dots, and none of one. A plugin nobody added brings its
+rules to neither. All of them are read where they are kept, through the record
+`state/clones.json`; a record that is missing, unreadable or of a newer build,
+and a clone two dots claim, mean the checkout's own rules alone. One shared
+table of checkouts holds the engine and the Rust reader to the same answer.
+
+> `crates/uze-integrations/src/rules/engine_tests.rs::the_engine_hands_over_what_the_rust_readers_say_beside_the_checkouts_own`
+> `crates/uze-integrations/src/rules/engine_tests.rs::a_worktree_is_handed_what_its_clone_is`
+> `crates/uze-dots/src/clones/rules.rs::a_checkout_is_handed_what_the_shared_table_says`
+> `crates/uze-dots/src/clones/rules.rs::what_is_installed_and_removed_moves_the_rule_folders`
+> `tests/project/handed_rules.rs::a_persons_plugin_reaches_every_checkout_of_no_dots`
+> `tests/project/handed_rules.rs::a_plugin_nobody_named_reaches_no_lone_checkout`
+> `tests/project/handed_rules.rs::a_dots_projects_get_its_rules_and_none_of_the_persons`
+> `tests/project/handed_rules.rs::a_plugin_added_to_a_dots_reaches_its_projects_at_once`
+> `tests/project/handed_rules.rs::a_record_that_does_not_read_costs_an_install_nothing`
+
+### A launch carries the rules its harness asks no engine for
+
+Antigravity reads a checkout's rules itself and applies no glob rule. The
+directory UZE adds to its launch holds the always-on and on-demand rules from
+outside the checkout, as files written again each time, and two hooks for the
+glob ones: one asks the same engine after a tool call and keeps the answer by
+conversation, the other hands it over whole before the next model call. A hook
+that fails answers nothing and the call goes on.
+
+> `crates/uze-integrations/src/antigravity/agent_context/rules.rs::the_rules_from_outside_are_files_written_again_at_each_launch`
+> `crates/uze-integrations/src/antigravity/agent_context/rules.rs::the_call_after_a_write_is_given_the_matching_rules_once`
+> `crates/uze-integrations/src/antigravity/agent_context/rules.rs::answers_wait_together_for_their_own_conversations_next_call`
+> `crates/uze-integrations/src/antigravity/agent_context/rules.rs::the_notes_and_the_rules_share_one_file`
+> `crates/uze-integrations/src/antigravity/agent_context/rules.rs::an_engine_that_fails_or_a_payload_it_does_not_know_hands_over_nothing`
+
+### A plugin's rules are copied only into a project that declares it
 
 A package's `rules/` rides no machine-wide envelope on any harness, and a
-machine install writes into no project. A project receives the rules only by
-declaring the plugin, as byte-identical copies in a folder of the plugin's
+machine install writes into no project. Only declaring the plugin writes its
+rules in a project, as byte-identical copies in a folder of the plugin's
 own, `.agents/rules/<plugin>@<market>/<rule>.md`; nothing is written into the
-project's own rules or another plugin's folder, and a second project on the
-same machine that does not declare the plugin receives nothing.
+project's own rules or another plugin's folder. Where a project holds the
+copies, they are what its agents read, and the installed plugin's are left out.
 
 > `tests/project/plugin_rules.rs::rules_land_byte_for_byte_in_the_declaring_project_only`
 > `tests/project/plugin_rules.rs::a_machine_install_writes_into_no_project`

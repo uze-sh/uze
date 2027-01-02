@@ -40,6 +40,7 @@ fn machine(label: &str) -> Machine {
         },
         root,
         id,
+        asked_by_person: false,
     };
     Machine {
         _scratch: scratch,

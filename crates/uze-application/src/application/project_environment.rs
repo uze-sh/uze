@@ -371,6 +371,7 @@ impl Project<'_> {
         let placed = self.install_to_declare(
             plugin,
             marketplace,
+            true,
             &|| Self::declarable(&canonical, plugin, marketplace),
             authority,
             name_authority,
@@ -394,16 +395,19 @@ impl Project<'_> {
     /// holds it, so no declaration names a package this machine failed to
     /// install. `declaring` is the declaration as it is, or why it cannot
     /// take the plugin, and is asked under the lock the answer is kept under.
+    /// `asked_by_person` is whether the person adds it for themselves too,
+    /// which one who adds it to a dots does not.
     pub(super) fn install_to_declare(
         &self,
         plugin: &str,
         marketplace: &str,
+        asked_by_person: bool,
         declaring: &dyn Fn() -> Result<manifest::ProjectManifest>,
         authority: &dyn TrustAuthority,
         name_authority: &dyn NameCollisionAuthority,
     ) -> Result<ToDeclare> {
         if marketplace == uze_core::manifest::BUILT_IN_MARKETPLACE {
-            let report = self.install_built_in(plugin, authority)?;
+            let report = self.install_built_in(plugin, asked_by_person, authority)?;
             let mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
             declaring()?;
             return Ok(ToDeclare {
@@ -422,10 +426,11 @@ impl Project<'_> {
             &registered,
             manifest.marketplaces.get(marketplace),
         )?;
-        let report = self.resolve_and_install(
-            plugin,
+        let report = self.0.plugins().install_materialized(
+            self.resolve(plugin, marketplace, &request)?
+                .asked_by_person(asked_by_person),
             marketplace,
-            &request,
+            None,
             authority,
             name_authority,
             registered.origin(),
@@ -494,10 +499,13 @@ impl Project<'_> {
     fn install_built_in(
         &self,
         plugin: &str,
+        asked_by_person: bool,
         authority: &dyn TrustAuthority,
     ) -> Result<AddPluginReport> {
         let marketplace = uze_core::manifest::BUILT_IN_MARKETPLACE;
-        match self.settle_built_in(plugin, authority)? {
+        let materialized =
+            crate::bootstrap::materialize(Kind::Plugin, plugin)?.asked_by_person(asked_by_person);
+        match self.settle_built_in(plugin, materialized, authority)? {
             SettledBuiltIn::Installed(report) => Ok(*report),
             SettledBuiltIn::Held(reason) => Err(UzeError::LifecycleBlocked(format!(
                 "`{plugin}@{marketplace}` was not brought to this uze's bytes: {reason}"
@@ -508,7 +516,8 @@ impl Project<'_> {
                 let held = self.0.package_by_name(&format!("{plugin}@{marketplace}"))?;
                 let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
                 self.0.plugins().install_materialized(
-                    uze_core::MaterializedPackage::borrowed(held.root, held.provenance),
+                    uze_core::MaterializedPackage::borrowed(held.root, held.provenance)
+                        .asked_by_person(asked_by_person),
                     marketplace,
                     None,
                     authority,
@@ -527,7 +536,11 @@ impl Project<'_> {
         plugin: String,
         authority: &dyn TrustAuthority,
     ) -> Result<UpdateOutcome> {
-        let deliveries = match self.settle_built_in(&plugin, authority)? {
+        let deliveries = match self.settle_built_in(
+            &plugin,
+            crate::bootstrap::materialize(Kind::Plugin, &plugin)?,
+            authority,
+        )? {
             SettledBuiltIn::Installed(report) => report.deliveries,
             SettledBuiltIn::Replaced(deliveries) => deliveries,
             SettledBuiltIn::Unchanged => {
@@ -598,6 +611,8 @@ impl Project<'_> {
         Ok(RemoveProjectPluginReport::Removed {
             plugin: plugin.to_owned(),
             rules,
+            still_applies: Some(format!("{name}@{marketplace}"))
+                .filter(|id| self.is_the_persons_here(id, &checkout)),
         })
     }
 
@@ -1418,25 +1433,21 @@ impl Project<'_> {
         Ok(PackageSource::Local { path })
     }
 
-    /// Acquires one plugin from `marketplace` and installs it, returning
-    /// what landed: its installed bytes again when this machine already holds
-    /// it from there. One function, so `add`, `install` and `update` cannot
-    /// differ in how they resolve.
-    fn resolve_and_install(
+    /// Acquires one plugin from `marketplace`: its installed bytes again when
+    /// this machine already holds it from there. One function, so `add`,
+    /// `install` and `update` cannot differ in how they resolve.
+    fn resolve(
         &self,
         plugin: &str,
         marketplace: &str,
         request: &MarketplaceRequest,
-        authority: &dyn TrustAuthority,
-        name_authority: &dyn NameCollisionAuthority,
-        origin: SourceOrigin,
-    ) -> Result<AddPluginReport> {
+    ) -> Result<uze_core::MaterializedPackage> {
         let installed = self
             .0
             .package_by_name(&format!("{plugin}@{marketplace}"))
             .ok();
-        let materialized = match request.already_held(installed) {
-            Some(held) => held,
+        match request.already_held(installed) {
+            Some(held) => Ok(held),
             None => request.materialize(
                 Kind::Plugin,
                 plugin,
@@ -1447,10 +1458,21 @@ impl Project<'_> {
                     fetched: &self.0.mirrors_fetched,
                     catalogues: &self.0.marketplace_catalogues,
                 },
-            )?,
-        };
+            ),
+        }
+    }
+
+    fn resolve_and_install(
+        &self,
+        plugin: &str,
+        marketplace: &str,
+        request: &MarketplaceRequest,
+        authority: &dyn TrustAuthority,
+        name_authority: &dyn NameCollisionAuthority,
+        origin: SourceOrigin,
+    ) -> Result<AddPluginReport> {
         self.0.plugins().install_materialized(
-            materialized,
+            self.resolve(plugin, marketplace, request)?,
             marketplace,
             None,
             authority,
@@ -1476,7 +1498,9 @@ impl Project<'_> {
                 progress.skipped.push(gone);
                 continue;
             }
-            let settled = match self.settle_built_in(plugin, authority) {
+            let settled = match crate::bootstrap::materialize(Kind::Plugin, plugin)
+                .and_then(|materialized| self.settle_built_in(plugin, materialized, authority))
+            {
                 Err(UzeError::IsAnExtension { .. }) => {
                     progress.skipped.push(SkippedPlugin::extensions(
                         plugin,
@@ -1520,10 +1544,10 @@ impl Project<'_> {
     fn settle_built_in(
         &self,
         plugin: &str,
+        materialized: uze_core::MaterializedPackage,
         authority: &dyn TrustAuthority,
     ) -> Result<SettledBuiltIn> {
         let marketplace = uze_core::manifest::BUILT_IN_MARKETPLACE;
-        let materialized = crate::bootstrap::materialize(Kind::Plugin, plugin)?;
         let qualified = format!("{plugin}@{marketplace}");
         let stored = match self.0.package_by_name(&qualified) {
             Ok(stored) => stored,
@@ -1744,6 +1768,10 @@ pub enum RemoveProjectPluginReport {
         /// What happened to the plugin's copies in the checkout.
         #[serde(skip_serializing_if = "Option::is_none")]
         rules: Option<RuleCopies>,
+        /// The plugin's `<plugin>@<marketplace>`, when its rules go on
+        /// applying here because a person added it to this machine.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        still_applies: Option<String>,
     },
 }
 

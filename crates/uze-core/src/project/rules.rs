@@ -25,10 +25,12 @@ use crate::skill::split_frontmatter;
 use crate::{Result, UzeError};
 
 mod glob;
+mod handed;
 pub mod manifest;
 pub mod plugin;
 
 pub use glob::{Construct, DialectViolation, Glob};
+pub use handed::{Handed, HandedRules};
 
 /// Where a checkout keeps its rules, relative to its root.
 pub const RULES_DIR: &str = ".agents/rules";
@@ -100,7 +102,8 @@ impl Activation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
     /// Relative to the checkout root, `/` between segments: the rule's
-    /// identity (`.agents/rules/ui.md`).
+    /// identity (`.agents/rules/ui.md`). Absolute for one [`handed`] to the
+    /// checkout from elsewhere.
     pub path: String,
     pub activation: Activation,
 }
@@ -439,19 +442,22 @@ pub fn discover(root: &Path) -> Result<ProjectRules> {
         }
     }
     for identity in identities {
-        let path = found.root.join(&identity);
-        let outcome = std::fs::read(&path)
-            .map_err(|error| NotARule::Unreadable(error.to_string()))
-            .and_then(|bytes| parse_rule(&identity, &bytes));
-        match outcome {
+        match read_rule(&found.root.join(&identity), &identity) {
             Ok(rule) => found.rules.push(rule),
-            Err(reason) => found.not_rules.push(NotARuleFile {
-                path: identity,
-                reason,
-            }),
+            Err(reason) => found.not_rules.push(reason),
         }
     }
     Ok(found)
+}
+
+fn read_rule(file: &Path, identity: &str) -> std::result::Result<Rule, NotARuleFile> {
+    std::fs::read(file)
+        .map_err(|error| NotARule::Unreadable(error.to_string()))
+        .and_then(|bytes| parse_rule(identity, &bytes))
+        .map_err(|reason| NotARuleFile {
+            path: identity.to_owned(),
+            reason,
+        })
 }
 
 /// Whether a path is one rule file: the one place discovery decides

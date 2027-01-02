@@ -67,6 +67,23 @@ Inside `~/.uze/dots/<name>` the package commands act on the dots:
 plugin installs for your whole machine, so a dots lists plugins once and not
 per project.
 
+## Rules for every project
+
+A Markdown file in the dots' `.agents/rules/` applies in the dots and in every
+project of it, in the format of [any rule](/docs/plugins/rules). So do the rules
+of the plugins the dots declares. Agents read them where they are, so no file is
+added to a project, and a pull of the dots updates them everywhere.
+
+A project's own rules come first, and none replaces another. Patterns are
+matched against the project the agent works in.
+
+The rules of a plugin you added for yourself stay out of a dots and its
+projects, where everybody gets the same. `uze status` there names each one left
+out. To have them for the whole team, run `uze add` inside the dots.
+
+What is only for an agent working in the dots itself goes in its `AGENTS.md`,
+its skills or its agents. None of those reaches a project.
+
 ## dots.yaml
 
 ```yaml

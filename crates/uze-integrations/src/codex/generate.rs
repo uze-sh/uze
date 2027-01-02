@@ -250,6 +250,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         (root, pkg)
     }
@@ -675,6 +676,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         let r_hook = Resource::from_package(
             pkg.id.clone(),

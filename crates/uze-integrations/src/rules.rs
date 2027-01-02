@@ -44,35 +44,14 @@ pub(crate) const KIND: &str = "rules-engine";
 /// rules rather than waiting.
 pub(crate) const ENGINE_TIMEOUT_SECONDS: u16 = 10;
 
-/// The directory a package ships rules in. Rules reach a harness per
-/// project, and every plugin route UZE has is machine-wide: a package's
+/// The directory a package ships rules in. Which rules apply depends on the
+/// checkout, and every plugin route UZE has is machine-wide: a package's
 /// `rules/` is therefore carried by no envelope (spec: "A package's rules
-/// never reach a harness's machine-wide rules"). A project that declares
-/// the plugin receives them as copies in its own checkout instead
-/// (plugin-rules), which the project's rules route delivers.
+/// never reach a harness's machine-wide rules"). The rules engine and a
+/// launch read them where the package is installed (ADR-063), and
+/// a project that declares the plugin keeps copies of its own
+/// (`plugin-rules`).
 pub(crate) const PACKAGE_RULES_DIR: &str = uze_core::rules::plugin::PACKAGE_RULES_DIR;
-
-/// Why a package's `rules/` is not delivered, said wherever it is withheld,
-/// naming the command that declares it in a project.
-pub(crate) fn package_rules_withheld(package: &str) -> String {
-    format!(
-        "rules are delivered per project, never machine-wide: `uze {package}` in a project copies \
-         them into its `.agents/rules/`"
-    )
-}
-
-/// The package's `rules/`, when it has one, as every harness reports it: not
-/// delivered on this scope, and why.
-pub(crate) fn withheld(
-    package: &uze_core::store::StoredPackage,
-) -> Option<uze_core::integration::WithheldPath> {
-    fs::symlink_metadata(package.root.join(PACKAGE_RULES_DIR))
-        .is_ok()
-        .then(|| uze_core::integration::WithheldPath {
-            path: PACKAGE_RULES_DIR.to_owned(),
-            reason: package_rules_withheld(package.id.as_str()),
-        })
-}
 
 /// Why the engine reaches no harness on a platform whose shell it was not
 /// written for: there is one implementation, and it is `sh`.
@@ -193,6 +172,7 @@ impl RulesTarget {
         }
         let engine = self.engine_path(uze_home);
         let sessions = uze_home.rules_sessions_dir();
+        let clones = uze_home.clones_path();
         let artifact = |selector: &str, expected: String| {
             let mut detail = BTreeMap::new();
             detail.insert("place".to_owned(), path_value(place));
@@ -212,7 +192,13 @@ impl RulesTarget {
             } => [HookEvent::SessionStart, HookEvent::PostToolUse]
                 .into_iter()
                 .map(|event| {
-                    let entry = entry(shape, tools, workspace, event, &engine, &sessions);
+                    let entry = entry(
+                        shape,
+                        tools,
+                        event,
+                        &engine,
+                        &engine::arguments(&sessions, workspace, &clones),
+                    );
                     artifact(
                         hook_event_name(event),
                         serde_json::to_string(&entry).expect("an entry serializes"),
@@ -222,7 +208,7 @@ impl RulesTarget {
             RulesDelivery::Plugin => {
                 vec![artifact(
                     PLUGIN_SELECTOR,
-                    plugin::source(&engine, &sessions),
+                    plugin::source(&engine, &engine::arguments(&sessions, None, &clones)),
                 )]
             }
         }
@@ -279,18 +265,16 @@ impl RulesTarget {
 }
 
 /// One entry, in the form `shape` takes: the engine started directly with
-/// the sessions directory as its one argument.
+/// its [`engine::arguments`].
 fn entry(
     shape: EntryShape,
     tools: &str,
-    workspace: Option<&str>,
     event: HookEvent,
     engine: &Path,
-    sessions: &Path,
+    engine_arguments: &[String],
 ) -> serde_json::Value {
     let (program, mut arguments) = uze_platform::shell::script(&engine.display().to_string());
-    arguments.push(sessions.display().to_string());
-    arguments.extend(workspace.map(str::to_owned));
+    arguments.extend_from_slice(engine_arguments);
     let mut handler = serde_json::Map::new();
     handler.insert("type".to_owned(), serde_json::json!("command"));
     if shape == EntryShape::EventExec {

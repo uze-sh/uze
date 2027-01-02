@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "dots": {
+    "acme": {
+      "path": "{world}/dots/acme",
+      "read": "sha256:0",
+      "projects": {
+        "back": "{world}/work"
+      }
+    }
+  },
+  "personal": {
+    "mine@corp": "{world}/store/corp/mine/rules"
+  }
+}

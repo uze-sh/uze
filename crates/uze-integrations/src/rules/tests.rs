@@ -15,7 +15,7 @@ fn golden_plugin() -> String {
     let home = golden_home();
     plugin::source(
         &crate::opencode::RULES.engine_path(&home),
-        &home.rules_sessions_dir(),
+        &engine::arguments(&home.rules_sessions_dir(), None, &home.clones_path()),
     )
 }
 
@@ -96,9 +96,11 @@ fn the_opencode_section_imports_nothing_and_rides_the_two_v2_hooks() {
         serde_json::from_str::<serde_json::Value>(&engine.replace(",\n  ]", "\n  ]")).unwrap(),
         serde_json::json!([
             "/machine/state/store/opencode/uze@uze/engine/rules",
-            "/machine/state/runtime/rules/sessions"
+            "/machine/state/runtime/rules/sessions",
+            "",
+            "/machine/state/state/clones.json"
         ]),
-        "the engine is started the way this platform runs a script, with the sessions directory"
+        "the engine is started the way this platform runs a script, with an empty word for the workspace variable"
     );
 }
 
@@ -223,7 +225,11 @@ fn claude_receives_exec_form_entries_beside_its_foreign_hooks() {
             "hooks": [{
                 "type": "command",
                 "command": engine.display().to_string(),
-                "args": [sessions.display().to_string(), "CLAUDE_PROJECT_DIR"],
+                "args": [
+                    sessions.display().to_string(),
+                    "CLAUDE_PROJECT_DIR",
+                    machine.home.clones_path().display().to_string(),
+                ],
                 "timeout": 10,
             }]
         }]),
@@ -271,7 +277,11 @@ fn codex_receives_shell_line_entries_in_its_user_hooks_file() {
     let hooks = Machine::json(&machine.codex_hooks());
     let line = uze_platform::shell::command_line(
         &engine.display().to_string(),
-        &[machine.home.rules_sessions_dir().display().to_string()],
+        &[
+            machine.home.rules_sessions_dir().display().to_string(),
+            String::new(),
+            machine.home.clones_path().display().to_string(),
+        ],
     );
     assert_eq!(
         hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"],
@@ -323,7 +333,14 @@ fn opencode_receives_a_section_of_the_runtime_plugin_and_no_config_entry() {
     assert!(
         fs::read_to_string(machine.opencode_plugin())
             .unwrap()
-            .contains(&plugin::source(&engine, &machine.home.rules_sessions_dir())),
+            .contains(&plugin::source(
+                &engine,
+                &engine::arguments(
+                    &machine.home.rules_sessions_dir(),
+                    None,
+                    &machine.home.clones_path()
+                )
+            )),
         "the runtime plugin carries the rules section"
     );
     assert!(
@@ -454,9 +471,20 @@ fn removing_the_rules_an_earlier_release_delivered_takes_its_plugin_out() {
 #[test]
 fn antigravity_is_left_to_its_own_rules() {
     let machine = Machine::new("rules-antigravity");
+    let route = machine.antigravity.rules_route();
+    assert_eq!(route.route, CompatibilityRoute::Native);
     assert_eq!(
-        machine.antigravity.rules_route().route,
-        CompatibilityRoute::Native
+        route.reason.contains("no glob rule reaches one"),
+        !deliverable_here(),
+        "{}",
+        route.reason
+    );
+    assert!(
+        route.reason.contains(
+            "come only with an agent the workspace launches while Antigravity is signed in"
+        ),
+        "signed out, a launch carries nothing from outside the checkout: {}",
+        route.reason
     );
     assert!(machine.attach(&machine.antigravity).is_empty());
     assert!(

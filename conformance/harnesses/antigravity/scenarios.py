@@ -705,6 +705,8 @@ def phase_signed_out_instructions(cfg, prov_ip):
         continuity.prelude(bindings.launcher_name())
         + f"""
 {auth_fragment(provider, "apikey")}
+mkdir -p {continuity.PROJECT}/.agents/rules
+printf -- '---\\ntrigger: glob\\nglobs: "**/ui/**"\\n---\\nUse the tokens.\\n' > {continuity.PROJECT}/.agents/rules/ui.md
 (cd {continuity.PROJECT} && uze status) > {status} 2>&1 || true
 """
     )
@@ -757,6 +759,112 @@ def phase_signed_out_instructions(cfg, prov_ip):
             reported[-200:],
         ),
     )
+    rules = reported[reported.find("Rules") :]
+    check(
+        "signed-out-status-says-the-rules-reach-it-in-part",
+        "only in part" in rules and "signed in" in rules,
+        "its glob rule needs the launch's hooks, and `uze status` says so"
+        if "only in part" in rules
+        else rules[:300],
+    )
+
+
+def phase_several_calls_before_the_model(cfg):
+    """Two tool calls in one answer, so both end before the model is called
+    again: the launch's hooks keep what each matched and hand over the two,
+    once each.
+    """
+    from contract import continuity, rules
+    from harnesses.antigravity.bindings import AntigravityBindings
+    from shared import vocabulary
+    from shared.markers import RULES, RULES_TURNS
+
+    bindings = AntigravityBindings()
+    bindings.hook_project = continuity.SLOT
+    expected = vocabulary.load_expectation(bindings.harness)
+    calls = [
+        rules.write_call(bindings, expected, path)
+        for path in (rules.CONTROL, rules.MATCHING)
+    ]
+    steps = [{"name": call["tool"], "args": call["args"]} for call in calls]
+    steps[1]["with_previous"] = True
+    provider = common.start_provider(
+        cfg, "toolcall", {"TOOL_SEQUENCE": json.dumps(steps)}
+    )
+    kinds = {"docs": "glob", "ui": "dots_glob"}
+    scene = continuity.prelude(bindings.launcher_name())
+    added = "git add . && git commit -q -m init"
+    own = [
+        rules.rule_file(
+            f"{name}.md",
+            ["trigger: glob", f"globs: **/{name}/**"],
+            f"Every view follows {RULES[kind]}.",
+        )
+        for name, kind in kinds.items()
+    ]
+    scene = scene.replace(added, "\n".join(["mkdir -p .agents/rules", *own, added]), 1)
+    with bindings.relaunch_in(
+        cfg,
+        provider,
+        continuity.SLOT,
+        "\n".join([scene, rules.SETUP, f"cd {continuity.PROJECT}"]),
+    ) as tui:
+        if bindings.prepare(tui)[1]:
+            bindings.hook_turn(tui, f"{RULES_TURNS[0]} make the edits")
+    requests = rules.model_requests(provider_struct(cfg))
+    after = [r for r in requests if rules.results(r) >= 1]
+    counts = {
+        kind: max((rules.count(r, RULES[kind]) for r in after), default=0)
+        for kind in kinds.values()
+    }
+    check(
+        "several-calls-hand-over-every-rule-once",
+        bool(after)
+        and rules.results(after[0]) == 2
+        and all(rules.carries(after[0], RULES[kind]) for kind in kinds.values())
+        and all(n == 1 for n in counts.values()),
+        f"the request after both writes carries {rules.results(after[0]) if after else 0} "
+        f"results; each rule's times: {counts}",
+    )
+
+
+def phase_vendor_glob_rule(cfg):
+    """What Antigravity does with a `trigger: glob` rule by itself, with no
+    UZE in the turn: nothing since 1.4.7 renamed its file tools
+    (google-antigravity/antigravity-cli#1349), which is why a launch of
+    UZE's carries the project's own. The check fails the day the vendor
+    attaches one again: the launch would then give it twice, and the
+    project's part of it goes.
+    """
+    from contract import rules
+    from harnesses.antigravity.bindings import AntigravityBindings
+    from shared import vocabulary
+    from shared.markers import RULES, RULES_TURNS
+
+    bindings = AntigravityBindings()
+    expected = vocabulary.load_expectation(bindings.harness)
+    calls = [rules.write_call(bindings, expected, rules.MATCHING)]
+    mode, env = bindings.sequence(calls, RULES_TURNS[0])
+    provider = common.start_provider(cfg, mode, env)
+    project = bindings.hook_project
+    bindings.project_turn(
+        cfg,
+        provider,
+        rules.prelude(project),
+        f"{RULES_TURNS[0]} make the edit",
+        project,
+    )
+    requests = rules.model_requests(provider_struct(cfg))
+    written = [r for r in requests if rules.results(r) >= 1]
+    common.check_absence(
+        "rules-vendor-attaches-no-glob-rule",
+        not any(rules.carries(r, RULES["glob"]) for r in written),
+        bool(written),
+        proof=any(rules.carries(r, RULES["always"]) for r in requests),
+        detail="a plain session never gives the model a matching glob rule; if it "
+        "does (google-antigravity/antigravity-cli#1349 fixed), take the project's "
+        "own glob rules out of the launch",
+    )
 
 
 def run(cfg, prov_ip):
@@ -775,3 +883,6 @@ def run(cfg, prov_ip):
     with describe("instructions"):
         with describe("signed-out"):
             phase_signed_out_instructions(cfg, prov_ip)
+    with describe("rules"):
+        phase_vendor_glob_rule(cfg)
+        phase_several_calls_before_the_model(cfg)

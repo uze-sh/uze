@@ -17,10 +17,15 @@ use uze_core::{
     digest::sha256,
     path::{canonical, is_within, same_path},
     persistence::{FileLock, write_atomic},
+    store::UzeStore,
 };
 use uze_document::{Carried, DocumentError, FIRST_SHAPE, Shaped};
 
 use crate::{Declaration, Dots, DotsError, MainClone, Name, Remote, Result};
+
+mod rules;
+
+use rules::PluginRules;
 
 const WRITE_PATIENCE: Duration = Duration::from_secs(10);
 const WRITE_RETRY: Duration = Duration::from_millis(20);
@@ -29,6 +34,11 @@ const WRITE_RETRY: Duration = Duration::from_millis(20);
 pub struct Clones {
     schema_version: u32,
     dots: BTreeMap<Name, Held>,
+    /// The rule folders of the plugins the person added for themselves,
+    /// handed over outside every dots. Additive: dropped by an older
+    /// build, it is written again by the next install or update.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    personal: PluginRules,
 }
 
 /// What the record holds of one dots.
@@ -47,6 +57,10 @@ struct Held {
     /// the dots' directory, each with the digest the person agreed to.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     agreed: BTreeMap<String, String>,
+    /// The rule folders of the plugins it declares, of those installed here
+    /// that ship any. Additive, like [`Clones::personal`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    rules: PluginRules,
 }
 
 impl Held {
@@ -74,8 +88,17 @@ impl Default for Clones {
         Self {
             schema_version: Self::SHAPE,
             dots: BTreeMap::new(),
+            personal: PluginRules::new(),
         }
     }
+}
+
+/// Whether the rules engine, which reads the record as lines, takes `path`.
+fn is_recordable(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .to_str()
+            .is_some_and(|text| !text.chars().any(char::is_control))
 }
 
 /// The dots a directory is in, and the project, or none in the
@@ -84,6 +107,15 @@ impl Default for Clones {
 pub struct Belonging {
     pub dots: Dots,
     pub project: Option<Name>,
+}
+
+impl std::fmt::Display for Belonging {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.project {
+            Some(project) => write!(f, "`{project}` of `{}`", self.dots.name()),
+            None => write!(f, "`{}` itself", self.dots.name()),
+        }
+    }
 }
 
 /// Where this machine has one project of a dots.
@@ -107,6 +139,20 @@ fn is_clone_of(path: &Path, declared: &Remote) -> Option<bool> {
 }
 
 impl Clones {
+    /// One path that is not recordable costs every checkout its rules, so a
+    /// record with one is neither written nor read.
+    fn is_recordable(&self) -> bool {
+        self.dots
+            .values()
+            .flat_map(|held| {
+                std::iter::once(&held.path)
+                    .chain(held.projects.values())
+                    .chain(held.rules.values())
+            })
+            .chain(self.personal.values())
+            .all(|path| is_recordable(path))
+    }
+
     /// Every project of `dots` this machine has a clone of. It may have
     /// moved since.
     pub fn of(&self, dots: &Name) -> impl Iterator<Item = (&Name, &Path)> {
@@ -179,8 +225,13 @@ impl Clones {
     /// The dots `clone` belongs to. One whose directory is gone holds
     /// nothing, and a record that names two settles nothing.
     pub fn holder(&self, clone: &MainClone) -> Option<Belonging> {
-        let mut holders = self
-            .dots
+        let mut holders = self.holders(clone);
+        let holder = holders.next()?;
+        holders.next().is_none().then_some(holder)
+    }
+
+    fn holders<'a>(&'a self, clone: &'a MainClone) -> impl Iterator<Item = Belonging> + 'a {
+        self.dots
             .iter()
             .filter(|(_, held)| held.path.is_dir())
             .flat_map(|(name, held)| {
@@ -194,9 +245,7 @@ impl Clones {
                     dots: Dots::at(name.clone(), held.path.clone()),
                     project,
                 })
-            });
-        let holder = holders.next()?;
-        holders.next().is_none().then_some(holder)
+            })
     }
 
     /// Whether `clone` may be `project` of `dots`, declared as `remote`.
@@ -209,6 +258,9 @@ impl Clones {
         clone: &MainClone,
     ) -> Result<()> {
         let path = clone.path();
+        if !is_recordable(path) {
+            return Err(DotsError::UnrecordablePath);
+        }
         // A dots may be a link to a directory kept elsewhere.
         let recorded = self.dots.values().map(|held| held.path.clone());
         if let Some(dots) = canonical(shelf)
@@ -277,9 +329,11 @@ impl Clones {
             projects: BTreeMap::new(),
             undeclared: BTreeMap::new(),
             agreed: BTreeMap::new(),
+            rules: PluginRules::new(),
         };
         for held in renamed.into_iter().chain(own) {
             next.agreed = held.agreed;
+            next.rules = held.rules;
             let waiting = held.undeclared.into_iter().map(|entry| (entry, false));
             let working = held.projects.into_iter().map(|entry| (entry, true));
             for ((project, clone), had) in waiting.chain(working) {
@@ -336,12 +390,19 @@ pub struct ClonesRecord {
     path: PathBuf,
     lock: PathBuf,
     shelf: PathBuf,
+    store: UzeStore,
 }
 
 impl ClonesRecord {
-    /// `shelf` is the directory the dots are kept in.
-    pub fn new(path: PathBuf, lock: PathBuf, shelf: PathBuf) -> Self {
-        Self { path, lock, shelf }
+    /// `shelf` is the directory the dots are kept in, and `store` says
+    /// where a plugin's rules are.
+    pub fn new(path: PathBuf, lock: PathBuf, shelf: PathBuf, store: UzeStore) -> Self {
+        Self {
+            path,
+            lock,
+            shelf,
+            store,
+        }
     }
 
     pub fn read(&self) -> Result<Clones> {
@@ -457,7 +518,11 @@ impl ClonesRecord {
         let before = carried.or_default();
         let mut clones = before.clone();
         change(&mut clones)?;
+        clones.take_rules(&self.store.installed_rules()?);
         if climbed || clones != before {
+            if !clones.is_recordable() {
+                return Err(DotsError::UnrecordablePath);
+            }
             let mut bytes =
                 serde_json::to_vec_pretty(&clones).map_err(|_| DotsError::UnrecordablePath)?;
             bytes.push(b'\n');
@@ -467,24 +532,38 @@ impl ClonesRecord {
     }
 
     fn carried(&self) -> Result<Carried<Clones>> {
-        uze_document::read(&self.path).map_err(|error| match error {
+        let carried = uze_document::read::<Clones>(&self.path).map_err(|error| match error {
             DocumentError::Unreadable { .. } => DotsError::UnreadableRecord {
                 reason: error.to_string(),
             },
             other => UzeError::from(other).into(),
-        })
+        })?;
+        match carried {
+            Carried::Current(clones) | Carried::Climbed { record: clones, .. }
+                if !clones.is_recordable() =>
+            {
+                Err(DotsError::UnreadableRecord {
+                    reason: format!(
+                        "{} holds a relative path, or one with a control character in it",
+                        self.path.display()
+                    ),
+                })
+            }
+            carried => Ok(carried),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uze_core::home::UzeHome;
     use uze_testkit::{
         git::{commit_everything_in, isolated_git_in},
         temp::TempDir,
     };
 
-    const BOTH: &str = "\
+    pub(super) const BOTH: &str = "\
 projects:
   back:
     git: git@git.example.com:team/back.git
@@ -492,13 +571,13 @@ projects:
     git: git@git.example.com:team/front.git
 ";
 
-    struct World {
-        scratch: TempDir,
-        record: ClonesRecord,
+    pub(super) struct World {
+        pub(super) scratch: TempDir,
+        pub(super) record: ClonesRecord,
     }
 
     impl World {
-        fn new(label: &str) -> Self {
+        pub(super) fn new(label: &str) -> Self {
             let scratch = TempDir::new(label);
             let state = scratch.join("state");
             Self {
@@ -506,12 +585,13 @@ projects:
                     state.join("clones.json"),
                     state.join("clones.lock"),
                     scratch.join("dots"),
+                    UzeStore::new(UzeHome::at(scratch.join("uze"))),
                 ),
                 scratch,
             }
         }
 
-        fn repository(&self, relative: &str) -> PathBuf {
+        pub(super) fn repository(&self, relative: &str) -> PathBuf {
             let root = self.scratch.join(relative);
             std::fs::create_dir_all(&root).unwrap();
             std::fs::write(root.join("README.md"), "x\n").unwrap();
@@ -525,23 +605,23 @@ projects:
             root
         }
 
-        fn dots(&self, name: &str, text: &str) -> Dots {
+        pub(super) fn dots(&self, name: &str, text: &str) -> Dots {
             let dots = Dots::new(&self.scratch.join("dots"), name.parse().unwrap());
             self.repository(&format!("dots/{name}"));
             std::fs::write(dots.file(), text).unwrap();
             dots
         }
 
-        fn take(&self, dots: &Dots, project: &str, directory: &Path) -> Result<()> {
+        pub(super) fn take(&self, dots: &Dots, project: &str, directory: &Path) -> Result<()> {
             let clone = MainClone::of(directory).expect("a clone");
             self.record.take(dots, &name(project), &clone)
         }
 
-        fn bytes(&self) -> String {
+        pub(super) fn bytes(&self) -> String {
             std::fs::read_to_string(self.scratch.join("state/clones.json")).unwrap()
         }
 
-        fn belonging(&self, directory: &Path) -> Option<(String, Option<String>)> {
+        pub(super) fn belonging(&self, directory: &Path) -> Option<(String, Option<String>)> {
             let found = self.record.read().unwrap().belonging(directory)?;
             Some((
                 found.dots.name().to_string(),
@@ -554,7 +634,7 @@ projects:
         name.parse().unwrap()
     }
 
-    fn project_of(dots: &str, project: &str) -> Option<(String, Option<String>)> {
+    pub(super) fn project_of(dots: &str, project: &str) -> Option<(String, Option<String>)> {
         Some((dots.to_owned(), Some(project.to_owned())))
     }
 
@@ -778,6 +858,42 @@ projects:
             ));
         }
         assert!(!world.scratch.join("state/clones.json").exists());
+    }
+
+    /// The rules engine refuses the whole record over one such path.
+    // Windows allows no control character in a name.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_the_rules_engine_refuses_is_never_recorded() {
+        let world = World::new("clones-control");
+        let acme = world.dots("acme", BOTH);
+        world
+            .take(&acme, "back", &world.repository("src/back"))
+            .unwrap();
+        let before = world.bytes();
+        let directory = world.repository("odd\u{1b}/front");
+        let clone = MainClone::of(&directory).unwrap();
+        let remote = clone.remote().unwrap();
+        let judged = world
+            .record
+            .admits(acme.name(), &name("front"), &remote, &clone);
+        for refused in [judged, world.take(&acme, "front", &directory)] {
+            assert!(
+                matches!(refused, Err(DotsError::UnrecordablePath)),
+                "{refused:?}"
+            );
+        }
+
+        // A dots is recorded where its link leads.
+        let kept = world.repository("odd\u{1b}/kept");
+        std::fs::write(kept.join("dots.yaml"), BOTH).unwrap();
+        std::os::unix::fs::symlink(&kept, world.scratch.join("dots/kept")).unwrap();
+        let linked = Dots::new(&world.scratch.join("dots"), name("kept"));
+        assert!(matches!(
+            world.record.bring_in_step(&linked),
+            Err(DotsError::UnrecordablePath)
+        ));
+        assert_eq!(world.bytes(), before);
     }
 
     #[test]

@@ -396,10 +396,6 @@ impl IntegrationPort for AntigravityIntegration {
         ProjectResourceRoute::Native
     }
 
-    fn withheld_paths(&self, package: &StoredPackage) -> Vec<uze_core::integration::WithheldPath> {
-        crate::rules::withheld(package).into_iter().collect()
-    }
-
     fn package_executions(
         &self,
         package_root: &Path,
@@ -408,12 +404,15 @@ impl IntegrationPort for AntigravityIntegration {
     }
 
     /// `agy` reads `.agents/rules/` of the checkout itself, in this format,
-    /// with its own four triggers (1.2.17; the PoC of 2026-10-06), so the
-    /// engine is never delivered here.
+    /// with its own four triggers (1.2.17; the PoC of 2026-10-06), so machine
+    /// setup delivers no engine here. What it does not apply comes with a
+    /// launch ([`agent_context`]).
     fn rules_route(&self) -> uze_core::integration::RulesRoute {
-        uze_core::integration::RulesRoute::native(
-            "Antigravity reads `.agents/rules/` of the checkout itself, so UZE delivers nothing for it",
-        )
+        uze_core::integration::RulesRoute::native(if crate::rules::deliverable_here() {
+            "Antigravity reads `.agents/rules/` of the checkout itself, except the glob rules; those, and every rule of a dots or a plugin, come only with an agent the workspace launches while Antigravity is signed in"
+        } else {
+            "Antigravity reads `.agents/rules/` of the checkout itself; the rules of a dots or a plugin come only with an agent the workspace launches while Antigravity is signed in, and no glob rule reaches one, since the rules engine has no build for this platform"
+        })
     }
 
     fn capabilities(&self) -> HarnessCapabilities {
@@ -473,12 +472,16 @@ impl IntegrationPort for AntigravityIntegration {
         agent_context::unavailable(&self.cli_root)
     }
 
+    fn takes_rules_with_the_launch(&self) -> bool {
+        true
+    }
+
     fn deliver_context(
         &self,
-        _home: &UzeHome,
+        home: &UzeHome,
         ctx: &uze_core::integration::AgentContext,
     ) -> Result<uze_core::integration::ContextContribution> {
-        agent_context::deliver(ctx)
+        agent_context::deliver(home, ctx)
     }
 
     fn session_recorded_for(&self, cwd: &Path) -> Option<uze_core::session::SessionId> {
@@ -1290,6 +1293,7 @@ mod port_tests {
                     link: &link,
                     launch: "launch-1",
                     session: None,
+                    rules: None,
                 },
             )
             .unwrap();

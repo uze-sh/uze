@@ -389,6 +389,7 @@ def validate_marketplace(cfg):
         "route-explicit": "./plugins/route-explicit",
         "hook-transform": "./plugins/hook-transform",
         "rules-plugin": "./plugins/rules-plugin",
+        "rules-personal": "./plugins/rules-personal",
     }
     if plugins != expected:
         raise RuntimeError(f"invalid conformance marketplace inventory: {plugins}")

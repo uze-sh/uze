@@ -119,8 +119,19 @@ RULES = {
     "decide_index": "UZE_RULES_MARKER_DECIDE_INDEX",
     "decide_body": "UZE_RULES_MARKER_DECIDE_BODY",
     # The `rules-plugin` fixture's glob rule, copied into the projects that
-    # declare the plugin.
+    # declare the plugin and read from the Store in a dots that does.
     "plugin_glob": "UZE_RULES_MARKER_PLUGIN_GLOB",
+    # The `rules-personal` fixture's, installed by the person for themselves.
+    "personal_glob": "UZE_RULES_MARKER_PERSONAL_GLOB",
+    "dots_glob": "UZE_RULES_MARKER_DOTS_GLOB",
+    "dots_always": "UZE_RULES_MARKER_DOTS_ALWAYS",
+}
+#: What a dots authors beside its rules (`contract/dots.py`): for the
+#: agent that coordinates it, and for no worker.
+DOTS_AUTHORED = {
+    "agents_md": "UZE_DOTS_MARKER_AGENTS_MD",
+    "skill": "UZE_DOTS_MARKER_SKILL",
+    "agent": "UZE_DOTS_MARKER_AGENT",
 }
 RULES_TURNS = ("UZE_RULES_TURN_ONE", "UZE_RULES_TURN_TWO")
 #: What every provider answers a compaction with, so the request after one
@@ -217,6 +228,7 @@ def summary(body):
         # How many times each rule's text is in the request: one delivery
         # read twice (a flat file and a registered folder) shows as two.
         "rule_counts": {m: body.count(m) for m in RULES.values() if m in body},
+        "dots_markers": {m: m in body for m in DOTS_AUTHORED.values()},
         "instruction_markers": {m: m in body for m in INSTRUCTIONS.values()},
         # How many times the instructions are in the request, as for a rule.
         "instruction_count": body.count(INSTRUCTIONS["lead"]),

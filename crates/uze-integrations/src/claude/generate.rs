@@ -79,7 +79,6 @@ pub(super) fn withheld_paths(package: &StoredPackage) -> Vec<WithheldPath> {
             path: (*path).to_owned(),
             reason: "no portable equivalent".to_owned(),
         })
-        .chain(crate::rules::withheld(package))
         .collect()
 }
 
@@ -297,6 +296,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         }
     }
 
@@ -387,6 +387,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         assert!(generatable(&pkg));
         let r_m = mcp_resource(&pkg, "mcp-a");
@@ -418,6 +419,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         assert!(!generatable(&pkg));
         let _ = fs::remove_dir_all(root);
@@ -622,6 +624,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         let r_m = mcp_resource(&pkg, "mcp-a");
         let resources = vec![&r_m];
@@ -723,6 +726,7 @@ mod generated_native_tests {
                 },
                 declared_ref: None,
             },
+            asked_by_person: false,
         };
         let r_hook = Resource::from_package(
             pkg.id.clone(),
@@ -1126,17 +1130,6 @@ mod generated_native_tests {
         assert!(
             !dir.join("rules").exists() && !dir.join(".uze-carried/rules").exists(),
             "a package's rules never ride a plugin installed for every project"
-        );
-        let withheld = super::withheld_paths(&pkg);
-        let rules = withheld
-            .iter()
-            .find(|withheld| withheld.path == "rules")
-            .unwrap();
-        assert!(rules.reason.contains("per project"), "{}", rules.reason);
-        assert!(
-            rules.reason.contains(&format!("`uze {}`", pkg.id.as_str())),
-            "the machine scope names the command that declares the plugin in a project: {}",
-            rules.reason
         );
         let _ = fs::remove_dir_all(_root);
     }

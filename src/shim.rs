@@ -32,7 +32,7 @@ use uze_core::{
 
 use uze_application::{
     Asker,
-    application::{CarriedFiles, follow, memory},
+    application::{CarriedFiles, follow, launch_rules, memory},
 };
 use uze_integrations::registry::IntegrationRegistry;
 use uze_terminal::launch;
@@ -210,7 +210,10 @@ pub fn run(shim_name: &str) -> ! {
                 cwd: &cwd,
             },
             *integration,
-            &|ask| memory::context_sections(&home, ask, *integration, &integrations),
+            continuity::Gathered {
+                sections: &|ask| memory::context_sections(&home, ask, *integration, &integrations),
+                rules: &|checkout| launch_rules(&home, checkout),
+            },
         );
         let memory_off =
             (session.owned && harness_memory_off(&home) && !integration.writes_own_memory())

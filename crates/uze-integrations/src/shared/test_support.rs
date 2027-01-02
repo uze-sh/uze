@@ -25,6 +25,7 @@ pub(crate) fn stored_at(root: &Path, name: &str) -> StoredPackage {
             },
             declared_ref: None,
         },
+        asked_by_person: false,
     }
 }
 

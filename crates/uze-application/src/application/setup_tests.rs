@@ -14,6 +14,8 @@ use uze_core::{
     provisioning::{ProcessResult, ProcessSpec},
 };
 
+use uze_testkit::fake_harness::FakeHarness;
+
 use super::services::WorkspaceEntry;
 use super::tests::fixture;
 use super::*;
@@ -665,29 +667,40 @@ fn setup_delivers_the_rules_engine_once_and_reports_its_route() {
         setup_receipts(&world).len() == 1 && engine.exists(),
         "what setup delivered belongs to no package, so it is never an orphan: {maintained:?}"
     );
-    let _jq = with_the_engine_dependency_on_path(&world);
-    assert!(
-        world
-            .app
-            .health()
-            .report()
+    let concerns = |version: &str| {
+        let _jq = with_the_engine_dependency_on_path(&world, version);
+        let report = world.app.health().report();
+        report
             .machine_concerns
-            .iter()
-            .all(|concern| concern.subject != "rules"),
+            .into_iter()
+            .filter(|concern| concern.subject == "rules")
+            .map(|concern| concern.detail)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        concerns("jq-1.6"),
+        [""; 0],
         "a matched engine raises nothing"
+    );
+    let old = concerns("jq-1.5-1-a5b5cbe");
+    assert!(
+        matches!(old.as_slice(), [only] if only.contains("jq is 1.5 and 1.6 is the oldest")),
+        "{old:?}"
     );
 }
 
 /// The engine's dependency on a `PATH` of the world's own, held under the
 /// environment lock: the report looks it up on the process's `PATH`, which
 /// other tests in this binary change while they run.
-fn with_the_engine_dependency_on_path(world: &World) -> uze_testkit::env::ProcessEnvGuard<'static> {
-    let bin = world.root.join("dependency-bin");
+fn with_the_engine_dependency_on_path(
+    world: &World,
+    version: &str,
+) -> uze_testkit::env::ProcessEnvGuard<'static> {
+    let bin = world.root.join(version);
     fs::create_dir_all(&bin).unwrap();
-    let dependency = bin.join(uze_platform::executable::file_name(
-        uze_core::hook::WRAPPER_DEPENDENCY,
-    ));
-    uze_testkit::process::install_executable(&dependency, b"#!/bin/sh\nexit 0\n");
+    FakeHarness::new(&bin, uze_core::hook::WRAPPER_DEPENDENCY)
+        .version_line(version)
+        .build();
     let mut environment = uze_testkit::env::scope();
     environment.set("PATH", &bin);
     environment

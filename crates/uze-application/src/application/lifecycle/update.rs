@@ -298,8 +298,9 @@ impl Plugins<'_> {
         // official-plugin protection and a project's declaration both key on the
         // marketplace-qualified id staying exactly what it was.
         let requested_active_name = (active_name != bare_name).then_some(active_name.as_str());
+        let asked_by_person = installed.asked_by_person || materialized.is_asked_by_person();
         let installing = self.install_authorized(
-            materialized,
+            materialized.asked_by_person(asked_by_person),
             installed.id.marketplace(),
             requested_active_name,
             &uze_core::naming::NoNameCollisionAuthority,
@@ -387,7 +388,8 @@ impl Plugins<'_> {
             )));
         }
         let recovered =
-            MaterializedPackage::borrowed(superseded.to_path_buf(), installed.provenance.clone());
+            MaterializedPackage::borrowed(superseded.to_path_buf(), installed.provenance.clone())
+                .asked_by_person(installed.asked_by_person);
         self.install_authorized(
             recovered,
             installed.id.marketplace(),

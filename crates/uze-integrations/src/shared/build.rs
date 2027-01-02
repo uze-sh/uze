@@ -477,8 +477,8 @@ fn state(state: AttachmentState, reason: &str) -> AttachmentInspection {
 /// plugin root, [`VendorStore::carried`]) under [`CARRIED_DIR`] as well, so
 /// a `${PLUGIN_ROOT}` reference into one names a file that exists.
 /// `excluded` is either `carried` (a generated build) or nothing (a build
-/// the author shipped the harness's envelope for). The rules reach a
-/// harness per project and never machine-wide.
+/// the author shipped the harness's envelope for). Which rules
+/// apply depends on the checkout, so they never ride a build.
 pub(crate) fn mirror_package(
     package: &StoredPackage,
     staging: &Path,

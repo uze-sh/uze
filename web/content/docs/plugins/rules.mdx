@@ -91,15 +91,30 @@ one:
 
 | Agent | Route |
 |---|---|
-| Antigravity | reads `.agents/rules/` and `.agents/rules.json` itself, with or without uze |
+| Antigravity | reads `.agents/rules/` and `.agents/rules.json` itself, with or without uze; `glob` rules, and those of a plugin or a dots, come with an agent the workspace launches while you are signed in |
 | Claude Code | through the rules engine `uze setup` installs |
 | Codex | through the rules engine; a path named only inside a shell command is found on a best-effort basis |
 | OpenCode | through the rules engine |
 
 The engine reads your project's own `.agents/rules/` and `.agents/rules.json`
 each time, so a branch or a checkout with different rules gets its own. The
-engine copies nothing into your project, and nothing is compiled. On Windows the engine is not available yet,
-and `uze status` says so.
+engine copies nothing into your project, and nothing is compiled. It needs `git`
+and `jq` 1.6 or newer, and `uze doctor` says when `jq` is missing or too old. On
+Windows the engine is not available yet, and `uze status` says so.
+
+Antigravity stopped applying `glob` rules itself in 1.4.7. An agent you start
+from the workspace still gets them, right after the tool call that touched a
+matching file, and the rules of your plugins and your dots too. Both need
+you to be signed in to Antigravity. Started by hand, or signed out, it gets only
+your project's own rules of the other kinds.
+
+## Where a rule goes
+
+| It holds for | Put it in |
+|---|---|
+| one project | that project's `.agents/rules/` |
+| every project of a team | `.agents/rules/` of the team's [dots](/docs/plugins/dots#rules-for-every-project) |
+| every project of whoever installs it, in any team | a plugin |
 
 ## Share rules through a plugin
 
@@ -110,8 +125,25 @@ format. The `uze:author` skill scaffolds one for you, and checks the rules
 before you install it. Patterns are matched against paths relative to the
 project that receives the rule.
 
+### Installing it for yourself
+
+`uze add acme-conventions@acme` installs the plugin on your machine, and from
+then on its rules apply in every project you open outside a dots, wherever you
+ran the command. The projects of a [dots](/docs/plugins/dots#rules-for-every-project)
+get the team's rules instead of yours.
+
+These rules are read from the installed plugin, so nothing is added to your
+projects, and updating the plugin updates its rules everywhere. Your project's
+own rules always come first.
+
+A plugin that only a project's `agents.yaml` declared, and that you never added
+yourself, brings its rules to that project and no other. `uze status` in another
+project names it, and `uze add` with its name brings its rules to all of them. Antigravity gets an installed plugin's
+rules only with an agent the workspace launches while you are signed in.
+
 ### Declaring the plugin
 
+To give the rules to everyone who works on a project, declare the plugin there.
 In a project, `uze add acme-conventions@acme` (or `uze install`, once the
 plugin is in `agents.yaml`) copies each rule, byte for byte, into the project:
 
@@ -137,12 +169,12 @@ The folder names the plugin the files belong to. Every agent reads them
 exactly as it reads your own rules, and a rule of yours with the same name is
 left alone. In the manifest, only its own entries are added and removed;
 every other entry and key is written back unchanged. If the manifest does not
-parse, uze leaves it as it is, copies nothing and says so. Rules are the one part of a plugin that never reaches an
-agent machine-wide: `uze add -m` reports them as delivered per project,
-and a project that does not declare the plugin never receives them.
+parse, uze leaves it as it is, copies nothing and says so. In a project with
+copies, the copies are what agents read: the installed plugin's rules are not
+given a second time.
 
-An `always_on` rule is how a plugin says something to every agent of every
-project that declares it.
+An `always_on` rule is how a plugin says something to every agent its rules
+reach.
 
 ### Commit the copies
 
@@ -179,11 +211,16 @@ installed it leaves them and names their folder, which you can delete.
 
 `uze status` says how many rules of each kind the project has, any file that
 is not a rule and why, each declared plugin's rules and whether their copies
-match the installed plugin, and how each installed agent receives them. It never prints a
-rule's text. An offline check that fails a build is in
+match the installed plugin, and how each installed agent receives them. It also counts the
+rules that come from a dots or an installed plugin, and names each plugin whose rules do not
+reach the project. It never prints a rule's text. An offline check that fails a build is in
 [Agent CLI](/docs/reference/agent-cli).
+
+`uze agent rules check`, which your agents run, also lists the rules that come
+from outside the project and which plugin each is from.
 
 In the workspace, the harness's details under **Manage** and the agent's
 overview (`Alt+O`) show `.agents/rules` beside `AGENTS.md`: **Native**,
-**Rules engine**, **Run uze setup** when the engine has not been installed for
-that agent yet, or **Not supported**.
+**Delivered**, **Run uze setup** when the engine has not been installed for
+that agent yet, or **Not supported**. The overview says **See uze status** when
+some of the rules need you to sign in first.

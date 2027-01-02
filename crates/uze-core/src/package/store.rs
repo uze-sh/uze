@@ -335,6 +335,9 @@ pub struct StoredPackage {
     /// remains the real, marketplace-qualified identity everywhere else
     /// (Store paths, receipts, removal, update).
     pub active_name: String,
+    /// Whether a person named it to `uze add`, which is what gives its rules
+    /// to every checkout of no dots.
+    pub asked_by_person: bool,
 }
 
 impl StoredPackage {
@@ -344,6 +347,10 @@ impl StoredPackage {
     /// either. `None` where the filesystem cannot say.
     pub fn written_at_unix(&self) -> Option<u64> {
         modified_unix(&self.root)
+    }
+
+    pub fn ships_rules(&self) -> bool {
+        crate::rules::plugin::rules_folder(&self.root).is_some()
     }
 }
 
@@ -469,6 +476,21 @@ struct Registration {
     /// has not reached yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     digest: Option<String>,
+    /// Whether a person named it to `uze add`. One that only a project or a
+    /// dots declared, or that was installed before this was kept, is
+    /// nobody's. Additive: an older build that drops it costs the package's
+    /// rules outside dots until the person adds it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    asked_by_person: bool,
+}
+
+/// The rules an installed package ships.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstalledRules {
+    pub id: PackageId,
+    /// The directory they are directly in, which an update keeps.
+    pub folder: PathBuf,
+    pub asked_by_person: bool,
 }
 
 impl UzeStore {
@@ -530,8 +552,12 @@ impl UzeStore {
 
         self.home.ensure_layout()?;
         let mut registry = self.load_registry()?;
-        if let Some(existing) = registry.packages.get(&id) {
+        if let Some(existing) = registry.packages.get_mut(&id) {
             if existing.provenance.same_origin(package.provenance()) {
+                if package.is_asked_by_person() && !existing.asked_by_person {
+                    existing.asked_by_person = true;
+                    self.save_registry(&registry)?;
+                }
                 return self.package(&id);
             }
             return Err(UzeError::PackageConflict {
@@ -603,6 +629,7 @@ impl UzeStore {
                         .map(str::to_owned),
                     links: package.links().clone(),
                     digest: Some(digest),
+                    asked_by_person: package.is_asked_by_person(),
                 },
             );
             self.save_registry(&registry)
@@ -637,6 +664,23 @@ impl UzeStore {
             .collect())
     }
 
+    /// Every installed package that ships rules, by its identity.
+    pub fn installed_rules(&self) -> Result<Vec<InstalledRules>> {
+        Ok(self
+            .load_registry()?
+            .packages
+            .into_iter()
+            .filter_map(|(id, registration)| {
+                let folder = crate::rules::plugin::rules_folder(&self.home.plugin_dir(&id))?;
+                Some(InstalledRules {
+                    id,
+                    folder,
+                    asked_by_person: registration.asked_by_person,
+                })
+            })
+            .collect())
+    }
+
     /// The digest of `package`'s bytes: links its checkout could not make
     /// count as the links they are (see [`crate::digest::tree_sha256_with_links`]),
     /// so a package digests to one value on every platform.
@@ -663,6 +707,7 @@ impl UzeStore {
             root,
             provenance: registration.provenance.clone(),
             active_name,
+            asked_by_person: registration.asked_by_person,
         }
     }
 

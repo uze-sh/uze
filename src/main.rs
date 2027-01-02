@@ -620,22 +620,13 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                 app.project().remove(&plugin, &current_dir)
             })?;
             match report {
-                RemoveProjectPluginReport::Removed { rules, .. } => {
-                    let message = progress::change_report(
-                        "remove",
-                        &format!(
-                            "{}{}",
-                            progress::change(progress::Change::Removed, &plugin, None),
-                            render_rule_copies(rules.as_slice(), Declaration::Removed)
-                        ),
-                        &format!("1 plugin removed from {place}"),
-                    );
-                    emit(
-                        format,
-                        &RemoveProjectPluginReport::Removed { plugin, rules },
-                        |_| message,
-                    );
-                }
+                RemoveProjectPluginReport::Removed {
+                    ref rules,
+                    ref still_applies,
+                    ..
+                } => emit(format, &report, |_| {
+                    render_project_remove(&plugin, &place, rules, still_applies.as_deref())
+                }),
                 // Strictly project-scoped without `-m`, by design (ADR-019):
                 // neither of these falls through to machine-level removal.
                 // `?` below surfaces `uze_application::UzeError::
@@ -1155,6 +1146,7 @@ mod status_output_tests {
             rules,
             not_rules,
             manifest: None,
+            handed: Default::default(),
         });
         status
     }
@@ -1311,6 +1303,7 @@ mod status_output_tests {
         let route = |route: &'static str, reason: &str| {
             Some(uze_application::application::StatusRulesRoute {
                 route,
+                in_part_with_the_launch: false,
                 reason: reason.to_owned(),
             })
         };
@@ -1347,6 +1340,97 @@ mod status_output_tests {
                 .any(|line| line.starts_with("OpenCode")),
             "a harness that is not installed gets no route row: {rules}"
         );
+    }
+
+    /// What a checkout is handed from outside is counted by who it is from,
+    /// what is left out is named, and a harness that takes part of it with a
+    /// launch says so only where there is such a part.
+    #[test]
+    fn rules_from_outside_the_checkout_are_counted_and_those_left_out_named() {
+        use uze_application::application::{HandedFrom, LeftOut, LeftOutBecause, StatusRulesRoute};
+        let mut status = with_rules(Vec::new(), Vec::new(), false);
+        let needs_the_launch = "the rest comes with the launch";
+        status.report.harnesses = vec![StatusHarness {
+            rules: Some(StatusRulesRoute {
+                route: "native",
+                in_part_with_the_launch: true,
+                reason: needs_the_launch.to_owned(),
+            }),
+            ..harness("keeper", "The Keeper")
+        }];
+        let left_out = |status: &mut ProjectStatus, plugin: &str, because| {
+            status.report.rules.as_mut().unwrap().handed.left_out = vec![LeftOut {
+                plugin: plugin.to_owned(),
+                because,
+            }];
+            crate::progress::unpainted(&render_status(status))
+        };
+
+        let rules_of = |text: &str| text[text.find("Rules").unwrap()..].to_owned();
+
+        let alone = left_out(&mut status, "web@acme", LeftOutBecause::NobodyAddedIt);
+        assert!(
+            alone.contains("web@acme: its rules do not reach this project; `uze add web@acme -m`"),
+            "{alone}"
+        );
+        assert!(!alone.contains(needs_the_launch), "{alone}");
+
+        status.report.rules.as_mut().unwrap().handed.from = vec![HandedFrom {
+            name: "payments".to_owned(),
+            rules: vec![
+                summary("/dots/payments/.agents/rules/a.md", "always_on"),
+                summary("/dots/payments/.agents/rules/b.md", "glob"),
+            ],
+        }];
+        let inside = left_out(&mut status, "mine@acme", LeftOutBecause::NotOfTheDots);
+        assert!(
+            inside.contains("payments        2 rules · 1 always_on · 1 glob"),
+            "{inside}"
+        );
+        assert!(
+            inside
+                .contains("mine@acme: its rules are left out, since the dots does not declare it"),
+            "{inside}"
+        );
+        assert!(
+            inside.contains(&format!("· {needs_the_launch}"))
+                && rules_of(&inside).contains("✓ native"),
+            "{inside}"
+        );
+
+        status.report.harnesses[0].agent_context = Some("signed out".to_owned());
+        let stopped = crate::progress::unpainted(&render_status(&status));
+        assert!(
+            stopped.contains("! only in part") && !rules_of(&stopped).contains("✓ native"),
+            "{stopped}"
+        );
+    }
+
+    #[test]
+    fn what_stops_every_rule_from_outside_is_said_in_one_line() {
+        use uze_application::application::HandedStopped;
+        let mut status = with_rules(Vec::new(), Vec::new(), false);
+        for (stopped, said) in [
+            (
+                HandedStopped::UnreadableRecord,
+                "! no rule of a dots or a plugin reaches this project; `uze doctor` says why\n",
+            ),
+            (
+                HandedStopped::HeldBy(vec![
+                    "`back` of `acme`".to_owned(),
+                    "`back` of `billing`".to_owned(),
+                ]),
+                "! this clone is `back` of `acme` and `back` of `billing`, so no rule of a dots \
+                 or a plugin reaches it; take it out of one `dots.yaml`\n",
+            ),
+        ] {
+            let rules = status.report.rules.as_mut().unwrap();
+            rules.handed.stopped = Some(stopped);
+            let checked = crate::progress::unpainted(&crate::cli::render_rules_check(rules));
+            assert!(checked.contains(said), "{checked}");
+            let text = crate::progress::unpainted(&render_status(&status));
+            assert!(text.contains(said), "{text}");
+        }
     }
 
     #[test]

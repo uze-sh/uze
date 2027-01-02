@@ -397,6 +397,10 @@ pub(crate) fn render_dots_status(dots: &DotsSummary) -> String {
         text.push_str(&progress::report_section("Projects"));
         text.push_str(&project_rows(&dots.projects, true, label));
     }
+    if let Some(rules) = dots.rules.as_ref().filter(|rules| rules.is_about_any()) {
+        text.push('\n');
+        text.push_str(&render_status_rules(rules, &Default::default(), &[], 0));
+    }
     let lacks = dots.plugins.iter().any(DeclaredPluginHealth::is_missing)
         || dots
             .projects
@@ -528,6 +532,7 @@ mod tests {
                     place: place.clone(),
                 })
                 .collect(),
+            rules: None,
             unshared: UnsharedWork::default(),
         }
     }

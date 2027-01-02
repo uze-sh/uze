@@ -7,21 +7,34 @@
 # runs this as a command hook with its hook payload on stdin; the answer is
 #   {"hookSpecificOutput":{"hookEventName":<event>,"additionalContext":<text>}}
 # on stdout, or nothing at all. It only ever adds context: it never denies,
-# never alters a tool's input, and every failure (no jq, no git, a rule it
-# cannot read, a payload it does not know) exits 0 having said nothing.
+# never alters a tool's input, and every failure (no jq 1.6, no git, a rule
+# it cannot read, a payload it does not know) exits 0 having said nothing.
 #
-#   usage: engine <sessions-dir> [<workspace-variable>]
+#   usage: engine <sessions-dir> [<workspace-variable> [<clones-file>]]
 #     workspace-variable  the variable the harness keeps the session's
-#                   workspace in; without one, the workspace is the
+#                   workspace in; empty or absent, the workspace is the
 #                   directory the harness started the engine in
+#     clones-file   the dots on this machine and where their projects
+#                   are cloned; absent while there is none
+#   An entry and an engine of different builds run together until the next
+#   setup, so a new argument goes last.
 #     SessionStart  every always_on rule's body, and one line per
 #                   model_decision rule naming its file and description
 #     PostToolUse   every glob rule matching a path the tool touched, once
 #                   per session; a compact or clear start forgets them
 #
+# The clones file says what else a checkout is handed. A project of a dots
+# gets that dots' own rules, directly under its .agents/rules/, then those
+# of the plugins the dots declares. A checkout of no dots gets those of
+# the plugins the person installed for themselves. A plugin's rules are read
+# where it is installed, and a plugin whose rules the checkout holds as
+# registered copies is left out. A clones file that is absent, does not read or
+# has another shape adds nothing.
+#
 # Each rule arrives as <rule path="…" trigger="…" matched="…">body</rule>.
 sessions=${1:-}
 workspace_variable=${2:-}
+clones=${3:-}
 launched_in=$(pwd -P 2>/dev/null) || launched_in=
 LC_ALL=C
 export LC_ALL
@@ -119,6 +132,24 @@ if (.entries | type) == "array" then .entries[] else empty end
   "-"
 '
 
+# The payload's fields and, in `added`, what the clones file has, one line
+# each: `s:` the directory of a dots, then `c:` each clone that is its, that
+# directory first, and `r:` each folder of its plugins' rules; and `p:` each of
+# the person's own. A folder follows its plugin's name, which has no `/`. All
+# of it or nothing: one value of an unknown shape and the file says nothing.
+CONTEXT='
+def text: type == "string" and (explode | any(. < 32 or (. >= 127 and . < 160)) | not);
+def path: if text and startswith("/") then . else error("no path") end;
+def folders($mark): . // {} | to_entries[]
+  | if .key | text and (contains("/") | not) then $mark + .key + (.value | path) else error("no name") end;
+def added: fromjson | if .schema_version == 1 then . else error("another shape") end
+  | (.dots | to_entries[].value
+     | (.path | path) as $dots
+     | "s:" + $dots, "c:" + ($dots, (.projects | to_entries[].value | path)), (.rules | folders("r:"))),
+    (.personal | folders("p:"));
+@sh "event=\(.hook_event_name // "" | tostring) cwd=\(.cwd // "" | tostring) session=\(.session_id // "" | tostring) source=\(.source // "" | tostring) added=\((try [$record | added] catch []) | join("\n"))"
+'
+
 RULES='
 function trim(s) { sub(/^[ \t\r]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
 # A frontmatter value as the Rust rule model reads it: trimmed, an unquoted
@@ -195,7 +226,8 @@ function block(id, trigger, matched, text) {
 }
 function finish(   id, n, pats, m, res, i, p, re, hit, k) {
   if (file == "" || state != 2 || broken) { file = ""; return }
-  id = substr(file, length(root) + 2); file = ""
+  # An added rule is outside the checkout, so it is named whole.
+  id = index(file, root "/") == 1 ? substr(file, length(root) + 2) : file; file = ""
   sub(/^\n+/, "", body); sub(/\n+$/, "", body)
   if (trigger == "always_on") {
     if (event == "SessionStart" && body != "") always[++na] = block(id, "always_on", "", body)
@@ -278,27 +310,59 @@ END {
 '
 
 payload=$(cat) || exit 0
-context=$(printf '%s' "$payload" | "$JQ" -r '@sh "event=\(.hook_event_name // "" | tostring) cwd=\(.cwd // "" | tostring) session=\(.session_id // "" | tostring) source=\(.source // "" | tostring)"' 2>/dev/null) || exit 0
-eval "$context"
-case $event in
-  SessionStart|PostToolUse) ;;
-  *) exit 0 ;;
-esac
+nl='
+'
 
-# The checkout the session is in, from the workspace the harness names, and
-# the two stats a checkout without rules costs. The payload's `cwd` is where
-# a command ran, which the call chooses.
+# The checkout the session is in, from the workspace the harness names. The
+# payload's `cwd` is where a command ran, which the call chooses.
 case $workspace_variable in
   '') workspace=$launched_in ;;
   *[!A-Za-z0-9_]*|[0-9]*) exit 0 ;;
   *) eval "workspace=\${$workspace_variable:-}" ;;
 esac
 [ -n "$workspace" ] && cd "$workspace" 2>/dev/null || exit 0
-root=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$root" ] || exit 0
-manifest=$root/.agents/rules.json
-[ -d "$root/.agents/rules" ] || [ -f "$manifest" ] || exit 0
-nl='
-'
+answers=$(git rev-parse --show-toplevel --git-common-dir 2>/dev/null) || exit 0
+root=${answers%"$nl"*}
+[ -n "$root" ] || exit 0
+# A worktree is its clone's: the clones file names the clone. Git spells the
+# directory it shares whole from a worktree, and relative in the clone itself.
+case ${answers##*"$nl"} in
+  /*) clone=${answers##*"$nl"} clone=${clone%/.git} ;;
+  *) clone=$root ;;
+esac
+
+record=/dev/null
+[ -n "$clones" ] && [ -f "$clones" ] && [ -r "$clones" ] && record=$clones
+context=$(printf '%s' "$payload" | "$JQ" -r --rawfile record "$record" "$CONTEXT" 2>/dev/null) || exit 0
+eval "$context"
+case $event in
+  SessionStart|PostToolUse) ;;
+  *) exit 0 ;;
+esac
+
+# What is handed over beside the checkout's own. A dots whose directory is
+# gone holds nothing, and a clone held twice has no answer. Which clone this is,
+# the file system says: on macOS one path may be spelled in two cases.
+dots= plugins= personal= at= held= holders=0
+while IFS= read -r line; do
+  case $line in
+    s:*) at=${line#s:} held= ;;
+    c:*)
+      if [ -d "$at" ] && [ "${line#c:}" -ef "$clone" ]; then
+        held=1 dots=$at holders=$((holders + 1))
+      fi ;;
+    r:*) [ -z "$held" ] || plugins=$plugins${line#r:}$nl ;;
+    p:*) personal=$personal${line#p:}$nl ;;
+  esac
+done <<ADDED
+$added
+ADDED
+case $holders in
+  0) plugins=$personal ;;
+  1) ;;
+  *) dots= plugins= ;;
+esac
+[ -d "$root/.agents/rules" ] || [ -f "$root/.agents/rules.json" ] || [ -n "$dots$plugins" ] || exit 0
 
 # Prints `$1`, relative to the checkout root, when it is a rule file as the
 # Rust model decides one: a readable file named `<something>.md`.
@@ -316,8 +380,8 @@ rule_file() {
 # case pattern.
 rule_files() {
   for rule in "$root"/.agents/rules/*.md; do rule_file "${rule#"$root"/}"; done
-  if [ -f "$manifest" ]; then
-    entries=$("$JQ" -r --arg root "$root" "$MANIFEST" "$manifest" 2>/dev/null) || entries=
+  if [ -f "$root/.agents/rules.json" ]; then
+    entries=$("$JQ" -r --arg root "$root" "$MANIFEST" "$root/.agents/rules.json" 2>/dev/null) || entries=
     excluded=
     printf '%s\n' "$entries" | while IFS= read -r line; do
       case $line in
@@ -338,7 +402,28 @@ rule_files() {
     done
   fi
 }
-found=$(rule_files)
+own=$(rule_files | sort -u)
+
+# The rules handed over beside the checkout's own, by absolute path: the
+# dots', unless this is a checkout of the dots itself, then each
+# plugin's, unless the checkout holds that plugin's registered copies.
+added_files() {
+  {
+    [ -z "$dots" ] || [ "$dots" -ef "$clone" ] || printf '%s\n' "$dots/.agents/rules"
+    printf '%s' "$plugins" | while IFS= read -r line; do
+      case $nl$own in
+        *"$nl.agents/rules/${line%%/*}/"*) ;;
+        *) printf '%s\n' "/${line#*/}" ;;
+      esac
+    done
+  } | while IFS= read -r folder; do
+    for rule in "$folder"/*.md; do
+      case $rule in *"$nl"*) continue ;; esac
+      [ -f "$rule" ] && [ -r "$rule" ] && printf '%s\n' "$rule"
+    done
+  done
+}
+found=$own$nl$(added_files)
 
 # The touched paths that count, read from stdin: each `x:` line as it is,
 # each `e:` line only while it names something in the checkout. A function
@@ -352,10 +437,14 @@ touched_paths() {
   done
 }
 set --
-while IFS= read -r rel; do
-  [ -n "$rel" ] && set -- "$@" "$root/$rel"
+while IFS= read -r file; do
+  case $file in
+    '') ;;
+    /*) set -- "$@" "$file" ;;
+    *) set -- "$@" "$root/$file" ;;
+  esac
 done <<RULE_FILES
-$(printf '%s\n' "$found" | sort -u)
+$found
 RULE_FILES
 [ $# -gt 0 ] || exit 0
 

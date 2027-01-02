@@ -3,6 +3,7 @@
 //! project-root resolution.
 
 pub(crate) mod consumer;
+pub(crate) mod handed_rules;
 pub(crate) mod marketplace;
 pub(crate) mod plugin_rules;
 

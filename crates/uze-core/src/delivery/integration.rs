@@ -336,6 +336,29 @@ pub struct AgentContext<'a> {
     /// The conversation this launch starts or resumes, when UZE knows it
     /// before the process does.
     pub session: Option<&'a SessionId>,
+    /// The rules the launch carries, for a harness that answers
+    /// [`IntegrationPort::takes_rules_with_the_launch`]; `None` when there
+    /// are none to carry.
+    pub rules: Option<&'a LaunchRules>,
+}
+
+/// The rules one launch carries to a harness that asks the rules engine for
+/// none.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct LaunchRules {
+    /// The always-on and on-demand rules the checkout is handed from outside
+    /// it, in order.
+    pub carried: Vec<CarriedRule>,
+    /// Whether a rule applies by glob there, the checkout's own included.
+    pub by_glob: bool,
+}
+
+/// One rule kept outside the checkout.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CarriedRule {
+    /// The dots or the plugin it is from, by name.
+    pub from: String,
+    pub file: std::path::PathBuf,
 }
 
 /// What a reporter is built from.
@@ -543,6 +566,13 @@ pub trait IntegrationPort: Send + Sync {
     /// depend on, for example. `None` when nothing stands in its way.
     fn context_channel_unavailable(&self) -> Option<String> {
         None
+    }
+
+    /// Whether a launch carries rules to this harness, which reads the
+    /// checkout's own itself and asks the rules engine for none: those from
+    /// outside the checkout, and whatever applies by glob.
+    fn takes_rules_with_the_launch(&self) -> bool {
+        false
     }
 
     /// Writes what the channel needs for `ctx` and answers with what the
@@ -2257,6 +2287,7 @@ mod tests {
             manifest: root.join("plugin.json"),
             provenance: crate::Provenance::of_local_path(root),
             active_name: active_name.to_owned(),
+            asked_by_person: false,
         }
     }
 

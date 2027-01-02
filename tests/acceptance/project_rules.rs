@@ -150,6 +150,85 @@ fn a_valid_set_passes_and_is_summarized() {
     assert_eq!(ui["patterns"], serde_json::json!(["**/src/ui/**"]));
 }
 
+/// `uze add` with `flags` of a plugin, `mine`, that ships a rule and a file that is not
+/// one; what the command said.
+fn add_mine(env: &TestEnvironment, flags: &[&str]) -> String {
+    let plugin = env.root().join("mine");
+    std::fs::create_dir_all(plugin.join("rules")).unwrap();
+    std::fs::write(plugin.join("plugin.json"), r#"{"name": "mine"}"#).unwrap();
+    std::fs::write(plugin.join("rules/ui.md"), UI_RULE).unwrap();
+    std::fs::write(plugin.join("rules/broken.md"), "no frontmatter\n").unwrap();
+    let (market, _) = uze_testkit::marketplace::marketplace_add_args(env.root(), &plugin);
+    env.run_ok(
+        uze_bin(),
+        &market.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    let added = env.run_ok(uze_bin(), &[&["add", "mine@test"], flags].concat());
+    stdout(&added)
+}
+
+const EVERYWHERE: &str = "its rules apply in every project outside a dots";
+
+#[test]
+fn a_person_is_told_where_the_rules_of_what_they_added_apply() {
+    let env = TestEnvironment::isolated();
+    checkout(&env, &[]);
+    let added = add_mine(&env, &[]);
+    assert_eq!(added.matches(EVERYWHERE).count(), 1, "{added}");
+
+    let inspected = stdout(&env.run_ok(uze_bin(), &["inspect", "mine"]));
+    assert_eq!(inspected.matches(EVERYWHERE).count(), 1, "{inspected}");
+    for not_said in ["uze add", "rules not delivered"] {
+        assert!(!inspected.contains(not_said), "{not_said} in {inspected}");
+    }
+
+    let removed = stdout(&env.run_ok(uze_bin(), &["remove", "mine"]));
+    assert!(removed.contains("its rules still apply here"), "{removed}");
+    assert!(removed.contains("uze remove mine@"), "{removed}");
+    assert!(removed.contains(" -m` takes them away"), "{removed}");
+}
+
+#[test]
+fn a_plugin_only_a_project_declared_names_the_command_that_brings_its_rules_everywhere() {
+    let env = TestEnvironment::isolated();
+    checkout(&env, &[]);
+    add_mine(&env, &[]);
+    env.run_ok(uze_bin(), &["remove", "mine", "-m"]);
+    env.run_ok(uze_bin(), &["install"]);
+
+    let inspected = stdout(&env.run_ok(uze_bin(), &["inspect", "mine"]));
+    assert!(
+        inspected.contains("only where it is declared"),
+        "{inspected}"
+    );
+    assert!(inspected.contains("`uze add mine@"), "{inspected}");
+
+    let removed = stdout(&env.run_ok(uze_bin(), &["remove", "mine"]));
+    assert!(!removed.contains("still apply"), "{removed}");
+}
+
+#[test]
+fn what_comes_from_outside_the_checkout_is_listed_apart_and_fails_nothing() {
+    let env = TestEnvironment::isolated();
+    checkout(&env, &[]);
+    add_mine(&env, &["-m"]);
+
+    let output = env.run(uze_bin(), &["agent", "rules", "check"]);
+
+    assert!(output.status.success(), "{}", said(&output));
+    let text = stdout(&output);
+    for expected in [
+        "no rules of its own",
+        "mine@",
+        "ui.md",
+        "broken.md",
+        "not a rule",
+    ] {
+        assert!(text.contains(expected), "{expected} in {text}");
+    }
+    assert!(!text.contains("RULE-BODY"), "{text}");
+}
+
 #[test]
 fn a_checkout_without_rules_is_not_an_error() {
     let env = TestEnvironment::isolated();

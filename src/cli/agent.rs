@@ -888,10 +888,16 @@ pub(crate) fn run_agent_rules(app: &UzeApplication, action: AgentRulesAction) ->
 
 pub(crate) fn render_rules_check(report: &uze_application::application::RulesReport) -> String {
     if !report.present {
+        let handed = render_handed_rules(&report.handed);
+        let none = if handed.is_empty() {
+            "no rules"
+        } else {
+            "no rules of its own"
+        };
         return format!(
-            "no rules: {} has no {}\n",
+            "{none}: {} has no {}\n{handed}",
             progress::path(&report.root),
-            report.directory
+            report.directory,
         );
     }
     let checked = report.rules.len() + report.not_rules.len();
@@ -903,31 +909,11 @@ pub(crate) fn render_rules_check(report: &uze_application::application::RulesRep
     let mut rows: Vec<(&str, Vec<String>)> = report
         .rules
         .iter()
-        .map(|rule| {
-            let scope = match (&rule.description, rule.patterns.is_empty()) {
-                (_, false) => uze_application::inert(&rule.patterns.join(", ")).into_owned(),
-                (Some(description), true) => uze_application::inert(description).into_owned(),
-                (None, true) => String::new(),
-            };
-            (
-                rule.path.as_str(),
-                vec![
-                    progress::success_icon(),
-                    rule.path.clone(),
-                    progress::label(rule.trigger),
-                    scope,
-                ],
-            )
-        })
+        .map(|rule| (rule.path.as_str(), rule_row(rule)))
         .chain(report.not_rules.iter().map(|file| {
             (
                 file.path.as_str(),
-                vec![
-                    progress::error_icon(),
-                    file.path.clone(),
-                    progress::label("not a rule"),
-                    progress::error_text(uze_application::inert(&file.reason)),
-                ],
+                not_a_rule_row(file, progress::error_icon(), progress::error_text),
             )
         }))
         .collect();
@@ -942,6 +928,67 @@ pub(crate) fn render_rules_check(report: &uze_application::application::RulesRep
             "\n{} every file is a deliverable rule\n",
             progress::success_icon()
         ));
+    }
+    out.push_str(&render_handed_rules(&report.handed));
+    out
+}
+
+fn rule_row(rule: &uze_application::application::RuleSummary) -> Vec<String> {
+    let scope = match (&rule.description, rule.patterns.is_empty()) {
+        (_, false) => uze_application::inert(&rule.patterns.join(", ")).into_owned(),
+        (Some(description), true) => uze_application::inert(description).into_owned(),
+        (None, true) => String::new(),
+    };
+    vec![
+        progress::success_icon(),
+        uze_application::inert(&rule.path).into_owned(),
+        progress::label(rule.trigger),
+        scope,
+    ]
+}
+
+fn not_a_rule_row(
+    file: &uze_application::application::NotARuleSummary,
+    icon: String,
+    painted: fn(String) -> String,
+) -> Vec<String> {
+    vec![
+        icon,
+        uze_application::inert(&file.path).into_owned(),
+        progress::label("not a rule"),
+        painted(uze_application::inert(&file.reason).into_owned()),
+    ]
+}
+
+/// The rules an agent here is given from outside the checkout, by who they
+/// are from. A file there that is no rule is a warning: it is its author's to
+/// fix, and the check is this checkout's.
+fn render_handed_rules(handed: &uze_application::application::HandedReport) -> String {
+    let mut out = String::new();
+    for from in &handed.from {
+        out.push_str(&format!(
+            "\n{}{}\n",
+            progress::report_title("Also from", Some(&uze_application::inert(&from.name))),
+            progress::aligned_rows(from.rules.iter().map(rule_row).collect())
+        ));
+    }
+    if !handed.not_rules.is_empty() {
+        let rows = handed
+            .not_rules
+            .iter()
+            .map(|file| not_a_rule_row(file, progress::warning_icon(), progress::warning_text));
+        out.push_str(&format!("\n{}\n", progress::aligned_rows(rows.collect())));
+    }
+    if !handed.copied.is_empty() {
+        out.push_str(&format!(
+            "\n{} {}: given from the copies in this project\n",
+            progress::label("·"),
+            handed.copied.join(", ")
+        ));
+    }
+    let stopped = super::status::render_handed_stopped(handed);
+    if !stopped.is_empty() {
+        out.push_str(&format!("\n{stopped}"));
     }
     out
 }

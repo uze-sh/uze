@@ -37,8 +37,11 @@
 
 use std::{fs, path::Path};
 
+mod rules;
+
 use uze_core::{
     Result, UzeError,
+    home::UzeHome,
     integration::{AgentContext, ContextContribution},
 };
 
@@ -58,17 +61,15 @@ const INSTRUCTIONS_RULE: &str = "uze-instructions.md";
 
 /// Why the channel cannot run here: hooks are gated on the account.
 pub(super) fn unavailable(cli_root: &Path) -> Option<String> {
-    (!cli_root.join(SIGN_IN).is_file()).then(|| {
-        "Antigravity runs hooks only while signed in, so this agent's context cannot reach it"
-            .to_owned()
-    })
+    (!cli_root.join(SIGN_IN).is_file())
+        .then(|| "Antigravity is signed out; sign in to Antigravity".to_owned())
 }
 
-pub(super) fn deliver(ctx: &AgentContext) -> Result<ContextContribution> {
+pub(super) fn deliver(home: &UzeHome, ctx: &AgentContext) -> Result<ContextContribution> {
     sweep_markers(ctx.dir);
     bound_the_parent_walk(ctx.dir)?;
-    write_instructions_rule(ctx.dir, ctx.instructions)?;
-    write_notes_hook(ctx)?;
+    write_rules(ctx)?;
+    write_hooks(home, ctx)?;
     let named = link(ctx.dir, ctx.link);
     Ok(ContextContribution {
         // The checkout root is named too: it is a prefix of every path
@@ -92,27 +93,52 @@ fn bound_the_parent_walk(dir: &Path) -> Result<()> {
     write_private(&marker, &pointer)
 }
 
-fn write_instructions_rule(dir: &Path, instructions: &str) -> Result<()> {
-    let rules = dir.join(".agents").join("rules");
-    let rule = rules.join(INSTRUCTIONS_RULE);
-    if instructions.trim().is_empty() {
-        let _ = fs::remove_file(&rule);
+/// The directory's rules: the instructions, and what the launch carries from
+/// outside the checkout. Written from nothing, so a rule that is gone leaves.
+fn write_rules(ctx: &AgentContext) -> Result<()> {
+    let rules = ctx.dir.join(".agents").join("rules");
+    let _ = fs::remove_dir_all(&rules);
+    if !ctx.instructions.trim().is_empty() {
+        write_private(
+            &rules.join(INSTRUCTIONS_RULE),
+            &format!(
+                "---\ntrigger: always_on\n---\n\n{}\n",
+                ctx.instructions.trim()
+            ),
+        )?;
+    }
+    rules::write_carried(
+        &rules,
+        ctx.rules.map_or(&[], |rules| rules.carried.as_slice()),
+    )
+}
+
+/// The directory's `hooks.json`, the one writer of it: a named hook for each
+/// thing this launch hands over that way, and no file when there is none.
+fn write_hooks(home: &UzeHome, ctx: &AgentContext) -> Result<()> {
+    let file = ctx.dir.join(".agents").join("hooks.json");
+    let hooks: serde_json::Map<_, _> = [
+        ("uze-agent-context", notes_hook(ctx)?),
+        ("uze-rules", rules::hook(home, ctx)?),
+    ]
+    .into_iter()
+    .filter_map(|(name, hook)| Some((name.to_owned(), hook?)))
+    .collect();
+    if hooks.is_empty() {
+        let _ = fs::remove_file(&file);
         return Ok(());
     }
-    fs::create_dir_all(&rules).map_err(UzeError::write(&rules))?;
     write_private(
-        &rule,
-        &format!("---\ntrigger: always_on\n---\n\n{}\n", instructions.trim()),
+        &file,
+        &serde_json::to_string_pretty(&hooks).expect("hooks serialize"),
     )
 }
 
 /// The hook that prints the notes once per launch, or none when there are
 /// no notes to give.
-fn write_notes_hook(ctx: &AgentContext) -> Result<()> {
-    let hooks_file = ctx.dir.join(".agents").join("hooks.json");
+fn notes_hook(ctx: &AgentContext) -> Result<Option<serde_json::Value>> {
     let Some(notes) = ctx.notes else {
-        let _ = fs::remove_file(&hooks_file);
-        return Ok(());
+        return Ok(None);
     };
     let payload = ctx.dir.join(PAYLOAD);
     let step = serde_json::json!({
@@ -126,20 +152,13 @@ fn write_notes_hook(ctx: &AgentContext) -> Result<()> {
         .join(uze_platform::shell::spelling("deliver", "deliver.ps1"));
     uze_platform::executable::install(&script, handler(&payload, &marker).as_bytes())
         .map_err(UzeError::write(&script))?;
-
-    let hooks = serde_json::json!({
-        "uze-agent-context": {
-            "PreInvocation": [{
-                "type": "command",
-                "command": uze_platform::shell::sealed_script_line(&script.to_string_lossy(), &[]),
-                "timeout": 10,
-            }]
-        }
-    });
-    write_private(
-        &hooks_file,
-        &serde_json::to_string_pretty(&hooks).expect("hooks serialize"),
-    )
+    Ok(Some(serde_json::json!({
+        "PreInvocation": [{
+            "type": "command",
+            "command": uze_platform::shell::sealed_script_line(&script.to_string_lossy(), &[]),
+            "timeout": 10,
+        }]
+    })))
 }
 
 /// Makes `link` reach `dir` and answers with the path to name. A link that
@@ -201,6 +220,10 @@ fn sweep_markers(dir: &Path) {
 mod tests {
     use super::*;
 
+    fn uze_home() -> UzeHome {
+        UzeHome::at("/uze-home")
+    }
+
     fn context<'a>(dir: &'a Path, file: &'a Path, link: &'a Path) -> AgentContext<'a> {
         AgentContext {
             dir,
@@ -212,6 +235,7 @@ mod tests {
             link,
             launch: "launch-1",
             session: None,
+            rules: None,
         }
     }
 
@@ -223,7 +247,7 @@ mod tests {
         fs::write(dir.join("delivered-old"), "").unwrap();
         let file = dir.join("context.md");
         let link = root.join("repo").join(".worktrees").join("ab12cd~uze");
-        let contribution = deliver(&context(&dir, &file, &link)).unwrap();
+        let contribution = deliver(&uze_home(), &context(&dir, &file, &link)).unwrap();
 
         assert_eq!(
             contribution.args,
@@ -264,7 +288,7 @@ mod tests {
         // A relaunch replaces the link, and a launch with no notes has no hook.
         let mut again = context(&dir, &file, &link);
         again.notes = None;
-        deliver(&again).unwrap();
+        deliver(&uze_home(), &again).unwrap();
         assert!(!dir.join(".agents").join("hooks.json").exists());
         assert_eq!(
             fs::canonicalize(&link).unwrap(),
@@ -283,10 +307,13 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("context.md");
         let link = root.join("link");
-        deliver(&AgentContext {
-            notes: Some("facts"),
-            ..context(&dir, &file, &link)
-        })
+        deliver(
+            &uze_home(),
+            &AgentContext {
+                notes: Some("facts"),
+                ..context(&dir, &file, &link)
+            },
+        )
         .unwrap();
         let run = || {
             std::process::Command::new(dir.join("deliver"))

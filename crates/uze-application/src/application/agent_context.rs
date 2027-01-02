@@ -20,13 +20,17 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use uze_core::{
-    Result, UzeError,
+    Result, UzeError, UzeHome,
     harness_runtime::RuntimeContext,
     integration::IntegrationPort,
     project_context::{self, AgentsDirectoryResource},
 };
 
-use super::{ContextMechanism, RuntimeProjection, UzeApplication, services::Context};
+use super::{
+    ContextMechanism, RuntimeProjection, UzeApplication,
+    rules::{launch_rules, reached_from_outside},
+    services::Context,
+};
 
 /// The mechanism actually carrying one portable resource into one harness.
 /// Every variant names a mechanism or a specific reason there is none —
@@ -65,6 +69,9 @@ pub enum UndeliveredReason {
     /// What `uze setup` delivers would hand it over, but a file UZE did not
     /// write holds its path.
     Blocked,
+    /// What the launch would bring cannot reach this harness right now;
+    /// `uze status` says why.
+    LaunchStopped,
     /// No delivery strategy exists for this harness and this resource.
     Unsupported,
 }
@@ -151,6 +158,7 @@ impl Context<'_> {
                 projection,
             ),
             project_rules: rules_delivery(
+                &self.0.home,
                 integration,
                 context,
                 present,
@@ -200,10 +208,11 @@ fn instruction_delivery(
     delivered_by(ContextMechanism::for_instructions(integration))
 }
 
-/// The project's rules, read where they live: the checkout root's
-/// `.agents/rules` and `.agents/rules.json`, which every harness and the
-/// engine read.
+/// The rules an agent here gets: the checkout's own, read where they live,
+/// and those it is handed from outside. A harness that takes part of them
+/// with the launch has them all only while the launch can carry something.
 fn rules_delivery(
+    home: &UzeHome,
     integration: &dyn IntegrationPort,
     context: &project_context::ProjectContext,
     present: bool,
@@ -211,11 +220,20 @@ fn rules_delivery(
 ) -> ResourceDelivery {
     let root =
         uze_core::rules::checkout_root(&context.root).unwrap_or_else(|_| context.root.clone());
-    if !uze_core::rules::has_rules(&root) {
+    let own = uze_core::rules::has_rules(&root);
+    if !own && !reached_from_outside(home, &root) {
         return ResourceDelivery::AbsentFromProject;
     }
     if !present {
         return ResourceDelivery::Undelivered(UndeliveredReason::HarnessAbsent);
+    }
+    if integration.takes_rules_with_the_launch() && launch_rules(home, &root).is_some() {
+        if integration.context_channel_unavailable().is_some() {
+            return ResourceDelivery::Undelivered(UndeliveredReason::LaunchStopped);
+        }
+        if !own {
+            return ResourceDelivery::SetupDelivered;
+        }
     }
     delivered_by(ContextMechanism::for_rules(integration, engine_delivered))
 }
@@ -276,6 +294,7 @@ mod tests {
     struct ProjectedHarness {
         present: bool,
         projects_here: bool,
+        launch_carries: bool,
     }
 
     impl IntegrationPort for ProjectedHarness {
@@ -332,6 +351,14 @@ mod tests {
         fn rules_route(&self) -> RulesRoute {
             RulesRoute::native("reads the rules itself")
         }
+
+        fn takes_rules_with_the_launch(&self) -> bool {
+            true
+        }
+
+        fn context_channel_unavailable(&self) -> Option<String> {
+            (!self.launch_carries).then(|| "signed out".to_owned())
+        }
     }
 
     struct World {
@@ -387,6 +414,7 @@ mod tests {
             ProjectedHarness {
                 present: true,
                 projects_here: true,
+                launch_carries: true,
             },
         )
         .furnished();
@@ -407,6 +435,7 @@ mod tests {
             ProjectedHarness {
                 present: true,
                 projects_here: false,
+                launch_carries: true,
             },
         )
         .furnished();
@@ -425,6 +454,7 @@ mod tests {
             ProjectedHarness {
                 present: false,
                 projects_here: true,
+                launch_carries: true,
             },
         )
         .furnished();
@@ -447,6 +477,7 @@ mod tests {
                 ProjectedHarness {
                     present,
                     projects_here: true,
+                    launch_carries: true,
                 },
             );
 
@@ -456,6 +487,70 @@ mod tests {
             assert_eq!(status.project_skills, ResourceDelivery::AbsentFromProject);
             assert_eq!(status.project_agents, ResourceDelivery::AbsentFromProject);
             assert_eq!(status.project_rules, ResourceDelivery::AbsentFromProject);
+        }
+    }
+
+    /// A harness that takes part of the rules with its launch: what the
+    /// launch would bring is said, and that it cannot is never hidden
+    /// behind the part the harness reads itself.
+    #[test]
+    fn rules_that_need_the_launch_are_delivered_only_while_it_carries_them() {
+        let stopped = ResourceDelivery::Undelivered(UndeliveredReason::LaunchStopped);
+        for (launch_carries, expected) in [(true, ResourceDelivery::Native), (false, stopped)] {
+            let world = World::new(
+                "agent-context-launch-rules",
+                ProjectedHarness {
+                    present: true,
+                    projects_here: true,
+                    launch_carries,
+                },
+            )
+            .furnished();
+            uze_testkit::git::isolated_git_in(&world.project(), &["init", "-q"]);
+            let rule = |name: &str, frontmatter: &str| {
+                fs::write(
+                    world.project().join(".agents/rules").join(name),
+                    format!("---\n{frontmatter}\n---\nBody\n"),
+                )
+                .unwrap();
+            };
+            rule("always.md", "trigger: always_on");
+            assert_eq!(
+                world.status().project_rules,
+                ResourceDelivery::Native,
+                "the harness reads it itself"
+            );
+
+            rule("ui.md", "trigger: glob\nglobs: \"**/ui/**\"");
+            assert_eq!(world.status().project_rules, expected);
+        }
+    }
+
+    #[test]
+    fn doctor_names_a_harness_no_rule_of_a_dots_reaches() {
+        for launch_carries in [true, false] {
+            let world = World::new(
+                "agent-context-doctor-rules",
+                ProjectedHarness {
+                    present: true,
+                    projects_here: true,
+                    launch_carries,
+                },
+            );
+            let concerns = || {
+                let mut found = world.app.health().report().machine_concerns;
+                found.retain(|concern| concern.subject == "rules");
+                found
+            };
+            assert!(concerns().is_empty(), "there is no rule to miss");
+
+            let dots = world.app.home.dots_dir().join("acme");
+            fs::create_dir_all(dots.join(".agents/rules")).unwrap();
+            fs::write(dots.join("dots.yaml"), "projects: {}\n").unwrap();
+            let named = concerns()
+                .iter()
+                .any(|concern| concern.detail.contains("signed out"));
+            assert_eq!(named, !launch_carries);
         }
     }
 }

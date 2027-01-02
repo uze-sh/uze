@@ -425,6 +425,7 @@ impl Health<'_> {
                                 uze_core::router::CompatibilityRoute::Unsupported => "unsupported",
                                 _ => "engine",
                             },
+                            in_part_with_the_launch: integration.takes_rules_with_the_launch(),
                             reason: route.reason,
                         }
                     }),
