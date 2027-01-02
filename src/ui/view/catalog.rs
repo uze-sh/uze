@@ -18,12 +18,14 @@ use crate::ui::widget::{
 
 const CARD_HEIGHT: u16 = 7;
 
+/// The narrowest a card shares its row: what its longest state, "Enabled
+/// everywhere", takes with the card's own air.
+const LEAST_SHARED: u16 = 22;
+
 /// How cards fall over `width` columns.
 pub(crate) fn shape(width: u16) -> Shape {
-    Shape {
-        columns: if width >= 110 { 3 } else { 2 },
-        height: CARD_HEIGHT,
-    }
+    let most = if width >= 110 { 3 } else { 2 };
+    Shape::fitting(width, LEAST_SHARED, most, CARD_HEIGHT)
 }
 
 /// `count` cards laid out over `area` a row at a time, from the row

@@ -98,7 +98,7 @@ pub(crate) fn drawer(
 /// A drawer's content split into its body and the footer
 /// [`render_drawer_footer`] draws beneath it.
 pub(crate) fn drawer_body_and_footer(inner: Rect, offers: &[ActionOffer]) -> (Rect, Rect) {
-    drawer::split(inner, !drawer_buttons(offers).is_empty())
+    drawer::split(inner, &offered_buttons(offers, None, None))
 }
 
 /// A list's search row: what has been typed, or `placeholder` when
@@ -167,7 +167,16 @@ pub(crate) fn render_drawer_footer(
     engaged: Option<uze_keys::Action>,
     hits: &mut Vec<(Rect, Hit)>,
 ) {
-    let buttons: Vec<_> = drawer_buttons(offers)
+    let buttons = offered_buttons(offers, hovered, engaged);
+    hits.extend(drawer::foot(frame, area, status, &buttons));
+}
+
+fn offered_buttons(
+    offers: &[ActionOffer],
+    hovered: Option<uze_keys::Action>,
+    engaged: Option<uze_keys::Action>,
+) -> Vec<(Button, Hit)> {
+    drawer_buttons(offers)
         .into_iter()
         .enumerate()
         .map(|(index, offer)| {
@@ -190,8 +199,7 @@ pub(crate) fn render_drawer_footer(
                 Hit::OfferedAction(action),
             )
         })
-        .collect();
-    hits.extend(drawer::foot(frame, area, status, &buttons));
+        .collect()
 }
 
 /// The plural suffix a count takes in a screen's English: `""` for one.

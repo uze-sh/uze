@@ -114,7 +114,7 @@ pub(crate) mod tabs;
 pub(crate) mod text;
 pub(crate) mod toast;
 
-pub(crate) use button::{Align, Button, button_row};
+pub(crate) use button::{Align, Button, button_row, wrapped_height};
 pub(crate) use chip::{ChipState, Status, StatusKind};
 pub(crate) use field::Field;
 pub(crate) use row::RowState;

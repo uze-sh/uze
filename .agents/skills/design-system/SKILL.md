@@ -1018,6 +1018,10 @@ operator rather than assume.
   row), the press wins and the line stays cut. `marquee=#false` keeps a
   line cut for good.
 - Drop unimportant columns first and keep the drawer.
+- No button is cut or left out for want of columns: a drawer's go on under
+  themselves (`button_row`). A card that could not say its state in full
+  takes the whole row, and a dialog's border drops its first keys, the moves
+  over the list, before those that answer.
 - Footers stay on one line, with the two key actions, the rest behind F1.
 
 **Layout:**

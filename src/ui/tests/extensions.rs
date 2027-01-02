@@ -1769,3 +1769,90 @@ fn an_extension_is_removed_after_a_question_and_a_built_in_never() {
     assert!(offered_button(&model, uze_keys::Action::RemovePlugin).is_none());
     assert!(screen_of(&model).contains("never removed"));
 }
+
+/// Every button of a drawer stands whole inside it, one under another where
+/// a row holds no more.
+#[test]
+fn a_narrow_drawer_cuts_none_of_its_buttons() {
+    let mut reaching = standing(uze_application::ExtensionCondition::NeedsEnabling);
+    reaching.grants.push("exec:nvidia-smi".to_owned());
+    let mut waiting = standing_in_a_project(reaching);
+    waiting.extension_project = None;
+
+    for (name, model) in [("waiting", waiting), ("a status row", two_status_rows())] {
+        let selected = model.selected_extension().expect("a selection");
+        let mut offered: Vec<_> = model
+            .extension_offers(selected)
+            .into_iter()
+            .filter(|offer| offer.is_shown() && offer.action != uze_keys::Action::EditPreferences)
+            .map(|offer| offer.action)
+            .collect();
+        offered.sort_by_key(|action| action.destructive());
+        for (width, height) in [(220, 44), (84, 26), (66, 26)] {
+            let (terminal, hits) = super::support::drawn_at(&model, width, height);
+            let rows = super::support::buffer_rows(&terminal);
+            let screen = rows.join("\n");
+            let drawn: Vec<_> = hits
+                .iter()
+                .filter_map(|(rect, hit)| match hit {
+                    Hit::OfferedAction(action) if offered.contains(action) => {
+                        Some((*action, *rect))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let actions: Vec<_> = drawn.iter().map(|(action, _)| *action).collect();
+            assert_eq!(actions, offered, "{name} at {width}x{height}: {screen}");
+            for (action, rect) in drawn {
+                let said: String = rows[usize::from(rect.y)]
+                    .chars()
+                    .skip(usize::from(rect.x))
+                    .take(usize::from(rect.width))
+                    .collect();
+                assert_eq!(said.trim(), action.label(), "{name} at {width}: {screen}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_card_says_where_an_extension_stands_in_full_on_a_narrow_screen() {
+    for (condition, everywhere, said) in [
+        (
+            uze_application::ExtensionCondition::NeedsEnabling,
+            false,
+            "Needs an agent",
+        ),
+        (
+            uze_application::ExtensionCondition::Enabled,
+            true,
+            "Enabled everywhere",
+        ),
+    ] {
+        let mut stands = standing(condition);
+        stands.enabled_everywhere = everywhere;
+        let mut model = standing_in_a_project(stands);
+        model.extension_project = None;
+        let (terminal, hits) = super::support::drawn_at(&model, 84, 26);
+        let rows = super::support::buffer_rows(&terminal);
+        let card = hits
+            .iter()
+            .find(|(_, hit)| *hit == Hit::MarketCard(model.remembered.market.list.selected))
+            .map(|(rect, _)| *rect)
+            .expect("its card is drawn");
+        let drawn: Vec<String> = rows[usize::from(card.y)..usize::from(card.bottom())]
+            .iter()
+            .map(|row| {
+                row.chars()
+                    .skip(usize::from(card.x))
+                    .take(usize::from(card.width))
+                    .collect()
+            })
+            .collect();
+        assert!(
+            drawn.iter().any(|row| row.trim_end().ends_with(said)),
+            "{said}: {}",
+            rows.join("\n")
+        );
+    }
+}

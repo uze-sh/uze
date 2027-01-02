@@ -706,3 +706,46 @@ fn an_extension_kept_to_the_project_is_named_when_everywhere_was_answered() {
     );
     assert!(!alone.contains("everywhere"), "it is not: {alone}");
 }
+
+/// On a narrow terminal the offer says less rather than cutting what it
+/// says: the switch over its rows, where it enables and its border's keys
+/// are each drawn whole or left out.
+#[test]
+fn a_narrow_offer_cuts_none_of_its_controls() {
+    let world = World::new("offer-narrow");
+    let mut model = WorkspaceModel::default();
+    model.extensions_offered(world.project.clone(), many(&world, &["a", "b", "c"]));
+    model.review_extensions();
+    for everywhere in [false, true] {
+        let open = model.extension_offer.as_mut().unwrap();
+        open.everywhere = everywhere;
+        let (place, confirm) = match everywhere {
+            false => ("this project ›", "Enable 3"),
+            true => ("everywhere ›", "Enable 3 everywhere"),
+        };
+        for (width, height) in (56..=104).flat_map(|width| [(width, 30), (width, 22)]) {
+            let rows = frame_rows_at(&mut model, Rect::new(0, 0, width, height));
+            let screen = rows.join("\n");
+            for control in ["3 on · switch all", place, "Cancel", confirm] {
+                assert!(
+                    screen.contains(control),
+                    "{control} at {width}x{height}: {screen}"
+                );
+            }
+            let border = rows
+                .iter()
+                .find(|row| row.contains("enter enable"))
+                .unwrap_or_else(|| panic!("{width}x{height}: {screen}"));
+            let first = border
+                .split(['└', '·'])
+                .nth(1)
+                .unwrap_or_default()
+                .trim_start_matches('─')
+                .trim();
+            assert!(
+                ["down move", "space switch", "right where"].contains(&first),
+                "{first:?} at {width}x{height}: {screen}"
+            );
+        }
+    }
+}

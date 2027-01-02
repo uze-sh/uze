@@ -1126,7 +1126,9 @@ fn render_workspace(
     let answer = (!answer_in_drawer)
         .then(|| settings_answer(overview, project))
         .flatten();
-    let footer_height = answer.as_ref().map_or(0, Answer::height);
+    let footer_height = answer
+        .as_ref()
+        .map_or(0, |answer| answer.height(area.width));
     let list = Rect {
         height: area.height.saturating_sub(footer_height),
         ..area
@@ -2376,21 +2378,13 @@ impl Answer {
         }
     }
 
-    fn height(&self) -> u16 {
-        drawer::foot_height(!self.buttons.is_empty())
+    fn height(&self, width: u16) -> u16 {
+        drawer::foot_height(&self.buttons(None), width)
     }
 
-    /// Drawn the way the manage screens end a drawer: what stands and why,
-    /// then the buttons that act on it, each full under the pointer.
-    fn render(
-        &self,
-        frame: &mut ratatui::Frame<'_>,
-        area: Rect,
-        hovered: Option<WorkspaceHit>,
-        hits: &mut Vec<(Rect, WorkspaceHit)>,
-    ) {
-        let buttons: Vec<_> = self
-            .buttons
+    /// Each full under the pointer.
+    fn buttons(&self, hovered: Option<WorkspaceHit>) -> Vec<(Button, WorkspaceHit)> {
+        self.buttons
             .iter()
             .map(|(label, hit, hue)| {
                 let button = Button::new(*label, *hue)
@@ -2398,13 +2392,24 @@ impl Answer {
                     .ground(Token::SurfaceBackground);
                 (button, *hit)
             })
-            .collect();
+            .collect()
+    }
+
+    /// Drawn the way the manage screens end a drawer: what stands and why,
+    /// then the buttons that act on it.
+    fn render(
+        &self,
+        frame: &mut ratatui::Frame<'_>,
+        area: Rect,
+        hovered: Option<WorkspaceHit>,
+        hits: &mut Vec<(Rect, WorkspaceHit)>,
+    ) {
         let status = drawer::Status {
             color: theme::color(self.tone),
             headline: &self.title,
             subtitle: &self.detail,
         };
-        hits.extend(drawer::foot(frame, area, status, &buttons));
+        hits.extend(drawer::foot(frame, area, status, &self.buttons(hovered)));
     }
 }
 
@@ -2907,7 +2912,7 @@ fn draw_answer(
     let Some(answer) = answer else {
         return area;
     };
-    let (body, foot) = drawer::split(area, !answer.buttons.is_empty());
+    let (body, foot) = drawer::split(area, &answer.buttons(None));
     answer.render(frame, foot, hovered, hits);
     body
 }

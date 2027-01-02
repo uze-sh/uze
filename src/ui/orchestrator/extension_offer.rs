@@ -17,7 +17,7 @@ use std::cell::Cell;
 
 use super::*;
 use crate::ui::widget::dialog::{self, CANCEL, Dialog, Tone};
-use crate::ui::widget::{Button, Scrollbar, button_row, text};
+use crate::ui::widget::{Button, Scrollbar, button_row, text, wrapped_height};
 use uze_application::{ExtensionCondition, ExtensionReport};
 
 /// The rows the list shows at least and at most: below the least the
@@ -752,23 +752,39 @@ fn render_list(
     // The subject, air, the intro, air; the list; the rule, the detail;
     // air, then the answers. The list and the detail share what is left,
     // the detail taking no more than half.
-    let fixed = 1 + 1 + intro.len() as u16 + 1 + 1 + 1 + 1;
+    let buttons = answer_buttons(open);
+    let place = open.enables_any().then(|| where_field(open, lit));
+    // The field goes over the answers where one row does not hold both.
+    let place_over = place.as_ref().is_some_and(|place| {
+        let beside = measure.saturating_sub(place.width() + 2);
+        wrapped_height(&buttons, beside as u16) > 1
+    });
+    let fixed = 1 + 1 + intro.len() as u16 + 1 + 1 + 1 + 1 + u16::from(place_over);
     let available = area.height.saturating_sub(2 + dialog::SHELL_ROWS + fixed);
     let detail_rows = (available / 2).clamp(DETAIL_ROWS.0, DETAIL_ROWS.1);
     let room = available
         .saturating_sub(detail_rows)
         .clamp(LIST_ROWS.0, LIST_ROWS.1);
-    let shown = (open.offers.len() as u16).min(room);
-    // Under the least terminal the answers stay and the detail gives way.
+    // Under the least terminal the answers stay: the detail gives way to
+    // its last row, then the list, which scrolls.
+    let shown = (open.offers.len() as u16)
+        .min(room)
+        .min(available.saturating_sub(1).max(1));
     let detail_rows = detail_rows.min(available.saturating_sub(shown)).max(1);
     open.shown.set(usize::from(shown));
     open.detail.set(detail_rows);
     let fixed = fixed + detail_rows;
     let whole = matches!(open.step, OfferStep::Whole { .. });
-    let hint = dialog::border_hint(
-        &[uze_keys::Scope::Global, uze_keys::Scope::Choose],
-        &list_hint(open, whole),
-    );
+    let mut keys = list_hint(open, whole);
+    let hint = loop {
+        let scopes = [uze_keys::Scope::Global, uze_keys::Scope::Choose];
+        let hint = dialog::border_hint(&scopes, &keys);
+        if keys.len() == 1 || hint.width() <= usize::from(width.saturating_sub(2)) {
+            break hint;
+        }
+        // What answers is at the end; the moves over the list go first.
+        keys.remove(0);
+    };
     let title = match open.offers.as_slice() {
         [one] if installs(one) => format!("Install {}?", one.name),
         [one] => format!("Enable {} in {}?", one.name, open.named),
@@ -791,33 +807,30 @@ fn render_list(
         .iter()
         .map(|offer| offer.marketplace.as_str())
         .collect();
+    const ALL: &str = "switch all";
     let subject = if whole {
         "all it asks for".to_owned()
     } else {
         let count = open.offers.len();
-        let mut said = format!(
-            "{count} {} from {} {}",
-            if count == 1 {
-                "extension"
-            } else {
-                "extensions"
-            },
+        let extensions = format!("{count} extension{}", if count == 1 { "" } else { "s" });
+        let from = format!(
+            " from {} marketplace{}",
             markets.len(),
-            if markets.len() == 1 {
-                "marketplace"
-            } else {
-                "marketplaces"
-            }
+            if markets.len() == 1 { "" } else { "s" }
         );
-        if count > 1 {
-            said.push_str(&format!(" · {} on", open.chosen_count()));
-        }
-        said
+        let on = match count {
+            1 => String::new(),
+            _ => format!(" · {} on", open.chosen_count()),
+        };
+        // Each row names its marketplace, so that is what a narrow dialog
+        // leaves out.
+        let all = text::columns(&format!("{extensions}{from}{on} · {ALL}"));
+        let from = if all <= measure { from.as_str() } else { "" };
+        format!("{extensions}{from}{on}")
     };
     let mut subject_line = vec![Span::styled(subject.clone(), theme::fg(Token::TextMuted))];
     if !whole && open.offers.len() > 1 {
         // The pointer's way to what `a` does: a quiet word that brightens.
-        const ALL: &str = "switch all";
         let x = body.x + (text::columns(&subject) + 3) as u16;
         subject_line.push(Span::styled(" · ", theme::fg(Token::TextDim)));
         subject_line.push(Span::styled(
@@ -862,9 +875,26 @@ fn render_list(
             hits,
         );
     }
-    let answers_row = Rect::new(body.x, region.bottom() + 1, body.width, 1);
+    let place_row = Rect::new(body.x, region.bottom() + 1, body.width, 1);
+    let answers_row = Rect {
+        y: place_row.y + u16::from(place_over),
+        ..place_row
+    };
     if answers_row.y < body.bottom() {
-        render_answers(frame, answers_row, open, lit, hits);
+        if let Some(place) = place {
+            let taken = Rect {
+                width: (place.width() as u16).min(place_row.width),
+                ..place_row
+            };
+            frame.render_widget(Paragraph::new(place), taken);
+            hits.push((taken, WorkspaceHit::ExtensionOfferWhere));
+        }
+        hits.extend(button_row(
+            frame,
+            answers_row,
+            &buttons,
+            crate::ui::widget::Align::Right,
+        ));
     }
     hits.push((shell.popup, WorkspaceHit::ExtensionOfferBody));
 }
@@ -1155,41 +1185,23 @@ fn render_whole(
     }
 }
 
-/// `where ‹ this project ›` against the start, while there is anything to
-/// enable, and the answers against the end.
-fn render_answers(
-    frame: &mut ratatui::Frame<'_>,
-    row: Rect,
-    open: &ExtensionOfferDialog,
-    lit: Lit,
-    hits: &mut Vec<(Rect, WorkspaceHit)>,
-) {
+/// `where ‹ this project ›`, a press on which changes it.
+fn where_field(open: &ExtensionOfferDialog, lit: Lit) -> Line<'static> {
     let place = if open.everywhere {
         "everywhere"
     } else {
         "this project"
     };
-    if open.enables_any() {
-        let arrows = lit.tone(WorkspaceHit::ExtensionOfferWhere, Token::TextDim);
-        let field = Line::from(vec![
-            Span::styled("where  ", theme::fg(Token::TextMuted)),
-            Span::styled(
-                format!("{} ", theme::glyph(Symbol::StepPrevious)),
-                theme::fg(arrows),
-            ),
-            Span::styled(place, theme::fg_bold(Token::TextBright)),
-            Span::styled(
-                format!(" {}", theme::glyph(Symbol::StepNext)),
-                theme::fg(arrows),
-            ),
-        ]);
-        let field_width = field.width() as u16;
-        frame.render_widget(Paragraph::new(field), row);
-        hits.push((
-            Rect::new(row.x, row.y, field_width.min(row.width), 1),
-            WorkspaceHit::ExtensionOfferWhere,
-        ));
-    }
+    let arrows = theme::fg(lit.tone(WorkspaceHit::ExtensionOfferWhere, Token::TextDim));
+    Line::from(vec![
+        Span::styled("where  ", theme::fg(Token::TextMuted)),
+        Span::styled(format!("{} ", theme::glyph(Symbol::StepPrevious)), arrows),
+        Span::styled(place, theme::fg_bold(Token::TextBright)),
+        Span::styled(format!(" {}", theme::glyph(Symbol::StepNext)), arrows),
+    ])
+}
+
+fn answer_buttons(open: &ExtensionOfferDialog) -> [(Button, WorkspaceHit); 2] {
     let everywhere = if open.everywhere { " everywhere" } else { "" };
     let confirm = match open.chosen_by_answer() {
         (0, 0) => "Leave all off".to_owned(),
@@ -1197,20 +1209,14 @@ fn render_answers(
         (0, enable) => format!("Enable {enable}{everywhere}"),
         (install, enable) => format!("Install {install}, enable {enable}{everywhere}"),
     };
-    let buttons = button_row(
-        frame,
-        row,
-        &[
-            (
-                Button::new("Cancel", Token::TextSecondary).strong(!open.on_allow),
-                WorkspaceHit::ExtensionOfferAnswer(false),
-            ),
-            (
-                Button::new(confirm, Tone::Caution.token()).strong(open.on_allow),
-                WorkspaceHit::ExtensionOfferAnswer(true),
-            ),
-        ],
-        crate::ui::widget::Align::Right,
-    );
-    hits.extend(buttons);
+    [
+        (
+            Button::new("Cancel", Token::TextSecondary).strong(!open.on_allow),
+            WorkspaceHit::ExtensionOfferAnswer(false),
+        ),
+        (
+            Button::new(confirm, Tone::Caution.token()).strong(open.on_allow),
+            WorkspaceHit::ExtensionOfferAnswer(true),
+        ),
+    ]
 }

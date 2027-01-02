@@ -179,12 +179,25 @@ fn a_row_too_narrow_to_right_align_draws_nothing() {
     drawn(12, 1, |frame| {
         assert!(button_row(frame, row, &buttons, Align::Right).is_empty());
     });
-    drawn(12, 1, |frame| {
-        assert_eq!(
-            button_row(frame, row, &buttons, Align::Left).len(),
-            1,
-            "left-aligned places what fits and stops"
-        );
+}
+
+/// From the left, what does not fit goes on under it, a row apart, in the
+/// height a caller is told to leave; no button is drawn in part.
+#[test]
+fn a_row_too_narrow_from_the_left_goes_on_under_itself() {
+    let buttons = vec![
+        (Button::new("Cancel", Token::TextSecondary), 1_u8),
+        (Button::new("Delete", Token::StateDanger), 2),
+    ];
+    assert_eq!(super::wrapped_height(&buttons, 22), 1);
+    assert_eq!(super::wrapped_height(&buttons, 21), 3);
+
+    drawn(21, 3, |frame| {
+        let placed = button_row(frame, Rect::new(0, 0, 21, 3), &buttons, Align::Left);
+        let rects: Vec<_> = placed.iter().map(|(rect, _)| *rect).collect();
+        assert_eq!(rects, [Rect::new(0, 0, 10, 1), Rect::new(0, 2, 10, 1)]);
+        let short = button_row(frame, Rect::new(0, 0, 21, 2), &buttons, Align::Left);
+        assert_eq!(short.len(), 1, "never past the room it has");
     });
 }
 
