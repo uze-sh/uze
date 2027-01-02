@@ -41,6 +41,31 @@ class ObservedMarkersTest(unittest.TestCase):
         self.assertEqual(observed_markers(turn, "hook_markers"), {})
 
 
+class OpensAMessageTest(unittest.TestCase):
+    """The turn's own request is told from a side call about its prompt."""
+
+    def test_a_prompt_sent_is_told_from_one_quoted(self):
+        from shared import markers
+
+        def user(text):
+            return json.dumps({"messages": [{"role": "user", "content": text}]})
+
+        sent = [
+            user("UZE_TURN start over"),
+            user([{"type": "text", "text": "UZE_TURN start over"}]),
+            user("<USER_REQUEST>\nUZE_TURN start over\n</USER_REQUEST>"),
+        ]
+        quoted = [
+            user("Name this conversation:\n<message>\nUZE_TURN start over\n</message>"),
+            user("another turn"),
+            "UZE_TURN, in no JSON",
+        ]
+        for body in sent:
+            self.assertTrue(markers.opens_a_message(body, "UZE_TURN"), body)
+        for body in quoted:
+            self.assertFalse(markers.opens_a_message(body, "UZE_TURN"), body)
+
+
 class ContextPlacementTest(unittest.TestCase):
     """Where an agent's context lands, per dialect: evidence for the
     briefing contract, recorded beside the substring flags."""

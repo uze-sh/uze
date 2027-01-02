@@ -299,11 +299,12 @@ pub fn paused_rebase(slot: &Path) -> Option<Vec<PathBuf>> {
 /// Ends a task whose work the target already carries, when nothing of the
 /// agent's is at stake. Returns whether it was ended.
 ///
-/// A rebase paused in its checkout can only be replaying that work onto
-/// itself, and is abandoned: the branch ref does not move until a rebase
-/// finishes, so it still names every commit the agent made, and aborting
-/// puts the checkout back exactly where the agent left it. A checkout with
-/// changes of its own is never touched.
+/// A rebase paused in its checkout on nothing but that work is replaying it
+/// onto itself, and is abandoned: the branch ref does not move until a
+/// rebase finishes, so it still names every commit the agent made, and
+/// aborting puts the checkout back exactly where the agent left it. One that
+/// holds anything since ([`only_replays`]), and a checkout with changes of
+/// its own, are never touched.
 ///
 /// Only for a task that has something to settle — one shelved, or with a
 /// rebase paused: a branch with no commits of its own reads as integrated
@@ -330,7 +331,9 @@ pub fn settle_delivered(
         return false;
     }
     if let Some(slot) = slot_path(primary, isolation) {
-        if paused_rebase(&slot).is_some() && !abort_rebase(primary, &slot) {
+        if paused_rebase(&slot).is_some()
+            && !(only_replays(primary, &slot, isolation) && abort_rebase(primary, &slot))
+        {
             return false;
         }
         if is_dirty(&slot) {
@@ -339,6 +342,38 @@ pub fn settle_delivered(
     }
     mark_delivered(primary, state, isolation);
     true
+}
+
+/// Whether the rebase paused in `slot` holds nothing its branch does not,
+/// so that aborting it loses nothing: every commit it has made replays one of
+/// the branch's, and its files are as Git left them when it stopped.
+///
+/// Git keeps that state as `AUTO_MERGE` from a conflict until the next
+/// commit. A rebase stopped by anything else has none, and nothing in its
+/// files where the checkout is clean.
+fn only_replays(primary: &Path, slot: &Path, isolation: &Isolation) -> bool {
+    let branch = &isolation.branch;
+    let Some(target) = checkout::target_reach(primary, &isolation.target, Some(branch)) else {
+        return false;
+    };
+    let as_git_left_it = crate::git::read(slot, &["diff", "--quiet", "AUTO_MERGE", "--"])
+        .is_ok_and(|output| output.is_success())
+        || !is_dirty(slot);
+    as_git_left_it
+        && crate::git::read(
+            slot,
+            &[
+                "rev-list",
+                "--count",
+                "--cherry-pick",
+                "--right-only",
+                "--end-of-options",
+                &format!("{branch}...HEAD"),
+                &format!("^{target}"),
+            ],
+        )
+        .and_then(uze_git::Output::successful)
+        .is_ok_and(|made| made.trim() == "0")
 }
 
 /// Records a task's work as delivered by patch — a squash or rebase merge

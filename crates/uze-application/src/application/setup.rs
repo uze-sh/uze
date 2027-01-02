@@ -405,8 +405,8 @@ impl UzeApplication {
                         .entered();
                 match integration.install(&self.home, &detection) {
                     // What preparing wrote on no package's account (OpenCode's
-                    // `uze.ts`) is owned from the moment it exists, so a purge
-                    // finds it however the harness came to be prepared.
+                    // `uze` plugin) is owned from the moment it exists, so a
+                    // purge finds it however the harness came to be prepared.
                     Ok(()) => {
                         if let Err(error) = self.record_setup_artifacts(integration.as_ref()) {
                             tracing::warn!(integration = integration.id(), %error, "setup's own delivery went unrecorded");

@@ -1133,7 +1133,8 @@ impl UzeHome {
     }
 
     /// Where an integration whose channel finds the document by
-    /// conversation keeps one per conversation. Machine-wide rather than
+    /// conversation keeps one per conversation, and the pointers to one
+    /// (`session::POINTER_EXTENSION`). Machine-wide rather than
     /// per project, because such a harness serves every project from one
     /// process.
     pub fn session_context_dir(&self, integration: &str) -> PathBuf {

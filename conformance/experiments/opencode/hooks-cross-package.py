@@ -169,6 +169,8 @@ def run(cfg, prov_ip):
         (line for line in out.splitlines() if line.startswith("### plugins:")), ""
     )
 
+    entries = plugins.removeprefix("### plugins:").split()
+
     def seen(name, phase):
         return [line for line in observed if line.startswith(f"{name} phase={phase}")]
 
@@ -180,7 +182,9 @@ def run(cfg, prov_ip):
 
     common.check(
         "runtime-plugin-only",
-        "uze.ts" in plugins and "hooks-" not in plugins,
+        "uze" in entries
+        and "uze.ts" not in entries
+        and not any(entry.startswith("hooks-") for entry in entries),
         plugins,
     )
     common.check("deny-handler-ran", bool(seen("mm-deny", "A")), f"{observed}")

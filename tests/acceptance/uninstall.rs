@@ -433,7 +433,7 @@ fn a_purge_leaves_no_harness_file_naming_the_home() {
 }
 
 /// A harness prepared by an install alone, never by `setup`, still has
-/// what preparing wrote (OpenCode's `uze.ts`) owned by a receipt, so a purge
+/// what preparing wrote (OpenCode's `uze` plugin) owned by a receipt, so a purge
 /// takes it back like everything else.
 #[test]
 fn a_purge_after_an_install_with_no_setup_leaves_no_harness_file_naming_the_home() {
@@ -626,10 +626,10 @@ fn a_purge_keeps_an_edited_build_and_the_store_that_holds_it() {
 }
 
 #[test]
-fn a_purge_interrupted_on_opencode_leaves_it_whole_or_without_uze_ts() {
+fn a_purge_interrupted_on_opencode_leaves_it_whole_or_without_uzes_plugin() {
     let env = delivered();
-    let plugin = env.home.join(".config/opencode/plugins/uze.ts");
-    assert!(plugin.is_file(), "OpenCode was never given uze.ts");
+    let plugin = env.home.join(".config/opencode/plugins/uze");
+    assert!(plugin.is_dir(), "OpenCode was never given UZE's plugin");
 
     let output = uninstall(&env, &["--yes", "--purge"]);
 

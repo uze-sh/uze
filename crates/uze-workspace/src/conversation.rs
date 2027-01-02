@@ -40,6 +40,7 @@ use uze_core::path::Canonical as _;
 
 use serde::{Deserialize, Serialize};
 
+use crate::session::POINTER_EXTENSION;
 pub use crate::session::SessionId;
 use crate::{
     Result,
@@ -349,13 +350,27 @@ pub(crate) fn claimed_by_others(
 /// that is already gone is the outcome asked for.
 pub fn forget(home: &UzeHome, project_root: &Path, agent: &AgentId) {
     // A channel that finds the context by conversation keeps one document
-    // per conversation, outside the agent's own directory.
+    // per conversation, outside the agent's own directory, and a pointer to
+    // it for each conversation begun in the same launch.
+    let files = session_files(home);
     for (integration, entry) in load(home, project_root, agent).harnesses {
-        if let Some(session) = entry.conversation {
-            let _ = fs::remove_file(
-                home.session_context_dir(&integration)
-                    .join(format!("{}.md", session.as_str())),
-            );
+        let Some(session) = entry.conversation else {
+            continue;
+        };
+        let given: Vec<&str> = files
+            .iter()
+            .filter(|file| file.integration == integration && file.session == session.as_str())
+            .filter_map(|file| file.document.as_deref())
+            .collect();
+        for file in &files {
+            if file.integration == integration
+                && file
+                    .document
+                    .as_deref()
+                    .is_some_and(|document| given.contains(&document))
+            {
+                let _ = fs::remove_file(&file.path);
+            }
         }
     }
     let _ = fs::remove_file(store_path(home, project_root, agent));
@@ -371,7 +386,9 @@ pub fn forget(home: &UzeHome, project_root: &Path, agent: &AgentId) {
 /// replaced — and answers what it removed. A document is kept while any
 /// agent's record still names its conversation: a launch records the
 /// conversation it assigned before it writes the document, so one being
-/// started is never taken. When any record cannot be read, or a project's
+/// started is never taken. The document a named conversation's pointer
+/// gives it is kept too, and a pointer stays as long as its document's
+/// conversation does. When any record cannot be read, or a project's
 /// records are still in the layout before they were gathered, nothing is
 /// removed: that record may be what names a document.
 pub fn collect_session_documents(home: &UzeHome) -> Vec<PathBuf> {
@@ -390,23 +407,43 @@ fn collect_session_documents_with(home: &UzeHome, between: impl FnOnce()) -> Vec
     // listing holds has its record on disk by the time the records are
     // read. Read the other way round, a launch landing between the two
     // reads would lose its fresh document.
-    let documents = session_documents(home);
+    let listed = session_files(home);
     between();
-    let Some(named) = named_conversations(home) else {
+    let Some(mut kept) = named_conversations(home) else {
         return Vec::new();
     };
-    documents
+    // Pointers are read after the records, the other way round: a pointer
+    // is written before any record names its conversation.
+    let given: Vec<_> = session_files(home)
         .into_iter()
-        .filter(|(integration, session, _)| {
-            !named.contains(&(integration.clone(), session.clone()))
+        .filter(|file| kept.contains(&(file.integration.clone(), file.session.clone())))
+        .filter_map(|file| Some((file.integration, file.document?)))
+        .collect();
+    kept.extend(given);
+    listed
+        .into_iter()
+        .filter(|file| {
+            !file.document.as_ref().is_some_and(|document| {
+                kept.contains(&(file.integration.clone(), document.clone()))
+            })
         })
-        .filter_map(|(_, _, path)| fs::remove_file(&path).is_ok().then_some(path))
+        .filter_map(|file| fs::remove_file(&file.path).is_ok().then_some(file.path))
         .collect()
 }
 
-/// Every session document on disk, as (integration, session, path).
-fn session_documents(home: &UzeHome) -> Vec<(String, String, PathBuf)> {
-    let mut documents = Vec::new();
+/// A session document on disk, or a pointer to one.
+struct SessionFile {
+    integration: String,
+    /// The conversation it is for.
+    session: String,
+    /// The conversation whose document it is or points to; `None` for a
+    /// pointer that names none.
+    document: Option<String>,
+    path: PathBuf,
+}
+
+fn session_files(home: &UzeHome) -> Vec<SessionFile> {
+    let mut files = Vec::new();
     for integration in fs::read_dir(home.runtime_sessions_dir())
         .into_iter()
         .flatten()
@@ -419,18 +456,30 @@ fn session_documents(home: &UzeHome) -> Vec<(String, String, PathBuf)> {
             .flatten()
         {
             let path = document.path();
-            let Some(session) = path
+            let Some((session, extension)) = path
                 .file_name()
                 .and_then(|file| file.to_str())
-                .and_then(|file| file.strip_suffix(".md"))
-                .map(str::to_owned)
+                .and_then(|file| file.rsplit_once('.'))
             else {
                 continue;
             };
-            documents.push((name.clone(), session, path));
+            let document = match extension {
+                "md" => Some(session.to_owned()),
+                POINTER_EXTENSION => fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|named| SessionId::parse(named.trim()).ok())
+                    .map(|named| named.as_str().to_owned()),
+                _ => continue,
+            };
+            files.push(SessionFile {
+                integration: name.clone(),
+                session: session.to_owned(),
+                document,
+                path,
+            });
         }
     }
-    documents
+    files
 }
 
 /// Every (integration, session) a conversation record names, or `None`
@@ -1070,6 +1119,99 @@ mod tests {
 
         assert_eq!(collect_session_documents(&home), vec![orphan.clone()]);
         assert!(!orphan.exists());
+    }
+
+    /// An agent whose record names `named`, with a launch's document
+    /// (`launched.md`), a pointer to it for `cleared` and another for a
+    /// conversation since left, and a pointer to nothing kept.
+    fn launched_then_cleared(label: &str, named: &str) -> (UzeHome, PathBuf, AgentId, PathBuf) {
+        let home = home(label);
+        let root = project(&format!("{label}-project"));
+        let sessions = home.session_context_dir("opencode");
+        fs::create_dir_all(&sessions).unwrap();
+        for (file, text) in [
+            ("launched.md", "instructions"),
+            ("cleared.ref", "launched"),
+            ("left.ref", "launched\n"),
+            ("other.ref", "ended"),
+            ("odd.ref", "../launched"),
+        ] {
+            fs::write(sessions.join(file), text).unwrap();
+        }
+        let agent = AgentId::generate();
+        let mut record = ConversationRecord::new(agent.clone());
+        record.launched(
+            "opencode",
+            ConversationOrigin::Assigned,
+            Some(SessionId::parse(named).unwrap()),
+            None,
+        );
+        save(&home, &root, &record).unwrap();
+        (home, root, agent, sessions)
+    }
+
+    fn files_in(directory: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The record names the launch's conversation until the read-back, and
+    /// the cleared one after it: the document and its pointers stay either
+    /// way, and a pointer to a document nobody is given goes.
+    #[test]
+    fn a_pointer_is_kept_with_the_document_it_names() {
+        for named in ["launched", "cleared"] {
+            let (home, _, _, sessions) =
+                launched_then_cleared(&format!("conversation-collect-pointer-{named}"), named);
+
+            collect_session_documents(&home);
+
+            assert_eq!(
+                files_in(&sessions),
+                ["cleared.ref", "launched.md", "left.ref"],
+                "the record names {named}"
+            );
+        }
+        let (home, root, agent, sessions) =
+            launched_then_cleared("conversation-collect-pointer-ended", "launched");
+        let _ = fs::remove_file(store_path(&home, &root, &agent));
+        collect_session_documents(&home);
+        assert!(files_in(&sessions).is_empty());
+    }
+
+    /// A conversation cleared, and its pointer and record written, after
+    /// the files were listed keeps the document it is given.
+    #[test]
+    fn a_clear_landing_mid_collection_keeps_the_launchs_document() {
+        let (home, root, agent, sessions) =
+            launched_then_cleared("conversation-collect-pointer-race", "launched");
+
+        collect_session_documents_with(&home, || {
+            fs::write(sessions.join("fresh.ref"), "launched").unwrap();
+            let mut record = load(&home, &root, &agent);
+            let at = record.get("opencode").unwrap().launched_at_unix;
+            record.observed("opencode", at, SessionId::parse("fresh").unwrap());
+            save(&home, &root, &record).unwrap();
+        });
+
+        assert!(sessions.join("launched.md").is_file());
+        assert!(sessions.join("fresh.ref").is_file());
+    }
+
+    #[test]
+    fn forgetting_an_agent_takes_its_launchs_document_and_every_pointer_to_it() {
+        for named in ["launched", "cleared"] {
+            let (home, root, agent, sessions) =
+                launched_then_cleared(&format!("conversation-forget-pointer-{named}"), named);
+
+            forget(&home, &root, &agent);
+
+            assert_eq!(files_in(&sessions), ["odd.ref", "other.ref"], "{named}");
+        }
     }
 
     #[test]
