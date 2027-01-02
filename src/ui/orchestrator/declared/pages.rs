@@ -490,11 +490,10 @@ impl WorkspaceModel {
             let mut offers = toasts.iter().filter_map(|toast| toast.offer.as_ref());
             offers.any(|(_, hit)| *hit == copies)
         });
-        let offered = self.pages.offered.iter();
+        let mut offered = self.pages.offered.iter();
         let held = offered
-            .filter(|(_, held)| held == address.as_str())
-            .map(|(id, _)| *id)
-            .next();
+            .find(|(_, held)| held == address.as_str())
+            .map(|(id, _)| *id);
         let id = held.unwrap_or_else(|| {
             self.pages.last_offer += 1;
             let offer = (self.pages.last_offer, address.as_str().to_owned());
@@ -516,9 +515,10 @@ impl WorkspaceModel {
         self.pages.opening.retain(|underway| {
             underway.out || now.saturating_duration_since(underway.last) < SAME_PRESS
         });
-        let underway = self.pages.opening.iter_mut();
-        if let Some(underway) = underway
-            .into_iter()
+        if let Some(underway) = self
+            .pages
+            .opening
+            .iter_mut()
             .find(|underway| underway.address == *opening.address())
         {
             underway.last = now;
