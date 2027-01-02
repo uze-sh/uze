@@ -139,6 +139,12 @@ impl Attach<'_> {
         }
         self.model.tell_another_key(&event);
         self.model.gesture = crate::ui::gesture::of(&event);
+        if self.model.gesture.is_some() {
+            self.model.pages.goes_down(match &event {
+                Event::Key(key) => crate::ui::keys::chord_of(*key),
+                _ => None,
+            });
+        }
         let flow = self.route(event.clone(), viewport, now);
         self.model.gesture = None;
         self.open_pages();

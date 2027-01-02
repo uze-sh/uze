@@ -16,8 +16,9 @@ use crate::ui::orchestrator::reads::PageResolution;
 use crate::ui::worker::PageAnswer;
 use uze_platform::desktop::WebPage;
 
-/// How long after the last press on an address another is the same press
-/// still held, in a terminal that reports no repeats.
+/// How long after the last press on an address, or of a key that opened one,
+/// another is the same press still held, in a terminal that reports no
+/// repeats.
 const SAME_PRESS: Duration = Duration::from_secs(1);
 
 /// The columns a toast's second line has beside its offer.
@@ -33,7 +34,11 @@ pub(in crate::ui::orchestrator) struct Pages {
     now: Option<Instant>,
     drawn: Vec<Drawn>,
     keyed: Vec<Keyed>,
-    opening: Option<Underway>,
+    opening: Vec<Underway>,
+    /// The key going down now, when it is one.
+    key: Option<uze_keys::Chord>,
+    /// The key that last opened a page, while it keeps arriving.
+    held: Option<(uze_keys::Chord, Instant)>,
     /// What a toast's `Copy` copies, by the number its hit carries.
     offered: VecDeque<(u64, String)>,
     last_offer: u64,
@@ -71,7 +76,7 @@ pub(in crate::ui::orchestrator) enum PageKey {
     Of(String),
 }
 
-/// The address last pressed.
+/// An address pressed lately.
 #[derive(Debug)]
 struct Underway {
     address: WebAddress,
@@ -130,6 +135,19 @@ impl Pages {
         drawn.chain(self.keyed.iter_mut().map(|keyed| &mut keyed.since))
     }
 
+    /// Notes the key going down, or that what goes down is none: another
+    /// than the one that opened a page ends that one's being held.
+    pub(in crate::ui::orchestrator) fn goes_down(&mut self, key: Option<uze_keys::Chord>) {
+        let now = self.now.unwrap_or_else(Instant::now);
+        self.key = key;
+        self.held = self.held.filter(|(held, last)| {
+            Some(*held) == key && now.saturating_duration_since(*last) < SAME_PRESS
+        });
+        if let Some((_, last)) = &mut self.held {
+            *last = now;
+        }
+    }
+
     /// Has everything drawn stood where it is for as long as it takes.
     #[cfg(test)]
     pub(in crate::ui::orchestrator) fn look(&mut self) {
@@ -142,7 +160,7 @@ impl Pages {
     /// Whether an opening has yet to answer.
     #[cfg(test)]
     pub(in crate::ui::orchestrator) fn is_out(&self) -> bool {
-        self.opening.as_ref().is_some_and(|opening| opening.out)
+        self.opening.iter().any(|opening| opening.out)
     }
 
     /// The first thing drawn that opens a page.
@@ -424,12 +442,20 @@ impl WorkspaceModel {
 
     /// Opens the page the surface in `slot` was pressed for, once its
     /// record is read again. The same one pressed while it is being opened,
-    /// or right after, is that press still held.
+    /// or right after, is that press still held, and so is whatever the key
+    /// that opened one comes to while it keeps arriving.
     pub(in crate::ui::orchestrator) fn open_page(&mut self, slot: SlotId, opening: Opening) {
         let now = self.pages.now.unwrap_or_else(Instant::now);
-        if let Some(underway) = &mut self.pages.opening
-            && underway.address == *opening.address()
-            && (underway.out || now.saturating_duration_since(underway.last) < SAME_PRESS)
+        if self.pages.held.is_some() {
+            return;
+        }
+        self.pages.opening.retain(|underway| {
+            underway.out || now.saturating_duration_since(underway.last) < SAME_PRESS
+        });
+        let underway = self.pages.opening.iter_mut();
+        if let Some(underway) = underway
+            .into_iter()
+            .find(|underway| underway.address == *opening.address())
         {
             underway.last = now;
             return;
@@ -442,7 +468,8 @@ impl WorkspaceModel {
         let (Some(identity), Some(place)) = (identity, self.place_of_pages()) else {
             return;
         };
-        self.pages.opening = Some(Underway {
+        self.pages.held = self.pages.key.map(|key| (key, now));
+        self.pages.opening.push(Underway {
             address: opening.address().clone(),
             last: now,
             out: true,
@@ -463,10 +490,8 @@ impl WorkspaceModel {
             address,
             answer,
         } = resolution;
-        if let Some(underway) = &mut self.pages.opening
-            && underway.address == address
-        {
-            underway.out = false;
+        for underway in &mut self.pages.opening {
+            underway.out &= underway.address != address;
         }
         let by = crate::ui::extension_view::tree::attribution(&identity);
         let (kind, title) = match answer {

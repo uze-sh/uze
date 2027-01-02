@@ -171,14 +171,20 @@ SHALL do nothing; of a form's address, what the person typed is no change.
 - **THEN** nothing opens, and what the person types into it meanwhile is waited for by nothing
 
 ### Requirement: One press opens one page
-A press SHALL open at most one address. While an opening is under way, and for
-one second after the last press on it, another press on the same address SHALL
-do nothing. An `open-url` action MAY ask first with `confirm`, which SHALL give
-the whole address, and is not required to.
+A press SHALL open at most one address. While an address is being opened, and
+for one second after the last press on it, another press on it SHALL do nothing,
+whatever was opened since. While the key that opened a page keeps arriving, each
+time within a second of the last, it SHALL open no other. An `open-url` action
+MAY ask first with `confirm`, which SHALL give the whole address, and is not
+required to.
 
 #### Scenario: A key held down
 - **WHEN** Enter is held on a link, in a terminal that reports repeats and in one that sends them as presses
 - **THEN** the page opens once
+
+#### Scenario: The page changes under a held key
+- **WHEN** a key is held on what opens a page, and an answer gives it another address
+- **THEN** nothing more opens until the key is let go for a second, or another is pressed
 
 #### Scenario: An action that asks first
 - **WHEN** an `open-url` action with `confirm` is pressed

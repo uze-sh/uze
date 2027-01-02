@@ -332,6 +332,59 @@ fn a_held_key_opens_one_page() {
     assert!(linked.asked().is_empty(), "a repeat is no press");
 }
 
+/// While a key keeps arriving it is one press, whatever each comes to.
+#[test]
+fn a_held_key_opens_no_other_page() {
+    let view = r#"<view>
+Stack { Text "the top"; List id="mail" each="mail" { Text "{subject}"; } }
+</view>
+"#;
+    let scratch = Scratch::new("link-held-other");
+    let mut linked = linked("view", &scratch, view, &mail(&[ONE]));
+    linked.desk.click("the top");
+    linked.desk.key("down");
+    linked.waits(0);
+    linked.waits(301);
+    linked.desk.key("o");
+    assert_eq!(linked.opened(), [ONE]);
+    linked.asked();
+    let held = |linked: &mut Linked<'_>, url| {
+        linked.desk.told(mail(&[url]));
+        linked.desk.driven.frame();
+        linked.waits(0);
+        for _ in 0..3 {
+            linked.waits(400);
+            linked.desk.key("o");
+        }
+        linked.opened();
+        linked.asked()
+    };
+    assert!(held(&mut linked, TWO).is_empty(), "the key is still down");
+    linked.waits(1001);
+    linked.desk.key("o");
+    assert_eq!(linked.asked(), [TWO], "pressed again");
+    linked.opened();
+    linked.desk.key("x");
+    linked.desk.key("o");
+    assert!(linked.asked().is_empty(), "the page just opened");
+}
+
+/// A page opened a moment ago is not opened again for another having been
+/// since.
+#[test]
+fn a_page_just_opened_stays_opened_when_another_is() {
+    let scratch = Scratch::new("link-back");
+    let mut linked = linked("view", &scratch, LINKS, &mail(&[ONE, TWO]));
+    for link in ["!0", "!1", "!0", "!1"] {
+        linked.desk.click(link);
+        linked.opened();
+    }
+    assert_eq!(linked.asked(), [ONE, TWO]);
+    linked.waits(1000);
+    linked.desk.click("!0");
+    assert_eq!(linked.asked(), [ONE]);
+}
+
 #[test]
 fn what_is_pressed_is_what_was_named() {
     for by_key in [false, true] {

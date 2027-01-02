@@ -273,10 +273,14 @@ Argued out:
 
 A terminal that reports repeats says which key events are not presses, and no
 gesture is made of those (D5). One that does not sends a held key as a run of
-presses. So the client keeps the address being opened: the same address pressed
+presses. So the client keeps the addresses being opened: one of them pressed again
 while its opener is being waited on, or within a second of the **last** press on
-it, does nothing, and each press so refused begins the second again. A key held
-for a minute opens one page. Another address is another intention and opens.
+it, does nothing, and each press so refused begins the second again. Opening
+another in between changes nothing of that. It keeps the key that opened a page
+too: while that same key keeps arriving, each within a second of the last,
+nothing more opens, whatever address it comes to, since an answer may have
+changed what it is on. A key held for a minute opens one page. Another address
+pressed with the pointer, or after another key, is another intention and opens.
 
 `confirm=` is accepted, as on any action, and gives the whole address: wrapped,
 and with D11's `copy` when it takes more rows than the question has. It is not
