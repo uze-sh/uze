@@ -97,6 +97,13 @@ the case that failed. -->
 - [x] 9.5 GUARD `every_plugin_of_the_repositorys_marketplace_checks_clean`; `git diff --stat -- '*.snap'` lists new files only
 - [ ] 9.6 `make check` and `openspec validate --all --strict`
 
+### What two reviews settled
+
+- [x] 9.7 `declared_links.rs`: `nothing_an_extension_says_stands_where_a_site_is_named`, `what_a_forms_page_has_from_the_data_is_looked_at_first`, `an_actions_key_opens_what_it_would_have_for_long_enough`, `a_held_key_opens_no_other_page`, `a_page_just_opened_stays_opened_when_another_is`, `a_key_is_not_the_links_where_no_site_is_named`, `a_question_that_cannot_show_the_address_offers_only_a_copy`, `a_question_answered_after_consent_went_opens_nothing`, `no_page_is_opened_from_a_place_not_found`, `a_standing_toast_copies_its_address_whatever_was_opened_since`, `a_repeat_and_a_release_leave_no_gesture`, `the_terminal_is_told_of_the_links_in_sight`
+- [x] 9.8 `hyperlink.rs::tests::a_link_drawn_over_another_has_its_cells_to_itself`; `desktop.rs`: `rundll32.exe` by its full path; the architecture suite names who reads a gesture from an event
+- [x] 9.9 `Extensions::sites_accepted` is the one judge of which sites stand accepted, and a refused page has a type that cannot allow one
+- [x] 9.10 The consent speaks of a script only where one runs, and the `net:` rule is stated in the proposal and in `extension-scripts`
+
 ## 10. The browser comes to the front (a pull request of its own)
 
 Needs a real Windows desktop. No person presses anything.

@@ -3044,8 +3044,9 @@ a gesture is made only where the terminal's events are read, so no source,
 script, program, agent event or clock reaches one. The address is judged
 whole, after its values are filled, by the one validator: `https`, the full
 name of a site the operator accepted, no port and no user name. What is
-pressed is what the frame drew for long enough to be read. The record is
-asked again at each opening, and a record that cannot be read opens nothing.
+pressed is what the frame drew for long enough to be read, the host's own
+notice of the site stands over anything the extension says, and a question
+opens only an address it showed whole. The record is asked again at each opening, and a record that cannot be read opens nothing.
 What the address says may be anything the extension reads, which the consent
 states.
 
@@ -3053,6 +3054,9 @@ states.
 > `crates/uze-contract/src/web.rs::tests::an_address_is_printable_ascii_of_an_allowed_host`
 > `crates/uze-extensions/src/declared/link_tests.rs::no_answer_opens_an_address`
 > `src/ui/orchestrator/tests/declared_links.rs::what_is_pressed_is_what_was_named`
+> `src/ui/orchestrator/tests/declared_links.rs::an_actions_key_opens_what_it_would_have_for_long_enough`
+> `src/ui/orchestrator/tests/declared_links.rs::nothing_an_extension_says_stands_where_a_site_is_named`
+> `src/ui/orchestrator/tests/declared_links.rs::a_question_that_cannot_show_the_address_offers_only_a_copy`
 > `src/ui/orchestrator/tests/declared_walks.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
 > `tests/lifecycle/extension_consent.rs::a_site_opens_only_while_it_stands_accepted`
 > `journeys/suites/04-workspace/38-a-link-opens-the-page-it-names.yml`
@@ -3067,6 +3071,7 @@ in an extension's text never becomes one.
 > `tests/architecture/layering.rs::one_module_writes_the_terminals_link`
 > `src/ui/hyperlink/tests.rs::a_sequence_holds_the_address_and_nothing_else`
 > `src/ui/hyperlink/tests.rs::what_covers_a_link_takes_it_away`
+> `src/ui/hyperlink/tests.rs::a_link_drawn_over_another_has_its_cells_to_itself`
 
 ### An extension reaches nothing it was not handed
 
