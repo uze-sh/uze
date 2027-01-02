@@ -71,9 +71,8 @@ enum Declines {
     /// It hands the address over and exits at once, and its exit code says
     /// whether it could.
     ByItsExitCode,
-    /// Only by failing to start: `explorer.exe` exits 1 after opening a
-    /// page, and read by the other rule the page would open again in the
-    /// next opener.
+    /// Only by failing to start: `rundll32.exe` says nothing of what the
+    /// function it called came to, and its exit code is no answer.
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     ByNotStarting,
 }
@@ -88,10 +87,13 @@ impl Opener {
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn on_windows(name: &str) -> Self {
+    /// Windows' own, which hands an address to the default browser. It takes
+    /// all that follows the function's name as it is: `explorer.exe` splits
+    /// its command line at a comma, and `cmd /C start` at an `&`.
+    fn of_windows() -> Self {
         Self {
-            program: crate::tools::windows_directory().join(name),
-            arguments: Vec::new(),
+            program: crate::tools::windows_system_directory().join("rundll32.exe"),
+            arguments: vec!["url.dll,FileProtocolHandler".to_owned()],
             declines: Declines::ByNotStarting,
         }
     }
@@ -327,7 +329,7 @@ mod tests {
     fn the_systems_opener_is_never_found_by_path() {
         let directories: Vec<PathBuf> = crate::tools::system_directories()
             .into_iter()
-            .chain([crate::tools::windows_directory()])
+            .chain([crate::tools::windows_system_directory()])
             .collect();
         for opener in imp::openers() {
             let program = &opener.program;
@@ -536,7 +538,7 @@ mod imp {
     /// `wslview` is absent on purpose: its project (`wslutilities/wslu`) was
     /// archived in March 2025, and it only wraps what is asked directly here.
     fn openers_of(wsl: bool) -> Vec<Opener> {
-        let windows = wsl.then(|| Opener::on_windows("explorer.exe"));
+        let windows = wsl.then(Opener::of_windows);
         let here = ["xdg-open", "sensible-browser"]
             .map(|name| Opener::launcher(crate::tools::system_program(name)));
         windows.into_iter().chain(here).collect()
@@ -791,9 +793,19 @@ mod imp {
                 |wsl: bool| -> Vec<String> { openers_of(wsl).iter().map(Opener::name).collect() };
             assert_eq!(
                 names(true),
-                ["explorer.exe", "xdg-open", "sensible-browser"]
+                ["rundll32.exe", "xdg-open", "sensible-browser"]
             );
             assert_eq!(names(false), ["xdg-open", "sensible-browser"]);
+        }
+
+        #[test]
+        fn windows_opener_is_given_the_address_as_it_is() {
+            const PAGE: &str = "https://example.com/a,b?c=d&e=f";
+            let command = openers_of(true)[0].command(PAGE);
+            let program = "/mnt/c/Windows/System32/rundll32.exe";
+            assert_eq!(command.get_program(), program);
+            let given: Vec<_> = command.get_args().collect();
+            assert_eq!(given, ["url.dll,FileProtocolHandler", PAGE]);
         }
 
         #[test]
@@ -887,10 +899,8 @@ mod imp {
     use super::ColorScheme;
     use crate::win::{registry_dword, wide};
 
-    /// `explorer.exe` hands an address to the default browser, with none of
-    /// the `cmd /C start` parsing that splits one at its `&`.
     pub(super) fn openers() -> Vec<super::Opener> {
-        vec![super::Opener::on_windows("explorer.exe")]
+        vec![super::Opener::of_windows()]
     }
 
     const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";

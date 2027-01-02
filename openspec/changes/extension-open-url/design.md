@@ -309,8 +309,8 @@ named program, no browser, or a remote session (D14).
 | all | `$BROWSER` | |
 | Linux | `xdg-open` | `sensible-browser` |
 | macOS | `open` | |
-| Windows | `explorer.exe`, as today | |
-| WSL | `explorer.exe` | `xdg-open`, `sensible-browser` |
+| Windows | `rundll32.exe url.dll,FileProtocolHandler` | |
+| WSL | `rundll32.exe url.dll,FileProtocolHandler` | `xdg-open`, `sensible-browser` |
 
 WSL is told from Linux at run time by `under_wsl()`, which the module already
 has. Its Windows side goes first: a page for the person's desktop belongs in
@@ -329,15 +329,14 @@ of `open_web_page`, that one and the bundled surfaces' `open_link`.
 
 **What counts as declined** is each opener's own rule, kept beside its name. A
 Linux or macOS launcher declines by its exit code within two seconds. A
-Windows-side program declines only by failing to start: `explorer.exe` exits 1
-after opening a page, and read by the other rule the page would open again in
-the next one. An entry of `$BROWSER` follows the launcher's rule, as today.
+Windows-side program declines only by failing to start: `rundll32.exe` says
+nothing of what the function it called came to, and read by the other rule a page
+could open again in the next one. An entry of `$BROWSER` follows the launcher's rule, as today.
 
 **Where a program is found.** The system's own by
-`uze_platform::tools::system`, never by `PATH`. `explorer.exe` stands in the
-Windows directory rather than in `System32`, so `tools` learns that directory:
-the system's answer on Windows, and under WSL the drive where it is mounted by
-default, as `windows_setting()` already assumes. An interop that is off, or a
+`uze_platform::tools::system`, never by `PATH`. `rundll32.exe` stands in
+`System32`, so `tools` learns where that is from either side: the system's answer
+on Windows, and under WSL the drive where it is mounted by default, as `windows_setting()` already assumes. An interop that is off, or a
 drive mounted elsewhere, is a failure to start, and the Linux side is next.
 Only `$BROWSER` is looked up by `PATH`: it is the person's own words.
 
@@ -379,9 +378,8 @@ in this order, and the first that passes is taken:
 
 | | Windows | WSL |
 | --- | --- | --- |
-| 1 | `ShellExecuteExW` in the client: one parameter, no command line | `explorer.exe <address>` from the client |
-| 2 | `explorer.exe <address>`, as today | `rundll32.exe url.dll,FileProtocolHandler <address>` |
-| 3 | | `powershell.exe` with a fixed command that reads the address from its standard input and calls `Start-Process` |
+| 1 | `ShellExecuteExW` in the client: one parameter, no command line | `rundll32.exe url.dll,FileProtocolHandler <address>` from the client |
+| 2 | `rundll32.exe url.dll,FileProtocolHandler <address>`, as D7 | `powershell.exe` with a fixed command that reads the address from its standard input and calls `Start-Process` |
 
 - **How**: a script kept under `playground/`, with no person pressing. It opens
   Windows Terminal with the client in it, sends the press to that window as the
@@ -397,11 +395,17 @@ in this order, and the first that passes is taken:
   way passes with 20 of 20 in each. The time each took is recorded.
 - **Also**: each is given an address with `&`, `=`, `,`, `%`, `'`, `(` and
   `#`, and the address a local page received is compared with the one sent.
-  `explorer.exe` parses its own command line, where a comma separates, so this
-  decides as much as the focus does.
+  This decides as much as the focus does.
 - The result is written into this section.
 
-Argued out: a synthetic Alt key followed by `SetForegroundWindow` from a
+Until then the opener is `rundll32.exe`, by its full path, and not the
+`explorer.exe` UZE had. `explorer.exe` reads its own command line, where a comma
+separates arguments; what an address with one comes to there is not measured, and
+the address is the data's choice. `FileProtocolHandler` takes the rest of its
+line as the address. Whether either brings the browser forward is what is left
+to measure.
+
+Argued out: `explorer.exe`, for that reason. A synthetic Alt key followed by `SetForegroundWindow` from a
 resident PowerShell. It presses a key in whatever window has the focus, guesses
 which window is the browser's, and keeps a process running. Windows' own
 rules cover our case without it, as far as can be read. The script above does
@@ -734,9 +738,9 @@ person's terminal (`python3 .demo/components/record.py link open-url`).
   last frame.
 - [Which opener brings the browser forward is unproven] → until D8 is measured
   it is not claimed: pages open, on Windows as they do today.
-- [`explorer.exe` under WSL may read some addresses its own way, as it may on
-  Windows today] → D8's second measure; until then a page that opened at the
-  wrong place is a known possibility, and the toast's `copy` has the address.
+- [`rundll32.exe` is not measured with every address either] → it is handed the
+  rest of its line as the address and splits nothing; D8's second measure
+  settles it, and the toast's `copy` has the address.
 - [Among several allowed hosts, a lone reference lets the data pick] → D2; the
   notice names it.
 - [A row pressed by Enter is known by its position] → D10; the settling rule

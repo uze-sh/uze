@@ -49,7 +49,7 @@ the case that failed. -->
 
 - [x] 5.1 RED `crates/uze-platform/src/desktop.rs::tests::an_opener_is_given_the_address_as_one_argument`, with a recording program named by `BROWSER`: alone, with `%s`, with an argument, and at a path that holds spaces; and an address holding `& ' $ , ;` and `%`. Move `open_in_browser`, its wait and its guard (`http` or `https`, as today) from `src/ui/worker.rs`; `only_a_web_address_is_handed_to_an_opener` moves with them
 - [x] 5.2 RED `desktop.rs::tests::wsl_asks_the_windows_side_first`, over the list alone; `BROWSER` ahead of it on every platform, split by the platform's separator. RED `each_opener_declines_by_its_own_rule`: one that exits 1 is passed over for a launcher and taken at its word for a Windows-side program, which only a failure to start passes over
-- [x] 5.3 RED `desktop.rs::tests::the_systems_opener_is_never_found_by_path`: each of the system's own is a whole path in a directory of the system's. `tools` learns the Windows directory, on Windows and under WSL
+- [x] 5.3 RED `desktop.rs::tests::the_systems_opener_is_never_found_by_path`: each of the system's own is a whole path in a directory of the system's. `tools` says where `System32` is, on Windows and under WSL
 - [x] 5.4 RED `tests/lifecycle/extension_consent.rs::a_site_opens_only_while_it_stands_accepted`: allowed; and, each opening nothing with its own answer, not allowed, undecided, held by an update with a new host, not enabled here, withdrawn, withdrawn while a `confirm` stands, a record that cannot be read, and one held by another process past the wait. Add `Extensions::may_open` and the accepted hosts to what the workspace reads of an extension
 - [x] 5.5 RED `crates/uze-application/src/application/extensions/report.rs`: the grant's words on the consent screen and in `uze inspect`, that the address may carry what the extension reads, and the mark on an `xn--` name; `open-url:` is no reason to need a checkout
 - [x] 5.6 RED `crates/uze-platform/src/desktop.rs::tests::a_remote_session_starts_no_opener`, with either variable set and a recorder named by `BROWSER` that stays empty
@@ -102,8 +102,8 @@ the case that failed. -->
 Needs a real Windows desktop. No person presses anything.
 
 - [ ] 10.1 A script under `playground/`, run by `playground/windows/up.sh` and on a Windows desktop against the WSL world: it opens the client in Windows Terminal, sends the press, and reads which process owns the foreground window until it is the browser's or ten seconds have passed; its control first (D8). It writes one line a press, with the time taken
-- [ ] 10.2 MEASURE Windows, in `make playground-windows`: `ShellExecuteExW` from the client and `explorer.exe`, twenty presses each with the browser closed, behind and minimised, with the default browser and one other
-- [ ] 10.3 MEASURE WSL, in Windows Terminal on a Windows desktop with the distribution of `make playground-linux`: `explorer.exe`, `rundll32.exe url.dll,FileProtocolHandler` and `powershell.exe` reading the address from standard input, the same way
+- [ ] 10.2 MEASURE Windows, in `make playground-windows`: `ShellExecuteExW` from the client and `rundll32.exe url.dll,FileProtocolHandler`, twenty presses each with the browser closed, behind and minimised, with the default browser and one other
+- [ ] 10.3 MEASURE WSL, in Windows Terminal on a Windows desktop with the distribution of `make playground-linux`: `rundll32.exe url.dll,FileProtocolHandler` and `powershell.exe` reading the address from standard input, the same way
 - [ ] 10.4 MEASURE each way of 10.2 and 10.3 with an address holding `&`, `=`, `,`, `%`, `'`, `(` and `#`: the one a local page received against the one sent
 - [ ] 10.5 DOCS write the numbers and the ways chosen into D8 and D7's table. If none passes, take it to the owner with the best of them
 - [ ] 10.6 RED `desktop.rs::tests`, 5.2's order and rules for the ways chosen; then the ways, and 10.2 and 10.3 once more with the built client
