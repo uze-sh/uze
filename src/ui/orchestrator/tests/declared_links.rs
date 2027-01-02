@@ -85,6 +85,10 @@ pub(super) fn accepted(model: &mut super::WorkspaceModel, home: &UzeHome) {
     extensions
         .enable(&identity, std::path::Path::new("/repo"), Asker::Operator)
         .unwrap();
+    for agent in ["/repo/.worktrees/a", "/repo/.worktrees/b"] {
+        let root = std::path::Path::new("/repo");
+        place_found(model, std::path::Path::new(agent), root, Ok(()));
+    }
     let known = model.remembered.declared.known();
     answered(model, home, super::ExtensionJob::Discover(known));
 }
@@ -786,6 +790,32 @@ fn a_link_is_text_until_its_site_is_accepted_where_the_agent_stands() {
     .unwrap();
     found_again(&mut linked);
     assert_eq!(links(&mut linked), (false, 0), "its update is held");
+}
+
+/// Until the place an agent stands in is found, and where it is none, no
+/// site is its, whatever the project it was opened in was allowed.
+#[test]
+fn no_page_is_opened_from_a_place_not_found() {
+    let scratch = Scratch::new("link-place");
+    let mut linked = linked("view", &scratch, LINKS, &mail(&[ONE]));
+    let named = |linked: &mut Linked<'_>| {
+        linked.waits(0);
+        linked.points_at("row 0");
+        linked.points_at("!0");
+        linked.screen().contains("opens gitlab.com")
+    };
+    assert!(named(&mut linked));
+    linked
+        .desk
+        .driven
+        .attach
+        .model
+        .remembered
+        .declared
+        .agent_places = Default::default();
+    linked.desk.click("!0");
+    assert!(linked.asked().is_empty(), "it was drawn a moment ago");
+    assert!(!named(&mut linked), "no place found");
 }
 
 #[test]

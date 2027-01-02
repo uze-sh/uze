@@ -307,10 +307,11 @@ impl WorkspaceModel {
         }
     }
 
-    /// Where a page is asked for: the place of the agent in front.
+    /// Where a page is asked for: the place of the agent in front, and none
+    /// while it is still being found.
     fn place_of_pages(&self) -> Option<PathBuf> {
         let directory = named_checkout(&self.focused_cwd()?);
-        self.place_of_directory(&directory)
+        self.found_place(&directory).map(Path::to_path_buf)
     }
 
     /// The page the question standing on the surface in `slot` is about.
