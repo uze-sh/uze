@@ -76,11 +76,13 @@ impl DeclaredExtension {
             return None;
         }
         let opens = self.with_built(surface, self.last_space(surface), |built| {
-            Opens::of(built.acts.get(&node)?, how).filter(|opens| {
-                opens
-                    .action()
-                    .is_none_or(|name| self.opens_a_page(name).is_some())
-            })
+            let act = built.acts.get(&node)?;
+            // Asked of every row at each frame: a row's item is copied only
+            // for an action that opens a page.
+            match action_of(act, how) {
+                Some(action) if self.opens_a_page(action).is_none() => None,
+                _ => Opens::of(act, how),
+            }
         })??;
         let mut untyped = None;
         let address = match opens {
@@ -283,12 +285,20 @@ impl Opens {
             _ => None,
         }
     }
+}
 
-    fn action(&self) -> Option<&str> {
-        match self {
-            Opens::Link(_) => None,
-            Opens::Action { action, .. } | Opens::OnChosen { action } => Some(action),
+/// The action `how` on `act` runs, when it runs one.
+fn action_of(act: &Act, how: NodeAct) -> Option<&str> {
+    match (act, how) {
+        (
+            Act::Button { action, .. } | Act::OnChosen { action } | Act::Form { action, .. },
+            NodeAct::Press,
+        ) => Some(action),
+        (Act::Cells { regions }, NodeAct::Region(index)) => {
+            regions.get(index).map(|(action, _)| action.as_str())
         }
+        (Act::Rows { action, .. }, NodeAct::Row(_)) => action.as_deref(),
+        _ => None,
     }
 }
 
