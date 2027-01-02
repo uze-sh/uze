@@ -53,9 +53,9 @@ project of your own, ask any agent for `/uze:try`.
 ## In the Marketplace
 
 Under management (`Ctrl+O`), **Marketplace** lists plugins and extensions side
-by side. Its menu narrows the cards to what is installed, to one kind, or to
-one marketplace; on a narrow terminal the same choices are tabs above the
-cards. The built-in extensions wear **Bundled**, and those from uze's own
+by side. Its menu chooses the kind and, once you have more than one, the
+marketplace; on a narrow terminal it lies above the cards. Over the cards, a
+search and a choice of `all`, `installed` and `updates` narrow them further. The built-in extensions wear **Bundled**, and those from uze's own
 marketplace wear **Official**.
 
 Select an extension to open its drawer: the marketplace it comes from, whether
@@ -122,6 +122,20 @@ value the extension does not admit reads as its default.
 [preferences.review]
 mark-viewed-automatically = false
 ```
+
+### From an earlier release
+
+Up to 1.0.0-beta.27 these extensions came inside a plugin called `workspace`,
+and their names carried it. What they kept on this machine moves to their new
+names by itself. What you wrote by hand in `~/.uze/` does not, so rename it
+there:
+
+| | Was | Is |
+| --- | --- | --- |
+| Preferences | `[preferences."workspace@uze/gsd"]` | `[preferences."gsd@uze"]` |
+| Key bindings | `ext.workspace@uze/gsd.*` | `ext.gsd@uze.*` |
+
+You are asked once more what each may reach before it runs.
 
 ## Writing an extension
 
