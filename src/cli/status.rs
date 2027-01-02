@@ -1223,9 +1223,19 @@ pub(crate) fn render_status_rules(
             .unwrap_or_default();
         vec![plugin.plugin.clone(), format!("{shipped}{state}")]
     }));
+    let some_need_the_launch =
+        !rules.handed.from.is_empty() || rules.rules.iter().any(|rule| rule.trigger == "glob");
     rows.extend(harnesses.iter().filter_map(|harness| {
         let route = harness.rules.as_ref()?;
+        let launch_stopped = harness.agent_context.is_some();
         let delivered = match route.route {
+            _ if route.in_part_with_the_launch && some_need_the_launch && launch_stopped => {
+                format!(
+                    "{} {}",
+                    progress::warning_icon(),
+                    progress::label("only in part")
+                )
+            }
             "native" => format!("{} {}", progress::success_icon(), progress::label("native")),
             "engine" => format!(
                 "{} {}",
@@ -1242,20 +1252,13 @@ pub(crate) fn render_status_rules(
     }));
     text.push_str(&progress::aligned_rows_from(rows, label));
     text.push('\n');
-    let only_with_the_launch =
-        !rules.handed.from.is_empty() || rules.rules.iter().any(|rule| rule.trigger == "glob");
     for harness in harnesses {
         if let Some(route) = harness
             .rules
             .as_ref()
-            .filter(|route| route.in_part_with_the_launch && only_with_the_launch)
+            .filter(|route| route.in_part_with_the_launch && some_need_the_launch)
         {
-            let mark = if harness.agent_context.is_some() {
-                progress::warning_icon()
-            } else {
-                progress::label("·")
-            };
-            text.push_str(&format!("{mark} {}\n", route.reason));
+            text.push_str(&format!("{} {}\n", progress::label("·"), route.reason));
         }
     }
     for left in &rules.handed.left_out {

@@ -1366,6 +1366,8 @@ mod status_output_tests {
             crate::progress::unpainted(&render_status(status))
         };
 
+        let rules_of = |text: &str| text[text.find("Rules").unwrap()..].to_owned();
+
         let alone = left_out(&mut status, "web@acme", LeftOutBecause::NobodyAddedIt);
         assert!(
             alone.contains("web@acme: its rules do not reach this project; `uze add web@acme -m`"),
@@ -1391,14 +1393,15 @@ mod status_output_tests {
             "{inside}"
         );
         assert!(
-            inside.contains(&format!("· {needs_the_launch}")),
+            inside.contains(&format!("· {needs_the_launch}"))
+                && rules_of(&inside).contains("✓ native"),
             "{inside}"
         );
 
         status.report.harnesses[0].agent_context = Some("signed out".to_owned());
         let stopped = crate::progress::unpainted(&render_status(&status));
         assert!(
-            stopped.contains(&format!("! {needs_the_launch}")),
+            stopped.contains("! only in part") && !rules_of(&stopped).contains("✓ native"),
             "{stopped}"
         );
     }
