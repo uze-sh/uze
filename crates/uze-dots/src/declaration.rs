@@ -45,7 +45,7 @@ impl Declaration {
     }
 
     /// Whether it names `plugin`, under that plugin's marketplace.
-    pub(crate) fn declares(&self, plugin: &PackageId) -> bool {
+    pub fn declares(&self, plugin: &PackageId) -> bool {
         self.marketplace_of(plugin.plugin_name()) == Some(plugin.marketplace())
     }
 
