@@ -373,7 +373,7 @@ fn default_bindings() -> Vec<Binding> {
         // and moves by word on those, and the workspace scope takes a chord
         // before the pane ever sees it.
         bind(Scope::Surfaces, "alt+x", Action::ToggleSpec),
-        // A plugin's drawer stands beside whatever the pane shows, so its
+        // An extension's drawer stands beside whatever the pane shows, so its
         // door is live over all of them. `k`, free in a shell's line
         // editor; not `]`, whose escape opens a terminal's own sequences.
         bind(Scope::Surfaces, "alt+k", Action::ToggleDrawer),
@@ -449,16 +449,18 @@ fn default_bindings() -> Vec<Binding> {
         bind(Scope::Spec, "pagedown", Action::ScrollPageDown),
         bind(Scope::Spec, "pageup", Action::ScrollPageUp),
         bind(Scope::Spec, "p", Action::TogglePreview),
-        // A plugin's surface: the moves every list and row of tabs shares,
-        // so nothing a plugin declares needs keys of its own.
+        // An extension's surface: the moves every list and row of tabs shares,
+        // so nothing an extension declares needs keys of its own.
         bind(Scope::Declared, "esc", Action::Dismiss),
         bind(Scope::Declared, "down", Action::SelectNext),
         bind(Scope::Declared, "up", Action::SelectPrevious),
         bind(Scope::Declared, "tab", Action::NextDiagram),
         bind(Scope::Declared, "shift+tab", Action::PreviousDiagram),
         bind(Scope::Declared, "enter", Action::Activate),
+        bind(Scope::Declared, "space", Action::ToggleChoice),
         // Nothing on a declared surface moves sideways, so the arrows are
-        // free to move between a question's answers, as on every other.
+        // free to move over its controls, and between a question's answers
+        // as on every other.
         bind(Scope::Declared, "left", Action::FocusPrevious),
         bind(Scope::Declared, "right", Action::FocusNext),
         bind(Scope::Declared, "pagedown", Action::ScrollPageDown),
@@ -524,6 +526,8 @@ fn default_bindings() -> Vec<Binding> {
         bind(Scope::CodeEditing, "end", Action::CaretLineEnd),
         bind(Scope::CodeEditing, "enter", Action::InsertNewline),
         bind(Scope::CodeEditing, "tab", Action::InsertIndent),
+        // Back a field in an extension's form; an editor has nothing before it.
+        bind(Scope::CodeEditing, "shift+tab", Action::FocusPrevious),
         bind(Scope::CodeEditing, "pageup", Action::ScrollPageUp),
         bind(Scope::CodeEditing, "pagedown", Action::ScrollPageDown),
         bind(Scope::CodeEditing, "backspace", Action::EraseBack),
@@ -708,9 +712,9 @@ mod tests {
     #[test]
     fn saving_keeps_an_extensions_action_written_under_another_scope() {
         let mut written = KeymapFile::default();
-        written.set("workspace", "ext.p@m/x.go", vec!["ctrl+g".to_owned()]);
+        written.set("workspace", "ext.p@m.go", vec!["ctrl+g".to_owned()]);
         let saved = saved_over(&written, default_keymap());
-        assert_eq!(saved.bindings["workspace"]["ext.p@m/x.go"], ["ctrl+g"]);
+        assert_eq!(saved.bindings["workspace"]["ext.p@m.go"], ["ctrl+g"]);
     }
 
     /// The editor's own tests hand it characters directly, so only this
@@ -796,8 +800,9 @@ mod tests {
                 // these two; the other is its button and its index row.
                 "install-plugin",
                 "remove-plugin",
-                // Removing a whole marketplace is rare and asked about:
-                // its heading's button and the index carry it.
+                // Done to a whole marketplace, and rare: its drawer's
+                // buttons and the index carry them.
+                "fetch-marketplace",
                 "remove-marketplace",
                 // Enter switches an extension whichever way it is not.
                 "enable-extension",
@@ -806,10 +811,6 @@ mod tests {
                 "resolve-programs",
                 // On the extension's own drawer, beside its other offers.
                 "edit-preferences",
-                // Enter on an extension's row in a plugin's tree, and a
-                // link in each drawer: a way across, never a reflex.
-                "show-extension",
-                "show-plugin",
                 "install-project-environment",
                 // Rare, and project-wide rather than about the harness the
                 // keyboard is on: the index lists both on that screen.

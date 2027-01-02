@@ -17,6 +17,7 @@ detail.
 | --- | --- | --- |
 | A plugin reaching your agents | Its MCP servers, hooks, and skills or agents that run commands | You, before install and again on every change |
 | A project's commands | The `setup` and `gate` lines in `agents.yaml` | You, after reading the exact lines |
+| A dots a team shares | The files an agent loads from it as its own configuration | You, before the first agent starts there and again when they change |
 | An extension in the workspace | Only the grants it declared | You, grant by grant |
 | An agent's pane | Its own work, never your answers | No one: the kernel keeps it out, where it can |
 | A repository uze works in | Its files, never the programs its config names | No one: uze never runs them |
@@ -68,8 +69,8 @@ only that agent was given.
 
 ## Extensions reach only what they were granted
 
-An extension is code a plugin brings into the workspace, and it is a trust
-class of its own: installing the plugin does not allow it. Each extension
+An extension is code you install into the workspace, and it is a trust
+class of its own: installing it does not allow it. Each extension
 declares grants, such as reading the checkout, running one named program, or
 fetching from one host, and you consent to them before it runs. It never
 touches uze's own state, and it may write only a file it was shown.

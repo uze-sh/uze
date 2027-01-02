@@ -36,6 +36,8 @@ pub enum RunOutcome {
     Failed(String),
     /// Nothing ran, and this is why.
     Withheld(String),
+    /// It needs a checkout, and this is why there is none here.
+    NotHere(String),
 }
 
 /// One question the runner answered.
@@ -162,6 +164,7 @@ pub(super) fn outcome_of(answer: &Answer, ran: bool, fixture: bool) -> RunOutcom
         Answer::Answered { .. } => RunOutcome::Remembered,
         Answer::Failed { reason, .. } => RunOutcome::Failed(reason.clone()),
         Answer::Withheld { reason } => RunOutcome::Withheld(reason.clone()),
+        Answer::NotHere { reason } => RunOutcome::NotHere(reason.clone()),
     }
 }
 
@@ -181,7 +184,6 @@ mod tests {
     fn identity() -> Identity {
         Identity {
             marketplace: "studio".to_owned(),
-            plugin: "gsd".to_owned(),
             id: "gsd-band".to_owned(),
         }
     }

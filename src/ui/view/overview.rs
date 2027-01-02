@@ -27,7 +27,9 @@ use crate::ui::machine::{
 use crate::ui::model::{Focus, ResizablePanel, Route, TuiModel};
 use crate::ui::theme::{self, Symbol, Token};
 use crate::ui::view::health::{Alert, Severity};
-use crate::ui::widget::{Edge, Rule, TRAILING_PAD, definitions, fill, message, row, text};
+use crate::ui::widget::{
+    Edge, Rule, TRAILING_PAD, definitions, fill, message, row, side_menu, text,
+};
 
 use super::FIELD_KEY_WIDTH;
 
@@ -45,10 +47,6 @@ const STATUS_GAP: &str = "  ";
 const STATUS_WIDTH: usize = 14;
 /// Below this table width the `from` column gives way to the name.
 const FROM_NEEDS: u16 = 64;
-/// The menu's width, and the air between it and the table. Wide enough for
-/// the block under it to say `tokens/session ~12.4k` on one row.
-const MENU_WIDTH: u16 = 24;
-const MENU_GAP: u16 = 3;
 const ROW_INDENT: usize = 2;
 /// The columns a row keeps clear inside its right edge.
 const TRAILING: usize = 2;
@@ -112,15 +110,17 @@ fn render_body(
     let menu = Rect::new(
         text_area.x,
         top,
-        MENU_WIDTH.min(text_area.width),
+        side_menu::WIDTH.min(text_area.width),
         body_height,
     );
     render_menu(frame, menu, model, alerts.len(), hits);
     render_facts(frame, menu, model, alerts.len());
     let table = Rect::new(
-        menu.right() + MENU_GAP,
+        menu.right() + side_menu::GAP,
         top,
-        text_area.width.saturating_sub(MENU_WIDTH + MENU_GAP),
+        text_area
+            .width
+            .saturating_sub(side_menu::WIDTH + side_menu::GAP),
         body_height,
     );
     render_table(frame, table, model, alerts, lines, hits)
@@ -158,22 +158,6 @@ fn render_menu(
                 (count, mark)
             }
         };
-        let is_chosen = section == chosen;
-        let cursor = if is_chosen && keys_here {
-            Span::styled(
-                format!("{} ", theme::glyph(Symbol::Prompt)),
-                theme::fg_bold(Token::Accent),
-            )
-        } else {
-            Span::raw("  ")
-        };
-        let label_tone = if is_chosen {
-            Token::TextBright
-        } else if count == 0 {
-            Token::TextDim
-        } else {
-            Token::TextSecondary
-        };
         let mut trailing = Vec::new();
         if let Some((problems, tone)) = mark.filter(|_| section != Group::Uze) {
             trailing.push(Span::styled(
@@ -189,37 +173,21 @@ fn render_menu(
                 Token::TextMuted
             }),
         ));
-        let used: usize = 2
-            + text::columns(section.label())
-            + trailing.iter().map(Span::width).sum::<usize>()
-            + 1;
-        let mut spans = vec![
-            cursor,
-            Span::styled(section.label().to_owned(), theme::fg(label_tone)),
-        ];
-        spans.push(Span::raw(
-            " ".repeat(usize::from(area.width).saturating_sub(used)),
-        ));
-        spans.extend(trailing);
-        spans.push(Span::raw(" "));
         let hit = Hit::MachineSection(section);
-        let ground = if is_chosen {
-            Some(if keys_here {
-                Token::SurfaceSelected
-            } else {
-                Token::SurfaceRecessed
-            })
-        } else if model.hovered.as_ref() == Some(&hit) {
-            Some(Token::SurfaceHover)
-        } else {
-            None
-        };
-        if let Some(ground) = ground {
-            row::pad_to(&mut spans, area.width, theme::color(ground));
-        }
         let rect = Rect::new(area.x, y, area.width, 1);
+        side_menu::render(
+            frame,
+            rect,
+            side_menu::Choice {
+                label: section.label(),
+                chosen: section == chosen,
+                empty: count == 0,
+                keys: section == chosen && keys_here,
+                hovered: model.hovered.as_ref() == Some(&hit),
+                trailing,
+            },
+        );
         hits.push((rect, hit));
-        frame.render_widget(Paragraph::new(Line::from(spans)), rect);
     }
 }
 

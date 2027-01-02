@@ -1,12 +1,12 @@
-//! The management surface — Overview, Plugins, Extensions, Harnesses,
-//! Keys and Settings — drawn as a modal over the workspace
+//! The management surface — Overview, Marketplace, Harnesses, Keys
+//! and Settings — drawn as a modal over the workspace
 //! client (`super::orchestrator`) rather than as a mode beside it. The
 //! workspace owns the frame, the event loop and the terminal session; this
 //! module owns what the modal keeps between openings
 //! ([`ManagementMemory`]), what one opening is ([`TuiModel`]), and how it
 //! is drawn into the rectangle the workspace hands it ([`render_modal`]).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -22,7 +22,7 @@ use super::hit::Hit;
 use super::keys::KeyboardSupport;
 use super::model::{self, Focus, Overlay, Remembered, Route, Status, TuiModel};
 use super::worker::{
-    Intent, WorkerResult, dispatch, drain_worker_results, spawn_refresh, spawn_startup,
+    Context, Intent, WorkerResult, dispatch, drain_worker_results, spawn_refresh, spawn_startup,
 };
 use super::{overlay, view};
 use crate::ui::theme::{self, Symbol, Token};
@@ -66,8 +66,8 @@ pub(crate) struct ManagementMemory {
     /// The project the last resolution was about. A remembered answer is
     /// only an answer about the project it was asked for, so opening the
     /// modal over a different one asks again however recent it was.
-    resolved_for: Option<PathBuf>,
-    /// The plugins' revision ([`crate::ui::extension_switch::plugins_revision`])
+    resolved_for: Option<Context>,
+    /// The revision of what is installed ([`crate::ui::extension_switch::installed_revision`])
     /// the last resolution read.
     resolved_revision: Option<u64>,
     /// How the machine's records stood when the last resolution was asked;
@@ -97,6 +97,7 @@ impl RecordsStamp {
         Self(vec![
             stamp(home.marketplaces_path()),
             stamp(home.registry_path()),
+            stamp(home.installed_extensions_path()),
         ])
     }
 }
@@ -114,14 +115,17 @@ impl ManagementMemory {
     pub(crate) fn warming(home: &UzeHome) -> Self {
         let memory = Self::unresolved();
         // The launch directory, because the workspace has not attached
-        // yet and there is no space to be standing in. What the modal is
-        // actually about is decided at its first opening, which asks
-        // again when the two differ (see [`Self::open`]).
-        let root = context_root();
-        spawn_startup(home.clone(), memory.sender.clone(), root.clone());
+        // yet and there is no space to be standing in, nor an agent. What
+        // the modal is actually about is decided at its first opening,
+        // which asks again when the two differ (see [`Self::open`]).
+        let context = Context {
+            agent_at: None,
+            root: context_root(),
+        };
+        spawn_startup(home.clone(), memory.sender.clone(), context.clone());
         Self {
             in_flight: true,
-            resolved_for: Some(root),
+            resolved_for: Some(context),
             ..memory
         }
     }
@@ -154,13 +158,14 @@ impl ManagementMemory {
     pub(crate) fn open(
         &mut self,
         home: &UzeHome,
-        root: &Path,
+        context: Context,
         layout: &ManagementLayout,
         first_steps: &FirstStepsLayout,
         keyboard: KeyboardSupport,
     ) -> TuiModel {
         let mut model = TuiModel {
-            context_root: root.to_path_buf(),
+            context_root: context.root.clone(),
+            agent_at: context.agent_at.clone(),
             first_steps_collapsed: first_steps.collapsed,
             first_steps_closed: first_steps.closed,
             steps_taken: first_steps.taken.clone(),
@@ -171,17 +176,27 @@ impl ManagementMemory {
             keyboard,
             ..TuiModel::recall(self.remembered.take(), layout)
         };
-        // A resolution is an answer about one project, so a different one
+        // Where an extension stands was read over one place: over another it
+        // is not known until it is read there.
+        model.standings_unread = model.remembered.extensions_read_for.as_ref() != Some(&context);
+        if model.standings_unread {
+            model.extension_standings.clear();
+            model.extension_project = None;
+            model.recommended = Default::default();
+        }
+        // A resolution is an answer about one place, so a different one
         // asks again however recently the last answered — and asks even
         // with one in flight, because that one is about the project this
         // is not.
-        let elsewhere = self.resolved_for.as_deref() != Some(root);
+        // A reading that failed left nothing about this one either.
+        let elsewhere = self.resolved_for.as_ref() != Some(&context)
+            || (model.standings_unread && !self.in_flight);
         // The workspace changed what is installed or allowed (an offer
         // answered, a plugin added): what the last opening read is no
         // longer the machine, however recent.
         let records = RecordsStamp::of(home);
         let revised = self.resolved_revision
-            != Some(crate::ui::extension_switch::plugins_revision())
+            != Some(crate::ui::extension_switch::installed_revision())
             || self
                 .resolved_records
                 .as_ref()
@@ -194,13 +209,9 @@ impl ManagementMemory {
         ) {
             // Behind the frame: every list is already on screen, so
             // nothing about this reads as the plugins having gone away.
-            spawn_refresh(
-                home.clone(),
-                self.sender.clone(),
-                model.context_root.clone(),
-            );
-            self.resolved_for = Some(model.context_root.clone());
-            self.resolved_revision = Some(crate::ui::extension_switch::plugins_revision());
+            spawn_refresh(home.clone(), self.sender.clone(), model.context());
+            self.resolved_for = Some(context);
+            self.resolved_revision = Some(crate::ui::extension_switch::installed_revision());
             self.resolved_records = Some(records);
             self.in_flight = true;
         }
@@ -253,11 +264,7 @@ impl ManagementMemory {
             return;
         }
         model.maintenance_in_flight = true;
-        spawn_refresh(
-            home.clone(),
-            self.sender.clone(),
-            model.context_root.clone(),
-        );
+        spawn_refresh(home.clone(), self.sender.clone(), model.context());
     }
 
     /// One turn of the modal's own clock, taken by the workspace loop
@@ -424,9 +431,8 @@ pub(crate) fn render(
 
     match model.route {
         Route::Overview => view::overview::render_overview(frame, layout.content, model, hits),
-        Route::Plugins => view::plugins::render_plugins(frame, layout.content, model, hits),
-        Route::Extensions => {
-            view::extensions::render_extensions(frame, layout.content, model, hits)
+        Route::Marketplace => {
+            view::marketplace::render_marketplace(frame, layout.content, model, hits)
         }
         Route::Harnesses => view::harnesses::render_harnesses(frame, layout.content, model, hits),
         Route::Keys => view::keys::render_keys(frame, layout.content, model, hits),
@@ -477,7 +483,7 @@ pub(crate) fn render(
             area,
             &overlay::TextPrompt {
                 title: "Add marketplace",
-                body: "Registers it on this machine. Its plugins are listed under it, ready to \
+                body: "Registers it on this machine. What it offers is listed here, ready to \
                        install.",
                 placeholder: "Local path or https://... source",
                 confirm: "Add",
@@ -551,7 +557,7 @@ fn render_footer(
         Token::TextDim
     };
     let version = Line::from(Span::styled(
-        format!("v{}", crate::self_update::running()),
+        format!("v{}", crate::version::displayed()),
         theme::fg(tone),
     ));
     let mut trailers = vec![(version, Hit::RunningReleaseNotes)];
@@ -612,7 +618,7 @@ fn health_status(model: &TuiModel) -> Option<Line<'static>> {
 fn hints<'a>(model: &TuiModel, scopes: &'a [uze_keys::Scope]) -> Hints<'a> {
     use uze_keys::Action;
     if let Some(editor) = &model.preferences {
-        return view::extensions::preference_hints(
+        return view::marketplace::preferences::hints(
             Hints::new(scopes).hovered(model.hovered_offer),
             editor,
         );
@@ -620,14 +626,16 @@ fn hints<'a>(model: &TuiModel, scopes: &'a [uze_keys::Scope]) -> Hints<'a> {
     let mut hints = Hints::new(scopes)
         .run(Action::SelectPrevious, Action::SelectNext, "move")
         .hovered(model.hovered_offer);
-    if model.route == Route::Plugins {
-        hints = hints.run(Action::FocusContent, Action::FocusSidebar, "expand");
+    if model.route == Route::Marketplace {
+        hints = view::marketplace::hints(hints, model);
     }
     if model.route == Route::Overview {
         hints = match model.remembered.machine.field {
             crate::ui::machine::Field::List => match model.remembered.machine.pane {
-                crate::ui::machine::Pane::Menu => hints,
-                crate::ui::machine::Pane::Table => hints.named(Action::FocusSidebar, "back"),
+                crate::ui::machine::Pane::Table if model.focus == Focus::Content => {
+                    hints.named(Action::FocusSidebar, "back")
+                }
+                _ => hints,
             },
             crate::ui::machine::Field::Harness => {
                 hints.run(Action::FocusContent, Action::FocusSidebar, "harness")
@@ -642,9 +650,6 @@ fn hints<'a>(model: &TuiModel, scopes: &'a [uze_keys::Scope]) -> Hints<'a> {
     }
     if model.has_filter() {
         hints = hints.named(Action::StartFilter, "filter");
-    }
-    if model.route == Route::Plugins {
-        hints = hints.named(Action::AddMarketplace, "add");
     }
     if model.route == Route::Overview {
         let next = match model.remembered.machine.field {
@@ -664,7 +669,7 @@ fn hints<'a>(model: &TuiModel, scopes: &'a [uze_keys::Scope]) -> Hints<'a> {
 /// lies. Mirrors the `Activate` arm of `perform` screen by screen; a screen
 /// that changes what Enter does changes this with it.
 fn activate_label(model: &TuiModel) -> Option<String> {
-    use model::{PluginPane, SettingsRow};
+    use model::SettingsRow;
     if model.focus == Focus::Sidebar {
         return Some("open".to_owned());
     }
@@ -678,29 +683,7 @@ fn activate_label(model: &TuiModel) -> Option<String> {
             ) => Some("choose".to_owned()),
             _ => None,
         },
-        Route::Plugins if model.plugin_pane == PluginPane::Markets => Some("open".to_owned()),
-        Route::Plugins if model.shown_package_extension().is_some() => Some("open".to_owned()),
-        Route::Plugins => model
-            .selected_marketplace_plugin()
-            .and_then(|plugin| view::plugins::primary_offer(&plugin.offers()))
-            .map(|action| action.label()),
-        // What Enter does: Enable when it is offered, else Disable when
-        // that is, else nothing to name.
-        Route::Extensions => model.selected_extension().and_then(|extension| {
-            let offers = model.extension_offers(extension);
-            let offered = |action| {
-                offers
-                    .iter()
-                    .any(|offer| offer.action == action && offer.is_available())
-            };
-            if offered(uze_keys::Action::EnableExtension) {
-                Some("enable".to_owned())
-            } else if offered(uze_keys::Action::DisableExtension) {
-                Some("disable".to_owned())
-            } else {
-                None
-            }
-        }),
+        Route::Marketplace => model.market_activate_label(),
         Route::Overview => model.machine_activate_label(),
         Route::Harnesses => None,
     }
@@ -788,13 +771,14 @@ mod tests {
         assert_eq!(activate_label(&model), None, "Enter does nothing here");
         model.route = Route::Keys;
         assert_eq!(activate_label(&model).as_deref(), Some("change key"));
-        model.route = Route::Plugins;
-        model.select_plugin_market(Some("uze".to_owned()));
+        model.route = Route::Marketplace;
         assert_eq!(
-            activate_label(&model).as_deref(),
-            Some("open"),
-            "on a marketplace, Enter steps into it"
+            activate_label(&model),
+            None,
+            "the menu row under the keys is the one already chosen"
         );
+        model.market_move(1);
+        assert_eq!(activate_label(&model).as_deref(), Some("choose"));
         model.focus = Focus::Sidebar;
         assert_eq!(activate_label(&model).as_deref(), Some("open"));
     }

@@ -1,8 +1,8 @@
-//! `marketplace.json` — the contract a marketplace root answers "which
-//! plugins exist here, and where" with.
+//! `marketplace.json` — the contract a marketplace root answers "what is
+//! offered here, of which kind, and where" with.
 //!
-//! Reading a manifest and resolving a plugin name against a directory is a
-//! pure, deterministic, offline primitive, and has no opinion on how that
+//! Reading a manifest and resolving an entry's name against a directory is
+//! a pure, deterministic, offline primitive, and has no opinion on how that
 //! directory got there. Nothing here names a specific plugin; adding one to
 //! `marketplace.json` and its directory under the root is the entire
 //! integration surface.
@@ -37,7 +37,7 @@ use crate::{
 ///
 /// The two differ for a local clone: `fetch` is the directory on this
 /// machine, and `identity` is the URL another machine resolves the same
-/// repository by. A lock records the identity — a path only this machine
+/// repository by. A package records the identity — a path only this machine
 /// has is not something a project can be reproduced from — while the
 /// machine that has the clone keeps reading it locally.
 ///
@@ -51,10 +51,32 @@ pub struct MarketplaceRepository {
     pub subpath: MarketplaceSubpath,
 }
 
+impl MarketplaceRepository {
+    /// What stands for the marketplace built into UZE, which is in no
+    /// repository: its reserved name.
+    pub fn built_in() -> Self {
+        let name = crate::manifest::BUILT_IN_MARKETPLACE.to_owned();
+        Self {
+            fetch: name.clone(),
+            identity: name,
+            subpath: MarketplaceSubpath::root(),
+        }
+    }
+
+    /// Whether this is the repository once recorded as `identity`. A
+    /// directory is recorded by its path until it has an `origin`, and
+    /// gaining one does not make it another.
+    pub fn is(&self, identity: &str) -> bool {
+        [&self.identity, &self.fetch]
+            .into_iter()
+            .any(|known| super::forge::same_repository(known, identity))
+    }
+}
+
 /// The directory of a repository a marketplace's catalogue sits in: its
 /// root, or a relative path below it.
 ///
-/// The one answer to "where is the catalogue, and where is a plugin": every
+/// The one answer to "where is the catalogue, and where is an entry": every
 /// reader, mirrored or linked, asks it rather than composing a path of its
 /// own, which is how a reader comes to read the root of a marketplace that
 /// is not there.
@@ -118,7 +140,7 @@ impl MarketplaceSubpath {
     }
 
     /// As a repository-relative path, `None` at the root — the spelling a
-    /// source and a lock entry carry.
+    /// source carries.
     pub fn as_path(&self) -> Option<PathBuf> {
         self.0.as_ref().map(PathBuf::from)
     }
@@ -128,11 +150,16 @@ impl MarketplaceSubpath {
         self.join(crate::anchor::MARKETPLACE_MANIFEST_NAME)
     }
 
-    /// The repository-relative directory `plugin` occupies, `.` for the
-    /// whole repository. Containment is [`plugin_subdirectory`]'s: a plugin
-    /// is inside its marketplace, and so inside this directory.
-    pub fn plugin_path(&self, manifest: &MarketplaceManifest, plugin: &str) -> Result<String> {
-        let within = plugin_subdirectory(manifest, plugin)?;
+    /// The repository-relative directory the entry `name` occupies, `.` for
+    /// the whole repository. Containment is [`entry_subdirectory`]'s: an
+    /// entry is inside its marketplace, and so inside this directory.
+    pub fn entry_path(
+        &self,
+        manifest: &MarketplaceManifest,
+        kind: Kind,
+        name: &str,
+    ) -> Result<String> {
+        let within = entry_subdirectory(manifest, kind, name)?;
         Ok(if within == "." {
             self.0.clone().unwrap_or_else(|| ".".to_owned())
         } else {
@@ -160,26 +187,27 @@ impl MarketplaceSubpath {
         Ok(canonical)
     }
 
-    /// The repository-relative directory `plugin` occupies in `checkout`,
-    /// a working tree of the repository, read from the catalogue that
-    /// working tree carries: `.` for a plugin that is the whole repository.
+    /// The repository-relative directory the entry `name` occupies in
+    /// `checkout`, a working tree of the repository, read from the catalogue
+    /// that working tree carries: `.` for an entry that is the whole
+    /// repository.
     ///
-    /// What a linked marketplace reads a plugin from, and the one place
+    /// What a linked marketplace reads an entry from, and the one place
     /// that answer is computed: installing from the link and finding the
-    /// files a linked plugin carries ask the same question.
-    pub fn linked_plugin_path(&self, checkout: &Path, plugin: &str) -> Result<String> {
+    /// files of a linked extension ask the same question.
+    pub fn linked_entry_path(&self, checkout: &Path, kind: Kind, name: &str) -> Result<String> {
         let manifest_path = self
             .directory_in(checkout)?
             .join(crate::anchor::MARKETPLACE_MANIFEST_NAME);
         let manifest_bytes =
             std::fs::read(&manifest_path).map_err(UzeError::read(&manifest_path))?;
         let manifest = parse_manifest(&manifest_bytes)?;
-        self.plugin_path(&manifest, plugin)
+        self.entry_path(&manifest, kind, name)
     }
 
-    /// [`Self::linked_plugin_path`] as a directory inside `checkout`.
-    pub fn linked_plugin_dir(&self, checkout: &Path, plugin: &str) -> Result<PathBuf> {
-        let within = self.linked_plugin_path(checkout, plugin)?;
+    /// [`Self::linked_entry_path`] as a directory inside `checkout`.
+    pub fn linked_entry_dir(&self, checkout: &Path, kind: Kind, name: &str) -> Result<PathBuf> {
+        let within = self.linked_entry_path(checkout, kind, name)?;
         Ok(if within == "." {
             checkout.to_path_buf()
         } else {
@@ -271,16 +299,39 @@ pub fn checkout_is_vacant(checkout: &Path) -> bool {
 /// answers.
 pub fn clone_checkout(source: &PackageSource, checkout: &Path) -> Result<()> {
     let fetch = repository_of(source)?.fetch;
-    let parent = checkout
-        .parent()
-        .ok_or_else(|| UzeError::MissingPath(checkout.to_path_buf()))?;
-    std::fs::create_dir_all(parent).map_err(UzeError::write(parent))?;
+    clone_by_any(&fetch, reachable_at(&fetch)?, checkout)
+}
+
+/// Clones the repository at `address` into `checkout` for a person to work
+/// in. The address is tried as it is written first, because it is the remote
+/// they will push to.
+pub fn clone_repository(address: &str, checkout: &Path) -> Result<()> {
+    let mut urls = vec![address.to_owned()];
+    urls.extend(
+        reachable_at(address)?
+            .into_iter()
+            .filter(|url| url != address),
+    );
+    clone_by_any(address, urls, checkout)
+}
+
+/// Every address this machine may reach the repository at, each once.
+fn reachable_at(fetch: &str) -> Result<Vec<String>> {
     let mut urls: Vec<String> = Vec::new();
-    for transport in super::forge::transports(&fetch)? {
+    for transport in super::forge::transports(fetch)? {
         if !urls.contains(&transport.url) {
             urls.push(transport.url);
         }
     }
+    Ok(urls)
+}
+
+fn clone_by_any(named: &str, urls: Vec<String>, checkout: &Path) -> Result<()> {
+    let parent = checkout
+        .parent()
+        .ok_or_else(|| UzeError::MissingPath(checkout.to_path_buf()))?;
+    std::fs::create_dir_all(parent).map_err(UzeError::write(parent))?;
+    tracing::info!(target: super::git::STEP, step = "clone", repository = %super::git::redact(named));
     let target = checkout.to_string_lossy();
     let mut failures = Vec::new();
     for url in &urls {
@@ -297,7 +348,7 @@ pub fn clone_checkout(source: &PackageSource, checkout: &Path) -> Result<()> {
         }
     }
     Err(UzeError::AcquisitionFailed(format!(
-        "could not clone {fetch} into {}:\n  {}",
+        "could not clone {named} into {}:\n  {}",
         checkout.display(),
         failures.join("\n  ")
     )))
@@ -314,12 +365,66 @@ fn git_answer(root: &Path, args: &[&str]) -> Option<String> {
     (!answer.is_empty()).then(|| answer.to_owned())
 }
 
+/// What an entry is, which the list naming it says and the files it holds
+/// never do: a plugin is read by an agent, an extension is run by the
+/// workspace.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Kind {
+    Plugin,
+    Extension,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 2] = [Kind::Plugin, Kind::Extension];
+
+    /// The `marketplace.json` key its entries are listed under.
+    pub fn list(self) -> &'static str {
+        match self {
+            Kind::Plugin => "plugins",
+            Kind::Extension => "extensions",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct MarketplaceManifest {
     pub name: String,
     #[serde(default)]
     pub owner: Option<MarketplaceOwner>,
-    pub plugins: Vec<MarketplacePluginEntry>,
+    #[serde(default)]
+    pub plugins: Vec<MarketplaceEntry>,
+    #[serde(default)]
+    pub extensions: Vec<MarketplaceEntry>,
+}
+
+impl MarketplaceManifest {
+    pub fn entries(&self, kind: Kind) -> &[MarketplaceEntry] {
+        match kind {
+            Kind::Plugin => &self.plugins,
+            Kind::Extension => &self.extensions,
+        }
+    }
+
+    /// What `name` is here, or `None` for a name nothing lists.
+    pub fn kind_of(&self, name: &str) -> Option<Kind> {
+        Kind::ALL
+            .into_iter()
+            .find(|kind| self.entry(*kind, name).is_ok())
+    }
+
+    pub fn entry(&self, kind: Kind, name: &str) -> Result<&MarketplaceEntry> {
+        self.entries(kind)
+            .iter()
+            .find(|entry| entry.name == name)
+            .ok_or_else(|| {
+                let (name, marketplace) = (name.to_owned(), self.name.clone());
+                if kind == Kind::Plugin && self.extensions.iter().any(|entry| entry.name == name) {
+                    UzeError::IsAnExtension { name, marketplace }
+                } else {
+                    UzeError::NotInCatalogue { name, marketplace }
+                }
+            })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -330,33 +435,35 @@ pub struct MarketplaceOwner {
     pub url: Option<String>,
 }
 
-/// One plugin as a catalogue names it: where it is, and how the catalogue
-/// files it. Nothing here describes the plugin — that is its own
-/// `plugin.json`'s, read as a [`PluginListing`] — and a field this type
-/// does not name is ignored, so an entry written with `description` or
-/// `keywords` still parses (`agent market check` says where they belong).
+/// One entry as a catalogue names it: where it is, and how the catalogue
+/// files it. Nothing here describes it — that is its own manifest's, read
+/// for a plugin as a [`PluginListing`] — and a field this type does not
+/// name is ignored, so an entry written with `description` or `keywords`
+/// still parses (`agent market check` says where they belong).
 #[derive(Clone, Debug, Deserialize)]
-pub struct MarketplacePluginEntry {
+pub struct MarketplaceEntry {
     pub name: String,
     /// A path relative to the marketplace root. Nothing else is supported
     /// yet — a bare Git or registry reference here would need its own
     /// acquisition pass this module deliberately does not perform.
     pub source: String,
-    /// What kind of work the plugin is for — `productivity`,
+    /// What kind of work the entry is for — `productivity`,
     /// `development`, `security` — the one word a catalogue is browsed
-    /// by. The catalogue's, not the plugin's: the marketplace's owner
+    /// by. The catalogue's, not the entry's own: the marketplace's owner
     /// files it, the way a store files an app.
     #[serde(default)]
     pub category: Option<String>,
 }
 
-/// What a listing shows about a plugin, from its own `plugin.json`.
+/// What a listing shows about a plugin: what its own `plugin.json` says, and
+/// what it brings.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
 pub struct PluginListing {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<String>,
+    pub brings: crate::engine::Brings,
 }
 
 impl PluginListing {
@@ -389,6 +496,7 @@ impl PluginListing {
         Self {
             description,
             keywords,
+            brings: Default::default(),
         }
     }
 }
@@ -396,9 +504,10 @@ impl PluginListing {
 /// Parses and validates a `marketplace.json` payload. Validation is limited
 /// to what this module itself must be able to rely on: well-formed JSON
 /// matching the shape, a marketplace name every package id it qualifies
-/// can carry, and no two plugins claiming the same name. It does
-/// not check that any `source` exists — that happens per-lookup in
-/// [`resolve_plugin_source`], scoped to the one entry actually requested.
+/// can carry, and no two entries claiming the same name, whichever lists
+/// they stand in. It does not check that any `source` exists — that
+/// happens per-lookup in [`resolve_entry_source`], scoped to the one entry
+/// actually requested.
 pub fn parse_manifest(bytes: &[u8]) -> Result<MarketplaceManifest> {
     let manifest: MarketplaceManifest =
         crate::authored::json(bytes).map_err(|source| UzeError::Json {
@@ -410,30 +519,42 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<MarketplaceManifest> {
     if !crate::store::is_valid_package_name(&manifest.name) {
         return Err(UzeError::InvalidMarketplaceName(manifest.name));
     }
-    let mut seen = std::collections::BTreeSet::new();
-    for entry in &manifest.plugins {
-        if !seen.insert(entry.name.as_str()) {
-            return Err(UzeError::DuplicateMarketplacePlugin(entry.name.clone()));
+    for entry in &manifest.extensions {
+        crate::capability::check_extension_id(&entry.name)?;
+    }
+    let mut seen = std::collections::BTreeMap::new();
+    for kind in Kind::ALL {
+        for entry in manifest.entries(kind) {
+            if let Some(first) = seen.insert(entry.name.as_str(), kind) {
+                return Err(UzeError::DuplicateMarketplaceEntry {
+                    name: entry.name.clone(),
+                    lists: if first == kind {
+                        format!("`{}[]`", kind.list())
+                    } else {
+                        format!("`{}[]` and `{}[]`", first.list(), kind.list())
+                    },
+                });
+            }
         }
     }
     Ok(manifest)
 }
 
-/// The repository-relative directory `plugin_name` occupies, judged
+/// The repository-relative directory the entry `name` occupies, judged
 /// without a filesystem.
 ///
-/// [`resolve_plugin_source`] answers the same question against a directory
+/// [`resolve_entry_source`] answers the same question against a directory
 /// that exists, by canonicalizing and comparing. A mirror has no directory
 /// to canonicalize against — the point of asking is to decide what to write
 /// out — so containment is enforced lexically instead: no component may be
 /// `..`, and the path may not be absolute. Both are what would let a
 /// manifest name a directory outside the repository it belongs to.
-pub fn plugin_subdirectory(manifest: &MarketplaceManifest, plugin_name: &str) -> Result<String> {
-    let entry = manifest
-        .plugins
-        .iter()
-        .find(|entry| entry.name == plugin_name)
-        .ok_or_else(|| UzeError::UnknownPackage(plugin_name.to_owned()))?;
+pub fn entry_subdirectory(
+    manifest: &MarketplaceManifest,
+    kind: Kind,
+    name: &str,
+) -> Result<String> {
+    let entry = manifest.entry(kind, name)?;
     let source = Path::new(&entry.source);
     let unsafe_reference = || UzeError::UnsafePathReference {
         path: PathBuf::from("marketplace.json"),
@@ -453,27 +574,24 @@ pub fn plugin_subdirectory(manifest: &MarketplaceManifest, plugin_name: &str) ->
         }
     }
     if parts.is_empty() {
-        // The marketplace root itself: the whole repository is the plugin.
+        // The marketplace root itself: the whole repository is the entry.
         return Ok(".".to_owned());
     }
     Ok(parts.join("/"))
 }
 
-/// Resolves `plugin_name` against `manifest` to an absolute, canonicalized
+/// Resolves the entry `name` against `manifest` to an absolute, canonicalized
 /// directory under `marketplace_root`. Rejects a `source` that does not
 /// exist and one that escapes `marketplace_root` (a `../` or an absolute
 /// path smuggled into the manifest) — the same containment rule package
 /// acquisition already holds every source to.
-pub fn resolve_plugin_source(
+pub fn resolve_entry_source(
     manifest: &MarketplaceManifest,
-    plugin_name: &str,
+    kind: Kind,
+    name: &str,
     marketplace_root: &Path,
 ) -> Result<PathBuf> {
-    let entry = manifest
-        .plugins
-        .iter()
-        .find(|entry| entry.name == plugin_name)
-        .ok_or_else(|| UzeError::UnknownPackage(plugin_name.to_owned()))?;
+    let entry = manifest.entry(kind, name)?;
     let canonical_root = marketplace_root
         .canonical()
         .map_err(UzeError::read(marketplace_root))?;
@@ -505,24 +623,27 @@ mod subdirectory_tests {
     #[test]
     fn a_plain_subdirectory_is_returned_as_a_repository_relative_path() {
         assert_eq!(
-            plugin_subdirectory(&manifest("./plugins/flow"), "flow").unwrap(),
+            entry_subdirectory(&manifest("./plugins/flow"), Kind::Plugin, "flow").unwrap(),
             "plugins/flow"
         );
     }
 
     #[test]
     fn the_marketplace_root_itself_is_the_whole_repository() {
-        assert_eq!(plugin_subdirectory(&manifest("."), "flow").unwrap(), ".");
+        assert_eq!(
+            entry_subdirectory(&manifest("."), Kind::Plugin, "flow").unwrap(),
+            "."
+        );
     }
 
     #[test]
     fn a_source_climbing_out_of_the_repository_is_refused() {
         assert!(matches!(
-            plugin_subdirectory(&manifest("../elsewhere"), "flow"),
+            entry_subdirectory(&manifest("../elsewhere"), Kind::Plugin, "flow"),
             Err(UzeError::UnsafePathReference { .. })
         ));
         assert!(matches!(
-            plugin_subdirectory(&manifest("plugins/../../elsewhere"), "flow"),
+            entry_subdirectory(&manifest("plugins/../../elsewhere"), Kind::Plugin, "flow"),
             Err(UzeError::UnsafePathReference { .. })
         ));
     }
@@ -530,7 +651,7 @@ mod subdirectory_tests {
     #[test]
     fn an_absolute_source_is_refused() {
         assert!(matches!(
-            plugin_subdirectory(&manifest("/etc"), "flow"),
+            entry_subdirectory(&manifest("/etc"), Kind::Plugin, "flow"),
             Err(UzeError::UnsafePathReference { .. })
         ));
     }
@@ -541,11 +662,15 @@ mod subdirectory_tests {
         assert_eq!(subpath.as_path(), Some(PathBuf::from("aikit")));
         assert_eq!(subpath.manifest_path(), "aikit/marketplace.json");
         assert_eq!(
-            subpath.plugin_path(&manifest("./flow"), "flow").unwrap(),
+            subpath
+                .entry_path(&manifest("./flow"), Kind::Plugin, "flow")
+                .unwrap(),
             "aikit/flow"
         );
         assert_eq!(
-            subpath.plugin_path(&manifest("."), "flow").unwrap(),
+            subpath
+                .entry_path(&manifest("."), Kind::Plugin, "flow")
+                .unwrap(),
             "aikit"
         );
     }
@@ -557,11 +682,15 @@ mod subdirectory_tests {
         assert_eq!(root.as_path(), None);
         assert_eq!(root.manifest_path(), "marketplace.json");
         assert_eq!(
-            root.plugin_path(&manifest("./plugins/flow"), "flow")
+            root.entry_path(&manifest("./plugins/flow"), Kind::Plugin, "flow")
                 .unwrap(),
             "plugins/flow"
         );
-        assert_eq!(root.plugin_path(&manifest("."), "flow").unwrap(), ".");
+        assert_eq!(
+            root.entry_path(&manifest("."), Kind::Plugin, "flow")
+                .unwrap(),
+            "."
+        );
     }
 
     #[test]
@@ -602,8 +731,8 @@ mod subdirectory_tests {
     #[test]
     fn an_unknown_plugin_is_not_a_containment_failure() {
         assert!(matches!(
-            plugin_subdirectory(&manifest("plugins/flow"), "other"),
-            Err(UzeError::UnknownPackage(_))
+            entry_subdirectory(&manifest("plugins/flow"), Kind::Plugin, "other"),
+            Err(UzeError::NotInCatalogue { .. })
         ));
     }
 }
@@ -697,10 +826,6 @@ mod tests {
     #[test]
     fn a_malformed_manifest_is_rejected() {
         assert!(parse_manifest(b"not json").is_err());
-        assert!(
-            parse_manifest(br#"{"name":"uze"}"#).is_err(),
-            "missing plugins field"
-        );
     }
 
     #[test]
@@ -712,7 +837,49 @@ mod tests {
             ]}"#,
         )
         .unwrap_err();
-        assert!(matches!(error, UzeError::DuplicateMarketplacePlugin(name) if name == "foo"));
+        assert_eq!(
+            error.to_string(),
+            "marketplace lists `foo` more than once, in `plugins[]`"
+        );
+    }
+
+    #[test]
+    fn a_name_in_both_lists_is_refused_naming_both() {
+        let error = parse_manifest(
+            br#"{"name":"uze",
+                "plugins":[{"name":"board","source":"./a"}],
+                "extensions":[{"name":"board","source":"./b"}]}"#,
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "marketplace lists `board` more than once, in `plugins[]` and `extensions[]`"
+        );
+    }
+
+    #[test]
+    fn either_list_may_be_absent_and_an_entry_is_what_its_list_says() {
+        let extensions = parse_manifest(
+            br#"{"name":"uze","extensions":[{"name":"board","source":"./extensions/board"}]}"#,
+        )
+        .unwrap();
+        assert!(extensions.plugins.is_empty());
+        assert_eq!(extensions.kind_of("board"), Some(Kind::Extension));
+        assert_eq!(extensions.kind_of("absent"), None);
+        assert_eq!(
+            entry_subdirectory(&extensions, Kind::Extension, "board").unwrap(),
+            "extensions/board"
+        );
+        assert!(
+            entry_subdirectory(&extensions, Kind::Plugin, "board").is_err(),
+            "an extension is not found as a plugin"
+        );
+
+        let plugins =
+            parse_manifest(br#"{"name":"uze","plugins":[{"name":"flow","source":"./flow"}]}"#)
+                .unwrap();
+        assert!(plugins.extensions.is_empty());
+        assert_eq!(plugins.kind_of("flow"), Some(Kind::Plugin));
     }
 
     #[test]
@@ -723,7 +890,7 @@ mod tests {
         write_manifest(&root, r#"{"name":"uze","source":"./plugins/uze"}"#);
         let manifest = parse_manifest(&fs::read(root.join("marketplace.json")).unwrap()).unwrap();
 
-        let resolved = resolve_plugin_source(&manifest, "uze", &root).unwrap();
+        let resolved = resolve_entry_source(&manifest, Kind::Plugin, "uze", &root).unwrap();
         assert_eq!(resolved, dir.canonical().unwrap());
         fs::remove_dir_all(root).unwrap();
     }
@@ -741,14 +908,28 @@ mod tests {
         let manifest = parse_manifest(&fs::read(root.join("marketplace.json")).unwrap()).unwrap();
 
         assert_eq!(
-            resolve_plugin_source(&manifest, "uze", &root).unwrap(),
+            resolve_entry_source(&manifest, Kind::Plugin, "uze", &root).unwrap(),
             first.canonical().unwrap()
         );
         assert_eq!(
-            resolve_plugin_source(&manifest, "rust-guidelines", &root).unwrap(),
+            resolve_entry_source(&manifest, Kind::Plugin, "rust-guidelines", &root).unwrap(),
             second.canonical().unwrap()
         );
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_extension_entry_is_named_by_an_id_an_extension_may_have() {
+        for name in ["Board", "../board", "a--b", "", "2fa"] {
+            let refused = parse_manifest(
+                format!(r#"{{"name":"m","extensions":[{{"name":"{name}","source":"./x"}}]}}"#)
+                    .as_bytes(),
+            );
+            assert!(
+                matches!(&refused, Err(UzeError::InvalidExtensionId(id)) if id == name),
+                "{name}: {refused:?}"
+            );
+        }
     }
 
     #[test]
@@ -760,8 +941,8 @@ mod tests {
         let manifest = parse_manifest(&fs::read(root.join("marketplace.json")).unwrap()).unwrap();
 
         assert!(matches!(
-            resolve_plugin_source(&manifest, "does-not-exist", &root),
-            Err(UzeError::UnknownPackage(_))
+            resolve_entry_source(&manifest, Kind::Plugin, "does-not-exist", &root),
+            Err(UzeError::NotInCatalogue { .. })
         ));
         fs::remove_dir_all(root).unwrap();
     }
@@ -774,7 +955,7 @@ mod tests {
         let manifest = parse_manifest(&fs::read(root.join("marketplace.json")).unwrap()).unwrap();
 
         assert!(matches!(
-            resolve_plugin_source(&manifest, "uze", &root),
+            resolve_entry_source(&manifest, Kind::Plugin, "uze", &root),
             Err(UzeError::MissingPath(_))
         ));
         fs::remove_dir_all(root).unwrap();
@@ -794,7 +975,7 @@ mod tests {
                 .unwrap();
 
         assert!(matches!(
-            resolve_plugin_source(&manifest, "evil", &root.join("marketplace")),
+            resolve_entry_source(&manifest, Kind::Plugin, "evil", &root.join("marketplace")),
             Err(UzeError::UnsafePathReference { .. })
         ));
         fs::remove_dir_all(root).unwrap();
@@ -847,15 +1028,21 @@ mod tests {
         let subpath = MarketplaceSubpath::parse(Path::new("aikit")).unwrap();
 
         assert_eq!(
-            subpath.linked_plugin_path(&checkout, "flow").unwrap(),
+            subpath
+                .linked_entry_path(&checkout, Kind::Plugin, "flow")
+                .unwrap(),
             "aikit/flow"
         );
         assert_eq!(
-            subpath.linked_plugin_dir(&checkout, "flow").unwrap(),
+            subpath
+                .linked_entry_dir(&checkout, Kind::Plugin, "flow")
+                .unwrap(),
             checkout.join("aikit/flow")
         );
         assert_eq!(
-            subpath.linked_plugin_dir(&checkout, "whole").unwrap(),
+            subpath
+                .linked_entry_dir(&checkout, Kind::Plugin, "whole")
+                .unwrap(),
             checkout.join("aikit")
         );
 
@@ -864,7 +1051,7 @@ mod tests {
         write_manifest(&whole, r#"{"name":"whole","source":"."}"#);
         assert_eq!(
             MarketplaceSubpath::root()
-                .linked_plugin_dir(&whole, "whole")
+                .linked_entry_dir(&whole, Kind::Plugin, "whole")
                 .unwrap(),
             whole
         );

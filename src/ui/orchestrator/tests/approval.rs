@@ -10,7 +10,7 @@ use uze_core::UzeHome;
 /// A project whose `agents.yaml` declares commands, with an escape
 /// sequence hidden in one of them, and the question about it as the
 /// application would ask it.
-fn project_awaiting_approval(
+pub(super) fn project_awaiting_approval(
     label: &str,
 ) -> (UzeHome, PathBuf, uze_application::CommandsAwaitingApproval) {
     let home = UzeHome::at(uze_testkit::temp::scratch(&format!("{label}-home")));
@@ -106,7 +106,7 @@ fn only_the_operators_yes_approves_a_projects_commands() {
     assert!(driven.attach.model.remembered.commands_awaiting.is_empty());
 }
 
-fn proposed(home: &UzeHome, name: &str) -> uze_application::application::memory::Entry {
+pub(super) fn proposed(home: &UzeHome, name: &str) -> uze_application::application::memory::Entry {
     let project = home.root().parent().unwrap().join("repo");
     std::fs::create_dir_all(&project).unwrap();
     let app = uze_application::UzeApplication::new(home.clone(), Vec::new());

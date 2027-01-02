@@ -2,12 +2,12 @@
 //! `uze-integrations::registry::IntegrationRegistry`: the single
 //! composition root that knows which extensions exist, in registration
 //! order. Everything that lists extensions (the management TUI's
-//! Extensions screen) consumes the registry or the catalog entry it
+//! Marketplace) consumes the registry or the catalog entry it
 //! exposes, never a hand-maintained list of its own. Adding an extension
 //! means one module under `crates/uze-extensions/src/` and one entry in
 //! `builtin` — nothing else in the product needs to know it exists.
 
-use crate::{architect, code, review, spec};
+use crate::{architect, bits, code, review, spec};
 
 /// Catalog metadata for one built-in extension — what the Extensions
 /// screen renders. Built-ins are compiled into the binary (no loading or
@@ -18,8 +18,9 @@ pub struct BuiltinExtension {
     pub id: &'static str,
     pub name: &'static str,
     pub description: &'static str,
-    /// Which uze surface the extension extends (`Workspace TUI`, …).
-    pub surface: &'static str,
+    /// The places of the workspace it draws in, a row of the host's own
+    /// included.
+    pub slots: &'static [uze_contract::Slot],
     /// One-line how-to-open hint shown in the detail drawer.
     pub usage: &'static str,
     /// What it lets the operator set, in the order its drawer lists them:
@@ -57,6 +58,7 @@ impl ExtensionRegistry {
                 code::CATALOG,
                 architect::CATALOG,
                 spec::CATALOG,
+                bits::CATALOG,
             ],
         }
     }
@@ -118,12 +120,23 @@ mod tests {
         assert_eq!(names, [crate::review::MARK_VIEWED_AUTOMATICALLY]);
     }
 
+    /// The creatures are a built-in like the others: listed, described,
+    /// and switched by the same id the sidebar asks about.
+    #[test]
+    fn the_bits_are_listed_with_what_they_do() {
+        let registry = ExtensionRegistry::builtin();
+        let bits = registry.get("bits").expect("the bits ship");
+        assert_eq!(bits.name, "Bits");
+        assert!(bits.description.contains("animated creature"));
+        assert!(bits.preferences().is_empty());
+        assert_eq!(registry.ids().last(), Some(&"bits"));
+    }
+
     #[test]
     fn catalog_entries_are_well_formed() {
         for extension in ExtensionRegistry::builtin().all() {
             assert!(!extension.name.is_empty());
             assert!(!extension.description.is_empty());
-            assert!(!extension.surface.is_empty());
             assert!(!extension.usage.is_empty());
         }
     }

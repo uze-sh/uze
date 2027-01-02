@@ -30,6 +30,14 @@ use crate::digest;
 #[serde(try_from = "String", into = "String")]
 pub struct SessionId(String);
 
+/// The extension of a pointer beside the session documents (`<id>.md`, in
+/// [`session_context_dir`]): `<id>.ref` holds the id of the conversation
+/// whose document `<id>` is given, for a conversation that began in a
+/// launch and that UZE did not name.
+///
+/// [`session_context_dir`]: crate::home::UzeHome::session_context_dir
+pub const POINTER_EXTENSION: &str = "ref";
+
 /// Longer than any harness's identifier, short enough to bound a file name.
 const LONGEST: usize = 128;
 

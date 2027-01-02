@@ -10,7 +10,7 @@ use uze_keys::Action;
 
 use super::hit::Hit;
 use super::model::{Confirmation, Focus, Overlay, TrustedRetry, TuiModel};
-use super::worker::{Intent, TrustGrant};
+use super::worker::{ExtensionVerb, Intent, TrustGrant};
 use crate::ui::theme::{self, Symbol, Token};
 use crate::ui::widget::dialog::{self, CANCEL, Dialog, Tone};
 use crate::ui::widget::{Field, action_index, text};
@@ -86,14 +86,14 @@ impl TuiModel {
             // focus yet stands on its affirmative, which is how it is drawn
             // — and enter takes the one the keyboard is on.
             Overlay::Confirm { kind, focus } => match action {
-                Action::FocusNext | Action::FocusPrevious if !kind.is_notice() => {
+                Action::FocusNext | Action::FocusPrevious => {
                     self.overlay = Overlay::Confirm {
                         kind,
                         focus: Some(1 - focus.unwrap_or(1)),
                     };
                     Intent::None
                 }
-                Action::Activate if focus == Some(CANCEL) || kind.is_notice() => {
+                Action::Activate if focus == Some(CANCEL) => {
                     self.close_overlay();
                     Intent::None
                 }
@@ -552,7 +552,7 @@ fn extension_grants_body(
     } else if here.reaches_agents {
         format!("Runs a script in {project} only, since it reaches its agents. {may}")
     } else {
-        format!("Runs a script in every project. {may}")
+        format!("Runs a script everywhere. {may}")
     };
     let mut body = vec![lead];
     body.extend(band_rows.map(band_rows_said));
@@ -584,8 +584,8 @@ fn programs_body(step: &crate::ui::model::ProgramsStep) -> Vec<String> {
 }
 
 /// [`programs_body`] for the programs `programs`, confined or not: what
-/// every consent step for programs says, on the Extensions screen and in
-/// the workspace's offer alike.
+/// every consent step for programs says, in the Marketplace and in the
+/// workspace's offer alike.
 pub(crate) fn programs_lines(
     programs: &[uze_application::ProgramPin],
     confined: bool,
@@ -630,11 +630,6 @@ pub(crate) fn programs_lines(
 }
 
 impl Confirmation {
-    /// Whether this only explains, with one way out and nothing to agree to.
-    fn is_notice(&self) -> bool {
-        matches!(self, Self::ProtectedPlugin(_))
-    }
-
     /// What agreeing asks for. Allowing an extension's grants asks about
     /// its programs next, on a step of their own, before anything is
     /// recorded: one answer for the two would be agreeing to what was not
@@ -661,6 +656,7 @@ impl Confirmation {
                 Intent::ExtensionHere(here)
             }
             Self::RemovePlugin(id) => Intent::Remove(id),
+            Self::RemoveExtension(identity) => Intent::Extension(ExtensionVerb::Remove, identity),
             Self::RemoveMarketplace(name) => Intent::RemoveMarketplace(name),
             Self::UpdatePlugin(id) => Intent::Update(id, TrustGrant::Ask),
             Self::InstallPlugin { name, marketplace } => Intent::Install {
@@ -669,7 +665,6 @@ impl Confirmation {
                 grant: TrustGrant::Ask,
             },
             Self::ApplyContext => Intent::ContextApply(model.workspace_root()),
-            Self::ProtectedPlugin(_) => Intent::None,
             Self::Trust { retry, .. } => match retry {
                 TrustedRetry::Install { name, marketplace } => Intent::Install {
                     name,
@@ -756,6 +751,14 @@ impl Confirmation {
                  by hand, nothing is removed.",
                 Some("Remove"),
             ),
+            Self::RemoveExtension(identity) => dialog(
+                Tone::Danger,
+                "Remove extension",
+                named(&identity.to_string()),
+                "Takes it out of the workspace, with what you allowed it, its secrets and what \
+                 it remembered. Its preferences stay.",
+                Some("Remove"),
+            ),
             Self::RemoveMarketplace(name) => dialog(
                 Tone::Danger,
                 "Remove marketplace",
@@ -787,14 +790,6 @@ impl Confirmation {
                 None,
                 "Reconciles AGENTS.md and the bridge each harness reads.",
                 Some("Apply"),
-            ),
-            Self::ProtectedPlugin(id) => dialog(
-                Tone::Caution,
-                "Bundled plugin",
-                named(id),
-                "Ships with uze, which puts it back whenever it is missing, so it can't be \
-                 removed.",
-                None,
             ),
             Self::Trust { plugin, detail, .. } => Dialog {
                 body: vec![

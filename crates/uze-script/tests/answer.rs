@@ -19,7 +19,7 @@ impl Reach for FakeCheckout {
         std::thread::sleep(self.read_delay);
         match path.as_str() {
             "plan.md" => Ok("---\nstatus: done\n---\n# Plan\n".to_owned()),
-            other => Err(ReachError(format!("`{other}` is not in the checkout"))),
+            other => Err(ReachError::new(format!("`{other}` is not in the checkout"))),
         }
     }
 
@@ -458,7 +458,7 @@ struct Keeper;
 
 impl Reach for Keeper {
     fn read_checkout(&self, _: &CheckoutPath) -> Result<String, ReachError> {
-        Err(ReachError("no checkout".to_owned()))
+        Err(ReachError::new("no checkout"))
     }
 
     fn list_checkout(&self, _: &CheckoutPath) -> Result<Vec<Entry>, ReachError> {
@@ -539,11 +539,11 @@ fn what_a_host_does_not_answer_is_refused_by_default() {
         read_delay: Duration::ZERO,
     };
     let store = host.store().unwrap_err();
-    assert!(store.0.contains("keeps no store"), "{store}");
+    assert!(store.to_string().contains("keeps no store"), "{store}");
     let program = host.run_program("gh", &[]).unwrap_err();
-    assert!(program.0.contains("`gh`"), "{program}");
+    assert!(program.to_string().contains("`gh`"), "{program}");
     let tool = host.mcp("forge", "search", &json!({})).unwrap_err();
-    assert!(tool.0.contains("`forge/search`"), "{tool}");
+    assert!(tool.to_string().contains("`forge/search`"), "{tool}");
     let request = uze_script::FetchRequest {
         url: "https://api.github.com/".to_owned(),
         host: "api.github.com".to_owned(),
@@ -553,7 +553,7 @@ fn what_a_host_does_not_answer_is_refused_by_default() {
         secret: None,
     };
     let fetch = host.fetch(&request).unwrap_err();
-    assert!(fetch.0.contains("`api.github.com`"), "{fetch}");
+    assert!(fetch.to_string().contains("`api.github.com`"), "{fetch}");
 }
 
 #[test]

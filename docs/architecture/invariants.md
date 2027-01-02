@@ -207,7 +207,7 @@ linked there is retired before the directory takes its place.
 Every `${PLUGIN_ROOT}` a harness receives, in a skill, an agent, an MCP
 server or a hook, names the package's build for that harness,
 `store/<vendor>/<id>`, on every route of that harness. A hook that writes
-into its root writes the build, never the bytes `agents.lock` pins; the
+into its root writes the build, never the bytes the Store holds; the
 file stays while the package is unchanged, and a changed package replaces
 the build whole.
 
@@ -374,7 +374,7 @@ a digest.
 A link is read, though, never merely skipped: it contributes its name and the
 path it points at, so a marketplace cannot add, remove or repoint an
 in-package symlink — which containment explicitly permits when relative —
-behind an unchanged `integrity`. Its target is framed by a content length no
+behind an unchanged digest. Its target is framed by a content length no
 file can have, so a tree without symlinks digests to exactly the stream it
 always did.
 
@@ -403,8 +403,8 @@ or persist trust decisions — and should not be described as if it did.
 > `tests/packages/acquisition.rs::a_local_package_with_an_mcp_command_still_requires_no_trust`
 
 The boundary follows who declared the source, not where the bytes sit. A
-source a project's `agents.yaml` or `agents.lock` declares crosses it even on
-this disk — `path: .`, a repository with no `origin`, a Git URL naming a
+source a project's `agents.yaml` declares crosses it even on this disk —
+`path: .`, a repository with no `origin`, a Git URL naming a
 local directory — and so does a plugin of a marketplace such a project
 registered, however its install was asked for. A `path:` leaving the project
 is honoured only when this user (or the administrator) owns the directory.
@@ -538,12 +538,11 @@ a name a person types is lowercased before it resolves.
 as written. The reduction reads nothing but the URL, so every machine
 records the same identity and no host alias or configuration changes it —
 and every comparison of two sources (registry, Store provenance, mirror,
-catalogue, link, lock) goes through it, so an older spelling meets its
+catalogue, link, declaration) goes through it, so an older spelling meets its
 canonical form without a conflict.
 
 > `crates/uze-core/src/package/acquisition/forge.rs::tests::every_spelling_of_one_repository_is_one_identity`
 > `crates/uze-core/src/package/acquisition/forge.rs::tests::a_host_no_table_knows_is_reduced_the_same_way`
-> `crates/uze-core/src/project/project_lock.rs::tests::a_lock_answers_another_spelling_of_the_same_repository`
 > `tests/packages/access.rs::an_older_spelling_meets_its_canonical_form_without_conflict_or_reclone`
 
 ### A repository is reached on one host, anonymously first
@@ -644,16 +643,26 @@ marketplace pointing elsewhere is still drift.
 > `crates/uze-integrations/src/claude/plugin.rs::recorded_state_tests::a_plugin_switched_off_in_claude_is_matched_and_a_moved_marketplace_is_drift`
 > `crates/uze-application/src/application/tests.rs::an_update_keeps_a_plugin_the_person_switched_off_switched_off`
 
-### A package of extensions only never touches a harness
+### A plugin with nothing for a harness never touches one
 
-A package that carries nothing a harness reads is stored, locked and found
-by the workspace, and delivered to no harness on install, update, setup or
-removal. What an earlier build delivered of one is taken back off through
-its receipts, and an artifact someone changed since stays with its receipt.
+A plugin that carries nothing a harness reads is stored and delivered to no
+harness on install, update, setup or removal. What an earlier build
+delivered of one is taken back off through its receipts, and an artifact
+someone changed since stays with its receipt.
 
-> `tests/lifecycle/extension_only.rs::a_plugin_of_extensions_only_is_stored_and_found_but_reaches_no_harness`
-> `tests/lifecycle/extension_only.rs::an_update_takes_off_what_an_earlier_build_delivered`
-> `tests/lifecycle/extension_only.rs::delivering_again_takes_off_only_what_still_matches_its_receipt`
+> `tests/lifecycle/nothing_to_deliver.rs::a_plugin_with_nothing_for_a_harness_is_stored_and_reaches_none`
+> `tests/lifecycle/nothing_to_deliver.rs::what_an_earlier_release_delivered_of_one_is_taken_off`
+> `tests/lifecycle/nothing_to_deliver.rs::what_someone_edited_since_stays_with_its_receipt`
+
+### An extension never reaches the package manager
+
+The workspace alone installs, updates and removes an extension. Installing
+one runs nothing of it, accepts nothing for it, writes no receipt and adds
+nothing to the Store; every root verb given one refuses and changes nothing.
+
+> `crates/uze-application/src/application/extensions/install.rs::tests::installing_records_where_it_came_from_and_accepts_nothing`
+> `tests/cli/extensions.rs::a_plugin_verb_given_an_extension_names_the_workspace`
+> `tests/architecture/layering.rs::the_package_manager_names_no_extension_type`
 
 ### A file the operator owns keeps its link and its mode
 
@@ -758,17 +767,18 @@ same machine that does not declare the plugin receives nothing.
 
 ### A drifted plugin rule copy is never overwritten
 
-A copy is judged against the plugin's rule at the revision `agents.lock`
-pins, from the project alone: a fresh machine acquires that revision
-read-only to judge a clone, and reports the copies unverified when it
-cannot. A copy that matches neither the revision it was locked at nor the
-new one is somebody's edit: install, update and remove name it and leave it
-byte for byte, a link at a copy's path is never written through, and only a
-missing copy is written back.
+A copy is judged against the plugin installed on this machine, and nothing
+is fetched to judge one: where the plugin is not installed, its copies are
+reported unverified. A copy that differs is somebody's edit or another
+revision's, and nothing in a clone says which, so install, update and remove
+name it and leave it byte for byte. Only an update on the machine that held
+the revision a copy matches carries it to the new one. A link at a copy's
+path is never written through, and only a missing copy is written back.
 
 > `tests/project/plugin_rules.rs::a_hand_edit_survives_install_and_a_deleted_copy_is_restored`
 > `tests/project/plugin_rules.rs::an_update_refuses_to_overwrite_or_remove_a_drifted_copy`
-> `tests/project/plugin_rules.rs::a_fresh_machine_judges_a_cloned_project_without_installing`
+> `tests/project/plugin_rules.rs::a_clone_without_the_plugin_has_unverified_copies_until_it_is_installed`
+> `crates/uze-application/src/application/project_environment/tests.rs::the_copies_are_judged_against_the_installed_plugin_wherever_it_moved`
 > `crates/uze-core/src/project/rules/plugin/tests.rs::a_copy_that_is_a_link_is_never_written_through`
 
 ### UZE owns its entries of `.agents/rules.json`, never the file
@@ -990,7 +1000,7 @@ list of commits.
 
 ### Every extension is hosted through the one contract
 
-The built-ins and the extensions a plugin declares stand in the same slot
+The built-ins and the extensions installed stand in the same slot
 map and are spoken to through the same `contract::Extension`: the host
 opens, closes, scrolls and hands gestures to a slot, never to a type it
 knows by name. What an extension needs read is a `Job` it hands over, run
@@ -998,13 +1008,18 @@ off the drawing thread with the workspace's `Host` and answered back to
 the extension that asked, its fallback answered if the thread dies. Where
 a built-in's section has a place of its own in the sidebar, the host keeps
 the place and the budget; what the section holds and what its rows mean
-are still the extension's.
+are still the extension's. The one built-in with no surface, `bits`,
+has no engine either: it is how the host draws an agent row, so the host
+asks its switch and draws the poses it answers as data, and switched off
+the row is the one before the creatures.
 
 > `src/ui/orchestrator/tests/declared.rs::a_hosted_engines_jobs_run_off_the_frame_and_answer_it`
 > `src/ui/orchestrator/tests/extensions.rs::opening_the_code_surface_lists_its_tree_as_jobs`
 > `src/ui/orchestrator/tests/extensions.rs::opening_the_architect_reads_its_artifacts_as_a_job`
 > `src/ui/orchestrator/tests/extensions.rs::the_spec_summary_is_counted_as_a_job_for_the_checkout_in_front`
 > `src/ui/orchestrator/tests/timeline.rs::the_timeline_is_read_as_a_job_and_a_commit_asks_for_its_account`
+> `src/ui/extension_switch.rs::tests::every_extension_owns_an_action_that_opens_it_or_is_a_presentation`
+> `src/ui/orchestrator/tests/agents.rs::without_the_bits_agents_sit_where_they_did_before_the_creatures`
 
 ### Slot lifecycle is the application's, not the client's
 
@@ -1164,14 +1179,14 @@ included — stays on the reporting side of that line.
 ### A project's built-in plugins follow the binary that runs
 
 A project declares the official marketplace's plugins under `uze` with no
-source, and the lock pins them by the uze version and their bytes. Bytes
-another build left, on the machine or in the lock, are replaced by the
-running binary's on install and reported as updated, never refused: the
-binary is the only source. The bundled `uze` plugin is never declared.
+source. Bytes another build left on the machine are replaced by the running
+binary's on install and on update, and reported as updated: the binary is
+the only source, and the project records no version of it. The bundled `uze`
+plugin is never declared.
 
-> `tests/lifecycle/manifest_and_lock.rs::a_built_in_plugin_installs_from_the_manifest_alone`
-> `tests/lifecycle/manifest_and_lock.rs::a_built_in_plugin_follows_the_binary_it_runs`
-> `tests/lifecycle/manifest_and_lock.rs::adding_the_bundled_plugin_declares_nothing`
+> `tests/lifecycle/manifest.rs::a_built_in_plugin_installs_from_the_manifest_alone`
+> `tests/lifecycle/manifest.rs::a_built_in_plugin_follows_the_binary_it_runs`
+> `tests/lifecycle/manifest.rs::adding_the_bundled_plugin_declares_nothing`
 
 ### A managed reference that resolves to nothing is adopted, not preserved
 
@@ -1192,54 +1207,69 @@ failure reported total failure over partial work.
 > `crates/uze-core/src/delivery/exposure.rs::tests::attach_preserves_a_reference_whose_target_cannot_be_read`
 > `tests/projection/skill_roots.rs::a_name_somebody_else_holds_blocks_its_own_capability_and_no_other`
 
-### A linked marketplace follows a working tree and pins nothing
+### A linked marketplace follows a working tree, on this machine only
 
 A marketplace linked to a checkout on this machine is read from that
 checkout: its content is what Git does not ignore — tracked, plus written
 and not yet committed — so an edit reaches every harness with no commit
 behind it, and an editor's temporary file never does.
 
-`agents.lock` is not written from it. Such a package's provenance resolves
-to a path rather than a commit, and recording reports that it recorded
-nothing instead of failing, so a revision taken from unpublished work never
-becomes a pin a collaborator cannot reach. UZE performs no Git on the
+The project goes on declaring the marketplace's own source, which is what a
+collaborator can reach: such a package's provenance resolves to a path rather
+than a commit, and nothing of it is written into the project. UZE performs no Git on the
 checkout: the operator's branch and uncommitted work stay theirs.
 
 An update that takes a changed working tree into the Store says so, in
 project and machine scope alike, and names the checkout: an ingest reported
 as "held" left the next update calling the edit "already current".
 
-> `tests/lifecycle/manifest_and_lock.rs::a_linked_marketplace_follows_the_checkout_and_pins_nothing`
+> `tests/lifecycle/manifest.rs::a_linked_marketplace_follows_the_checkout_and_the_project_declares_its_source`
 > `tests/cli/machine.rs::a_machine_update_of_a_linked_edit_says_it_moved_from_the_working_tree`
 > `crates/uze-core/src/package/acquisition/mirror.rs::linked_tests::a_file_the_checkout_ignores_is_not_package_content`
 > `crates/uze-core/src/package/acquisition/mirror.rs::linked_tests::a_file_written_and_not_yet_committed_is_package_content`
 
-### Install reproduces a pin; only update moves one
+### Install adds what is missing; only update moves what is there
 
-`uze install` installs what `agents.lock` records, whatever the declared ref
-points at now — that is what lets a clone reach the bytes the project was
-locked at. `uze update` is the only command that moves a pin, and it
-replaces rather than installs again, because the Store is idempotent by
-origin and a marketplace's url and ref do not change between revisions.
+A machine holds one revision of each plugin for every project, so `uze
+install` installs a declared plugin the Store lacks, at the `ref:` declared,
+and leaves one it holds at whatever revision it is. `uze update` is the
+command that moves it, and it replaces rather than installs again, because
+the Store is idempotent by origin and a marketplace's url and ref do not
+change between revisions. Neither writes what was resolved into the project.
 
 A marketplace this machine cannot reach by declaration is skipped and named
 rather than failing the command, so a contributor gets the half that is
 reachable.
 
-The lock is a floor, never a ceiling, because a machine holds one revision
-of each plugin for every project. A machine behind the lock is raised to
-it; one past it is left there and never downgraded; one whose history the
-mirror cannot place against the lock's is skipped and named. The machine's
-own update follows each marketplace's registered ref, never the locked
-commit a reproduction left as the package's request, and a project
-registering a marketplace registers its repository, not its `ref:`.
+> `tests/project/consumer.rs::install_leaves_an_older_revision_where_it_is_and_update_moves_it`
+> `tests/project/consumer.rs::a_machine_that_lacks_a_plugin_installs_what_the_declared_ref_names_now`
+> `tests/project/consumer.rs::a_machine_update_moves_a_plugin_a_project_brought`
+> `tests/lifecycle/manifest.rs::an_unreachable_marketplace_is_skipped_and_named_and_the_rest_installs`
+> `tests/lifecycle/manifest.rs::updating_a_plugin_this_project_does_not_declare_writes_nothing`
 
-> `tests/project/consumer.rs::install_raises_the_machine_to_a_lock_that_moved_past_it`
-> `tests/project/consumer.rs::install_leaves_a_machine_that_moved_past_the_lock_where_it_is`
-> `tests/project/consumer.rs::a_machine_update_moves_a_plugin_that_was_reproduced_from_a_lock`
-> `tests/lifecycle/manifest_and_lock.rs::install_reproduces_a_pin_the_ref_has_moved_past_and_update_moves_it`
-> `tests/lifecycle/manifest_and_lock.rs::an_unreachable_marketplace_is_skipped_and_named_and_the_rest_installs`
-> `tests/lifecycle/manifest_and_lock.rs::updating_a_plugin_this_project_does_not_declare_writes_nothing`
+### A declared `ref:` is the pin, on every road that moves a plugin
+
+A plugin installed for a project carries the `ref:` it was declared at, and
+every update of it on this machine, the background one included, resolves
+that ref: a full commit holds it, and a branch or a tag is followed to what it
+names now. One declared at no ref is recorded at the default branch and follows
+it, whatever ref this machine registered the marketplace at. Only a package
+nothing declared, or one a release before the record installed, follows the
+registered ref, and a project registering a marketplace registers its
+repository, not its `ref:`.
+
+A machine holding a plugin from another repository, or at another ref, than
+the project declares keeps it: install and status name both, offline, and
+the person settles it.
+
+> `tests/lifecycle/declared_ref.rs::a_tag_and_a_commit_hold_a_plugin_through_every_update_of_this_machine`
+> `tests/lifecycle/declared_ref.rs::a_branch_is_followed_by_this_machine_and_the_default_branch_is_not`
+> `tests/lifecycle/declared_ref.rs::a_tag_moved_at_its_source_is_followed`
+> `tests/lifecycle/declared_ref.rs::a_marketplace_declared_at_no_ref_follows_the_default_branch_whatever_was_registered`
+> `tests/lifecycle/declared_ref.rs::a_package_with_no_recorded_ref_follows_the_registry_until_the_project_updates_it`
+> `tests/lifecycle/declared_ref.rs::a_plugin_kept_at_another_ref_is_named_and_left_until_it_is_updated`
+> `tests/lifecycle/declared_ref.rs::a_plugin_held_from_another_source_is_named_with_both`
+> `tests/lifecycle/declared_ref.rs::an_add_takes_the_projects_ref_and_never_moves_what_is_installed`
 
 ### Automatic update never asks a remote whether to act, and never grants trust
 
@@ -1797,18 +1827,19 @@ not held for its life.
 > `crates/uze-workspace/src/checkout/accounting_tests.rs::a_process_table_nobody_could_read_holds_every_slot`
 > `crates/uze-terminal/src/runtime/tests.rs::the_server_works_in_no_checkout`
 
-### Content UZE derives is never work
+### Only a leftover lock is not counted as work
 
-Deciding whether a checkout holds work, and what goes on its shelf, a lock
-that only gained or lost entries is not work: it is what a slot collects by
-having UZE run in it. A lock that moves a plugin's pin is work, since moving
-pins is what `update` exists for, and is shelved. `AGENTS.md` is never
+An earlier release running beside this one rewrites the lock it generates,
+which nothing reads. Deciding whether a checkout holds work, and what goes on
+its shelf, that change alone is not work; taking the file out is, and so is
+writing over a file of that name UZE did not generate. `AGENTS.md` is never
 derived: UZE writes nothing into it in a slot, so any change to it there,
 inside an old region or beside one, is somebody's work. Rebasing, joining
 and delivering still require a tree with nothing uncommitted at all.
 
-> `crates/uze-workspace/src/checkout/accounting_tests.rs::a_lock_that_only_gained_an_entry_leaves_the_slot_free`
-> `crates/uze-workspace/src/checkout/accounting_tests.rs::a_moved_pin_is_shelved`
+> `crates/uze-workspace/src/checkout/accounting_tests.rs::a_lock_an_earlier_release_rewrote_leaves_the_slot_free`
+> `crates/uze-workspace/src/checkout/accounting_tests.rs::taking_the_leftover_lock_out_is_shelved`
+> `crates/uze-workspace/src/checkout/accounting_tests.rs::a_file_of_that_name_uze_did_not_generate_is_shelved`
 > `crates/uze-workspace/src/checkout/accounting_tests.rs::a_change_inside_a_region_is_shelved`
 > `crates/uze-workspace/src/checkout/accounting_tests.rs::a_retired_region_removed_in_a_slot_is_shelved`
 > `crates/uze-workspace/src/checkout/accounting_tests.rs::a_hand_edit_beside_a_region_is_shelved`
@@ -2085,17 +2116,14 @@ slots whose agent is long gone — inside a tab that owns exactly one of them.
 
 > `crates/uze-extensions/src/review/git.rs::tests::a_review_reads_its_own_checkout_and_never_a_siblings`
 
-### An unknown lock field is rejected, never silently dropped
+### An unknown key a person wrote is rejected, never silently dropped
 
-A key `ProjectLock` does not understand is refused at every level.
-Tolerating one for forward compatibility buys nothing here: the
-`version` field already says whether this UZE can read the file, and a lock is
-regenerated rather than preserved. `WorktreePolicy` denies unknown fields for
-the opposite reason — everything a project may declare about isolation is
-already named there. Both halves say the same thing: a declared policy can
-never become no policy in silence.
+A key `agents.yaml` does not understand is refused by name, in the package
+manager's half and in the workspace's: everything a project may declare is
+already named there, so a declared policy can never become no policy in
+silence.
 
-> `crates/uze-core/src/project/project_lock.rs::a_key_this_uze_does_not_understand_is_refused`
+> `crates/uze-core/src/project/manifest.rs::a_resolution_field_is_rejected_by_name_and_points_at_the_ref`
 > `crates/uze-workspace/src/declaration.rs::an_unknown_key_inside_the_policy_block_is_refused_by_name`
 
 ---
@@ -2704,6 +2732,28 @@ harness pointed at something that exists.
 > `tests/acceptance/store_ownership.rs::no_harness_artifact_names_outside_its_store`
 > `tests/acceptance/uninstall.rs::default_uninstall_leaves_every_harness_pointed_at_something_that_exists`
 
+### A purge loses nobody's work in a dots without being told to
+
+`dots/` is the one place in the home that may hold work nobody else has. A
+purge looks at every entry there before it detaches anything and again under
+the lock it acts in, and stops on a change not committed, a commit no remote
+outside the home holds, or a repository it cannot read, submodules included.
+Only `--force` goes on. A project's clone is outside the home and is never
+removed.
+
+> `tests/acceptance/dots.rs::a_purge_that_would_lose_work_stops_and_force_goes_on`
+> `crates/uze-application/src/application/uninstall.rs::tests::a_purge_stops_before_anything_when_a_dots_holds_what_nobody_else_has`
+> `crates/uze-dots/src/unshared.rs::tests::what_a_submodule_holds_is_said_at_any_depth`
+
+### No harness starts in a dots on configuration its person has not agreed to
+
+Each integration says which files its harness loads from a directory, the
+Lab proves the release looks for no other, and the launcher starts nothing
+there until a person agreed to those files as they are.
+
+> `tests/acceptance/dots.rs::no_harness_starts_on_what_a_dots_carries_until_a_person_agreed`
+> `conformance/contract/configuration.py`
+
 ### The move to `sources/` is fenced before a byte moves
 
 A machine still keeping package bytes under `store/` has its package
@@ -2852,7 +2902,7 @@ Git check. A section the workspace would reject still leaves `install` and
 `status` able to read the file.
 
 > `crates/uze-workspace/src/declaration.rs::tests::a_workspace_section_the_workspace_rejects_does_not_fail_the_manifest`
-> `tests/lifecycle/manifest_and_lock.rs::a_typo_in_the_manifest_is_named_rather_than_ignored`
+> `tests/lifecycle/manifest.rs::a_typo_in_the_manifest_is_named_rather_than_ignored`
 
 ### A project declares a policy only by choosing one
 
@@ -3152,23 +3202,97 @@ there is one path from a source to whatever runs.
 ### Consent comes before the first run
 
 A script runs only once the operator consented to the extension's grants
-and enabled it in the project of the checkout asking; until then the
-runner withholds, says why, and runs nothing. Disabling stops a remembered
-answer at once, since the state is judged before the session's cache is
-looked at. An extension that only declares fixtures needs no consent.
+and enabled it in the place asking (the agent's project, or its folder
+where it belongs to none) or everywhere; until then the runner withholds,
+says why, and runs nothing. Disabling stops a remembered answer at once,
+since the state is judged before the session's cache is looked at, and a
+running resident at its next call. An extension that only declares
+fixtures needs no consent.
 
 > `crates/uze-application/src/application/extensions/runner.rs::tests::a_script_answers_only_once_consented_to_and_enabled_in_the_project`
 > `tests/lifecycle/extension_consent.rs::a_script_runs_only_once_consented_to_and_enabled_in_its_project`
 > `tests/lifecycle/extension_consent.rs::a_fixtures_only_extension_needs_no_consent`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::a_running_resident_is_held_to_the_project_whose_checkout_it_was_handed`
+
+### Where an extension stands is one question
+
+The runner, the report, the workspace's own answers, what it draws and the
+agent bridge all read one `ExtensionPlace`: the place an extension is
+enabled in, and the checkout it may use there or the typed reason there is
+none. What the operator reads before enabling is what then runs, and what
+is drawn is judged again when the directory changes under it.
+
+> `crates/uze-application/src/application/extensions/report.rs::tests::the_report_says_of_a_directory_what_the_runner_does_there`
+> `src/ui/orchestrator/tests/declared_anywhere.rs::a_folder_that_becomes_a_checkout_or_stops_being_one_is_seen`
+> `src/ui/orchestrator/tests/declared_events.rs::an_observer_is_told_nothing_of_an_agent_whose_place_is_a_guess`
+
+### A place is never a root the checkout rules refuse
+
+The home directory, a volume's root, UZE's own directory and a temporary
+one are nobody's place because a repository or a marketplace is there: a
+directory under one is its own place, with its own enabling and store. Only
+an `agents.yaml` declares such a root a project. Nor does standing inside
+another repository's directory, or at a slot's path, make a repository part
+of that one's project; and a directory that is gone is no place at all.
+
+> `crates/uze-application/src/application/extensions/place.rs::tests::a_place_is_never_a_root_the_checkout_rules_refuse_unless_declared`
+> `crates/uze-application/src/application/extensions/place.rs::tests::a_worktree_of_a_home_directory_repository_is_its_own_place`
+> `crates/uze-application/src/application/extensions/place.rs::tests::a_marketplace_in_the_home_directory_is_the_place_of_nothing_under_it`
+> `crates/uze-application/src/application/extensions/place.rs::tests::a_repository_inside_another_is_its_own_place`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::a_directory_that_is_gone_is_no_place_to_run_in`
+> `src/ui/orchestrator/tests/declared_anywhere.rs::nothing_of_an_extension_is_drawn_where_the_directory_is_gone`
+
+### A read or a program needs a checkout, and says so by type
+
+Outside a checkout an extension still fetches, keeps its store and calls
+its MCP servers. Reading files and running a program are refused with a
+type: a source is absent there, drawing nothing, and what the operator
+pressed fails with the reason. No wording of a script's own failure is
+taken for that refusal.
+
+> `crates/uze-application/src/application/extensions/runner.rs::tests::a_source_that_only_fetches_answers_outside_a_checkout`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::in_a_home_directory_repository_a_fetch_answers_and_a_read_does_not`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::a_running_resident_wanting_a_checkout_fails_where_there_is_none`
+> `src/ui/orchestrator/tests/declared_anywhere.rs::outside_a_checkout_the_part_that_needs_one_is_absent_and_the_rest_is_drawn`
+> `src/ui/orchestrator/tests/declared_anywhere.rs::an_action_that_needs_a_checkout_says_why_it_failed_outside_one`
+
+### A nested project is not handed the checkout around it
+
+Enabled in a project declared below a repository's root, an extension reads
+nothing of that repository unless it is enabled in the project owning it.
+It is the same place in the primary checkout and in every slot.
+
+> `crates/uze-application/src/application/extensions/runner.rs::tests::enabling_in_a_nested_project_does_not_hand_over_the_checkout_around_it`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::a_nested_project_is_judged_alike_in_the_primary_checkout_and_a_slot`
+> `crates/uze-application/src/application/extensions/place.rs::tests::a_nested_project_is_the_same_place_in_every_checkout`
+
+### The workspace answers about files only where an extension may read
+
+`applies-when`, `paths.changed`, `checkout.changed` and `open-path` are
+answered without a script having asked, so they are answered only where the
+extension has a checkout. Elsewhere the path is absent, nothing changes and
+nothing opens.
+
+> `crates/uze-application/src/application/extensions/watch.rs::tests::files_are_answered_about_only_where_the_extension_may_read_them`
+> `src/ui/orchestrator/tests/declared_events.rs::nothing_is_watched_where_the_extension_has_no_checkout`
+> `src/ui/orchestrator/tests/declared.rs::a_view_that_asks_for_a_copy_or_a_path_gets_the_clipboard_or_the_code_surface`
+
+### Checkouts of one project do not share an answer
+
+A remembered answer is one directory's, in one checkout and one place.
+
+> `crates/uze-application/src/application/extensions/runner.rs::tests::two_slots_of_one_project_keep_separate_answers`
+> `crates/uze-application/src/application/extensions/runner.rs::tests::an_answer_is_not_served_in_another_place_over_the_same_directory`
 
 ### The identity keys the record
 
-A consent is recorded by `plugin@marketplace/id`. An extension of the
-same id in another plugin, or in the same plugin from another marketplace,
-is a stranger: it inherits neither the consent nor the projects it was
-enabled in.
+A consent is recorded by `<id>@<marketplace>`. An extension of the same id
+from another marketplace is a stranger: it inherits neither the consent nor
+the projects it was enabled in, and neither does one that a plugin carried
+before an extension was an entry of its own.
 
-> `crates/uze-workspace/src/extensions/consent.rs::tests::a_same_named_extension_of_another_plugin_is_a_stranger`
+> `crates/uze-workspace/src/extensions/consent.rs::tests::a_same_named_extension_of_another_marketplace_is_a_stranger`
+> `crates/uze-workspace/src/extensions/consent.rs::tests::a_consent_given_to_a_plugins_extension_is_asked_again`
 > `crates/uze-workspace/src/extensions/consent.rs::tests::enabling_belongs_to_one_project`
 
 ### What runs is what was digested
@@ -3259,12 +3383,13 @@ cannot enforce is named as an outcome, the same way on every platform.
 > `tests/lifecycle/extension_programs_windows.rs::a_confined_program_writes_nowhere_but_its_scratch`
 > `crates/uze-platform/src/confine.rs::tests::the_summary_names_what_a_program_can_still_do_and_the_limits_it_lacks`
 
-### An extension's store is its own, bounded, and leaves with its plugin
+### An extension's store is its own, bounded, and leaves with it
 
-What an extension keeps is one record per extension and project (or for
-the machine under `store:global`), at most 1 MiB, patched only from a
-fresh answer of an extension that wants `store`, and removed with its
-plugin.
+What an extension keeps is one record per extension and place, a project
+or a folder that is in none (or for the machine under `store:global`), at
+most 1 MiB, patched only from a
+fresh answer of an extension that wants `store`, and removed with the
+extension.
 
 > `crates/uze-workspace/src/extensions/store.rs::tests::a_store_is_patched_key_by_key_and_kept_per_project`
 > `tests/lifecycle/extension_programs.rs::answers_keep_a_store_and_a_script_runs_a_granted_program`
@@ -3272,10 +3397,13 @@ plugin.
 ### A band never resizes the pane it stands over
 
 A band's rows are taken from the agent's pane before the terminal is
-sized, so an answer, an empty answer or a band's withdrawal never sends a
-resize; a click on the pane under a band reaches the agent at the pane's
-own coordinates. A band stands only over an agent's own tab, in a project
-the extension is enabled in.
+sized, so an answer, an empty answer, a source that does not apply there or
+a band's withdrawal never sends a resize: the rows stay, blank. Where the
+path it or its source names is missing, which is known without an answer,
+the rows are not taken. A click on
+the pane under a band reaches the agent at the pane's own coordinates. A
+band stands only over an agent's own tab, in a place the extension is
+enabled in.
 
 > `src/ui/orchestrator/tests/slots.rs::a_band_takes_its_rows_before_the_pane_is_sized_and_no_answer_resizes_it`
 > `src/ui/orchestrator/tests/slots.rs::a_click_on_the_panes_first_row_under_a_top_band_reaches_it_as_its_first_row`
@@ -3342,6 +3470,35 @@ per extension at a time, off the drawing thread.
 > `crates/uze-extensions/src/declared/media_tests.rs::images_are_read_one_at_a_time`
 > `tests/lifecycle/extension_programs.rs::the_screen_program_leaves_a_picture_its_views_read_from_scratch`
 
+### A view that asks for nothing new is drawn as it was
+
+A head, a gap between items and a table that answers are each asked for by
+the view. Without them a view's cells, its targets and its keys are those it
+had.
+
+> `src/ui/extension_view/tree/tests.rs::a_head_changes_no_cell_where_nothing_scrolls`
+> `src/ui/extension_view/tree/tests.rs::a_table_lines_its_cells_up_under_their_headings`
+> `crates/uze-extensions/src/declared/tests.rs::a_table_with_an_action_hands_it_the_item_of_the_row`
+> `tests/packages/authoring.rs::every_fixture_extension_checks_clean`
+
+### A head never puts a row out of reach
+
+A view's head stays only while it takes half the height or less and leaves
+three rows; else everything scrolls. Under it, the last row is reached by
+the wheel, the page keys and the bar, and a chosen row is brought beneath
+the head.
+
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_head_stays_while_its_list_is_scrolled_paged_and_dragged`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_head_that_outgrows_half_while_scrolled`
+> `src/ui/extension_view/tree/tests.rs::a_chosen_row_is_brought_under_the_head_and_never_behind_it`
+
+### Every icon an extension may name draws in every glyph set
+
+The list an extension names icons from and the glyphs the host keeps for
+them are the same names, and none is blank in a set UZE ships.
+
+> `src/ui/theme.rs::tests::every_icon_an_extension_may_name_draws_in_every_glyph_set`
+
 ### A resident script is stopped at its bounds and never reads the host's chords
 
 Every call into a resident session has the script engine's operations
@@ -3369,7 +3526,7 @@ answer.
 > `crates/uze-script/src/fetch.rs::tests::a_secret_is_named_never_given`
 > `crates/uze-application/src/application/extensions/fetch.rs::tests::the_secret_goes_on_stdin_and_comes_back_scrubbed`
 > `crates/uze-application/src/application/extensions/fetch.rs::tests::an_unset_secret_or_an_ungranted_host_requests_nothing`
-> `crates/uze-workspace/src/extensions/secrets.rs::tests::a_secret_is_kept_out_of_the_config_file_and_leaves_with_its_plugin`
+> `crates/uze-workspace/src/extensions/secrets.rs::tests::a_secret_is_kept_out_of_the_config_file_and_leaves_with_its_extension`
 
 ## Harness conformance (`assert-one-capability-contract`)
 
@@ -3451,7 +3608,6 @@ and set aside for a reason rather than forgotten.
 | network-dependent gating test | local bare repositories prove the mechanism; a public repo would test that provider's availability |
 | remote marketplace search | marketplaces are Git repositories registered one by one; there is no index of them to search |
 | a registry-driven CLI grammar | a feature cannot contribute a command today: `Command` is a closed `clap` derive. Building it dynamically instead would rewrite the dispatch in `src/main.rs` and `src/cli/` and trade `clap`'s typed parsing for a builder — to serve an author who does not exist yet. What already holds is the part that mattered: the leaf list is derived from the real grammar, so a command added without a `PerformanceClass` fails by name, and a stale entry fails by name too. Revisit when something outside `src/cli/grammar.rs` actually needs to register a command — an installable extension, or a second binary sharing the grammar |
-| installable extensions | the TUI's Extensions screen catalogs bundled, compiled-in extensions (`ExtensionRegistry::builtin`); loading/enablement of user-installed extensions is not built |
 | plugin version resolver | `plugin.json` carries no version field yet; nothing depends on one |
 | marketplace federation | several registered marketplaces are read side by side; one marketplace re-exporting another's plugins is unproven need |
 | Git sparse checkout for marketplace sources | the `marketplace.json` contract is shaped to allow acquiring only a resolved plugin's subtree later; not implemented |
@@ -3500,6 +3656,22 @@ asked, and the last name given is the one that stands.
 > `crates/uze-workspace/src/task.rs::only_a_branch_outside_uzes_namespace_reads_as_named`
 > `crates/uze-application/src/application/services/tasks/tests.rs::naming_again_renames_and_the_last_name_stands`
 
+### Where the person signs, nothing is delivered unsigned
+
+A delivery signs, right before it pushes or merges, each commit that has no
+signature, and writes nothing else of it again. It works on objects and one
+ref, never on the checkout: a key that fails leaves the branch as it was, and
+a push that fails can be made again. What an agent commits after the gate
+began is kept and not delivered.
+
+> `crates/uze-workspace/src/landing/tests/signing.rs::unsigned_commits_already_on_the_target_are_signed_before_they_land`
+> `crates/uze-workspace/src/landing/tests/signing.rs::a_merge_keeps_what_only_it_holds`
+> `crates/uze-workspace/src/landing/tests/signing.rs::a_key_that_fails_delivers_nothing_and_leaves_the_branch_as_it_was`
+> `crates/uze-workspace/src/landing/tests/signing.rs::a_push_that_fails_after_signing_is_followed_by_one_that_lands`
+> `crates/uze-workspace/src/landing/tests/signing.rs::a_commit_made_while_the_gate_runs_is_not_delivered`
+> `crates/uze-workspace/src/landing/tests/signing.rs::a_branch_moved_while_the_key_was_waited_for_is_not_delivered`
+> `crates/uze-workspace/src/landing/tests/signing.rs::what_an_agent_leaves_in_its_checkout_meanwhile_is_kept`
+
 ### The checkout's HEAD is the truth about a task's branch
 
 `task.branch` is a cache of a Git fact, re-read on every evaluation. A branch
@@ -3509,16 +3681,16 @@ where `commits_ahead` answers `0` and a task with work reads as having none.
 
 > `crates/uze-application/src/application/services/tasks/tests.rs::a_branch_renamed_by_hand_is_adopted_and_still_reaches_ready`
 
-### Drift along the environment chain is reported, never applied on its own
+### What a machine lacks is reported, never installed on its own
 
-Declared (`agents.yaml`) → locked (`agents.lock`) → installed (the Store) →
-delivered (what reaches each harness) is compared from the manifest down, and the
-comparison is two file reads and a set difference — no acquisition, no
-network. Converging a removal edits the lock and nothing on the machine:
-the Store keeps the package and every harness keeps reading it, because
-other projects share both and machine scope is `uze remove <plugin> -m`'s.
+What a project declares (`agents.yaml`) is compared with what the Store
+holds from files alone: no acquisition, no network. A plugin a project stops
+declaring owes nothing and stays on the machine, where every harness keeps
+reading it, because other projects share it and machine scope is `uze remove
+<plugin> -m`'s.
 
-> `tests/project/consumer.rs::drift::install_converges_the_lock_and_leaves_the_machine_alone`
+> `tests/project/consumer.rs::drift::a_manifest_edit_is_visible_to_the_plan_before_anything_is_installed`
+> `tests/project/consumer.rs::drift::a_plugin_the_manifest_no_longer_declares_owes_nothing_and_stays_installed`
 > `tests/project/consumer.rs::drift::a_region_an_earlier_release_left_reads_as_stale_until_install_removes_it`
 
 
@@ -3577,7 +3749,7 @@ contextual. A keymap that breaks this is refused rather than resolved by
 order, which is what retired `r` meaning both *remove* and *refresh*.
 
 > `uze-keys::keymap::tests::one_chord_names_one_action_within_a_keyboard`
-> `src/ui/tests/marketplaces.rs::a_letter_names_one_action_and_refreshing_has_its_own`
+> `src/ui/tests/marketplace.rs::a_letter_names_one_action_and_refreshing_has_its_own`
 
 ### A question is answered with the arrows and enter
 
@@ -3591,6 +3763,26 @@ pressed by habit on the wrong question.
 > `src/ui/tests/overlays.rs::the_arrows_choose_an_answer_and_enter_takes_it`
 > `src/ui/orchestrator/tests/tasks.rs::discarding_a_preserved_task_is_asked_for_rather_than_done_on_the_keystroke`
 > `src/ui/orchestrator/tests/recent.rs::a_question_opens_on_its_way_out_and_the_arrow_reaches_going_ahead`
+
+### A control of an extension's view answers the keyboard
+
+Every `Button`, `Toggle`, `Select`, `Field` and `Form` of a declared view or
+overlay is reached with the arrows, both ways and in the order drawn, and
+enter or space does what a click does, once it is in sight. A drawer does
+the same with the keys it already holds and takes none more, and a slot the
+keys are never in draws no focus.
+
+Focus is on a control only while the frame has a click target for it. A
+repeated one is known by its row's item, so focus never slides to another
+row: it ends with what it was on, and the Enter on its way does nothing.
+
+> `crates/uze-extensions/src/declared/input_tests.rs::focus_moves_through_the_controls_in_the_order_drawn_and_back`
+> `crates/uze-extensions/src/declared/input_tests.rs::nothing_in_a_section_takes_focus`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_views_controls_are_walked_and_pressed_from_the_keyboard`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_controls_take_no_key_that_types_in_the_pane`
+> `src/ui/extension_view/tree/tests.rs::the_controls_told_of_are_the_ones_a_press_reaches`
+> `crates/uze-extensions/src/declared/input_tests.rs::a_rows_control_is_known_by_what_its_row_holds`
+> `crates/uze-extensions/src/declared/input_tests.rs::enter_waits_for_the_frame_that_shows_what_it_presses`
 
 ### A move with no key is still reachable from the keyboard
 
@@ -3756,6 +3948,132 @@ made, and the floating menu never resizes it at all.
 
 > `src/ui/orchestrator/tests/focus.rs::the_bar_stands_in_both_layouts`
 > `src/ui/orchestrator/tests/modal.rs::the_sidebar_header_names_the_column_and_the_bar_offers_the_modal`
+
+### UZE's own parts of the bar stand whatever an extension does
+
+Its door, its warning and its restart, in that order, take their room before
+any extension's doors and items. The door stands at every width that holds
+it; a notice says less where the row is short, and is left out where even
+that does not fit.
+
+> `src/ui/orchestrator/tests/slots.rs::the_bars_own_parts_stand_wherever_the_row_holds_them_whatever_extensions_do`
+> `src/ui/orchestrator/tests/slots.rs::the_restart_says_less_before_it_is_left_out`
+
+### Neither the pointer nor the clock moves anything on the bar
+
+An item keeps the columns its tree is measured at, and whether it is drawn
+is read from it at rest. A line sliding under the pointer, a row lit to its
+edges and a time growing a digit change its own cells and no target.
+
+> `src/ui/orchestrator/tests/slots.rs::the_pointer_never_moves_what_stands_on_the_bar`
+> `src/ui/orchestrator/tests/slots.rs::a_time_growing_moves_nothing_on_the_bar`
+
+### Every plugin surface on the bar keeps a way in while the row holds one
+
+An item is the door of what it opens only while it is drawn: withheld,
+drawing no cell or with no room, the surface gets a door of its own. A
+column less costs at most the last surface its way in, and only when the
+narrowest form of every one before it leaves no room.
+
+> `src/ui/orchestrator/tests/slots.rs::a_column_less_costs_at_most_one_surface_its_way_in`
+> `src/ui/orchestrator/tests/slots.rs::an_item_that_draws_no_cell_gives_its_door_back`
+> `src/ui/orchestrator/tests/slots.rs::a_withheld_item_gives_its_door_back_and_the_door_says_why`
+> `src/ui/orchestrator/tests/declared.rs::an_update_waiting_for_consent_leaves_the_bar_and_its_door_standing`
+
+## What heads an extension's surface
+
+### A view that says nothing of its header is headed as it always was
+
+With no region written, the row is the manifest's title, cell for cell, at
+every width.
+
+> `src/ui/extension_view/header/tests.rs::no_header_is_drawn_as_the_title_alone`
+
+### The host's parts of a drawer are never its author's
+
+The mark that closes it, Esc, its hairline, the edge that sizes it and the
+banner of a broken save stand whatever the view puts in its header, and the
+door, the index and the consent keep the manifest's title.
+
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_hidden_title_leaves_the_hosts_parts`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_broken_save_keeps_the_last_header`
+
+### Neither the pointer nor the clock moves anything in a header
+
+Which nodes stand, where and how wide is read from the row at rest. A column
+less costs at most the next thing in one order, what leaves, leaves whole,
+and what fits the room it gave up is drawn.
+
+> `src/ui/extension_view/header/tests.rs::the_pointer_and_the_clock_move_nothing`
+> `src/ui/extension_view/header/tests.rs::what_does_not_fit_leaves_in_order_and_whole`
+
+### What is typed goes to a field only while its caret is in sight
+
+A field is typed into once the person opened it there, and only while it is
+drawn with its caret and its surface holds the keys. Whatever breaks that
+ends the typing for good: the field, the surface or the keys coming back
+resume nothing, and only Tab moves it to another field. A paste goes where a
+letter does, and what is no field's is the pane's, once. In a view or an
+overlay, where no pane waits, a letter brings a field scrolled away back into
+sight and goes into it.
+
+A form's field is the form's item's too: with another in its place the typing
+is over, and nothing typed for one is sent for the other.
+
+What is typed for a field that went with no gesture of the person's reaches
+nothing, Enter included: no action, no chosen row, no pane. A gesture that is
+not text, or a second with no key, ends that.
+
+> `src/ui/orchestrator/tests/declared_walks.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::what_is_typed_for_a_field_that_went_is_for_nothing_else`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::typing_the_person_ended_holds_nothing_back`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::a_gesture_that_leaves_the_field_typed_into_ends_nothing`
+> `src/ui/orchestrator/tests/declared_cut_short.rs::a_form_about_another_item_leaves_what_is_typed_for_nothing`
+> `src/ui/orchestrator/tests/declared_keys.rs::a_field_that_went_is_not_typed_into_when_it_is_back`
+> `src/ui/orchestrator/tests/declared_keys.rs::a_paste_goes_where_a_letter_does`
+> `src/ui/orchestrator/tests/declared_keys.rs::a_drawer_typed_into_is_drawn_by_a_heavy_edge`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_field_takes_what_is_typed_only_while_it_is_typed_into`
+
+### What is drawn on top is what answers
+
+The client's layers are one list: a frame is drawn by it and the last one
+standing is the front. A key and the pointer are for the front alone, and a
+press that misses its targets reaches nothing under it. A question under
+another waits for it, and while one stands nothing else opens. One that has
+just come to the front answers nothing until a frame has shown it for 300 ms.
+
+> `src/ui/orchestrator/tests/layers.rs::the_layers_are_drawn_in_the_order_decided`
+> `src/ui/orchestrator/tests/layers.rs::the_layer_on_top_on_the_screen_is_the_one_that_answers`
+> `src/ui/orchestrator/tests/layers.rs::the_answers_shown_are_the_ones_pressed`
+> `src/ui/orchestrator/tests/layers.rs::the_question_under_another_is_answered_after_it`
+> `src/ui/orchestrator/tests/layers.rs::nothing_opens_while_a_question_stands`
+> `src/ui/orchestrator/tests/layers.rs::a_question_answers_nothing_until_it_was_seen`
+> `src/ui/orchestrator/tests/layers.rs::a_burst_answers_one_question`
+> `src/ui/orchestrator/tests/layers.rs::nothing_the_pointer_does_on_the_overview_reaches_the_pane`
+> `src/ui/orchestrator/tests/layers.rs::nothing_pasted_on_the_overview_reaches_the_pane`
+> `src/ui/orchestrator/tests/declared_walks.rs::what_is_typed_goes_where_the_frame_says_in_any_order`
+
+### In a drawer, no control means no key
+
+An action answers its key, and stands in the index, only while the view as
+bound holds a control for it, or a row is chosen that it acts on and the
+view names it nowhere; never while the surface waits, needs review or
+failed.
+
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_key_does_nothing_its_controls_do_not_show`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawer_whose_controls_carry_their_own_item_lists_no_action`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_row_chosen_is_the_control_of_what_acts_on_it`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_forms_action_is_never_run_by_its_key`
+
+### What leaves a header keeps a key
+
+Its tabs answer the tab keys and its buttons' actions their own, drawn or
+not, while the drawer holds the keys, and a letter is never one of them.
+
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_header_answers_a_click_and_a_key_alike`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_focused_drawers_action_answers_its_key_and_the_index`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_key_that_types_is_never_a_drawers_action`
+> `src/ui/orchestrator/tests/declared_gestures.rs::a_drawers_header_keeps_tab_for_its_tabs_and_its_button_out_of_the_ring`
 
 ---
 

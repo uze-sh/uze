@@ -131,7 +131,6 @@ fn cache_key(identity: &Identity, loaded: &Loaded) -> String {
     for part in [
         env!("CARGO_PKG_VERSION"),
         &identity.marketplace,
-        &identity.plugin,
         &identity.id,
         loaded.digest(),
     ] {
@@ -370,7 +369,6 @@ mod tests {
     fn identity() -> Identity {
         Identity {
             marketplace: "market".to_owned(),
-            plugin: "board".to_owned(),
             id: "board".to_owned(),
         }
     }
@@ -396,6 +394,7 @@ mod tests {
                 name: "Board".to_owned(),
                 description: String::new(),
                 surfaces: Vec::new(),
+                needs: Vec::new(),
                 wants: Vec::new(),
                 sources: vec![uze_contract::SourceDecl::new(
                     "board",

@@ -3,12 +3,13 @@ tags: [gate, tui, workspace]
 about: |
   The operator's side of `gpu-meter`, from the GPU gallery: its script
   runs `nvidia-smi` through `run_program`, under `exec:nvidia-smi`, and
-  keeps its readings in the extension's store. Installed without a
-  terminal it is disabled; the workspace offers it, the operator allows
-  its store, and then, on a second question of its own, its program,
-  which this machine does not have: the question says it was not found
-  instead of naming a path. Allowed anyway, the extension is enabled with
-  nothing pinned, and its section says why it has no reading.
+  keeps its readings in the extension's store. The project recommends
+  it: the workspace installs it disabled, then asks, and the operator
+  allows its store, and then, on a second question of its own, its
+  program, which this machine does not have: the question says it was
+  not found instead of naming a path. Allowed anyway, the extension is
+  enabled with nothing pinned, and its section says why it has no
+  reading.
 
   A journey's machine has no GPU, and a stand-in `nvidia-smi` could not
   be pinned there: a program under the temporary directory, where every
@@ -25,25 +26,24 @@ world:
     - message: "chore: initial commit"
       files:
         README.md: "# demo-app\n"
-  # `tests/_fixtures/canonical/gpu`, staged as a marketplace's plugin: a
+  manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
+    workspace:
+      recommends: [gpu-meter@studio]
+  # `tests/_fixtures/canonical/gpu`, staged as a marketplace's extension: a
   # container mounts only `journeys/`.
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "gpu", "source": "./plugins/gpu", "description": "The GPU gallery's meter." }
+        "extensions": [
+          { "name": "gpu-meter", "source": "./extensions/gpu-meter" }
         ]
       }
-    market/plugins/gpu/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "gpu",
-        "version": "1.0.0",
-        "description": "The gpu-meter reference extension: a GPU's load, memory and temperature read from nvidia-smi."
-      }
-    market/plugins/gpu/extensions/gpu-meter/extension.kdl: |
+    market/extensions/gpu-meter/extension.kdl: |
       protocol 1
       id "gpu-meter"
       name "GPU"
@@ -68,7 +68,7 @@ world:
           every "10s"
           preferences
       }
-    market/plugins/gpu/extensions/gpu-meter/meter.uze: |
+    market/extensions/gpu-meter/meter.uze: |
       <view>
       Stack gap=1 {
           Text "{name}" strong=#true
@@ -83,14 +83,14 @@ world:
           Chart series="{history}" kind="bar" height=4
       }
       </view>
-    market/plugins/gpu/extensions/gpu-meter/status.uze: |
+    market/extensions/gpu-meter/status.uze: |
       <view>
       Row gap=1 {
           Gauge "GPU" ratio="{load_ratio}" warning="{warn}" danger=0.95 grow=#true
           Text "{temperature}" role="faint"
       }
       </view>
-    market/plugins/gpu/extensions/gpu-meter/summary.uze: |
+    market/extensions/gpu-meter/summary.uze: |
       <view>
       Stack {
           Gauge "load" ratio="{load_ratio}" warning="{warn}" danger=0.9
@@ -98,7 +98,7 @@ world:
           Text "{memory} · {temperature}" role="faint"
       }
       </view>
-    market/plugins/gpu/extensions/gpu-meter/gpu.uze: |
+    market/extensions/gpu-meter/gpu.uze: |
       <script>
       fn field(parts, at) {
           let text = parts[at];
@@ -143,7 +143,7 @@ world:
           }
       }
       </script>
-    market/plugins/gpu/extensions/gpu-meter/fixtures/gpu.json: |
+    market/extensions/gpu-meter/fixtures/gpu.json: |
       {
         "name": "NVIDIA GeForce RTX 4060 Ti",
         "load": 9,
@@ -156,24 +156,7 @@ world:
       }
 
 scenes:
-  - scene: a plugin installed from a marketplace's clone leaves its meter disabled
-    when:
-      - shell: "{uze} market add {world}/market"
-        say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add gpu@studio > {world}/install.log 2>&1"
-        say: add the plugin to the project, with nobody at a terminal to answer
-    then:
-      - file: "{uze_home}/sources/plugins/studio/gpu/extensions/gpu-meter/gpu.uze"
-        contains: "run_program"
-        about: the extension's script was installed from the clone, into UZE's sources
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-      - cmd:
-          run: "if command -v nvidia-smi; then exit 1; fi"
-        about: this machine has no nvidia-smi on its search path
-
-  - scene: and then the operator allows its store and then its program, which the question says was not found, and enables it
+  - scene: the workspace offers the extension the project recommends, and installing it leaves it disabled
     when:
       - open: ["{uze}", "workspace"]
         expect: demo-app
@@ -185,14 +168,35 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place an agent on the project
-        expect: "GPU runs nothing there yet"
+        expect: "recommended extension"
         expect_timeout: 90
       - click: "Review"
-        say: review the extension the project offers
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it, which runs nothing
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - file: "{uze_home}/sources/extensions/studio/gpu-meter/gpu.uze"
+        contains: "run_program"
+        about: the extension's script was installed from the clone, into UZE's sources
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: nobody consented to anything, and nothing was enabled
+      - cmd:
+          run: "if command -v nvidia-smi; then exit 1; fi"
+        about: this machine has no nvidia-smi on its search path
+
+  - scene: and then the operator allows its store and then its program, which the question says was not found, and enables it
+    when:
+      - click: "Review"
+        say: review what installing it offers, which is enabling it
         expect: "Enable GPU in demo-app"
         expect_timeout: 10
       - wait: screen
-        until: "store +keeps state for this project"
+        until: "store +keeps state for this project or folder"
         timeout: 5
         say: the first question shows the grant that is not a program
       - click: "Enable 1"
@@ -209,16 +213,16 @@ scenes:
         expect_timeout: 10
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.gpu@studio/gpu-meter.accepted_grants.*
+        at: extensions.gpu-meter@studio.accepted_grants.*
         count: 2
         includes: ["exec:nvidia-smi", "store"]
         about: the consent holds exactly the grants the two questions showed
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.gpu@studio/gpu-meter.exec_paths.nvidia-smi
+        at: extensions.gpu-meter@studio.exec_paths.nvidia-smi
         exists: false
         about: and pins no path for a program that was not found
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.gpu@studio/gpu-meter.enabled_in.*
+        at: extensions.gpu-meter@studio.enabled_in.*
         equals: "{project}"
         count: 1
         about: it is enabled in this project
@@ -231,11 +235,11 @@ scenes:
         timeout: 20
         say: the section says the program it could not run was not found
       - wait: screen
-        until: "resolve it again on the"
+        until: "resolve it again in the"
         in: sidebar
         timeout: 5
         say: and where to resolve it once it is there
     then:
-      - dir: "{uze_home}/state/extensions/store/gpu@studio/gpu-meter"
+      - dir: "{uze_home}/state/extensions/gpu-meter@studio/store"
         exists: false
         about: no reading was taken, so no history is kept

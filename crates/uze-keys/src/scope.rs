@@ -121,7 +121,6 @@ scopes! {
         seals: false, text: false;
     Overview => "overview", "Overview", Management, seals: false, text: false;
     Plugins => "plugins", "Marketplace", Management, seals: false, text: false;
-    Extensions => "extensions", "Extensions", Management, seals: false, text: false;
     Harnesses => "harnesses", "Integrations", Management, seals: false, text: false;
     /// The Keys screen itself.
     Keys => "keys", "Shortcuts", Management, seals: false, text: false;
@@ -171,10 +170,10 @@ scopes! {
     /// The spec surface: a checkout's changes and specs, read as
     /// documents.
     Spec => "spec", "Spec", Workspace, seals: true, text: false;
-    /// A surface a plugin declared, open full-frame. One scope for every
+    /// A surface an extension declared, open full-frame. One scope for every
     /// declared extension: what its keys mean is the host's generic
     /// vocabulary (select, switch tabs, activate), never the extension's.
-    Declared => "declared", "A plugin's surface", Workspace, seals: true, text: false;
+    Declared => "declared", "An extension's surface", Workspace, seals: true, text: false;
     /// A space's overview, standing where the pane is. It does not seal:
     /// the sidebar's chords stay live over it, since it is where a space
     /// is landed on.

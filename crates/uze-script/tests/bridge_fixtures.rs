@@ -1,5 +1,5 @@
-//! The agent bridge's reference scripts (`tests/_fixtures/canonical/bridge`)
-//! answer what their extensions promise: a plugin check runs no script
+//! The agent bridge's reference scripts (`tests/_fixtures/canonical/extensions`)
+//! answer what their extensions promise: a check runs no script
 //! against an event or a plan, so their answers are proved here.
 
 use std::path::PathBuf;
@@ -11,7 +11,7 @@ use uze_script::{CheckoutPath, Entry, EntryKind, Grants, Reach, ReachError, Scri
 
 fn extension(id: &str, script: &str) -> Script {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/_fixtures/canonical/bridge/extensions")
+        .join("../../tests/_fixtures/canonical/extensions")
         .join(id)
         .join(script);
     let script = uze_script::script_of(script, &std::fs::read(&path).unwrap()).unwrap();
@@ -27,7 +27,7 @@ impl Reach for Checkout {
     fn read_checkout(&self, path: &CheckoutPath) -> Result<String, ReachError> {
         match (path.as_str(), self.plan) {
             ("PLAN.md", Some(plan)) => Ok(plan.to_owned()),
-            (other, _) => Err(ReachError(format!("`{other}` is not in the checkout"))),
+            (other, _) => Err(ReachError::new(format!("`{other}` is not in the checkout"))),
         }
     }
 

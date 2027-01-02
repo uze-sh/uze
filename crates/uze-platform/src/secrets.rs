@@ -68,10 +68,10 @@ mod tests {
     #[test]
     fn a_secret_is_kept_where_only_its_owner_reads_it() {
         let root = std::env::temp_dir().join(format!("uze-secrets-{}", std::process::id()));
-        let file = root.join("plugin@market/ci-status/token");
+        let file = root.join("ci-status@market/token");
         let key = SecretKey {
             service: "uze",
-            account: "plugin@market/ci-status/token",
+            account: "ci-status@market/token",
             file: &file,
         };
         assert_eq!(read(&key).unwrap(), None);

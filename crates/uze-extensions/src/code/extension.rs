@@ -646,6 +646,10 @@ impl Extension for CodeExtension {
         self.view_ref(surface).is_some_and(CodeView::typing)
     }
 
+    fn asks(&self, surface: &str) -> bool {
+        self.view_ref(surface).is_some_and(CodeView::asks)
+    }
+
     fn paste(&mut self, surface: &str, text: &str, space: Size) {
         if let Some(state) = self.view_mut(surface) {
             state.paste(text, space);

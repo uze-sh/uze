@@ -1,0 +1,9 @@
+<view>
+Stack gap=1 {
+    Row gap=1 {
+        Icon "check" role="success"
+        Text "The press arrived" strong=#true
+    }
+    Text "An action's script or program would receive the item that was pressed. This one only opens this card." role="muted"
+}
+</view>

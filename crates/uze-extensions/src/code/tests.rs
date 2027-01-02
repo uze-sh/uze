@@ -265,6 +265,7 @@ fn renaming_a_directory_keeps_it_open_under_its_new_name() {
     pick_from_menu(&mut view, 2);
     assert!(view.typing(), "letters are text while the name is typed");
     let asked = super::view(&view, space()).confirm.expect("the dialog");
+    assert!(view.asks(), "the host is told it stands");
     assert_eq!(asked.field.as_deref(), Some("ui"));
     press(&mut view, Command::EraseBack);
     press(&mut view, Command::EraseBack);
@@ -1233,6 +1234,7 @@ fn deleting_is_asked_in_the_confirm_dialog() {
         !confirm.on_confirm,
         "the way out is where the keyboard starts"
     );
+    assert!(view.asks(), "and the host is told it stands");
 
     handle_mouse(&mut view, Some(ViewHit::SelectItem(0)), space());
     assert!(
@@ -1253,6 +1255,13 @@ fn deleting_is_asked_in_the_confirm_dialog() {
         super::view(&view, space())
             .confirm
             .is_some_and(|confirm| confirm.on_confirm)
+    );
+    press(&mut view, Command::FocusPrevious);
+    assert!(
+        super::view(&view, space())
+            .confirm
+            .is_some_and(|confirm| !confirm.on_confirm),
+        "and back"
     );
     press(&mut view, Command::Close);
 
@@ -5128,4 +5137,18 @@ fn a_directory_row_says_whether_it_is_open() {
     view.select(PathBuf::from("/w/src"));
     press(&mut view, Command::Collapse);
     assert_eq!(collapsed(&view), Some(true));
+}
+
+/// Two parts, so the one before is the other one.
+#[test]
+fn going_back_a_part_is_going_to_the_other() {
+    let (mut view, _) = tree_fixture();
+    let opened = view.focus;
+    press(&mut view, Command::FocusNext);
+    let other = view.focus;
+    assert_ne!(other, opened);
+    for part in [opened, other] {
+        press(&mut view, Command::FocusPrevious);
+        assert_eq!(view.focus, part);
+    }
 }

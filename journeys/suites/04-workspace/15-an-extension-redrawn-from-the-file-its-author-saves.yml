@@ -1,36 +1,35 @@
-journey: a plugin's declared extension opens in the workspace and is redrawn from the file its author saves
+journey: an extension of a linked marketplace opens in the workspace and is redrawn from the file its author saves
 tags: [gate, tui, workspace]
 about: |
-  The author's loop for an extension a plugin declares in KDL: the plugin
-  comes from a marketplace linked to the author's working tree, its board
+  The author's loop for an extension declared in KDL: it is installed
+  from a marketplace linked to the author's working tree, its board
   opens from the tab strip drawn from its fixture, a tab is switched
   without anything being read or written, and a save to the view in the
   working tree is what the open board shows next — without a reinstall.
 
   The machine is what each scene checks: the compiled view the workspace
-  keeps in its generated tier, the Store's copy the save never touched,
+  keeps in its generated tier, the installed copy the save never touched,
   and the files a tab switch leaves exactly as they were. The screen only
   gates each gesture.
 
 world:
   project: demo-app
+  manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
+    workspace:
+      recommends: [gsd-band@studio]
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages and links.",
-        "plugins": [
-          { "name": "gsd", "source": "./plugins/gsd", "description": "The gsd-band reference extension." }
+        "extensions": [
+          { "name": "gsd-band", "source": "./extensions/gsd-band" }
         ]
       }
-    market/plugins/gsd/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "gsd",
-        "version": "1.0.0",
-        "description": "The gsd-band reference extension: a board view and a sidebar section declared in KDL and drawn from a fixture."
-      }
-    market/plugins/gsd/extensions/gsd-band/extension.kdl: |
+    market/extensions/gsd-band/extension.kdl: |
       protocol 1
       id "gsd-band"
       name "GSD"
@@ -42,7 +41,7 @@ world:
       source "milestone" {
           fixture "fixtures/milestone.json"
       }
-    market/plugins/gsd/extensions/gsd-band/board.uze: |
+    market/extensions/gsd-band/board.uze: |
       <view>
       // The colour a phase's state is drawn in.
       lookup "tone" default="muted" {
@@ -140,7 +139,7 @@ world:
           }
       }
       </view>
-    market/plugins/gsd/extensions/gsd-band/summary.uze: |
+    market/extensions/gsd-band/summary.uze: |
       <view>
       // The milestone at a glance, for the sidebar's narrow column.
       lookup "tone" default="muted" {
@@ -165,7 +164,7 @@ world:
           }
       }
       </view>
-    market/plugins/gsd/extensions/gsd-band/fixtures/milestone.json: |
+    market/extensions/gsd-band/fixtures/milestone.json: |
       {
         "milestone": "v1.23",
         "title": "Assistente do lojista",
@@ -294,24 +293,10 @@ world:
       }
 
 scenes:
-  - scene: a plugin from a linked marketplace is installed, its extension with it
+  - scene: an extension the project recommends is installed from a linked marketplace
     when:
-      - shell: "{uze} market add {world}/market && {uze} market link studio {world}/market && {uze} add -m gsd@studio"
-        say: register the marketplace, link it to its working tree, install the plugin
-    then:
-      - json: "{uze_home}/state/marketplaces.json"
-        at: marketplaces.studio.link
-        equals: "{world}/market"
-        about: the marketplace follows the author's working tree
-      - file: "{uze_home}/sources/plugins/studio/gsd/extensions/gsd-band/board.uze"
-        contains: 'Text "{percent}%"'
-        about: the extension's view was installed with the plugin
-      - dir: "{uze_home}/runtime/extensions"
-        exists: false
-        about: nothing is compiled until the workspace asks
-
-  - scene: and then the board opens from the tab strip, compiled once and kept
-    when:
+      - shell: "{uze} market add {world}/market && {uze} market link studio {world}/market"
+        say: register the marketplace and link it to its working tree
       - open: ["{uze}", "workspace"]
         expect: demo-app
         expect_timeout: 20
@@ -324,9 +309,30 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place an agent on the project
-        expect: 'agent 1(?!: preparing)'
+        expect: "recommended extension"
         expect_timeout: 90
-        pause: 1.5
+      - click: "Review"
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - json: "{uze_home}/state/marketplaces.json"
+        at: marketplaces.studio.link
+        equals: "{world}/market"
+        about: the marketplace follows the author's working tree
+      - file: "{uze_home}/sources/extensions/studio/gsd-band/board.uze"
+        contains: 'Text "{percent}%"'
+        about: the extension's view was copied into UZE's sources
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: it runs nothing, so nobody was asked anything
+
+  - scene: and then the board opens from the bar, compiled once and kept
+    when:
       - click: "milestone"
         say: open the extension's board from the bar under the agent area
         in: bar
@@ -367,7 +373,7 @@ scenes:
   - scene: and then a save to the view in the working tree is what the board draws next
     when:
       - shell: |
-          {python} -c "import pathlib; p = pathlib.Path(r'{world}/market/plugins/gsd/extensions/gsd-band/board.uze'); p.write_text(p.read_text(encoding='utf-8').replace('Text \"{percent}%\"', 'Text \"{percent}% done\"'), encoding='utf-8')"
+          {python} -c "import pathlib; p = pathlib.Path(r'{world}/market/extensions/gsd-band/board.uze'); p.write_text(p.read_text(encoding='utf-8').replace('Text \"{percent}%\"', 'Text \"{percent}% done\"'), encoding='utf-8')"
         say: the author saves a change to the board's view
       - wait: screen
         until: "65% done"
@@ -383,6 +389,6 @@ scenes:
       - file: "{uze_home}/runtime/extensions/compiled/????????????????.json"
         count: 2
         about: the save was compiled anew, beside the compile of the files it replaced
-      - file: "{uze_home}/sources/plugins/studio/gsd/extensions/gsd-band/board.uze"
+      - file: "{uze_home}/sources/extensions/studio/gsd-band/board.uze"
         excludes: "% done"
-        about: read from the working tree — the Store's copy was never reinstalled
+        about: read from the working tree — the installed copy was never written

@@ -38,6 +38,7 @@ use uze_application::{
     WorkStateView,
 };
 use uze_application::{Result, UzeError, UzeHome};
+use uze_extensions::bits;
 use uze_extensions::{
     ExtensionHit, architect, code, review, spec,
     view::{ScrollDirection, ViewHit},
@@ -70,10 +71,13 @@ mod agents;
 use agents::StatusAnswer;
 mod answers;
 mod approval;
+mod arrival;
+mod cut_short;
 mod declared;
 mod extension_offer;
 use declared::*;
 mod events;
+mod front;
 mod interrupt;
 mod lanes;
 mod notices;
@@ -634,9 +638,7 @@ pub(crate) fn attach_workspace(
     // Every way out of the loop — a quit, a runtime gone, an error — must
     // hand the model's memory back, so the loop runs inside one call whose
     // result is read only after that handover.
-    // An event read while draining a burst and put back for after the
-    // frame (see the drain at the end of the loop).
-    let mut held: Option<Event> = None;
+    let mut burst = Burst::default();
     let mut painter = crate::ui::graphics::Painter::default();
     // Which terminal this is decides how a notification is shown in it,
     // and it does not change while the client runs.
@@ -691,6 +693,7 @@ pub(crate) fn attach_workspace(
                 terminal.emit(&pixels);
             }
             attach.model.hits = hits;
+            attach.model.answering = Some(metrics.answering);
             attach.model.marquee = metrics.marquee;
             attach.model.tree_overflow = metrics.tree_overflow;
             attach.model.remembered.tree_scroll = attach
@@ -708,7 +711,7 @@ pub(crate) fn attach_workspace(
             }
             attach.model.absorb_overview_frame(metrics.overview);
             attach.model.absorb_manage_frame(metrics.manage);
-            attach.model.dirty = false;
+            attach.model.frame_drawn();
         }
         for pixels in painter.take_ready() {
             terminal.emit(&pixels);
@@ -732,33 +735,19 @@ pub(crate) fn attach_workspace(
                 &mut spawn_desktop,
             );
         }
-        // Everything already waiting is handled before the next frame: a
-        // burst of keys or wheel ticks is one frame, not one per event.
-        let mut timeout = POLL;
-        let mut handled = 0;
-        while handled < EVENTS_PER_FRAME {
-            let event = match held.take() {
-                Some(event) => event,
-                None => {
-                    if !event::poll(timeout).map_err(io_error)? {
-                        break;
-                    }
-                    event::read().map_err(io_error)?
-                }
-            };
-            timeout = Duration::ZERO;
-            let admitted = burst_admits(handled, &event, attach.model.dirty);
-            if admitted == Admit::Hold {
-                held = Some(event);
-                break;
+        burst.frame_is_due();
+        let mut timeout = match burst.held {
+            Some(_) => Duration::ZERO,
+            None => POLL,
+        };
+        let taken = attach.take_burst(&mut burst, &viewport, Instant::now, || {
+            if !event::poll(std::mem::take(&mut timeout)).map_err(io_error)? {
+                return Ok(None);
             }
-            handled += 1;
-            if let Flow::Exit(exit) = attach.handle(event, &viewport) {
-                return Ok(exit);
-            }
-            if admitted == Admit::HandleAndDraw {
-                break;
-            }
+            event::read().map(Some).map_err(io_error)
+        })?;
+        if let Flow::Exit(exit) = taken {
+            return Ok(exit);
         }
     })();
     // The modal is closed on the way out so what it arranged is in the
@@ -785,6 +774,23 @@ fn handshake_form(workspace: &uze_application::WorkspaceLayout) -> SidebarForm {
     SidebarForm::remembered(workspace.focus_mode)
 }
 
+/// The input handled between two frames: everything already waiting is
+/// handled before the next one, so a burst of keys or wheel ticks is one
+/// frame, not one per event.
+#[derive(Debug, Default)]
+struct Burst {
+    /// How many events were handled since the last frame.
+    handled: usize,
+    /// One read and put back for after the next frame.
+    held: Option<Event>,
+}
+
+impl Burst {
+    fn frame_is_due(&mut self) {
+        self.handled = 0;
+    }
+}
+
 /// What a burst of input does with the next event it reads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Admit {
@@ -799,12 +805,51 @@ enum Admit {
 /// viewport only the next turn computes; a pointer event arriving after
 /// something already changed the screen waits for it, since it is aimed
 /// at what the next frame draws and would be resolved against the hits of
-/// the last one.
-fn burst_admits(handled: usize, event: &Event, dirty: bool) -> Admit {
+/// the last one. So does what is typed once the keys `moved` on an
+/// extension's surface: it is meant for the control the person went to, and
+/// only the next frame shows it there.
+fn burst_admits(handled: usize, event: &Event, dirty: bool, moved: bool) -> Admit {
     match event {
+        Event::Key(_) | Event::Paste(_) if handled > 0 && dirty && moved => Admit::Hold,
         Event::Mouse(_) if handled > 0 && dirty => Admit::Hold,
         Event::Resize(..) => Admit::HandleAndDraw,
         _ => Admit::Handle,
+    }
+}
+
+impl Attach<'_> {
+    /// Handles what `read` has waiting, each at the time `clock` says, until
+    /// nothing is or a frame has to be drawn first.
+    fn take_burst(
+        &mut self,
+        burst: &mut Burst,
+        viewport: &Viewport,
+        clock: impl Fn() -> Instant,
+        mut read: impl FnMut() -> Result<Option<Event>>,
+    ) -> Result<Flow> {
+        while burst.handled < EVENTS_PER_FRAME {
+            let event = match burst.held.take() {
+                Some(event) => event,
+                None => match read()? {
+                    Some(event) => event,
+                    None => break,
+                },
+            };
+            let moved = self.model.keys_await_a_frame();
+            let admitted = burst_admits(burst.handled, &event, self.model.dirty, moved);
+            if admitted == Admit::Hold {
+                burst.held = Some(event);
+                break;
+            }
+            burst.handled += 1;
+            if let Flow::Exit(exit) = self.handle(event, viewport, clock()) {
+                return Ok(Flow::Exit(exit));
+            }
+            if admitted == Admit::HandleAndDraw {
+                break;
+            }
+        }
+        Ok(Flow::Continue)
     }
 }
 
@@ -890,7 +935,7 @@ pub(super) enum WorkspaceHit {
     /// opens the question about it.
     ReviewExtensions,
     /// The bar's warning that extensions need the operator: opens the
-    /// Extensions screen on the first of them.
+    /// Marketplace on the first of them.
     ReviewAttention,
     /// The bar's restart into the installed release: what
     /// [`Action::RestartUze`] does.
@@ -976,9 +1021,9 @@ pub(super) enum WorkspaceHit {
     OpenArchitect,
     /// The tab strip's spec button, first of the three.
     OpenSpec,
-    /// A tab strip button for a view a plugin declared, by its slot.
+    /// A tab strip button for a view an extension declared, by its slot.
     OpenDeclared(SlotId),
-    /// A tab strip button for a drawer a plugin declared, by its slot:
+    /// A tab strip button for a drawer an extension declared, by its slot:
     /// opens it beside the pane, or closes it.
     ToggleDrawer(SlotId),
     /// The docked drawer's left edge, dragged to resize it.
@@ -986,12 +1031,12 @@ pub(super) enum WorkspaceHit {
     /// The docked drawer itself, behind what it drew: a click there lends
     /// it the navigation keys and does nothing else.
     DockBody,
-    /// The mark that closes a plugin's drawer.
+    /// The mark that closes an extension's drawer.
     CloseDrawer,
-    /// A plugin's overlay itself, behind what it drew: a click there keeps
+    /// An extension's overlay itself, behind what it drew: a click there keeps
     /// it open and does nothing else.
     OverlayBody,
-    /// The mark that closes a plugin's overlay.
+    /// The mark that closes an extension's overlay.
     CloseOverlay,
     /// The tab strip's overview button, before the three: the space's
     /// overview, lit while it stands in the pane.
@@ -1349,6 +1394,22 @@ fn is_incremental_repaint(damage: &PaneDamage) -> bool {
     !damage.changed.is_empty() && damage.changed.len() < grid
 }
 
+/// Whether a creature is still greeting the operator for being selected.
+fn workspace_has_a_greeting(model: &WorkspaceModel) -> bool {
+    model.greeting_under_way().is_some()
+}
+
+/// Whether an agent finished while nobody looked and its creature is
+/// drawn: its eyes open and close until somebody opens it, so the clock
+/// turns for it. Without the creatures the status dot says it, still.
+fn workspace_has_unseen_completion(model: &WorkspaceModel, identities: &[AgentIdentity]) -> bool {
+    model.draws_creatures()
+        && model.tabs().any(|tab| {
+            agent_identity_for_tab(identities, tab).is_some()
+                && model.remembered.completed_panes.contains(&tab.pane.id)
+        })
+}
+
 fn workspace_has_active_agent_operation(
     model: &WorkspaceModel,
     identities: &[AgentIdentity],
@@ -1567,6 +1628,14 @@ pub(crate) struct WorkspaceMemory {
     channels: Channels,
 }
 
+impl WorkspaceMemory {
+    /// Ends what the client's extensions still run, as the workspace
+    /// closes: a read under way on a thread would outlast this memory.
+    pub(crate) fn close(&self) {
+        self.remembered.declared.runner.close();
+    }
+}
+
 /// The channels background reads answer on, one per kind of answer.
 ///
 /// Kept with the memory rather than with one attach, so a read still
@@ -1602,7 +1671,7 @@ struct Channels {
     labels: Answers<LabelResolution>,
     occupancy: Answers<OccupancyResolution>,
     placements: Answers<PlacementResolution>,
-    /// The declared extensions installed plugins carry: found, compiled and
+    /// The declared extensions this machine has installed: found, compiled and
     /// their fixtures read, or one of them compiled again after a save.
     extension_jobs: Answers<ExtensionAnswer>,
     /// The linked ones' stamps, polled on [`DECLARED_POLL`].
@@ -1628,6 +1697,8 @@ struct Channels {
     commands_awaiting: Answers<AwaitingRead>,
     /// Recording an approval, and the setup it lets run.
     approvals: Answers<ApprovalResolution>,
+    /// The places the agents stand in, as extensions are enabled in them.
+    extension_places: Answers<ExtensionPlaceRead>,
     /// What a project offers to enable, read where it opens.
     extension_offers: Answers<ExtensionOffersRead>,
     /// Answering one of those offers.
@@ -1700,7 +1771,7 @@ struct Remembered {
     agent_overrides_pending: Option<OverridesOf>,
     /// Per-pane reconstruction of the line being typed, flushed on Enter.
     prompt_buffers: BTreeMap<PaneId, PromptBuffer>,
-    /// The surfaces plugins declare, each with the engine that answers for
+    /// The surfaces extensions declare, each with the engine that answers for
     /// it, and where the viewer was on each per checkout.
     declared: HostedExtensions,
     /// Preserved work across the machine, as last swept. The last good
@@ -1720,9 +1791,9 @@ struct Remembered {
     /// Every repository's tasks as last evaluated, keyed by its primary
     /// checkout. Display state: the truth is Git and the task store.
     tasks: BTreeMap<PathBuf, Vec<AgentView>>,
-    /// What each project's `workspace.actions` left out, as last said, so
+    /// What each project's `workspace:` left out, as last said, so
     /// an unchanged set is not said again on every evaluation.
-    ignored_actions: BTreeMap<PathBuf, Vec<String>>,
+    left_out: BTreeMap<PathBuf, Vec<String>>,
     /// The branch checked out at each evaluation key (see
     /// [`evaluation_key`]) — the primary's for every slot of a repository,
     /// a directory's own outside any slot. Read for an agent outside any
@@ -1898,6 +1969,28 @@ struct FootGrab {
     fold: WorkspaceHit,
 }
 
+/// When an agent became the selected one, on the activity clock, and
+/// which selection it was: each greets differently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Greeting {
+    tab: TabId,
+    since: usize,
+    serial: u64,
+}
+
+impl Greeting {
+    /// `tab` noted as the agent in front with its greeting already over:
+    /// what a selection made while the creatures are off leaves, so that
+    /// switching them on later greets nobody for a selection long made.
+    fn over(tab: TabId, tick: usize, serial: u64) -> Self {
+        Self {
+            tab,
+            since: tick.wrapping_sub(bits::GREETING_TICKS),
+            serial,
+        }
+    }
+}
+
 #[derive(Default)]
 struct WorkspaceModel {
     /// What this client resolved on its own and keeps across attaches
@@ -1908,6 +2001,14 @@ struct WorkspaceModel {
     last_size: (u16, u16),
     error: Option<String>,
     tick: usize,
+    /// The agent last made the selected one, and the tick it was: its
+    /// creature greets the operator for as long as that greeting lasts
+    /// (at most `bits::GREETING_TICKS`) from then, and the activity
+    /// clock turns that long for it.
+    greeting: Option<Greeting>,
+    /// Greetings given so far: each one's serial, so no two selections
+    /// greet alike.
+    greetings: u64,
     /// Until when each pane's own repaints are the echo of input we
     /// forwarded to it, rather than the agent working (see
     /// [`AGENT_ECHO_GRACE`] and [`AGENT_PASTE_GRACE`]).
@@ -1915,7 +2016,14 @@ struct WorkspaceModel {
     /// Shells seen back at their prompt after running a program, and
     /// since when: a finish until [`SHELL_SETTLE`] says otherwise.
     settling_shells: BTreeMap<PaneId, Instant>,
+    /// Every target the last frame drew, the topmost first.
     hits: Vec<(Rect, WorkspaceHit)>,
+    /// How many of [`Self::hits`] answer the pointer (see
+    /// `render::FrameMetrics::answering`); all of them before a frame.
+    answering: Option<usize>,
+    /// The layer the left button went down in, while it is held: what a
+    /// drag and a release are for.
+    pressed_in: Option<front::Layer>,
     /// Whether the last frame drew a caption sliding under the pointer
     /// (see `render::FrameMetrics::marquee`). The clock turns for it the
     /// way it turns for a spinner — without this the caption moved one
@@ -1971,7 +2079,7 @@ struct WorkspaceModel {
     /// the operator has seen it here.
     extension_notice: Option<(String, String)>,
     /// The extension a click on why it is withheld asked to review: the
-    /// session opens the Extensions screen on it, on its next pass.
+    /// session opens the Marketplace on it, on its next pass.
     review_extension: Option<uze_application::ExtensionIdentity>,
     /// The spaces minimized to their header row, by id, flipped by the
     /// fold in front of the name. A view of the column, not of the work:
@@ -1991,8 +2099,8 @@ struct WorkspaceModel {
     /// The projects each space's agents work in, read again whenever the
     /// session moves rather than while a frame is drawn.
     space_projects: BTreeMap<SpaceId, Vec<PathBuf>>,
-    /// The project each space's most recently started agent works in.
-    latest_projects: BTreeMap<SpaceId, PathBuf>,
+    /// The directory each space's most recently started agent stands in.
+    latest_directories: BTreeMap<SpaceId, PathBuf>,
     /// Projects no agent works in any more, since the last sweep took them:
     /// the one an agent left is still the one to reconcile.
     left_projects: BTreeSet<PathBuf>,
@@ -2084,7 +2192,7 @@ struct WorkspaceModel {
     inspecting: bool,
     /// Where the author is in the inspector.
     inspector: InspectorState,
-    /// The width a plugin's docked drawer was dragged to, kept for the
+    /// The width an extension's docked drawer was dragged to, kept for the
     /// rest of the run. Apart from the overview's drawer width because the
     /// inspector, which shares that one, can stand open beside it.
     dock_width: Option<u16>,
@@ -2108,10 +2216,21 @@ struct WorkspaceModel {
     /// The docked drawer's scrollbar on the last frame, and the first row
     /// it showed: what a press or a drag on its track is measured against.
     dock_bar: std::cell::Cell<Option<(crate::ui::widget::Scrollbar, usize)>>,
-    /// Whether the docked drawer has the navigation keys: a click in it
-    /// lends them, a click anywhere else gives them back. Every other key
-    /// stays the pane's.
-    dock_focused: bool,
+    /// Where the operator stood when their last gesture was in the docked
+    /// drawer, which has the navigation keys while they stand there still.
+    /// Lent by [`session::Attach::settle_drawer_keys`] alone, and taken
+    /// back there or as soon as they stand elsewhere
+    /// ([`WorkspaceModel::settle_the_keys`]).
+    dock_lent: Option<declared::DrawerStand>,
+    /// What the person types into on an extension's surface, and whether it
+    /// was cut short.
+    field_typing: cut_short::FieldTyping,
+    /// Whether what is in front has just come there.
+    arrival: arrival::Arrival,
+    /// Whether the frame being drawn left an extension's keys elsewhere than
+    /// it drew them, so another has to be. Behind a cell because drawing
+    /// says so, through `&self`.
+    keys_redrawn: std::cell::Cell<bool>,
     /// Whether the last gesture still waiting for its extension's answer
     /// was made in the drawer rather than the pane's view: where the
     /// answer is said, when one extension has both open.
@@ -2646,40 +2765,6 @@ impl WorkspaceModel {
         });
         if belongs { remembered } else { agent }
     }
-    /// None of the modal overlays that own mouse input while they're open
-    /// (rename buffer, new agent's directory step, agent picker, support
-    /// dropdown, status catalog, isolation tip,
-    /// context menu, Git overlay) are
-    /// currently up — the precondition for forwarding a drag/release/scroll
-    /// that isn't already claimed by one of them straight into the focused
-    /// pane's PTY instead of dropping it.
-    fn no_modal_open(&self) -> bool {
-        self.chrome_answers() && self.open_slot.is_none()
-    }
-
-    /// Whether the sidebar and the strip answer the pointer: nothing is
-    /// drawn over them. An open extension is not — it stands where the
-    /// pane is, and only the pane is covered.
-    fn chrome_answers(&self) -> bool {
-        self.renaming.is_none()
-            && self.directory_step.is_none()
-            && self.agent_picker.is_none()
-            && self.status_catalog.is_none()
-            && !self.recent.has_keys()
-            && self.context_menu.is_none()
-            && self.approval.is_none()
-            && self.extension_offer.is_none()
-            && self.agent_write.is_none()
-            && self.interrupt.is_none()
-            && self.proposal.is_none()
-            && !self.asks_overview_question()
-            && self.action_index.is_none()
-            && self.release_notes.is_none()
-            && self.manage.is_none()
-            && !self.commit_detail_open()
-            && self.open_overlay.is_none()
-    }
-
     /// Takes hold of the foot of the sidebar by the section header at
     /// `header`, whose own click is `fold`. Answers whether it took hold.
     ///
@@ -2720,6 +2805,13 @@ impl WorkspaceModel {
             .any(|(rect, hit)| *hit == WorkspaceHit::ProjectName(tab) && rect.contains(at))
     }
 
+    /// The targets a gesture is resolved among: the front layer's, and a
+    /// toast's over it. What is under is drawn and answers nothing.
+    fn answering_hits(&self) -> impl Iterator<Item = &(Rect, WorkspaceHit)> {
+        let answering = self.answering.unwrap_or(self.hits.len());
+        self.hits.iter().take(answering)
+    }
+
     fn hit_at(&self, column: u16, row: u16) -> Option<WorkspaceHit> {
         self.hit_rect_at(column, row).map(|(_, hit)| hit)
     }
@@ -2731,8 +2823,7 @@ impl WorkspaceModel {
     /// it — the split that let the renderer and the input loop disagree
     /// about where a row was.
     fn hit_rect_at(&self, column: u16, row: u16) -> Option<(Rect, WorkspaceHit)> {
-        self.hits
-            .iter()
+        self.answering_hits()
             .find(|(rect, _)| rect.contains(Position::new(column, row)))
             .map(|(rect, hit)| (*rect, *hit))
     }
@@ -2804,6 +2895,68 @@ impl WorkspaceModel {
             .map(|session| session.selected_tab().pane.id)
             .unwrap_or(PaneId(1))
     }
+    /// Starts a greeting when the agent in front changes: the one place
+    /// a selection lands, whoever asked for it.
+    ///
+    /// With the creatures off the selection is still noted, its greeting
+    /// spent, so nobody is greeted when they come back on.
+    fn note_greeting(&mut self, identities: &[AgentIdentity]) {
+        let Some(current) = context_agent(self, identities) else {
+            return;
+        };
+        if self
+            .greeting
+            .is_some_and(|greeting| greeting.tab == current)
+        {
+            return;
+        }
+        self.greeting = Some(if self.draws_creatures() {
+            self.greetings = self.greetings.wrapping_add(1);
+            Greeting {
+                tab: current,
+                since: self.tick,
+                serial: self.greetings,
+            }
+        } else {
+            Greeting::over(current, self.tick, self.greetings)
+        });
+    }
+
+    /// Ends the greeting in flight, as the creatures are switched off: it
+    /// must not keep the clock turning, nor resume if they come back.
+    fn end_greeting(&mut self) {
+        if let Some(greeting) = self.greeting {
+            self.greeting = Some(Greeting::over(greeting.tab, self.tick, greeting.serial));
+        }
+    }
+
+    /// Whether the agent rows draw their creatures: the `bits`
+    /// extension is switched on.
+    pub(super) fn draws_creatures(&self) -> bool {
+        self.offers_extension(bits::CATALOG.id)
+    }
+
+    /// The greeting in progress, while it lasts, as its creature is told
+    /// of it. None while the creatures are off: nothing would draw it.
+    fn greeting_under_way(&self) -> Option<(TabId, bits::Greeted)> {
+        let greeting = self.greeting.filter(|_| self.draws_creatures())?;
+        let age = self.tick.wrapping_sub(greeting.since);
+        (age < bits::greeting_ticks(greeting.tab.0, greeting.serial)).then_some((
+            greeting.tab,
+            bits::Greeted {
+                age,
+                serial: greeting.serial,
+            },
+        ))
+    }
+
+    /// [`Self::greeting_under_way`], for `tab`'s creature alone.
+    pub(super) fn greeting_of(&self, tab: TabId) -> Option<bits::Greeted> {
+        self.greeting_under_way()
+            .filter(|(greeted, _)| *greeted == tab)
+            .map(|(_, greeting)| greeting)
+    }
+
     fn selected_tab(&self) -> Option<TabId> {
         self.session
             .as_ref()
@@ -2961,27 +3114,6 @@ impl WorkspaceModel {
                 })
         });
         Some((session.selected_space().label.clone(), attention))
-    }
-
-    /// Whether something drawn over the workspace answers a press before
-    /// the workspace does: a dialog, a popup, a menu, a question. What
-    /// such a thing answers is its own, and moves nothing beneath it.
-    pub(in crate::ui::orchestrator) fn something_is_over_the_workspace(&self) -> bool {
-        self.approval.is_some()
-            || self.extension_offer.is_some()
-            || self.agent_write.is_some()
-            || self.interrupt.is_some()
-            || self.proposal.is_some()
-            || self.asks_overview_question()
-            || self.shows_space_issues()
-            || self.release_notes.is_some()
-            || self.action_index.is_some()
-            || self.renaming.is_some()
-            || self.directory_step.is_some()
-            || self.agent_picker.is_some()
-            || self.context_menu.is_some()
-            || self.commit_detail_open()
-            || self.status_catalog.is_some()
     }
 
     /// Puts the sidebar away: the pane takes its columns and the agents are

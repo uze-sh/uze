@@ -10,6 +10,7 @@ Owner: `crates/uze-contract` (`src/docs.rs`). A change to the contract changes t
 
 - `protocol 1`: a manifest declaring another is refused with both numbers.
 - An id is lowercase letters, digits and single hyphens, starting with a letter, at most 32 long. Reserved: `code`, `architect`, `spec`, `timeline`, `uze`.
+- `needs "<plugin>@<marketplace>"`, once per plugin: one the extension relies on. The Marketplace says which is missing and never installs it. An `mcp` node's `plugin` is needed without a line of its own.
 
 ## Slots
 
@@ -17,11 +18,20 @@ Owner: `crates/uze-contract` (`src/docs.rs`). A change to the contract changes t
 |---|---|
 | `view` | The full frame, opened from the tab strip like the built-in surfaces. |
 | `section` | A collapsible block of the workspace sidebar. |
-| `drawer` | A panel on the `side="right"` (the default), `"left"`, `"bottom"` or `"top"` of the agent area, opened by a gesture: beside the pane, which gives up that room, or with `float=#true` over it, the agent's terminal keeping its size; a floating one with `size="fit"` is a card as big as what it holds. |
+| `drawer` | A panel on the `side="right"` (the default), `"left"`, `"bottom"` or `"top"` of the agent area, opened by a gesture: beside the pane, which gives up that room, or with `float=#true` over it, the agent's terminal keeping its size; a floating one with `size="fit"` is a card as big as what it holds. Its title takes one row, or what the view's `header` makes of it, and the view starts on the next. |
 | `status` | One row of the sidebar's header. |
 | `band` | `rows=1`…`6` along the `place="top"` (or `"bottom"`) of each agent's pane, taken before the pane is sized. |
 | `overlay` | A card over the frame, opened by an `open` action and closed by Esc. |
-| `bar` | One item of the bar under the agent's pane, `align="left"` (the default) or `"right"`, a line drawn from its view; a click opens the surface `opens=` names. |
+| `bar` | One item of the bar under the agent's pane, `align="left"` (the default) or `"right"`, a line drawn from its view; a click opens the surface `opens=` names. An item that is not drawn (no consent yet, nothing to say, no room) leaves that surface a door by its title. |
+
+## Regions
+
+| region | on | holds | left out | where |
+|---|---|---|---|---|
+| `header title` | `drawer` | a literal text; `#false` for nothing; `Tabs` | the surface's title, from the manifest | The start of the header's row: a text in place of the manifest's title, one `Tabs`, or `#false` for nothing. |
+| `header trailing` | `drawer` | `Text`, `Badge`, `Icon`, `Pips`, `Elapsed`, `Activity`, `Tabs`, `Button` | nothing | The end of the header's row: compact nodes, laid out and cut by the host. |
+
+A surface is its body, the nodes at the top level of its view, and these regions, which a view writes at its top: `header { title "…"; trailing { … } }`. The host lays them out: a node there takes none of `each`, `grow`, `sticky`, `truncate`, `marquee`, `primary`, a `Text` or a `Badge` is at most 24 cells, a header has one `Tabs` and at most 8 nodes at its end, and a `Button` names an action with a `key` a drawer answers (a function key, or a character with ctrl or alt and no symbol with both, that UZE does not bind) and takes no `item`, since it is handed the row chosen in the surface. With `title #false` and no `trailing` there is no row.
 
 ## Sources
 
@@ -35,6 +45,8 @@ Owner: `crates/uze-contract` (`src/docs.rs`). A change to the contract changes t
 | `resident` | `resident "x.uze"` | A component whose `<script>` is kept running while a surface showing it is open, under `resident`: `start`, `event`, `input`, `render`, `stop`. |
 
 A source also takes `input name="<template>"…`, `every "<n>s|m|h"` (at least 5s), `refresh-on "<event>" <paths…>`, `output`, `deliver`, `store`, `preferences` and `applies-when "<path>"`: a source whose path the checkout lacks is never asked. A surface takes the same as a property, `applies-when="<path>"`, and is then offered only in a checkout that has it.
+
+An extension runs wherever an agent stands, a checkout or not. A script's `context` carries `directory`, where the agent stands, and `checkout`, the checkout's root or `""` where there is none. Reading the checkout, running a program, `open-path`, `applies-when` and the two checkout events need one: a source that needs it is absent where there is none, and an action fails saying so.
 
 ### `output`
 
@@ -55,10 +67,10 @@ A source also takes `input name="<template>"…`, `every "<n>s|m|h"` (at least 5
 
 | grant | reaches |
 |---|---|
-| `read:checkout` | `read_checkout(path)` and `list_checkout(path)`, beneath the checkout root. |
+| `read:checkout` | `read_checkout(path)` and `list_checkout(path)`, beneath the checkout root; needs a checkout. |
 | `clipboard` | A `clipboard` action. |
-| `open-path` | An `open-path` action. |
-| `store` | The extension's store, one per project. |
+| `open-path` | An `open-path` action; needs a checkout. |
+| `store` | The extension's store, one per place: a project, or a folder in none. |
 | `store:global` | The extension's store, one for the machine, consented to on its own. |
 | `notify` | A notification and a sound an answer asks for, rate-limited. |
 | `agent:observe` | The `agents` source, `agent.*` events and `focus-agent`. |
@@ -66,9 +78,13 @@ A source also takes `input name="<template>"…`, `every "<n>s|m|h"` (at least 5
 | `agent:prompt:auto` | `agent-prompt … when=`: fixed text sent on an agent's event, allowed per agent for a day. |
 | `agent:restart` | `agent-restart`, always asked. |
 | `resident` | A `resident` source: its script kept running while shown, `timer`, and raw keys and pointer while focused. |
-| `exec:<program>` | Running that program, resolved once on the search path, pinned and confined. |
+| `exec:<program>` | Running that program, resolved once on the search path, pinned and confined; needs a checkout. |
 | `net:<host>` | `fetch` to that one host, over HTTPS, and `secret` preferences sent to it. |
-| `mcp:<server>/<tool>` | `mcp(server, tool, args)` for that one tool of the MCP server the plugin delivers, or the one an `mcp` node names; the server runs as a harness runs it. |
+| `mcp:<server>/<tool>` | `mcp(server, tool, args)` for that one tool of the MCP server an `mcp` node names the plugin of; the server runs as a harness runs it. |
+
+An MCP server an extension calls is started on its first call, unconfined, with the environment the workspace was opened with, whole, and no terminal to ask on. That environment is fixed when the workspace opens. Each project, and each checkout of it, has a server of its own, kept between calls and ended after five idle minutes, when a call times out, when the plugin it comes from changes or is removed, when the extension is disabled or loses the grant, and when the workspace closes. The next allowed call starts another, which reads its files anew and sees the same environment: a variable changed since reaches it once the workspace is closed and opened from a shell that has it.
+
+To use a CLI that is signed in (`gh`, `glab`), call it from a tool of the plugin's MCP server: a confined program has no network and is handed no token.
 
 ## Events (`refresh-on`)
 
@@ -195,6 +211,7 @@ A view names these nodes, PascalCase. A property's value is a literal, a `{field
 | `show-any` | name | Draw while any of several `ui.<id>=<value>` pairs, comma-separated, holds. | no |
 | `grow` | flag | Take a share of what is left of the row. | yes |
 | `min-width` | count | Never draw narrower than this many columns. | yes |
+| `sticky` | flag | Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view. | yes |
 
 ### `Icon`
 
@@ -217,7 +234,7 @@ A flex container: its children in a `direction`, `gap` apart, onto a next line w
 |---|---|---|
 | `direction` | `column` · `row` | How a box's children run: `column` (one under another) or `row`. |
 | `wrap` | flag | In a `row` box, move the children that do not fit onto a next line. |
-| `gap` | count | Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both. |
+| `gap` | count | Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both. |
 | `width` | cells or `N%` | How wide: a number of cells, or `N%` of what holds it. |
 | `height` | count | How many rows it takes: a chart's bars, a picture's, a sprite's or a box's height. |
 | `padding` | count | Cells kept free inside the edge, on every side. |
@@ -237,7 +254,7 @@ Its children one under another, `gap` rows apart.
 
 | property | value | what |
 |---|---|---|
-| `gap` | count | Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both. |
+| `gap` | count | Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both. |
 
 ### `Row`
 
@@ -247,7 +264,7 @@ Its children side by side, `gap` columns apart; `grow` children share what is le
 
 | property | value | what |
 |---|---|---|
-| `gap` | count | Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both. |
+| `gap` | count | Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both. |
 | `align` | `start` · `center` · `end` | Where a row with nothing that grows sits: `start`, `center` or `end`. |
 
 ### `Text`
@@ -328,7 +345,7 @@ One segment of a `Progress`: as wide as its `weight`, filled to its `ratio`, in 
 
 ### `List`
 
-Rows repeated over `each`; with an `id`, the host holds which one is selected; `filter="ui.<id>"` keeps the rows whose fields hold what a `Field` has typed; `action` runs on a click on a row, handed that row's item.
+Rows repeated over `each`; with an `id`, the host holds which one is selected; `filter="ui.<id>"` keeps the rows whose fields hold what a `Field` has typed; `action` runs on a click on a row, or Enter on the selected one, handed that row's item; `gap` parts the rows, and belongs to none of them.
 
 - Holds: `Box`, `Icon`, `Stack`, `Row`, `Text`, `Badge`, `Marks`, `Pips`, `Progress`, `List`, `Table`, `Tabs`, `Toggle`, `Button`, `Activity`, `Elapsed`, `Log`, `Rule`, `Details`, `Markdown`, `Code`, `Gauge`, `Chart`, `Stat`, `Digits`, `Kbd`, `Grid`, `Cells`, `Image`, `Sprite`, `Select`, `Field`, `Form`.
 
@@ -338,17 +355,20 @@ Rows repeated over `each`; with an `id`, the host holds which one is selected; `
 | `empty` | text | What to draw when there are no rows. |
 | `filter` | name | `ui.<id>` of a `Field`: keep only the rows whose fields hold its text. |
 | `action` | name | The action a press records, by name. |
+| `gap` | count | Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both. |
 
 ### `Table`
 
-Named columns, one argument per heading; each child `Row` is a line whose children are its cells.
+Named columns, one argument per heading; each child `Row` is a line whose children are its cells. With an `action` or an `id` its lines are chosen and pressed as a `List`'s rows are; without either it answers nothing.
 
 - Arguments: text, optional; text, optional; text, optional; text, optional; text, optional; text, optional; text, optional; text, optional.
 - Holds: `Row`.
 
 | property | value | what |
 |---|---|---|
+| `id` | name | The name the host keeps this node's state under, as `ui.<id>`. |
 | `empty` | text | What to draw when there are no rows. |
+| `action` | name | The action a press records, by name. |
 
 ### `Tabs`
 
@@ -541,7 +561,7 @@ Its children as tiles, in as many columns as fit their `min-width`, row by row.
 
 | property | value | what |
 |---|---|---|
-| `gap` | count | Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both. |
+| `gap` | count | Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both. |
 
 ### `Cells`
 
@@ -614,7 +634,7 @@ A line of text the host holds as `ui.<id>` while the operator types into it; `pl
 
 ### `Form`
 
-Its `Field`s and `Select`s, and a button (`submit`) running `action` with them as `form.<id>`, cleaned like any item.
+Its `Field`s and `Select`s, and a button (`submit`) running `action` with them as `form.<id>`, cleaned like any item. Give its `item` an `id`: what is typed is kept while the item is the same one, and without an `id` any change to the item ends it.
 
 - Holds: `Box`, `Icon`, `Stack`, `Row`, `Text`, `Badge`, `Marks`, `Pips`, `Progress`, `List`, `Table`, `Tabs`, `Toggle`, `Button`, `Activity`, `Elapsed`, `Log`, `Rule`, `Details`, `Markdown`, `Code`, `Gauge`, `Chart`, `Stat`, `Digits`, `Kbd`, `Grid`, `Cells`, `Image`, `Sprite`, `Select`, `Field`, `Form`.
 

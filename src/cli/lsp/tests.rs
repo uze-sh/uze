@@ -187,6 +187,151 @@ fn an_editor_gets_the_checks_diagnostics_completion_and_hover() {
 }
 
 #[test]
+fn a_table_an_icon_reads_is_told_in_the_editor() {
+    let root = uze_testkit::temp::scratch("lsp-icons");
+    let (client, thread, extension) = served(&root);
+    request(&client, 1, "initialize", json!({ "capabilities": {} }));
+    notify(&client, "initialized", json!({}));
+    let uri = uri_of(&extension.join("board.uze"));
+    let text =
+        "<view>\nIcon \"{mark:title}\"\nlookup \"mark\" {\n    merged \"git-merge\"\n}\n</view>\n";
+    notify(
+        &client,
+        "textDocument/didOpen",
+        json!({ "textDocument": { "uri": uri, "languageId": "uze", "version": 1, "text": text } }),
+    );
+    let said = diagnostics_for(&client, &uri);
+    assert_eq!(said.len(), 1, "{said:#?}");
+    assert_eq!(said[0]["severity"], 1);
+    assert_eq!(
+        said[0]["range"]["start"]["line"], 3,
+        "the entry's: {said:#?}"
+    );
+    let message = said[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("no icon `git-merge`") && message.contains("`merge`"),
+        "{message}"
+    );
+    request(&client, 2, "shutdown", Value::Null);
+    notify(&client, "exit", Value::Null);
+    thread.join().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_head_a_gap_and_a_tables_action_are_offered_and_documented() {
+    let root = uze_testkit::temp::scratch("lsp-layout");
+    let (client, thread, extension) = served(&root);
+    request(&client, 1, "initialize", json!({ "capabilities": {} }));
+    notify(&client, "initialized", json!({}));
+    let uri = uri_of(&extension.join("board.uze"));
+    let text =
+        "<view>\nText \"{title}\" \nList each=\"rows\" \nTable \"A\" each=\"rows\" \n</view>\n";
+    notify(
+        &client,
+        "textDocument/didOpen",
+        json!({ "textDocument": { "uri": uri, "languageId": "uze", "version": 1, "text": text } }),
+    );
+    diagnostics_for(&client, &uri);
+    let lines: Vec<&str> = text.lines().collect();
+    for (at, (line, prop, node)) in [
+        (1, "sticky", "Text"),
+        (2, "sticky", "List"),
+        (2, "gap", "List"),
+        (3, "action", "Table"),
+        (3, "id", "Table"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let offered = request(
+            &client,
+            2 + i32::try_from(at).unwrap(),
+            "textDocument/completion",
+            json!({ "textDocument": { "uri": uri }, "position": { "line": line, "character": lines[line].len() } }),
+        );
+        let found = offered
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|item| item["label"] == prop)
+            .unwrap_or_else(|| panic!("`{prop}` on {node}: {offered}"));
+        assert!(
+            found.to_string().len() > json!({ "label": prop }).to_string().len() + 40,
+            "documented: {found}"
+        );
+    }
+    request(&client, 20, "shutdown", Value::Null);
+    notify(&client, "exit", Value::Null);
+    thread.join().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn inside_a_region_only_what_it_holds_is_offered() {
+    let root = uze_testkit::temp::scratch("lsp-regions");
+    let (client, thread, extension) = served(&root);
+    request(&client, 1, "initialize", json!({ "capabilities": {} }));
+    notify(&client, "initialized", json!({}));
+    std::fs::write(
+        extension.join("extension.kdl"),
+        "protocol 1\nid \"board\"\nname \"Board\"\ndescription \"A board.\"\nsurface \"board\" slot=\"drawer\" view=\"board.uze\" source=\"board\" title=\"Board\"\nsource \"board\" { fixture \"fixtures/board.json\"; }\n",
+    )
+    .unwrap();
+    let uri = uri_of(&extension.join("board.uze"));
+    let text = "<view>\n\nheader {\n    \n    title {\n        \n        Tabs id=\"t\" { Tab \"a\"; }\n    }\n    trailing {\n        \n        List each=\"rows\" { Text \"x\"; }\n    }\n}\nText \"body\"\n</view>\n";
+    notify(
+        &client,
+        "textDocument/didOpen",
+        json!({ "textDocument": { "uri": uri, "languageId": "uze", "version": 1, "text": text } }),
+    );
+    let said = diagnostics_for(&client, &uri);
+    assert!(
+        said.iter().any(|told| {
+            let message = told["message"].as_str().unwrap();
+            message.contains("`List`") && told["range"]["start"]["line"] == 10
+        }),
+        "{said:#?}"
+    );
+
+    let mut asked = 1;
+    let mut ask = |method: &str, line: u32, character: u32| {
+        asked += 1;
+        let at = json!({ "textDocument": { "uri": uri }, "position": { "line": line, "character": character } });
+        request(&client, asked, method, at)
+    };
+    let mut offered = |line: u32, character: u32| -> Vec<String> {
+        let items = ask("textDocument/completion", line, character);
+        let items = items.as_array().cloned().unwrap_or_default();
+        items
+            .iter()
+            .map(|item| item["label"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let has = |said: &[String], name: &str| said.iter().any(|label| label == name);
+    let top = offered(1, 0);
+    assert!(has(&top, "header") && has(&top, "List"), "{top:?}");
+    assert_eq!(offered(3, 4), ["title", "trailing"]);
+    assert_eq!(offered(5, 8), ["Tabs", "use"]);
+    let trailing = offered(9, 8);
+    assert!(has(&trailing, "Button") && has(&trailing, "Badge"));
+    assert!(!has(&trailing, "List") && !has(&trailing, "header"));
+
+    for (line, character, wanted) in [
+        (2, 2, "header"),
+        (4, 6, "start of the header"),
+        (8, 6, "end of the header"),
+    ] {
+        let said = ask("textDocument/hover", line, character).to_string();
+        assert!(said.contains(wanted), "{line}: {said}");
+    }
+    request(&client, 90, "shutdown", Value::Null);
+    notify(&client, "exit", Value::Null);
+    thread.join().unwrap();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_uri_and_a_path_go_back_and_forth() {
     let path = PathBuf::from("/tmp/a b/extensions/x/board.uze");
     let uri = uri_of(&path);

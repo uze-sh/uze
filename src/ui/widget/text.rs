@@ -11,7 +11,11 @@
 //! exports is a primitive in the wrong place: nothing about cutting a line
 //! belongs to the screen that happened to need it first.
 
-use ratatui::text::Line;
+use ratatui::{
+    buffer::CellWidth,
+    style::Style,
+    text::{Line, Span},
+};
 use unicode_width::UnicodeWidthChar;
 
 use crate::ui::theme::{self, Symbol};
@@ -42,7 +46,7 @@ fn head_within(text: &str, room: usize) -> &str {
 }
 
 /// The longest end of `text` that fits in `room` cells.
-fn tail_within(text: &str, room: usize) -> &str {
+pub(crate) fn tail_within(text: &str, room: usize) -> &str {
     let mut used = 0;
     for (index, character) in text.char_indices().rev() {
         used += cell_width(character);
@@ -68,6 +72,58 @@ pub(crate) fn elide(text: &str, width: usize) -> String {
         return String::new();
     };
     let mut kept = head_within(text, room).to_owned();
+    kept.push_str(&theme::glyph(Symbol::Ellipsis));
+    kept
+}
+
+/// The cells `text` is laid out in on one line, summed by grapheme as a
+/// line lays it: a symbol its variation selector widens (`⚙️`) counts two,
+/// and letters the whole string would join (`لا`) count each. For a label
+/// something else is placed right after, where [`columns`] could be short.
+pub(crate) fn laid_out(text: &str) -> usize {
+    laid_out_to(text, usize::MAX)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The graphemes [`laid_out_to`] read on this thread: what a measure
+    /// costs, as a number no machine changes.
+    pub(crate) static WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// [`laid_out`], given up on once it is past `most`: a longer text answers
+/// some width over it, having read no more than that.
+pub(crate) fn laid_out_to(text: &str, most: usize) -> usize {
+    let mut used = 0;
+    for grapheme in Span::raw(text).styled_graphemes(Style::default()) {
+        #[cfg(test)]
+        WALKED.with(|walked| walked.set(walked.get() + 1));
+        used += usize::from(grapheme.symbol.cell_width());
+        if used > most {
+            break;
+        }
+    }
+    used
+}
+
+/// [`elide`], measured and cut in the cells [`laid_out`] counts, reading no
+/// further than `width` cells of `text`.
+pub(crate) fn elide_laid_out(text: &str, width: usize) -> String {
+    if laid_out_to(text, width) <= width {
+        return text.to_owned();
+    }
+    let Some(room) = width.checked_sub(theme::width(Symbol::Ellipsis) as usize) else {
+        return String::new();
+    };
+    let mut used = 0;
+    let mut kept: String = Span::raw(text)
+        .styled_graphemes(Style::default())
+        .map(|grapheme| grapheme.symbol)
+        .take_while(|symbol| {
+            used += usize::from(symbol.cell_width());
+            used <= room
+        })
+        .collect();
     kept.push_str(&theme::glyph(Symbol::Ellipsis));
     kept
 }
@@ -192,6 +248,20 @@ pub(crate) fn fold(text: &str, width: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_label_is_cut_in_the_cells_it_is_laid_out_in() {
+        for (label, laid) in [("سلام سلام", 9), ("ﾊﾟﾈﾙﾎﾞｰﾄﾞ", 12), ("⚙️ go", 5)]
+        {
+            assert_eq!(laid_out(label), laid, "{label}");
+            assert_eq!(elide_laid_out(label, laid), label);
+            for width in 1..laid {
+                let cut = elide_laid_out(label, width);
+                assert!(laid_out(&cut) <= width, "{cut:?} in {width}");
+                assert!(cut.ends_with(&theme::glyph(Symbol::Ellipsis)), "{cut:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_wide_character_is_measured_in_the_cells_it_takes() {

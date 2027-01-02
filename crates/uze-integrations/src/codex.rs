@@ -10,7 +10,7 @@
 //! composition root: the `CodexIntegration` struct and its `IntegrationPort`
 //! impl, delegating to each submodule.
 
-use std::{fs, path::Path, path::PathBuf};
+use std::{ffi::OsString, fs, path::Path, path::PathBuf};
 
 use uze_core::capability::agent::AgentDocument;
 use uze_core::{
@@ -71,6 +71,7 @@ use crate::hooks::HookEntry;
 use crate::shared::agent::{
     PORTABLE_AGENT_FIELDS, agent_file_plan, agent_label, fields_not_carried, projection_route,
 };
+use crate::shared::arguments::DirectoryFlag;
 use crate::shared::dialect::{AgentDialect, Shape, agent_block, withheld};
 use crate::shared::marketplace;
 use crate::shared::mcp::McpEntry;
@@ -215,6 +216,25 @@ impl IntegrationPort for CodexIntegration {
     /// the convention); UZE maintains no artifact for it.
     fn context_delivery(&self) -> ContextDelivery {
         ContextDelivery::Native { files: &[] }
+    }
+
+    fn configuration_in_a_directory(&self) -> &'static [&'static str] {
+        &[
+            ".codex",
+            ".agents/plugins",
+            ".agents/skills",
+            // Handed to it by the launcher.
+            ".agents/agents",
+        ]
+    }
+
+    fn directories_named_by(&self, arguments: &[OsString]) -> Vec<PathBuf> {
+        DirectoryFlag {
+            names: &["--cd", "-C"],
+            attached: Some("-C"),
+            takes_many: false,
+        }
+        .values(arguments)
     }
 
     /// Codex's own Skills docs (developers.openai.com/codex/skills, 2026)

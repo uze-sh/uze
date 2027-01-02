@@ -1,4 +1,4 @@
-//! A plugin's `Cells` through the real declared engine, drawn: a click in
+//! An extension's `Cells` through the real declared engine, drawn: a click in
 //! one of its regions runs the action the region names, with its item.
 
 use super::support::*;
@@ -15,7 +15,6 @@ use uze_extensions::view::{NodeAct, ViewHit};
 fn identity() -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "market".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     }
 }
@@ -52,6 +51,7 @@ fn compiled() -> CompiledExtension {
             ],
             Vec::new(),
         )],
+        regions: BTreeMap::new(),
         templates: BTreeMap::new(),
         lookups: Vec::new(),
     };
@@ -77,6 +77,7 @@ fn compiled() -> CompiledExtension {
                 surface("board", uze_contract::Slot::View),
                 surface("band", uze_contract::Slot::Section),
             ],
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: vec![uze_contract::SourceDecl::new(
                 "board",

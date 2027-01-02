@@ -459,21 +459,6 @@ pub fn count(n: usize, noun: &str) -> String {
     }
 }
 
-/// `1 plugin`, `2 extensions`, `1 plugin and 1 extension`: packages
-/// counted by what they are, a plugin reaching a harness and an extension
-/// only the workspace. A kind with none is left out, unless both are.
-pub fn count_packages(plugins: usize, extensions: usize) -> String {
-    match (plugins, extensions) {
-        (_, 0) => count(plugins, "plugin"),
-        (0, _) => count(extensions, "extension"),
-        _ => format!(
-            "{} and {}",
-            count(plugins, "plugin"),
-            count(extensions, "extension")
-        ),
-    }
-}
-
 /// When the command began, for the time its closing line reports.
 static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
@@ -528,7 +513,7 @@ pub fn change_report(verb: &str, lines: &str, outcome: &str) -> String {
     let header = format!(
         "{} {}\n",
         title(format!("uze {verb}")),
-        label(format!("v{}", env!("CARGO_PKG_VERSION")))
+        label(format!("v{}", uze::version::displayed()))
     );
     if lines.is_empty() {
         format!("{header}\n{outcome}{took}\n")
@@ -773,10 +758,10 @@ fn describe(step: &uze::steps::Step) -> Option<Described> {
             field("repository"),
             ago(field("age_secs").parse().unwrap_or_default())
         )),
+        "clone" => Described::Now(format!("Cloning {}", field("repository"))),
         "download" => Described::Now(format!("Downloading {} files", field("files"))),
         "deliver" => Described::Now(format!("Delivering to {}", agents(&field("harness")))),
         "detach" => Described::Now(format!("Removing from {}", agents(&field("harness")))),
-        "lock" => Described::Now("Recording it in agents.yaml and agents.lock".to_owned()),
         _ => return None,
     })
 }

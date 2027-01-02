@@ -1,6 +1,6 @@
-//! A plugin's status rows, one line each in the sidebar's header for the
+//! An extension's status rows, one line each in the sidebar's header for the
 //! checkout in front, in the order the operator gave them on the
-//! Extensions screen.
+//! Marketplace.
 //!
 //! A row is folded to the column, never wrapped: every text in it is cut
 //! with an ellipsis where the column ends. An answer that draws nothing
@@ -24,9 +24,9 @@ impl WorkspaceModel {
     /// declares them. An answer with nothing to draw takes no row.
     pub(in crate::ui::orchestrator) fn declared_statuses(&self, width: u16) -> Vec<(SlotId, View)> {
         let declared = &self.remembered.declared;
-        // A row is about the checkout in front, so it stands only where
+        // A row is about the agent in front, so it stands only where
         // its extension is enabled, as a band does.
-        let in_front = self.project_of_pane(self.focused_pane());
+        let in_front = self.place_of_pane(self.focused_pane());
         let shown: Vec<&HostedSlot> = declared
             .slots
             .iter()
@@ -36,7 +36,7 @@ impl WorkspaceModel {
                     && self.offers_declared(&slot.owner)
                     && in_front
                         .as_ref()
-                        .is_some_and(|project| self.enabled_in(&slot.owner, project))
+                        .is_some_and(|place| self.enabled_in(&slot.owner, place))
             })
             .collect();
         let mut owners: Vec<String> = Vec::new();
@@ -131,6 +131,9 @@ mod tests {
             content: Content::Tree {
                 heading: String::new(),
                 scroll: 0,
+                head: 0,
+                sight: None,
+                header: Some(Default::default()),
                 root,
             },
             footer: Vec::new(),

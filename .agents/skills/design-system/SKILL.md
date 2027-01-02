@@ -52,6 +52,28 @@ on "cancel" must not save first.
 - A key is never written loose in a body as text with no target: it stands
   in the surface's own hint bar or footer, where it is one.
 - A `run` (↑↓, 1–9) is read, never clicked.
+- What a click can press in a view, the keyboard reaches: ←→ move over the
+  controls in the order drawn, both ways, and enter or space does what the
+  click does. The focused one is drawn in place, with no cell moved: a
+  button filled with the accent, as a question's focused answer is, a
+  toggle bright on `SurfaceSelected`. The hint bar names those keys only
+  while they answer, after what the surface itself offers. A surface beside a live pane takes none of the
+  agent's keys for it (`drawer_answers`): Tab and enter are what it has.
+  A header's button stays out of it, having a key of its own.
+- While a field is typed into, its bar says "esc stop typing", never "close":
+  a key is named by what it does now. A field that shows a caret takes what
+  is typed, and one that does not takes nothing.
+- Focus and typing are true of what is on screen now, never remembered: when
+  the control goes, its surface is put away or the keys go elsewhere, they
+  end, and only a click or a key of the person's starts them again. A click on
+  a button leaves no control focused. Enter presses the control drawn
+  focused, and nothing when that one just went.
+- What the person typed for a field that went on its own (an answer, a
+  resize) is for nothing else: no letter of it is an action's key or the
+  agent's, and its Enter presses nothing, until they show they saw it go (an
+  arrow, a click, Esc, a second of no key).
+- A value longer than its box shows its end while it is typed into, where the
+  caret is.
 - A dialog's bottom border is a hint bar too: its keys answer a click as
   its buttons do.
 - Prove a new hint bar with a click == key test. See
@@ -70,10 +92,20 @@ on "cancel" must not save first.
 - A click that does nothing must not *look* like it acted. For example, a
   drawer must not close as if it ran something.
 - Nor may a button offered as available answer a click with nothing. When
-  what it would do cannot happen here, it is offered as unavailable and the
-  place it is drawn says why and what to do instead. For example, an
-  extension's Enable with no project in front says "Needs a project" and
-  never quietly flips a switch that is already on.
+  what it would do cannot happen here, it is offered as waiting
+  (`Availability::Waiting`): drawn muted in its own place, never left out
+  for what stands after it to lead, and a click or its key says what to do
+  first. For example, an extension's Enable with no agent in front, whose
+  card and drawer say "Needs an agent", never quietly flips a switch that is
+  already on. An agent in any folder
+  is enough: a project is never asked for.
+- What cannot answer where the agent stands, and is no fault anyone can
+  fix there, is absent: it draws nothing and counts in no warning. The
+  screen that describes it says what it needs. For example, a bar item fed
+  by a file outside a checkout. What the operator pressed is never absent:
+  it fails, with the reason alone in the toast, whose detail is one line of
+  48 columns: "this folder is not a Git checkout", with no path before it.
+  The sentence with the path is the Marketplace's and the CLI's.
 
 **Moving between agents:**
 - A surface belongs to the agent it was opened on: its own tab and the
@@ -96,7 +128,7 @@ on "cancel" must not save first.
   `each_agent_keeps_its_own_surface`,
   `an_agent_and_its_shell_never_keep_two_surfaces`,
   `clicking_the_agents_shell_under_the_overview_shows_the_shell`,
-  `moving_to_the_agents_shell_under_the_overview_keeps_the_surface` and
+  `moving_to_the_agents_shell_under_the_overview_lands_on_the_agent` and
   `returning_to_an_agent_shows_code_on_the_half_it_was_left_on` hold it.
 
 **Hover:**
@@ -146,14 +178,18 @@ on "cancel" must not save first.
   hanging from a `tree.vertical` guide under its fold mark. A match is set
   apart in its own hue, bold, on its ground — a ground alone is a tint the
   eye misses — in the list and in the file.
+- A list's row is hovered whole, every line of it, also while the pointer
+  is on a button or anything else it holds: the row is still the one
+  pointed at, and what it holds lights besides. The gap between two items
+  belongs to neither: it never lights and a click on it does nothing.
 - Hover keeps the word's weight. A word that is bold at rest stays bold; a
   word that is not never turns bold under the pointer or while pressed.
   Manage's version and health are the reference.
 - Text-only affordances start muted and brighten.
-- A plugin's surface has at most one button in the accent, the one it
+- An extension's surface has at most one button in the accent, the one it
   means to be pressed next (`Button primary=#true`), as UZE's own buttons
   are for what builds; every other button stays neutral.
-- What a plugin draws follows the same rule, without the plugin asking:
+- What an extension draws follows the same rule, without it asking:
   every element of the catalog that answers a click lifts under the
   pointer in its own hue (`theme::lifted_ink`, `widget::lift`), and a
   whole region that answers one, such as a bar item that opens a drawer,
@@ -251,6 +287,31 @@ on "cancel" must not save first.
 - The wheel scrolls the view, never the selection, and never toggles
   anything.
 - The keyboard keeps its own selection model.
+- A modal keeps the wheel: over it, it scrolls it or does nothing; what is
+  behind never moves.
+
+**Keys on a list:**
+- A page key moves by the rows shown less one, and no scroll goes past the
+  last row, so the first notch back always moves.
+- Enter on the chosen row of a list does what a click on that row does, and
+  only while that row is on screen whole: out of sight, Enter brings it back
+  and the next one acts. A row chosen since the last frame acts at once, so
+  keys pressed faster than the screen is drawn are never lost.
+- An arrow scrolls just far enough to show the row it chose, in a view, a
+  drawer and an overlay alike.
+- With more than one list, the arrows and Enter act on the one a row was
+  last chosen from while it has rows, and otherwise on the first that has.
+  A table whose rows do something is a list in all of this.
+
+**A head over what scrolls:**
+- What steers a list (tabs, a filter) may stay at the top while the rest
+  scrolls (`sticky=#true`); the wheel scrolls the rest from over it too,
+  and the bar stands beside the rest alone.
+- It gives way, and scrolls with everything, where it would take more than
+  half the height or leave fewer than three rows (`tree::Head`). When it
+  grows out of its room because of what was just pressed on it, the view
+  goes to its top, so what was pressed is still in sight.
+- A chosen row is brought under the head, never behind it.
 
 **Scrollbars:**
 - Every list that can overflow has the standard `Scrollbar`, which can be
@@ -391,9 +452,9 @@ on "cancel" must not save first.
   hairline. A modal that draws its own frame is the inconsistency this
   widget exists to end.
 - A drawer says so nowhere: its closing is a bare `x` at the top right,
-  with no label. A plugin's drawer and overlay wear it too, drawn by the
+  with no label. An extension's drawer and overlay wear it too, drawn by the
   host on the card's top hairline against its corner (`─✕┐`), never a
-  cell in from it, whatever the plugin declares: no surface is closed by
+  cell in from it, whatever it declares: no surface is closed by
   Esc alone.
 - A step opened inside a dialog (everything a row asks for, in the list's
   place) goes back before it closes: its heading starts with `‹`
@@ -403,7 +464,7 @@ on "cancel" must not save first.
   act there, so it names Dismiss by what it does in that state, "back",
   "cancel", "clear" or "close", and that word is a click target like any
   other.
-- A drawer closes only on a click outside it. The exception is a plugin's
+- A drawer closes only on a click outside it. The exception is an extension's
   `drawer` slot beside a live pane, which is not modal: a click outside
   gives the pane its keys back and leaves it open; its bar item, its key
   or Esc closes it. Esc never leaks to the agent behind a drawer it
@@ -411,6 +472,34 @@ on "cancel" must not save first.
   keys are, and a docked one closes on Esc while it holds them. Only
   beside a docked drawer the pane holds the keys of is Esc the agent's,
   which interrupts its turn with it.
+- A click in a drawer moves the focus to it: the navigation keys and Enter
+  are the drawer's from then on, whatever the pane was typed before, since
+  the client cannot know what its program did with it. A key the drawer does
+  not answer, a paste, a click elsewhere (a toast included), or another
+  agent, view or question in front gives them back.
+- No control, no key: an action of an extension's drawer answers its key, and is
+  in the index, only while the drawer holds a control for it, and what types,
+  edits or moves is never one's key. The row chosen in its list is the
+  control of an action on rows the view names nowhere; a form is never one,
+  since a key has none of its fields.
+- Whichever holds the keys is visible: a drawer's hairline is the accent
+  while it does, and at rest while the pane does. One the terminal has no
+  room to draw holds none, not even a floating one's Esc.
+- A drawer that takes what is typed says so on its own edge, since it has no
+  hint bar to name Esc on: the accent hairline turns heavy
+  (`drawer::Hold::Typed`) while one of its fields is typed into, and thin
+  again when that ends. The weight changes, never a cell. Only one thing on
+  screen ever looks typed into, and it is where the next letter goes.
+- A question takes every gesture until it is answered, one a view asks
+  included: nothing under its scrim answers a click, the wheel or the
+  pointer passing over it. While one of uze's stands nothing else opens, and
+  a toast's offer waits for the answer. One that has just come answers
+  nothing for 300 ms (`arrival.rs`): what was pressed was aimed at what stood
+  there before.
+- What is drawn on top is what answers. A new layer is one line of
+  `front::Layer`, which is both what the frame draws by and who a key and a
+  press are for; never an order of its own in either place. The index is over
+  the popups, a question over everything that is not one.
 
 **Shortcuts:**
 - Keep them few: group actions behind a context menu (`alt+.`) rather than
@@ -424,23 +513,35 @@ on "cancel" must not save first.
   screen.
 - Keyboard users must never lose a path.
 
-**What is UZE's and what is a plugin's:**
+**What is UZE's and what is an extension's:**
 - Placement follows hierarchy: the tab strip holds UZE's own surfaces and
   the bundled extensions'; the bar under the agent area (the tab strip's
   mirror at the content column's foot) takes what any extension adds, and
-  is the only place a plugin may stand: the doors to its views and
+  is the only place an extension may stand: the doors to its views and
   drawers, the items it draws. A bundled extension may use both. The bar
   is always drawn, since UZE's own door stands at its right end (the
   management modal's, `<mark> uze`, in every form of the sidebar, as
   the bar's one button: filled in the accent at rest (`Button::solid`, one
   column of air each side), lifted a little under the pointer; the one item of the bar that is not muted);
-  an extension that is told nothing (it needs consent or enabling) draws no item of its own, since its reason is the same sentence for every one: the bar counts them in one warning (`<attention mark> N issues`, in the warning hue) beside the door, and its click opens the Extensions screen on the first; the management modal's header is its tabs alone, since its name stands in the bar's door; items are parted by one faint dot with a space on each side (`text.separator`
-  in `text.faint`), never a rule or a bare gap; what a plugin
+  an extension that is told nothing (it needs consent or enabling) draws no item of its own, since its reason is the same sentence for every one: the bar counts them in one warning (`<attention mark> N issues`, in the warning hue) beside the door, and its click opens the Marketplace on the first; the management modal's header is its tabs alone, since its name stands in the bar's door; items are parted by one faint dot with a space on each side (`text.separator`
+  in `text.faint`), never a rule or a bare gap; what an extension
   adds fills it, and a bundled item with nothing to say (the review's
-  comments) still draws nothing in it, never an empty cell. A bundled
+  comments) still draws nothing in it, never an empty cell. An item is
+  the door of what it opens only while it is drawn: withheld, empty or
+  with no room, it gives the surface its door back. UZE's own parts take
+  their room before any extension's: the door, then the warning, then the
+  restart. The two notices say less where the row is short
+  (`<attention mark> N`, `↑ restart`) and are left out, never cut, where
+  even that does not fit. Extensions share what is left, and a surface
+  never loses its way in to another's width: narrowing turns the last
+  items into doors, then cuts the doors from the last one to four columns
+  of name, and only then leaves surfaces out, one at a time from the end. A bundled
   drawer has no door; its item opens it. Items
-  stand two columns apart, counted from what each draws, never from the
-  room it asked for (its inset doubled the air).
+  stand three columns apart, counted from the columns each keeps, without
+  its inset (which doubled the air). An item keeps the columns its content
+  is measured at, never what it shows this moment: the pointer resting on
+  it and a time growing a digit move nothing on the bar, no item, door or
+  target.
 - The workspace has two layouts, and no form between them: the sidebar,
   and the focused layout, which keeps to the agent. The sidebar's header
   ends in `«`, which enters the focused layout; there the top strip begins
@@ -466,33 +567,33 @@ on "cancel" must not save first.
 - An agent's name lights (text colour only, no weight) under the pointer in
   the tree, in the sidebar and in the menu of agents alike, since one
   component draws both: it is how a row says it can be clicked.
-- A plugin's list in a sidebar section reads as the sidebar's own rows: no
+- An extension's list in a sidebar section reads as the sidebar's own rows: no
   ground on hover or selection, its text held back at rest and lit in its
   own hues under the pointer or once chosen, as the tasks section is.
-- A plugin's section in the sidebar is drawn flat, its header its own
+- An extension's section in the sidebar is drawn flat, its header its own
   title, as the sidebar's own sections are: no strip naming its extension
-  and plugin above it. A band has no mark naming it either: a muted name
-  at its end reads as a button. Whose it is belongs to the Extensions screen and the
+  above it. A band has no mark naming it either: a muted name
+  at its end reads as a button. Whose it is belongs to the Marketplace and the
   inspector; a clash between extensions is resolved by id, never shown. A
-  view, a drawer and an overlay are headed by the title their extension
-  gave them, muted, on no strip of its own: never the extension's id, its
-  plugin or its marketplace, which belong to the Extensions screen, a
+  view and an overlay are headed by the title their extension
+  gave them, a drawer by that or by what its view's header holds, muted, on no strip of its own: never the extension's id or
+  its marketplace, which belong to the Marketplace, a
   consent and a question about what it would do to an agent.
 - A release is said at two moments, once each. Installed and not
   running: the restart at the right end of the bar under the agent area,
   in the success hue as text with no fill (`↑ v1.0.0 · restart`), next to
-  the door and ahead of every plugin item. Running after the restart: the sidebar's notice, its version and
+  the door and ahead of every extension's item. Running after the restart: the sidebar's notice, its version and
   "see what's new", which opens the release's notes. Never the notice
   before the restart, and never "restart" in the sidebar.
-- A plugin has no standing line to say it has nothing to say: no "no
+- An extension has no standing line to say it has nothing to say: no "no
   notice yet" row at the top of the sidebar. What it notifies is drawn in
   the sidebar's notice, where a new release is, one notice at a time with
   its mark to put it away, ahead of the release's; a status row that has
   nothing to show takes no row.
 - A surface whose extension is withheld (it needs consent, enabling here,
   or its update is held) says why in one row inset as a list's rows are,
-  with `review` at its far end, and the whole row opens the Extensions
-  screen on that extension. A state the person can act on is never a
+  with `review` at its far end, and the whole row opens the Marketplace
+  on that extension. A state the person can act on is never a
   bare warning they have to go find the answer to.
 - Who vouches and who controls are two seals, as an editor's
   marketplace keeps them: `Bundled` for what ships inside uze and is
@@ -501,18 +602,27 @@ on "cancel" must not save first.
   what uze publishes in its marketplace and the operator installs and
   removes like any other. A third party's wears neither. Only a bundled
   plugin refuses removal, and says why.
-- Marketplace says what a package brings; Extensions says what runs.
-  Each links to the other and neither repeats the other's actions. A
-  package's tree lists the extensions it declares as a kind like any
-  other (`extensions 1`, its rows carrying no status, since whether one
-  runs is the Extensions screen's to say), and `⊘` stands only under a
-  package that brings nothing at all. Enter on one, or its panel's `open
-  Extensions`, opens the Extensions screen on it; a declared extension's
-  drawer names its plugin on its `from` line, a link that opens the
-  Marketplace on that plugin unfolded on the extension. A way across is a
-  link and an index entry (`Show plugin`, `Show extension`), never a
-  drawer button beside the actions.
-- A plugin never writes an icon glyph either: it names one with `Icon`
+- One screen answers what can be had and what runs: the Marketplace. An
+  extension is installed, allowed, enabled, set up, updated and removed from
+  the card it was found on, with no change of screen. A menu of kinds and, under
+  `from`, of marketplaces stands beside the cards, and across over them where
+  there is no room. Nothing folds: one marketplace chosen narrows the cards
+  and is what the drawer describes, its source and its actions, and with all
+  of them each is a heading over its own cards.
+- Where a thing stands is one word, the same on its card and at its
+  drawer's foot, from one function of its kind (`status`): the card says the
+  word and the drawer adds what it means.
+- A choice of one is no choice: with one marketplace the menu has no `from`.
+- A card's foot says the one thing its kind is chosen by: a plugin's counts
+  what it brings (`3 skills · 1 agent`, leaving out what it has none of), an
+  extension's names the places it takes (`view · sidebar`), and its drawer
+  lights those places on a small map of the workspace. A project's
+  recommendation is a mark on the card (`Recommended`), installed or not.
+- What something needs and this machine lacks is named in its drawer with
+  the command that brings it, typed into a shell by a click. uze never installs
+  it on its own.
+- Nothing to update says so: `Everything is up to date`, in the cards' room.
+- An extension never writes an icon glyph either: it names one with `Icon`
   and the host draws it in the operator's glyph set, as UZE's own chrome
   names a `Symbol`. The check refuses a Nerd Font codepoint or a
   pictograph written loose in a view (`extension-icons`).
@@ -528,7 +638,7 @@ on "cancel" must not save first.
   never blocks a send with no word of what to do. When UZE cannot tell what
   is on an agent's line, a bundled extension's send says so in the question
   it already asks, what it could do included, and goes on the answer. Text
-  known to be there stays the operator's, and a plugin's prompt is refused
+  known to be there stays the operator's, and an extension's prompt is refused
   with what clears the line without asking a question no answer could
   satisfy. A prompt allowed for a day is refused the same way, the question
   about the day still asked since its answer outlasts the line.
@@ -547,7 +657,11 @@ on "cancel" must not save first.
   scrolls), and the marked row's detail keeps a fixed height, so moving
   the cursor never resizes the dialog.
 - Putting a question away answers nothing unless the question says so: an
-  offer put away is made again the next time, never refused for good.
+  offer put away is made again the next time, never refused for good. What a
+  project recommends is the one exception, and its dialog says so: what a
+  confirmed answer leaves off is not offered there again, and the Marketplace
+  still marks it. Cancel, the dismissing key and a click outside confirm
+  nothing, and a step inside a question goes back to the one before.
 
 **Skip choices with one answer:**
 - With one harness, launch it directly.
@@ -594,7 +708,7 @@ fails the build on an input's glyph named outside it.
   caret before anything is typed.
 - Controls start from the label column, never right-aligned against the
   edge.
-- What a plugin's view declares to be set is the form too, drawn by the
+- What an extension's view declares to be set is the form too, drawn by the
   host: a `Select` is a `Choice` (a press on an option chooses it, through
   `NodeAct::Choose`), a `Field` its box, and the inputs of a `Form` share
   one label column.
@@ -631,7 +745,7 @@ Toasts:
 - Never for what the person already sees happen: a prompt typed into the
   agent in front stands in its pane, so "sent to agent" is said only of
   one typed into an agent out of sight.
-- What a plugin's action says while it waits ("Start a session…") is gone
+- What an extension's action says while it waits ("Start a session…") is gone
   the moment its extension answers, on a view, a drawer or an overlay
   alike: it never stays on a foot after the action ran.
 - A gesture with nothing to act on runs nothing and says so in a toast
@@ -644,7 +758,7 @@ Toasts:
   a danger rule down its left, a `⚠` title that counts the errors (`the
   last save has 2 errors`), each error under it in a secondary tone. Never
   loose lines of red text.
-- Over a plugin's own surface it is cut to fit and takes at most half the
+- Over an extension's own surface it is cut to fit and takes at most half the
   room. On a screen that exists to say what is wrong (an extension's
   detail) it is `render_folded`: every error whole, folded across rows,
   in all the room its other content leaves.
@@ -715,7 +829,10 @@ Toasts:
 
 **Spacing.** One cell of air is the norm: nothing cramped ("colado"),
 nothing loose. The settled specifics:
-- No empty line at the top of a surface.
+- No empty line at the top of a surface. An extension's drawer is headed by
+  its header, one row or none, and what it draws starts on the next,
+  snapshots included; a header with nothing in it has no row. Its foot
+  keeps one row of air.
 - A rule under a section or menu title, then one blank line before its
   items.
 - A blank line between column headers and rows, and above a drawer's
@@ -744,9 +861,10 @@ operator rather than assume.
   operator tried a stricter set, blanking what the fonts lack, and took it
   back as too large a change for no complaint: a change to a default glyph
   waits for one, and is measured in those fonts when it comes. The one
-  exception is `icon.comment`, blank in the Unicode and ascii sets: the
+  exception is `review.comments`, blank in the Unicode and ascii sets: the
   review's bar count names what it counts (`1 draft`, `2 answered`), and
-  only the Nerd Font set leads it with a mark. A task
+  only the Nerd Font set leads it with a mark. It is UZE's own symbol, so
+  the icons an extension names (`icon.*`) each draw in every set. A task
   state still gets a `Symbol` of its own (`task.published`,
   `task.delivering`, `task.delivered`, `task.shelved`), so its glyph can
   change without repainting an arrow, the ellipsis or the menu.
@@ -756,6 +874,76 @@ operator rather than assume.
 - The spinner is `Symbol::StatusWorking`, whose frames the theme declares
   (a small star pulsing, in the default theme); the CLI's is
   `progress::spinner`. Never hand-pick frames.
+- The creatures are the `bits` built-in extension, on by default and
+  switched like any built-in (the Marketplace, `uze config
+  extension bits off`, `[extensions] bits = false`). What a
+  creature does (its poses, stories and greetings, a pure function of
+  seed, mood and tick) is the extension's, in
+  `uze_extensions::bits::story`; how it looks is the host's renderer,
+  `widget::avatar`. Switched off, an agent row is exactly the row before
+  the creatures: the status dot, then the name and the caption in their
+  old columns, padded with `row::pad_to`, and no clock turning for a
+  greeting or an unseen completion, whose status dot says it still. The
+  switch is live: a greeting in flight ends with it, and switching back
+  on greets nobody for a selection already made.
+- An agent in the sidebar's tree is a creature (`widget::avatar`), five
+  columns by two rows, standing between the tree's status dot and the
+  agent's name: the tree's own columns (gutter, branch, dot) are exactly
+  where they were, and the creature only pushes the name along. The first
+  row beside it is the name, the second the project and harness. It is
+  composed from quadrant glyphs (`▘▝▀▖▌▞▛▗▚▐▜▄▙▟█`), each cell two by two
+  pixels, so the item is a ten-by-four picture whose pixels are half a
+  column by half a row: fine enough for rounded corners, ears, claws,
+  legs and arms, where whole-cell half blocks read as coarse rectangles.
+  The silhouette fills the top three pixel rows and the fourth is always
+  air, so a creature never touches the agent below. A cell holds two
+  colours, so the cells the eyes move through (pixel columns 2 to 7 of
+  the top cell row) are whole body in every shape, and the shapes differ
+  in their corner columns and their bottom row; a test holds every pose
+  of every shape to two colours a cell. A cell's ground is its own
+  background and an eye cell's ground is the body, so the row is padded
+  with `row::pad_under`, which keeps a span's own ground; `row::pad_to`
+  would erase the body around every eye. The id picks the hue (the
+  theme's bright ANSI colours) and the shape.
+- The eyes take the ink that shows on the body: cream (`text.primary`)
+  on a dark one, a dark shade of the body's own hue (`DARK_EYES`) on a
+  light one, chosen after the idle veil. Never the sidebar's one bright
+  ink (`text.bright`) and never flat black, which the operator rejected;
+  a test holds the contrast on every body. Brows share the eye colour; a
+  blush flushes the whole body toward a pink (`theme::leaned`).
+- The creature's face has two styles (`bits::Face`). The quadrant face
+  (`Face::Blocks`) is the look and the default. An expressive beat that
+  stays legible in dots (the tantrum's blush, the hop's beam, a wink, a
+  stare, a smiling greeting) may show a braille face (`Face::Dots`): the
+  three middle cells of the top row keep the body as their background and
+  carry braille dots in the eyes' ink, a block six dots by four, with a
+  grin, a smile behind shut eyes, a shy mouth or none. The dots are few
+  on purpose: a scowl with brows and a clenched mouth, and a surprise
+  with a round "o", were an unreadable crowd, so those two stay in
+  quadrants. It is rare so that it stays a surprise: a story asks for it
+  per beat in its data, and a window grants it on one roll in three,
+  never in two stories running. Crouched, the face is hidden and the
+  blocks stay. The first cell of the top row is never a face cell, so a
+  creature's first column always reads as a block glyph.
+- The creature's motion is the working agent's, because only a turning
+  clock can move it: a working creature runs short micro-stories (a
+  sneaky glance, a double take, a tantrum that deflates into a blush, a
+  wink it pretends never happened, a think looking up) at random on the
+  activity clock, a pure function of its id and the tick, with long
+  neutral stretches between so the gags stay rare enough to be funny and
+  no two creatures move in step. The stories are dealt like a shuffled
+  deck, so the same one never runs twice in a row, and a side a story
+  played to is seldom drawn twice running: repetition reads as robotic.
+  One that finished unseen hops and flutters its eyes on the same clock.
+  A resting creature (selected) is still and open-eyed and an idle one
+  asleep with its eyes shut: nothing redraws an agent at rest. The one
+  exception is the greeting when an agent becomes the selected one, and
+  only when the selection changes to it: it greets for a few beats while
+  the clock turns for that greeting alone, then rests open-eyed. Each
+  selection greets differently (a serial on the model, hashed with the
+  id, picks one of many variants, its beat lengths and its side), always
+  within `GREETING_TICKS`, and every variant closes on a neutral
+  open-eyed tick.
 - The animated star is the agents' alone. A shell running a program wears
   `Symbol::StatusRunning` (`▸`, still) in `state.success`, selected or
   not: the runtime knows a shell runs something, not that it is producing
@@ -824,19 +1012,39 @@ operator rather than assume.
 **Narrow widths:**
 - Nothing clips the header, the footer or the first line.
 - Text that is too long marquees (slowly, after a pause) or elides. It
-  never cuts mid-word in a hint. A plugin's cut line (`Text truncate`)
+  never cuts mid-word in a hint. An extension's cut line (`Text truncate`)
   slides only while the pointer rests on it, never on its own; at rest it
   ends in an ellipsis. Inside something the pointer presses (a list's
   row), the press wins and the line stays cut. `marquee=#false` keeps a
   line cut for good.
 - Drop unimportant columns first and keep the drawer.
+- No button is cut or left out for want of columns: a drawer's go on under
+  themselves (`button_row`). A card that could not say its state in full
+  takes the whole row, and a dialog's border drops its first keys, the moves
+  over the list, before those that answer.
 - Footers stay on one line, with the two key actions, the rest behind F1.
 
 **Layout:**
 - Reuse the shared shapes: a list with a drawer beside it, the integrations
   grid, the slotted top bar.
-- A surface's header shows only its capitalised name, muted; paths and
-  branches go in the bottom decoration.
+- A surface's header shows its capitalised name, muted, or what its author
+  puts in the header's regions (a drawer's `title` and `trailing`), and
+  nothing else of UZE's: never a strip, a second heading style or a
+  statement about who made it, which the consent and the Marketplace
+  say. Paths and branches go in the bottom decoration.
+- On a header's row the control is the segmented one (`widget::segmented`):
+  the row stands on the raised card, whose ground is the chosen chip's own.
+  In a body, tabs are chips. Its first letter stands under the title's, its
+  last node ends at the row's inset, no button there is the accent one, and
+  each has a key, since it can leave.
+- What does not fit leaves a header in one order, whole: the title's end
+  down to 12 cells, the quiet nodes from the last, the tabs around the
+  chosen one (`+N` says how many), the title, the buttons from the last, and
+  only then the chosen tab's end. What fits the room a wide one gave up
+  comes back by rank (the buttons, the title, the other tabs and their `+N`,
+  the quiet nodes), so no blank run is left that something could fill. Which stand is read from the row at rest: the pointer and the clock
+  move nothing on it, and a clock past its cells (`9:59:59`, `99d23h`) is
+  said by its hours or days instead of growing.
 - A screen's figures about all it holds (the Overview's tokens per session,
   sessions, since when, last sync) stand at the foot of its menu's column
   on `SurfaceRecessed` with a `Rule` down its left and a row of air over
@@ -908,16 +1116,11 @@ Use the `src/progress.rs` helpers and never hand-format:
   reads `Verified`, never `Verified (Update)`, which reads as an update
   waiting beside a version.
 - Use the present tense for actions ("send", "install"), lowercase labels,
-  and punctuate status words the same way everywhere. A plugin's clickable
+  and punctuate status words the same way everywhere. An extension's clickable
   controls follow the core: its buttons, tabs, switches, a form's submit and
   the doors to its surfaces are drawn lowercase by the host, whatever the
-  plugin wrote. Everything else it draws (text, headings, badges, a
-  choice's value, its data) keeps the case the plugin gave it.
-- A package that carries only workspace extensions is an extension, not a
-  plugin, wherever a report names what it changed: `1 extension installed
-  on this machine only`, `1 plugin and 1 extension updated`
-  (`progress::count_packages`). Only a package a harness receives is a
-  plugin.
+  extension wrote. Everything else it draws (text, headings, badges, a
+  choice's value, its data) keeps the case the extension gave it.
 - "uze" is lowercase, and a sentence shouldn't start with it.
 - Don't claim more than the product does, and don't repeat a claim
   everywhere.

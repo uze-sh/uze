@@ -13,7 +13,11 @@
 //! file is the composition root: the `ClaudeIntegration` struct and its
 //! `IntegrationPort` impl, delegating to each submodule.
 
-use std::{fs, path::Path};
+use std::{
+    ffi::OsString,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use uze_core::capability::agent::AgentDocument;
 use uze_core::{
@@ -66,6 +70,7 @@ use crate::hooks::HookEntry;
 use crate::shared::agent::{
     MarkdownAgent, agent_file_plan, agent_label, delivered_agent, markdown_agent, projection_route,
 };
+use crate::shared::arguments::DirectoryFlag;
 use crate::shared::dialect::{AgentDialect, Shape, agent_block, withheld};
 use crate::shared::marketplace;
 use crate::shared::mcp::McpEntry;
@@ -377,6 +382,31 @@ impl IntegrationPort for ClaudeIntegration {
 
     fn runtime_projects_project_context(&self) -> bool {
         true
+    }
+
+    fn configuration_in_a_directory(&self) -> &'static [&'static str] {
+        &[
+            ".mcp.json",
+            // Whole, since it lists the directory.
+            ".claude",
+            // Handed to it by the launcher.
+            ".agents/agents",
+            ".agents/skills",
+        ]
+    }
+
+    fn configuration_below_a_directory(&self) -> &'static [&'static str] {
+        &[".claude/skills"]
+    }
+
+    /// It loads the skills of a directory it is handed.
+    fn directories_named_by(&self, arguments: &[OsString]) -> Vec<PathBuf> {
+        DirectoryFlag {
+            names: &[runtime::ADD_DIR_FLAG],
+            attached: None,
+            takes_many: true,
+        }
+        .values(arguments)
     }
 
     /// Claude Code reads neither `.agents/` kind; its launcher links both

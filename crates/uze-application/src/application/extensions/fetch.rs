@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use uze_contract::Identity;
 use uze_core::UzeHome;
 use uze_core::machine::extension_program::ProgramOutcome;
 use uze_script::{FetchReply, FetchRequest, ReachError};
@@ -36,8 +37,7 @@ const STATUS_MARK: &str = "\n%{http_code}";
 #[derive(Clone, Debug)]
 pub(super) struct Fetcher {
     pub home: UzeHome,
-    pub plugin: String,
-    pub id: String,
+    pub extension: Identity,
     pub hosts: Vec<String>,
     pub secrets: Vec<String>,
     pub helper: Option<PathBuf>,
@@ -93,11 +93,11 @@ impl Fetcher {
                 "`{name}` is not a secret this extension declares"
             )));
         }
-        uze_workspace::extensions::secrets::read(&self.home, &self.plugin, &self.id, name)
+        uze_workspace::extensions::secrets::read(&self.home, &self.extension, name)
             .map_err(|_| refused(format!("the secret `{name}` could not be read")))?
             .ok_or_else(|| {
                 refused(format!(
-                    "the secret `{name}` is not set; set it on the Extensions screen"
+                    "the secret `{name}` is not set; set it in its drawer, in the Marketplace"
                 ))
             })
     }
@@ -244,7 +244,7 @@ pub(super) fn system_curl() -> PathBuf {
 }
 
 fn refused(reason: String) -> ReachError {
-    ReachError(format!("fetch: {reason}"))
+    ReachError::new(format!("fetch: {reason}"))
 }
 
 impl Fetcher {
@@ -252,7 +252,7 @@ impl Fetcher {
     /// wants no host.
     pub fn of(
         home: &UzeHome,
-        identity: &uze_contract::Identity,
+        identity: &Identity,
         manifest: &uze_contract::Manifest,
         helper: Option<&Path>,
     ) -> Option<Self> {
@@ -262,8 +262,7 @@ impl Fetcher {
         }
         Some(Self {
             home: home.clone(),
-            plugin: super::consent::plugin_key(identity),
-            id: identity.id.clone(),
+            extension: identity.clone(),
             hosts,
             secrets: manifest
                 .preferences
@@ -306,8 +305,7 @@ mod tests {
             );
             let fetcher = Fetcher {
                 home,
-                plugin: "ci@studio".into(),
-                id: "ci-status".into(),
+                extension: Identity::parse("ci-status@studio").unwrap(),
                 hosts: vec!["api.github.com".into()],
                 secrets: vec!["token".into()],
                 helper: None,
@@ -352,8 +350,7 @@ mod tests {
         let world = World::new("fetch-secret", "{\"echo\":\"Bearer ghp_TOKEN\"}\n200");
         uze_workspace::extensions::secrets::store(
             &world.fetcher.home,
-            "ci@studio",
-            "ci-status",
+            &uze_contract::Identity::parse("ci-status@studio").unwrap(),
             "token",
             "ghp_TOKEN",
         )
@@ -406,12 +403,15 @@ mod tests {
             .fetcher
             .fetch(&request("https://api.github.com/user", true))
             .unwrap_err();
-        assert!(unset.0.contains("is not set"), "{unset}");
+        assert!(unset.to_string().contains("is not set"), "{unset}");
         let elsewhere = world
             .fetcher
             .fetch(&request("https://example.com/", false))
             .unwrap_err();
-        assert!(elsewhere.0.contains("may not reach"), "{elsewhere}");
+        assert!(
+            elsewhere.to_string().contains("may not reach"),
+            "{elsewhere}"
+        );
         assert!(world.read("args").is_empty(), "curl ran");
         let reply = world
             .fetcher
@@ -426,14 +426,13 @@ mod tests {
     /// of the API.
     #[test]
     fn the_ci_status_script_reads_a_recorded_answer() {
-        let extension = uze_testkit::fixtures::canonical("ci").join("extensions/ci-status");
+        let extension = uze_testkit::fixtures::extension("ci-status");
         let recorded =
             std::fs::read_to_string(extension.join("fixtures/github-runs.json")).unwrap();
         let world = World::new("fetch-ci-status", &format!("{}\n200", recorded.trim()));
         uze_workspace::extensions::secrets::store(
             &world.fetcher.home,
-            "ci@studio",
-            "ci-status",
+            &uze_contract::Identity::parse("ci-status@studio").unwrap(),
             "token",
             "ghp_TOKEN",
         )
@@ -534,9 +533,8 @@ mod tests {
     fn a_fetch_is_made_only_for_an_extension_that_wants_a_host() {
         let root = uze_testkit::temp::scratch("fetch-of");
         let home = UzeHome::at(root.join("uze"));
-        let identity = uze_contract::Identity {
+        let identity = Identity {
             marketplace: "studio".into(),
-            plugin: "ci".into(),
             id: "ci-status".into(),
         };
         let mut manifest = uze_contract::Manifest {
@@ -545,6 +543,7 @@ mod tests {
             name: "CI".into(),
             description: String::new(),
             surfaces: Vec::new(),
+            needs: Vec::new(),
             wants: vec![uze_contract::Grant::ReadCheckout],
             sources: Vec::new(),
             actions: Vec::new(),
@@ -567,7 +566,7 @@ mod tests {
         let fetcher = Fetcher::of(&home, &identity, &manifest, None).expect("a fetch");
         assert_eq!(fetcher.hosts, ["api.github.com"]);
         assert_eq!(fetcher.secrets, ["token"]);
-        assert_eq!(fetcher.plugin, "ci@studio");
+        assert_eq!(fetcher.extension, identity);
         assert!(fetcher.curl.is_absolute(), "{}", fetcher.curl.display());
         assert_eq!(
             fetcher.curl.file_stem().and_then(|stem| stem.to_str()),

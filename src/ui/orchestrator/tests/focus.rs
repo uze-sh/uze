@@ -9,6 +9,7 @@ use super::render::compute_layout;
 use super::support::*;
 use crate::ui::SidebarForm;
 use crate::ui::theme::{self, Symbol};
+use crossterm::event::MouseEventKind;
 use ratatui::layout::Rect;
 use std::path::PathBuf;
 use uze_application::UzeHome;
@@ -234,6 +235,48 @@ fn the_menu_lists_the_spaces_and_their_agents() {
         rows.iter().any(|row| row.contains("+ space")),
         "the foot offers a new space"
     );
+}
+
+/// The wheel over the menu walks its tree, whatever the menu hangs over.
+#[test]
+fn the_wheel_over_the_menu_scrolls_it_and_nothing_under() {
+    for over in ["the pane", "the overview", "a view"] {
+        let home = UzeHome::at(uze_testkit::temp::scratch("focus-wheel"));
+        let mut driven = driven(focused(), &home);
+        match over {
+            "the overview" => driven.attach.toggle_space_overview(),
+            "a view" => super::open_code(&mut driven.attach.model, uze_extensions::code::FILES),
+            _ => {}
+        }
+        driven.attach.model.menu_open = true;
+        driven.frame();
+        let model = &mut driven.attach.model;
+        // More agents than the menu has rows for.
+        model.tree_overflow = 5;
+        let scrolls = |model: &WorkspaceModel| {
+            let overview = model
+                .space_overview
+                .as_ref()
+                .map(|overview| overview.scroll);
+            (overview, model.navigator_scroll)
+        };
+        let before = scrolls(model);
+        let card = compute_layout(driven.area, None, model.reserved()).sidebar;
+        let _ = driven.sent();
+        driven.mouse(card.x + 2, card.y + 1, MouseEventKind::ScrollDown);
+        let under_the_card = (card.x + 2, card.bottom());
+        assert!(under_the_card.1 < driven.area.height, "{card:?}");
+        let model = &driven.attach.model;
+        assert_eq!(model.remembered.tree_scroll, 1, "{over}");
+        assert_eq!(scrolls(model), before, "{over}");
+        let scrolled = |request: &ClientRequest| matches!(request, ClientRequest::Scroll { .. });
+        assert!(!driven.sent().iter().any(scrolled), "{over}");
+
+        let (x, y) = under_the_card;
+        driven.mouse(x, y, MouseEventKind::ScrollDown);
+        let model = &driven.attach.model;
+        assert_eq!(model.remembered.tree_scroll, 1, "{over}: beside the menu");
+    }
 }
 
 #[test]
@@ -858,7 +901,7 @@ fn an_agent_name_lights_under_the_pointer_in_the_menu_and_the_sidebar() {
         })
         .expect("another agent's row");
     let area = driven.area;
-    let at = (row.x + 6, row.y);
+    let at = (row.x + 6 + FACE_COLUMNS, row.y);
     let resting = frame_buffer_at(&mut driven.attach.model, area)[at].fg;
 
     driven.mouse(at.0, at.1, crossterm::event::MouseEventKind::Moved);
@@ -886,7 +929,7 @@ fn an_agent_name_lights_under_the_pointer_in_the_sidebar_too() {
         })
         .expect("another agent's row in the sidebar");
     let area = driven.area;
-    let at = (row.x + 6, row.y);
+    let at = (row.x + 6 + FACE_COLUMNS, row.y);
     let resting = frame_buffer_at(&mut driven.attach.model, area)[at].fg;
 
     driven.mouse(at.0, at.1, crossterm::event::MouseEventKind::Moved);

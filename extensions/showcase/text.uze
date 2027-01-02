@@ -1,0 +1,47 @@
+<view>
+// Each `Stack show=…` under the tabs only switches between them: what it
+// holds is the example.
+Stack gap=1 {
+    Tabs id="shown" sticky=#true {
+        Tab "Text" value="text"
+        Tab "Icon" value="icon"
+        Tab "Badge" value="badge"
+        Tab "Kbd" value="kbd"
+    }
+    Stack show="ui.shown=text" {
+        Stack gap=1 {
+            Text "What the eye lands on first" strong=#true
+            Text "{note}"
+            Text "{note}" role="muted" truncate=#true
+            Row gap=2 {
+                Text "passed" role="success"
+                Text "waiting" role="warning"
+                Text "failed" role="danger"
+            }
+        }
+    }
+    Stack show="ui.shown=icon" {
+        Grid gap=2 {
+            Row gap=1 each="icons" min-width=16 {
+                Icon "{.}" role="info"
+                Text "{.}" role="muted"
+            }
+        }
+    }
+    Stack show="ui.shown=badge" {
+        Row gap=1 {
+            Badge "draft"
+            Badge "in review" role="info"
+            Badge "merged" role="success"
+            Badge "stale" role="warning"
+            Badge "closed" role="danger"
+        }
+    }
+    Stack show="ui.shown=kbd" {
+        Row gap=1 {
+            Kbd "ctrl+r"
+            Text "asks again" role="muted"
+        }
+    }
+}
+</view>

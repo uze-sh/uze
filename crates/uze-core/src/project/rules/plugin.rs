@@ -12,8 +12,7 @@
 //!
 //! A copy carries no marker (D4). Its owner is the plugin its folder
 //! names, and whether it is right is a comparison with that plugin's rule
-//! at the revision the project locked: a judgement a fresh clone can make,
-//! since it needs nothing but the project and those bytes (D2). Plugin and
+//! as this machine has it installed. Plugin and
 //! marketplace names hold no `@` and no `/` (a name is `-`-separated
 //! non-empty segments), so a folder's name always splits one way.
 
@@ -98,7 +97,7 @@ pub fn unread_entries(package_root: &Path) -> Vec<String> {
     unread
 }
 
-/// The plugin a copy belongs to, as the project's `agents.lock` names it.
+/// The plugin a copy belongs to, as the project's `agents.yaml` names it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct Namespace {
     plugin: String,
@@ -169,7 +168,7 @@ fn folder_location(root: &Path, namespace: &Namespace) -> PathBuf {
 }
 
 /// How one file of a plugin's namespace stands against the plugin's rules
-/// at the locked revision.
+/// as installed on this machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CopyState {
@@ -259,7 +258,7 @@ fn without_carriage_returns(bytes: &[u8]) -> Vec<u8> {
 
 /// Every file of `namespace` in the checkout rooted at `root`, and every
 /// rule of `expected` it lacks, judged against `expected`: the plugin's
-/// rules at the locked revision. Reads the checkout and nothing else.
+/// rules as installed on this machine. Reads the checkout and nothing else.
 pub fn inspect_copies(
     root: &Path,
     namespace: &Namespace,

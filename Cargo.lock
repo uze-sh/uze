@@ -3556,6 +3556,7 @@ dependencies = [
  "uze-application",
  "uze-contract",
  "uze-core",
+ "uze-dots",
  "uze-extensions",
  "uze-git",
  "uze-integrations",
@@ -3577,6 +3578,7 @@ dependencies = [
  "tracing-subscriber",
  "uze-contract",
  "uze-core",
+ "uze-dots",
  "uze-git",
  "uze-integrations",
  "uze-keys",
@@ -3627,6 +3629,20 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "uze-dots"
+version = "1.0.0-beta.27"
+dependencies = [
+ "noyalib",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uze-core",
+ "uze-document",
+ "uze-git",
+ "uze-testkit",
 ]
 
 [[package]]

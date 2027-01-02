@@ -4,7 +4,7 @@
 //! keyed by the extension that owns it (a built-in, or one a plugin
 //! declares) and the surface's id, answered by that extension's engine.
 //! The built-ins that have moved onto this path are hosted from the start;
-//! a declared one once its plugin's files compile.
+//! a declared one once its files compile.
 //! A `view` slot opens full-frame from the tab strip, a `section` slot is a
 //! block of the sidebar, a `drawer` slot is docked beside the pane from its
 //! button in the strip, and every gesture on any of them reaches the engine
@@ -14,6 +14,7 @@
 //! data that were good: a compile or a fixture that fails is never handed
 //! to it, so it keeps drawing what it drew, and the error is said over it.
 
+use super::front::Front;
 use super::*;
 use uze_application::{
     CompiledExtension, ExtensionConsent, ExtensionDiagnostic, ExtensionIdentity,
@@ -22,7 +23,7 @@ use uze_application::{
 use uze_contract::Clean;
 use uze_extensions::contract::{Entry, Extension, Opaque, Outcome, SurfaceInfo, SurfaceSlot};
 use uze_extensions::declared::{
-    Absence, DataState, DeclaredExtension, NODE_CAP, RecordedAction, TraceEntry, TraceNode,
+    Absence, DataState, DeclaredExtension, NO_ROOM, NODE_CAP, RecordedAction, TraceEntry, TraceNode,
 };
 use uze_extensions::view::{Command, Role, ScrollTarget, Section, SectionRow, Size, View};
 
@@ -36,6 +37,7 @@ mod events;
 mod inspector;
 mod notify;
 mod overlay;
+pub(super) mod place;
 mod raw;
 mod status;
 pub(super) use agent::*;
@@ -57,7 +59,7 @@ pub(super) const DECLARED_POLL: Duration = Duration::from_millis(250);
 /// file in two steps, or an author saving twice, is one recompile.
 pub(super) const DECLARED_SETTLE: Duration = Duration::from_millis(150);
 
-/// How often the installed plugins are looked at again for extensions,
+/// How often the installed extensions are looked at again,
 /// besides whenever an install, update or removal in this process lands:
 /// one made from another terminal is seen within this.
 pub(super) const DECLARED_REDISCOVER: Duration = Duration::from_secs(5);
@@ -86,11 +88,11 @@ impl Owner {
     }
 
     /// The key the operator switches it on and off by, the same one the
-    /// Extensions screen switches.
+    /// Marketplace switches.
     pub(super) fn switch_id(&self) -> String {
         match self {
             Self::Builtin(id) => (*id).to_owned(),
-            Self::Declared(identity) => switch_id(identity),
+            Self::Declared(identity) => identity.to_string(),
         }
     }
 }
@@ -143,10 +145,22 @@ pub(super) trait Hosted: Extension {
         Outcome::Stay
     }
 
+    /// Whether one of its declared actions answers its key and the index
+    /// while `surface` is in front. Nothing holds one back by default.
+    fn answers(&self, _surface: &str, _action: &str) -> bool {
+        true
+    }
+
     /// Whether what it asks to notify may reach the operator: only a
     /// declared extension whose manifest holds `notify`.
     fn may_notify(&self) -> bool {
         false
+    }
+
+    /// The directories its surfaces are about now, whose place the host
+    /// keeps known while they are.
+    fn directories(&self) -> Vec<PathBuf> {
+        Vec::new()
     }
 
     /// The declared engine it is, for the inspector's account of it and
@@ -192,6 +206,16 @@ impl Hosted for DeclaredExtension {
         DeclaredExtension::press(self, surface, action)
     }
 
+    fn answers(&self, surface: &str, action: &str) -> bool {
+        DeclaredExtension::answers(self, surface, action)
+    }
+
+    fn directories(&self) -> Vec<PathBuf> {
+        DeclaredExtension::directories(self)
+            .map(Path::to_path_buf)
+            .collect()
+    }
+
     fn may_notify(&self) -> bool {
         self.compiled().manifest.wants(&uze_contract::Grant::Notify)
     }
@@ -215,6 +239,13 @@ impl Hosted for DeclaredExtension {
                 DataState::Waiting => nodes.push("waiting for data".to_owned()),
                 DataState::Failed(reason) => nodes.push(format!("no data: {reason}")),
                 DataState::Withheld(reason) => nodes.push(format!("not asked: {reason}")),
+                DataState::NotHere(reason) => nodes.push(format!("absent here: {reason}")),
+            }
+            for (region, held) in &trace.regions {
+                if !held.is_empty() {
+                    nodes.push(region.label());
+                    outline(held, 1, &mut nodes);
+                }
             }
             outline(&trace.items, 0, &mut nodes);
             for (name, body) in &trace.templates {
@@ -226,7 +257,7 @@ impl Hosted for DeclaredExtension {
             }
         }
         // What a fixture holds is a third party's text: drawn only once
-        // it is clean, like everything else the plugin supplies.
+        // it is clean, like everything else the extension supplies.
         let data = declared
             .and_then(|declared| self.data(&declared.source))
             .map(|data| match data {
@@ -362,7 +393,9 @@ fn absence_text(absence: &Absence) -> String {
         Absence::Missing { field } => format!("`{field}` is missing from the data"),
         Absence::CapReached => format!("the view reached {NODE_CAP} nodes"),
         Absence::UnknownTemplate => "no template of that name".to_owned(),
+        Absence::UnknownIcon { name } => format!("there is no icon `{name}`"),
         Absence::Misplaced => "it only means something inside another node".to_owned(),
+        Absence::NoRoom => NO_ROOM.to_owned(),
     };
     Clean::label(&said).into_string()
 }
@@ -447,7 +480,7 @@ impl HostedSlot {
     }
 }
 
-/// One extension an installed plugin carries, as last read.
+/// One installed extension, as last read.
 pub(super) struct HostedExtension {
     pub(super) installed: InstalledExtension,
     /// The stamp of its files when it was last compiled.
@@ -493,6 +526,7 @@ pub(super) struct Standing {
 /// remembered per checkout.
 pub(super) struct HostedExtensions {
     pub(super) extensions: BTreeMap<ExtensionIdentity, HostedExtension>,
+    pub(super) agent_places: place::Places,
     /// One engine per extension, shared by its slots, so its view, its
     /// section and its drawer keep one state. None for a declared extension
     /// that has never compiled: its slot is a stand-in for its error.
@@ -506,9 +540,9 @@ pub(super) struct HostedExtensions {
     pub(super) next_slot: SlotId,
     /// When the installed extensions were last asked for, this run.
     pub(super) discovered_at: Option<Instant>,
-    /// The plugin set's revision that discovery answered for: a newer one
+    /// The revision of what is installed that discovery answered for: a newer one
     /// is an install, update or removal to look at now.
-    pub(super) plugins_seen: u64,
+    pub(super) installed_seen: u64,
     pub(super) discovery_pending: bool,
     /// Extensions a recompile is out for.
     pub(super) recompiling: BTreeSet<ExtensionIdentity>,
@@ -554,13 +588,14 @@ pub(super) struct HostedExtensions {
 impl Default for HostedExtensions {
     fn default() -> Self {
         let mut hosted = Self {
+            agent_places: place::Places::default(),
             extensions: BTreeMap::new(),
             engines: BTreeMap::new(),
             builtin_preferences: BTreeMap::new(),
             slots: Vec::new(),
             next_slot: 0,
             discovered_at: None,
-            plugins_seen: 0,
+            installed_seen: 0,
             discovery_pending: false,
             recompiling: BTreeSet::new(),
             stamps_pending: false,
@@ -660,16 +695,16 @@ impl HostedExtensions {
             .collect()
     }
 
-    /// Whether a discovery is due: none was asked yet this run, the plugin
-    /// set moved since the last, or [`DECLARED_REDISCOVER`] passed.
-    pub(super) fn discovery_due(&self, plugins: u64, now: Instant) -> bool {
+    /// Whether a discovery is due: none was asked yet this run, what is
+    /// installed moved since the last, or [`DECLARED_REDISCOVER`] passed.
+    pub(super) fn discovery_due(&self, installed: u64, now: Instant) -> bool {
         !self.discovery_pending
             && self.discovered_at.is_none_or(|at| {
-                plugins != self.plugins_seen || now.duration_since(at) >= DECLARED_REDISCOVER
+                installed != self.installed_seen || now.duration_since(at) >= DECLARED_REDISCOVER
             })
     }
 
-    /// Takes what a discovery found: extensions no plugin carries any more
+    /// Takes what a discovery found: extensions no longer installed
     /// go, with their slots and the places kept on them. Answers whether
     /// any went.
     pub(super) fn absorb_discovery(&mut self, installed: &[InstalledExtension]) -> bool {
@@ -970,10 +1005,25 @@ pub(super) struct LoadedExtension {
     pub(super) data: BTreeMap<String, SourceData>,
 }
 
-/// The key a declared extension is switched on and off by, the same one
-/// the Extensions screen switches.
-pub(super) fn switch_id(identity: &ExtensionIdentity) -> String {
-    crate::ui::extension_switch::declared_id(identity)
+/// `slot`'s declared extension as the keymap names it, and its surface.
+fn front_of(slot: &HostedSlot) -> Option<(String, String)> {
+    let owner = slot.owner.declared()?.to_string();
+    Some((owner, slot.surface.id.clone()))
+}
+
+/// The surface in front of the keyboard, by what holds it there.
+enum InKeys<'m> {
+    Overlay(&'m HostedSlot),
+    Drawer(&'m HostedSlot),
+    View(&'m HostedSlot),
+}
+
+impl<'m> InKeys<'m> {
+    fn slot(&self) -> &'m HostedSlot {
+        match self {
+            Self::Overlay(slot) | Self::Drawer(slot) | Self::View(slot) => slot,
+        }
+    }
 }
 
 impl WorkspaceModel {
@@ -1002,7 +1052,7 @@ impl WorkspaceModel {
             .keys
             .iter()
             .filter(|(identity, table)| {
-                !table.offered.is_empty() && self.offers_extension(&switch_id(identity))
+                !table.offered.is_empty() && self.offers_extension(&identity.to_string())
             })
             .map(|(_, table)| (table.owner.clone(), table))
             .collect();
@@ -1027,40 +1077,91 @@ impl WorkspaceModel {
         }
     }
 
+    /// The rows `slot`'s header takes now: the host's own until an engine
+    /// says otherwise.
+    pub(super) fn header_rows(&self, slot: &HostedSlot) -> u16 {
+        self.remembered
+            .declared
+            .engine(&slot.owner)
+            .map_or(1, |engine| engine.header_rows(&slot.surface.id))
+    }
+
+    /// Tells `slot`'s engine which nodes of its header the frame had no
+    /// room for.
+    pub(super) fn tell_left_out(&self, slot: &HostedSlot, nodes: &[usize]) {
+        if let Some(engine) = self.remembered.declared.engine(&slot.owner) {
+            engine.header_left_out(&slot.surface.id, nodes);
+        }
+    }
+
+    /// The surface in front of the keyboard, the action index looked
+    /// through: the overlay, else the drawer holding the keys, else the view
+    /// in the pane. None under anything else of uze's.
+    fn in_keys(&self) -> Option<InKeys<'_>> {
+        match self.front_under_the_index() {
+            Front::Overlay(_) => self.overlay_slot().map(InKeys::Overlay),
+            Front::View(_) | Front::ViewQuestion(_) | Front::Overview | Front::Pane => self
+                .drawer_in_keys()
+                .map(InKeys::Drawer)
+                .or_else(|| self.slot_in_pane().map(InKeys::View)),
+            _ => None,
+        }
+    }
+
     /// The declared extension and surface in front of the keyboard: its
     /// owner as the keymap names it, and the surface's id.
     pub(super) fn declared_front(&self) -> Option<(String, String)> {
-        let slot = self.overlay_slot().or_else(|| self.slot_in_pane())?;
-        let identity = slot.owner.declared()?;
-        Some((
-            crate::keymap::extension_owner(identity),
-            slot.surface.id.clone(),
-        ))
+        front_of(self.in_keys()?.slot())
     }
 
-    /// The declared actions the surface in front offers, each with the
-    /// chord that reaches it: the footer's and the index's list.
+    /// The declared actions the surface in front answers, each with the
+    /// chord that reaches it: the index's list.
     pub(super) fn declared_actions(&self) -> Vec<(Action, Option<uze_keys::Chord>)> {
-        match self.declared_front() {
-            Some((owner, surface)) => uze_keys::active().extension_actions(uze_keys::Front {
-                owner: &owner,
-                surface: &surface,
-            }),
-            None => Vec::new(),
-        }
+        let front = self.in_keys().map(|front| front.slot());
+        front.map_or_else(Vec::new, |slot| self.actions_of(slot))
+    }
+
+    /// The declared actions of the view in the pane, for its own footer.
+    pub(super) fn view_actions(&self) -> Vec<(Action, Option<uze_keys::Chord>)> {
+        let view = self.slot_in_pane();
+        view.map_or_else(Vec::new, |slot| self.actions_of(slot))
+    }
+
+    fn actions_of(&self, slot: &HostedSlot) -> Vec<(Action, Option<uze_keys::Chord>)> {
+        let (Some((owner, surface)), Some(engine)) =
+            (front_of(slot), self.remembered.declared.engine(&slot.owner))
+        else {
+            return Vec::new();
+        };
+        let mut actions = uze_keys::active().extension_actions(uze_keys::Front {
+            owner: &owner,
+            surface: &surface,
+        });
+        actions.retain(|(action, _)| match action {
+            Action::Extension(id) => engine.answers(&surface, &uze_keys::extension::local(*id)),
+            _ => true,
+        });
+        actions
     }
 
     /// Hands the surface in front one of its declared actions, asked for
     /// by a key, a footer hint or the index.
     pub(super) fn press_declared_action(&mut self, action: uze_keys::ExtensionActionId) {
-        let overlay = self.overlay_slot().map(|slot| slot.id);
-        let (Some(id), Some((owner, _))) = (overlay.or(self.open_slot), self.declared_front())
-        else {
+        let Some(front) = self.in_keys() else {
             return;
         };
-        if uze_keys::extension::owner(action) != owner {
+        let slot = front.slot();
+        let owns =
+            front_of(slot).is_some_and(|(owner, _)| owner == uze_keys::extension::owner(action));
+        if !owns {
             return;
         }
+        let follow = match front {
+            InKeys::Overlay(_) => Self::follow_overlay,
+            InKeys::Drawer(_) => Self::follow_drawer,
+            InKeys::View(_) => Self::follow_surface,
+        };
+        let id = slot.id;
         let local = uze_keys::extension::local(action);
         let outcome = self
             .remembered
@@ -1068,15 +1169,12 @@ impl WorkspaceModel {
             .slot_engine_mut(id)
             .map(|(surface, engine)| engine.press(&surface, &local))
             .unwrap_or(Outcome::Stay);
-        match overlay {
-            Some(_) => self.follow_overlay(outcome),
-            None => self.follow_surface(outcome),
-        }
+        follow(self, outcome);
     }
 
     /// The spec summary's slot and what it draws for the checkout in front,
     /// folded as the operator left it: it keeps its own place at the
-    /// sidebar's foot, on the timeline, rather than a plugin's.
+    /// sidebar's foot, on the timeline, rather than a declared one's.
     pub(super) fn spec_summary(&self) -> Option<(SlotId, Section)> {
         if !self.offers_extension(spec::CATALOG.id) {
             return None;
@@ -1120,7 +1218,7 @@ impl WorkspaceModel {
             == Some(slot)
     }
 
-    /// The views plugins declare that the tab strip offers, in slot order:
+    /// The views extensions declare that the tab strip offers, in slot order:
     /// a built-in's has a door of its own.
     pub(super) fn declared_views(&self) -> impl Iterator<Item = &HostedSlot> {
         self.remembered.declared.slots.iter().filter(|slot| {
@@ -1131,6 +1229,17 @@ impl WorkspaceModel {
     /// The view standing in the pane.
     pub(super) fn slot_in_pane(&self) -> Option<&HostedSlot> {
         self.remembered.declared.slot(self.open_slot?)
+    }
+
+    /// Whether the view in the pane asks a question that takes every
+    /// gesture until it is answered.
+    pub(super) fn view_asks(&self) -> bool {
+        self.slot_in_pane().is_some_and(|slot| {
+            self.remembered
+                .declared
+                .engine(&slot.owner)
+                .is_some_and(|engine| engine.asks(&slot.surface.id))
+        })
     }
 
     /// Whether `hit` is one the open surface drew — in the pane, or in the
@@ -1159,12 +1268,14 @@ impl WorkspaceModel {
     /// Whether the open view takes a letter as text: everything behind it
     /// is sealed while it does.
     pub(super) fn open_typing(&self) -> bool {
-        self.slot_in_pane().is_some_and(|slot| {
-            self.remembered
-                .declared
-                .engine(&slot.owner)
-                .is_some_and(|engine| engine.typing(&slot.surface.id))
-        })
+        self.slot_in_pane().is_some_and(|slot| self.types_in(slot))
+    }
+
+    fn types_in(&self, slot: &HostedSlot) -> bool {
+        self.remembered
+            .declared
+            .engine(&slot.owner)
+            .is_some_and(|engine| engine.typing(&slot.surface.id))
     }
 
     /// Text pasted into the open view, while it takes text.
@@ -1235,10 +1346,11 @@ impl WorkspaceModel {
                 self.open_notice = Some(span);
             }
             Outcome::OpenPath {
+                label,
                 project,
                 target,
                 line,
-            } => open_code_at(self, &project, &target, line),
+            } => self.open_path_for(self.open_slot, label, &project, &target, line),
             Outcome::Copy(text) => self.copy_answered_by(text, self.open_slot),
             Outcome::Toast(text) => {
                 if let Some(owner) = self.slot_in_pane().map(|slot| slot.owner.clone()) {
@@ -1282,10 +1394,11 @@ impl WorkspaceModel {
                 }
             }
             Outcome::OpenPath {
+                label,
                 project,
                 target,
                 line,
-            } => open_code_at(self, &project, &target, line),
+            } => self.open_path_for(Some(id), label, &project, &target, line),
             Outcome::Copy(text) => self.copy_answered_by(text, Some(id)),
             Outcome::Toast(text) => {
                 if let Some(owner) = self
@@ -1326,7 +1439,12 @@ impl WorkspaceModel {
             Some((id, true)) => self.open_overlay(id),
             Some((id, false)) => {
                 self.close_overlay();
-                open_surface(self, id);
+                // One already in the pane and holding the question just put
+                // to it is shown as it stands: opening it again puts it away
+                // first, and the question with it.
+                if self.open_slot != Some(id) || !self.view_asks() {
+                    open_surface(self, id);
+                }
             }
             None => {}
         }
@@ -1349,7 +1467,7 @@ impl WorkspaceModel {
     }
 
     /// Who a third party's surface in `slot` is, as every surface of it
-    /// is attributed (`plugin@marketplace/id`); `None` for a built-in.
+    /// is attributed (`id@marketplace`); `None` for a built-in.
     pub(super) fn attribution_of(&self, slot: Option<SlotId>) -> Option<String> {
         let identity = self.remembered.declared.slot(slot?)?.owner.declared()?;
         Some(crate::ui::extension_view::tree::attribution(identity))
@@ -1427,7 +1545,7 @@ impl WorkspaceModel {
             self.dirty = true;
             return;
         }
-        // The Extensions screen is the session's to open, on its next pass.
+        // The Marketplace is the session's to open, on its next pass.
         if outcome == Outcome::Consent {
             self.review_extension = self
                 .remembered
@@ -1478,6 +1596,26 @@ impl WorkspaceModel {
             engine.scroll(&surface, target, direction, space);
         }
         self.dirty = true;
+    }
+
+    /// Tells `id`'s engine what the frame just drew of it: the rows its
+    /// content took, which its next scroll is bounded and paged by, and the
+    /// controls it has a target for, which are where its keys may stand.
+    pub(super) fn tell_drawn(
+        &self,
+        id: SlotId,
+        rows: uze_extensions::view::ContentRows,
+        controls: &[uze_extensions::view::ControlDrawn],
+    ) {
+        let declared = &self.remembered.declared;
+        if let Some(slot) = declared.slot(id)
+            && let Some(engine) = declared.engine(&slot.owner)
+        {
+            engine.measured(&slot.surface.id, rows);
+            if engine.controls_drawn(&slot.surface.id, controls) {
+                self.keys_redrawn.set(true);
+            }
+        }
     }
 
     /// What the open view draws this frame: the engine's answer, or, when

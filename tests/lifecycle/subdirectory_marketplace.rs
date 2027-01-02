@@ -1,12 +1,12 @@
 //! A marketplace whose catalogue sits below its repository's root — a team
 //! keeping its plugins in one directory of a larger repository. Read from
-//! its mirror, from a linked checkout and from a lock, it resolves under
+//! its mirror, from a linked checkout and from a declaration, it resolves under
 //! that directory and never at the root, where there is nothing.
 
 use std::{fs, path::Path};
 
 use uze_application::{UzeApplication, application::Revision};
-use uze_core::{UzeHome, project_lock, trust::AlwaysTrust};
+use uze_core::{UzeHome, manifest, trust::AlwaysTrust};
 
 const SUBPATH: &str = "aikit";
 
@@ -66,7 +66,7 @@ fn installed_skill(application: &UzeApplication) -> String {
 }
 
 #[test]
-fn a_marketplace_in_a_local_subdirectory_is_installed_from_its_commits_and_locked_there() {
+fn a_marketplace_in_a_local_subdirectory_is_installed_from_its_commits_and_declared_there() {
     let (application, repository) = project("subdir-mirrored");
     let root = repository.root().to_path_buf();
     let market = root.parent().unwrap().join("monorepo");
@@ -100,14 +100,15 @@ fn a_marketplace_in_a_local_subdirectory_is_installed_from_its_commits_and_locke
         .unwrap();
 
     assert!(installed_skill(&application).contains("committed body"));
-    let lock = project_lock::load_lock(&root).unwrap().unwrap();
+    let declared = manifest::load(&root).unwrap().unwrap();
     assert_eq!(
-        lock.marketplaces["mkt"].subdirectory.as_deref(),
+        declared.marketplaces["mkt"].subdirectory.as_deref(),
         Some(Path::new(SUBPATH)),
-        "the lock says where the catalogue is: {lock:?}"
+        "the declaration says where the catalogue is: {declared:?}"
     );
 
-    // A second machine has only the lock: it reads the same directory.
+    // A second machine has only the declaration: it reads the same
+    // directory.
     let elsewhere = UzeApplication::new(
         UzeHome::at(uze_testkit::temp::scratch("subdir-mirrored-elsewhere")),
         Vec::new(),

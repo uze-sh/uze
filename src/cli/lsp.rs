@@ -1,10 +1,10 @@
-//! `uze agent plugin lsp`: a language server for an extension's manifest,
+//! `uze agent extension lsp`: a language server for an extension's manifest,
 //! views and tests, over stdio.
 //!
 //! Its diagnostics are the check's own: on every change it checks the
 //! edited file's extension with the editor's unsaved text in place of
 //! disk, binds its fixtures and runs its tests, exactly as
-//! `uze agent plugin check` does. Completion and hover come from the
+//! `uze agent extension check` does. Completion and hover come from the
 //! catalog the decoder checks against. It runs nothing a plugin ships and
 //! writes no file.
 
@@ -103,10 +103,17 @@ struct Server<'a> {
     /// fixed file is cleared.
     published: BTreeMap<PathBuf, BTreeSet<String>>,
     /// The data each extension's views are bound to, for completing a
-    /// reference, from its last check: each source's fixture, and the
-    /// source each view's surfaces read.
+    /// reference, from its last check: each source's fixture, and what the
+    /// surfaces drawing each view are.
     fields: BTreeMap<PathBuf, BTreeMap<String, Value>>,
-    sources: BTreeMap<PathBuf, BTreeMap<String, String>>,
+    drawn_by: BTreeMap<PathBuf, BTreeMap<String, DrawnBy>>,
+}
+
+/// The surfaces that draw one view: where each stands, and the source the
+/// first reads.
+struct DrawnBy {
+    source: String,
+    slots: Vec<uze_contract::Slot>,
 }
 
 impl<'a> Server<'a> {
@@ -117,7 +124,7 @@ impl<'a> Server<'a> {
             pending: BTreeSet::new(),
             published: BTreeMap::new(),
             fields: BTreeMap::new(),
-            sources: BTreeMap::new(),
+            drawn_by: BTreeMap::new(),
         }
     }
 
@@ -177,13 +184,18 @@ impl<'a> Server<'a> {
             if let Some(compiled) = &checked.compiled {
                 // A view several surfaces draw is bound to the first one's
                 // source, as the manifest lists them.
-                let mut sources = BTreeMap::new();
+                let mut drawn_by: BTreeMap<String, DrawnBy> = BTreeMap::new();
                 for surface in &compiled.manifest.surfaces {
-                    sources
+                    drawn_by
                         .entry(surface.view.clone())
-                        .or_insert_with(|| surface.source.clone());
+                        .or_insert_with(|| DrawnBy {
+                            source: surface.source.clone(),
+                            slots: Vec::new(),
+                        })
+                        .slots
+                        .push(surface.slot);
                 }
-                self.sources.insert(extension.clone(), sources);
+                self.drawn_by.insert(extension.clone(), drawn_by);
             }
             let mut by_file: BTreeMap<String, Vec<Value>> = BTreeMap::new();
             for (diagnostic, severity) in checked
@@ -235,7 +247,7 @@ impl<'a> Server<'a> {
         }
     }
 
-    /// The extension checked as `uze agent plugin check` checks it, with
+    /// The extension checked as `uze agent extension check` checks it, with
     /// every open file's text in place of disk.
     fn check(&self, extension: &Path) -> CheckedExtension {
         let overlay: ExtensionOverlay = self
@@ -244,8 +256,8 @@ impl<'a> Server<'a> {
             .filter(|document| document.extension == extension)
             .map(|document| (document.relative.clone(), document.text.clone()))
             .collect();
-        let mut checked = self.app.extensions().check_extension(extension, &overlay);
-        super::extension_check::bind_fixtures(&mut checked);
+        let mut checked = self.app.extensions().check(extension, &overlay);
+        super::extension::bind_fixtures(&mut checked);
         let run = uze::ui::extension_test::run_tests(self.app, &checked, false);
         checked.errors.extend(run.failures);
         checked
@@ -274,9 +286,12 @@ impl<'a> Server<'a> {
         match (request.method.as_str(), document, at) {
             ("textDocument/completion", Some(document), Some((kind, text, offset))) => {
                 let fields = self.view_fields(document);
+                let slots = self
+                    .surfaces_of(document)
+                    .map_or(&[][..], |drawn_by| &drawn_by.slots);
                 Response::new_ok(
                     request.id,
-                    complete::completions(kind, &text, offset, &fields),
+                    complete::completions(kind, &text, offset, &fields, slots),
                 )
             }
             ("textDocument/hover", Some(_), Some((kind, text, offset))) => {
@@ -297,6 +312,14 @@ impl<'a> Server<'a> {
         }
     }
 
+    /// What draws the view being edited, as the last check that compiled
+    /// said.
+    fn surfaces_of(&self, document: &Document) -> Option<&DrawnBy> {
+        self.drawn_by
+            .get(&document.extension)?
+            .get(&document.relative)
+    }
+
     /// The data the view being edited is bound to: the fixture of the
     /// source a surface drawing it reads, as the last check compiled the
     /// manifest; the first fixture when no surface names the view yet.
@@ -304,10 +327,8 @@ impl<'a> Server<'a> {
         let Some(fixtures) = self.fields.get(&document.extension) else {
             return Value::Null;
         };
-        self.sources
-            .get(&document.extension)
-            .and_then(|sources| sources.get(&document.relative))
-            .and_then(|source| fixtures.get(source).cloned())
+        self.surfaces_of(document)
+            .and_then(|drawn_by| fixtures.get(&drawn_by.source).cloned())
             .or_else(|| fixtures.values().next().cloned())
             .unwrap_or(Value::Null)
     }

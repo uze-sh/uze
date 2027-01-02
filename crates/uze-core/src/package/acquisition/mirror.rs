@@ -220,8 +220,7 @@ fn reach_of(directory: &Path) -> Reach {
 ///
 /// A reference that is a full commit id the mirror already holds is
 /// immutable: nothing a fetch could bring would change what it names, so
-/// the fetch is skipped. That is what a project reproducing its
-/// `agents.lock` asks for, and it makes doing so cost no network at all on
+/// the fetch is skipped. A `ref:` naming a commit costs no network at all on
 /// a machine that has seen that commit before.
 ///
 /// Everything else — a branch, a tag, no reference at all — names whatever
@@ -271,7 +270,7 @@ fn reached_ago(directory: &Path) -> Option<std::time::Duration> {
 
 /// Whether `reference` is a full 40-character commit id, which is the only
 /// shape that cannot come to mean something else.
-fn is_full_commit_id(reference: &str) -> bool {
+pub fn is_full_commit_id(reference: &str) -> bool {
     reference.len() == 40 && reference.chars().all(|c| c.is_ascii_hexdigit())
 }
 
@@ -307,6 +306,21 @@ pub fn read_file(directory: &Path, commit: &str, path: &str) -> Result<Vec<u8>> 
         Some(directory),
         crate::store::MAX_PACKAGE_FILE_BYTES as usize,
     )
+}
+
+/// Every file at `commit`, by its path from the repository's root: read
+/// from its trees, which a blobless mirror holds.
+pub fn paths(directory: &Path, commit: &str) -> Result<Vec<String>> {
+    reject_option_shaped(commit, "commit")?;
+    let listing = run(
+        &["ls-tree", "-r", "-z", "--name-only", commit],
+        Some(directory),
+    )?;
+    Ok(listing
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect())
 }
 
 /// Brings every blob the checkout of `subdirectory` at `commit` will need
@@ -374,39 +388,6 @@ pub fn distance(directory: &Path, pinned: &str, head: &str) -> Option<usize> {
     // backwards, and `Some(0)` here would read as "identical" at every
     // caller.
     (counted > 0).then_some(counted)
-}
-
-/// Where one commit stands against another in a mirror's history.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Lineage {
-    Same,
-    /// The first is an ancestor of the second: the second is newer.
-    Older,
-    /// The second is an ancestor of the first: the first is newer.
-    Newer,
-    /// Each has commits the other lacks — a rewritten history, or two refs.
-    Diverged,
-}
-
-/// How `commit` relates to `other`, from commits alone, which a blobless
-/// mirror holds.
-///
-/// `None` when the mirror cannot answer: either commit is missing, or the
-/// two share no history at all. Not `Diverged`, which is an answer.
-pub fn lineage(directory: &Path, commit: &str, other: &str) -> Option<Lineage> {
-    reject_option_shaped(commit, "commit").ok()?;
-    reject_option_shaped(other, "commit").ok()?;
-    let commit = resolve(directory, Some(commit)).ok()?;
-    let other = resolve(directory, Some(other)).ok()?;
-    if commit == other {
-        return Some(Lineage::Same);
-    }
-    let base = run(&["merge-base", &commit, &other], Some(directory)).ok()?;
-    Some(match base.trim() {
-        base if base == commit => Lineage::Older,
-        base if base == other => Lineage::Newer,
-        _ => Lineage::Diverged,
-    })
 }
 
 /// Writes `subdirectory` at `commit` into `destination`, which must not
@@ -576,28 +557,6 @@ mod tests {
             None,
             "a ref that moved backwards is not a distance of zero: `Some(0)` \
              is what an identical pair answers, and these are not identical"
-        );
-        fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn lineage_says_which_commit_is_newer_and_refuses_to_guess() {
-        let (root, first, second) = origin("mirror-lineage");
-        let mirror = root.join("mirror");
-        ensure(
-            &root.join("origin").to_string_lossy(),
-            &root.join("origin").to_string_lossy(),
-            &mirror,
-        )
-        .unwrap();
-
-        assert_eq!(lineage(&mirror, &first, &first), Some(Lineage::Same));
-        assert_eq!(lineage(&mirror, &first, &second), Some(Lineage::Older));
-        assert_eq!(lineage(&mirror, &second, &first), Some(Lineage::Newer));
-        assert_eq!(
-            lineage(&mirror, "0000000000000000000000000000000000000000", &second),
-            None,
-            "a commit this mirror does not have is no answer, not a divergence"
         );
         fs::remove_dir_all(&root).unwrap();
     }
@@ -1092,29 +1051,6 @@ mod tests {
         assert!(is_full_commit_id(&"0a".repeat(20)));
         assert!(!is_full_commit_id("0a1b2c3"));
         assert!(!is_full_commit_id(&"g".repeat(40)));
-    }
-
-    #[test]
-    fn two_commits_each_holding_what_the_other_lacks_have_diverged() {
-        let (root, first, second) = origin("mirror-diverged");
-        let origin_dir = root.join("origin");
-        run(&["checkout", "-q", "-b", "side", &first], Some(&origin_dir)).unwrap();
-        fs::write(origin_dir.join("side.txt"), "side").unwrap();
-        run(&["add", "-A"], Some(&origin_dir)).unwrap();
-        run(&["commit", "-m", "side"], Some(&origin_dir)).unwrap();
-        let side = resolve(&origin_dir, Some("side")).unwrap();
-        run(&["checkout", "-q", "main"], Some(&origin_dir)).unwrap();
-        let mirror = root.join("mirror");
-        ensure(
-            &origin_dir.to_string_lossy(),
-            &origin_dir.to_string_lossy(),
-            &mirror,
-        )
-        .unwrap();
-
-        assert_eq!(lineage(&mirror, &side, &second), Some(Lineage::Diverged));
-        assert_eq!(lineage(&mirror, &second, &side), Some(Lineage::Diverged));
-        fs::remove_dir_all(&root).unwrap();
     }
 }
 

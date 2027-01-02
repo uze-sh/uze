@@ -1,6 +1,6 @@
 # Writing a declared extension
 
-An extension is a surface a plugin adds to the workspace: a full-frame
+An extension is what a marketplace adds to the workspace: a full-frame
 `view` opened from the bar under the agent area, a `section` of the
 sidebar, a drawer, a line in the bar. It never draws: it declares what it
 shows, and the workspace draws it. What it shows and the logic behind it
@@ -10,11 +10,14 @@ component's script or a program; what a person can do on it are
 **actions**; what its scripts may reach are **grants**, which the operator
 consents to before anything runs.
 
-The plugin itself (its marketplace, scaffold, install and update loop) is
-`SKILL.md`'s subject, beside this file. When there is no plugin yet,
-`uze agent plugin create <name> --market <market> --extension <id>`
-scaffolds an extension with a fixture source and a script source that
-already pass the check.
+The marketplace it lives in is `SKILL.md`'s subject, beside this file.
+`uze agent extension create <id> --market <market>` scaffolds
+`extensions/<id>/` there and adds its entry to `marketplace.json`, with a
+fixture source and a script source that already pass the check. The id is
+lowercase with single hyphens, equals the entry's name, and is none of `code`,
+`architect`, `spec`, `timeline` and `uze`. The first extension also adds
+`*.uze linguist-language=KDL` to the marketplace's `.gitattributes`, so forges
+highlight components as KDL.
 
 ## The manifest
 
@@ -58,15 +61,19 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
   |---|---|
   | `view` | the full frame, opened from its door in the bar under the agent area |
   | `section` | a block of the sidebar |
-  | `drawer` | a panel on the `side="right"` (the default), `"left"`, `"bottom"` or `"top"` of the agent area, opened from its door in the bar. Beside the pane, which gives up that room, or with `float=#true` over it, so the agent's terminal keeps its size; a floating one with `size="fit"` is a card as big as what it holds. Float what is glanced at and closed (a map, a timer), dock what is read while the agent works |
+  | `drawer` | a panel on the `side="right"` (the default), `"left"`, `"bottom"` or `"top"` of the agent area, opened from its door in the bar. Beside the pane, which gives up that room, or with `float=#true` over it, so the agent's terminal keeps its size; a floating one with `size="fit"` is a card as big as what it holds. Float what is glanced at and closed (a map, a timer), dock what is read while the agent works. Its `title` takes the first row, which your view's `header` can change or take away, and your view starts on the next, so begin with content, not with a blank line |
   | `status` | one row of the sidebar's header, folded to it |
   | `band` | `rows=1`…`6` along the `place="top"` (or `"bottom"`) of each agent's pane, taken before the pane is sized, so no answer resizes the agent |
   | `overlay` | a card over the frame, opened by an `open` action, closed by Esc |
   | `bar` | one line in the bar under the agent area, `align="left"` (the default) or `"right"`, folded to at most 32 cells; a click opens the view or drawer `opens="<surface>"` names |
 
-  The bar is where everything a plugin adds stands, apart from UZE's own
+  The bar is where everything an extension adds stands, apart from UZE's own
   tab strip: the doors to its views and drawers on the left, then its
-  items, in the order extensions were found. What is clicked is drawn
+  items, in the order extensions were found. UZE's own controls keep their
+  room at any width and extensions share the rest: an item with no room, or
+  with nothing it may say yet (no consent), is not drawn and the surface it
+  `opens` gets a door by its `title` instead, so give that surface a short
+  one. What is clicked is drawn
   lowercase, as UZE's own controls are (`Button`, `Tab`, `Toggle`, a form's
   submit, a door), whatever the manifest or view writes, and a test's
   `click` finds it in either case. Everything else keeps your case.
@@ -85,7 +92,15 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
   `clipboard "<template>"`, `open-path "<template>"` (a path inside the
   checkout) or `open "<surface>"`. A `Button` whose `action` is the
   action's id runs it wherever it is drawn; `key` runs it while its `on`
-  surface is in front, on the row selected in that surface's first `List`.
+  surface is in front, on the row selected in that surface's first `List`
+  or `Table` that chooses. A `List` chooses always; a `Table` only when it
+  names an `action` or an `id`. Either with an `action` runs it on the row
+  clicked, and on Enter for its selected row. The arrows and Enter act on
+  the one a row was last chosen from while it has rows, else the first that
+  has, and never cross from one to another: a click does. Nothing is
+  selected until a row is chosen, except in an overlay, which opens with the
+  first row of each selected. The host scrolls to show the row an arrow
+  chose, and Enter on one scrolled away only brings it back.
 - **Templates** (`input`, `confirm`, `clipboard`, `open-path`) read the
   item acted on: `{text}` and `{item.text}` are the same field, beside
   `ui.*` and `context.{checkout,slot,locale}`.
@@ -101,8 +116,9 @@ action "copy" label="Copy" on="board" key="ctrl-y" confirm="Copy {text}?" {
   (`applies-when ".planning/STATE.md"` inside its block) for the
   checkouts holding that path only. A surface that does not apply is not
   offered or drawn there; a source that does not apply is never asked, and
-  says so on its surfaces. Checked a while after the checkout changes, so
-  a path an agent creates shows up on its own.
+  what it feeds is absent. Checked a while after the checkout changes, so
+  a path an agent creates shows up on its own. Outside a checkout it is
+  never met.
 
 ### Components
 
@@ -164,11 +180,29 @@ Form action="comment" submit="Comment" item="{.}" {
   steps on when they do not fit. `show="ui.sort=old"` names a `value` it
   declares.
 - `Field` is a line of text held as `ui.<id>`: a click (or Enter on it)
-  types into it, Esc stops typing, Tab moves to the next input. A list's
+  types into it, Esc stops typing, Tab moves to the next control and Shift+Tab
+  to the one before. Choosing a row of a list takes the keyboard back. In a
+  drawer it takes letters only while it is typed into, and that ends when the
+  keyboard goes back to the agent or the field leaves the screen. An answer
+  that takes the field away, or changes its form's `action` or `item`, ends the typing
+  and what is typed on reaches nothing until the person does something else:
+  keep a field in the view while its data refreshes. A list's
   `filter="ui.<id>"` keeps the rows whose fields hold what was typed.
 - `Form` draws its fields and a button; Enter in one of its fields or a
   click on the button runs `action` with `form.<id>` of each field, cleaned
-  like any item. ←→ move focus between a view's inputs.
+  like any item. Give its `item` an `id`: what is typed is kept while the
+  item is the same one by it, and without one any change to the item ends the
+  typing, which the check warns about.
+- In a view and an overlay, → and ← move focus over the `Button`s,
+  `Toggle`s, `Select`s, `Field`s and `Form`s in the order drawn, from the
+  chosen row when a list has one, and Enter or Space does what a click does.
+  Give each repeated item an `id`: focus follows the item by it when the
+  data changes, and without one it ends as soon as any of its fields does.
+  Tab and Shift+Tab move it too where the view has no `Tabs`; in a drawer
+  they and Enter are all it has, and a button in its `header` is never
+  stopped at, having a key. A `bar`, `section`, `band` or `status` has
+  no focus: what they offer needs an action's `key` to be had without a
+  mouse.
 - An action reads what it names in `with`, and nothing else:
   `with "ui.sort" "form.*"` (or `"form.comment"`) puts `ui` and `form` in a
   script's `input` and a program's stdin, and `{form.comment}` in its
@@ -186,9 +220,9 @@ preferences {
 }
 ```
 
-The operator sets them on the Extensions screen, or by hand in
-`~/.uze/config.toml` under `[preferences."<plugin>@<marketplace>/<id>"]`;
-they stay there when the plugin is removed. A view reads `{pref.warn-at}`;
+The operator sets them in the Marketplace, or by hand in
+`~/.uze/config.toml` under `[preferences."<id>@<marketplace>"]`;
+they stay there when the extension is removed. A view reads `{pref.warn-at}`;
 a source that writes `preferences` inside its block is asked with
 `input.preferences`. A value the declaration may not hold reads as its
 default. A `secret` is never written to `config.toml`.
@@ -282,7 +316,8 @@ action "jump" label="Jump" on="crew-view" key="alt-j" { open "picker"; }
   agent's checkout, `call`, `outcome`). A harness that reports nothing
   still has its turns, read from its pane.
 - `agent-prompt` types text (or, with `skill="<plugin>:<skill>"`, the
-  harness's own way of invoking that plugin's skill; a harness's built-in
+  harness's own way of invoking that plugin's skill, which the manifest
+  then `needs`; a harness's built-in
   commands are not skills and cannot be reached) into the agent `target` names: `"self"` for the
   agent in front or the band's, `"{id}"` for one from the `agents` source.
   The workspace shows the exact text first, types it only into an agent
@@ -332,8 +367,9 @@ fn answer(input, context) {
 - `input` is the source's declared `input`, templates resolved; an
   action's script is asked with `#{ item: <the item acted on> }`, or a
   null item when none was.
-- `context` holds `checkout` (the root of the checkout the surface is
-  about), `extension`, and `source` or `action`.
+- `context` holds `directory` (where the agent stands, always there),
+  `checkout` (the root of the checkout it stands in, or `""` where it
+  stands in none), `extension`, and `source` or `action`.
 - Every script has `lines`, `glob`, `glob_match`, `regex`, `regex_match`,
   `json_parse`, `json_stringify`, `front_matter` and `clock()`
   (milliseconds since the epoch). Everything else of the machine is a host
@@ -344,8 +380,34 @@ fn answer(input, context) {
   script past a bound is stopped and the surface says which bound.
   `print` and `debug` go to the trace the inspector shows.
 - What a source's script answered is remembered for the session by its
-  input and checkout; `every`, `refresh-on` and a `refresh` action ask
-  past it. An action's script runs on every gesture.
+  input, directory and checkout; `every`, `refresh-on` and a `refresh` action ask
+  past it. An action's script runs on every gesture. A source with none of
+  them keeps its answer until it is refreshed, even after an update that
+  changed its MCP server and not the extension's own files.
+
+## Where an extension runs
+
+Wherever an agent stands, a Git checkout or not, once it is allowed and
+enabled there. Only a part of it may need a checkout:
+
+- `read_checkout` and `list_checkout`, a program (`run`, `run_program`,
+  every `exec:`), an `open-path` action, `applies-when`, and the
+  `paths.changed` and `checkout.changed` events need one. `fetch`, an MCP
+  call, the store, the clipboard, a notification and the agent bridge do
+  not.
+- The home directory, a temporary directory, UZE's own directory and a
+  bare repository are never a checkout, whatever they hold.
+- A source that needs a checkout where there is none is absent: its bar
+  item, band, section and drawer draw nothing, and it is no warning. It is
+  asked again once the folder becomes a repository. An action that needs
+  one fails saying why.
+- A script that can do without catches the refusal
+  (`try { read_checkout("PLAN.md") } catch { … }`) or asks first
+  (`if context.checkout == "" { … }`). Any other failure is still a
+  failure there.
+
+So feed what comes from a host and what comes from a file by two sources,
+and the first stands in a folder of notes while the second is absent.
 
 ## A resident script
 
@@ -408,7 +470,7 @@ fn render(size) {
   surface's view file draws until the first. It is asked only after a call
   answered a redraw, at most once a drawn frame and 30 times a second; a
   render still running keeps the last frame.
-- **`start(context)`** (`slot`, `size`, `locale`, `checkout`),
+- **`start(context)`** (`slot`, `size`, `locale`, `directory`, `checkout`),
   **`event(event)`**, **`input(input)`** and **`stop()`** are optional.
   `start`, `event` and `input` answer `true` or `false` (redraw or not), or
   a map with `redraw` beside the envelope's `store`, `toast`, `notice`,
@@ -452,7 +514,8 @@ action "show" label="Show" on="board" {
 ```
 
 - The host runs the declaration the operator accepted, by its id, once
-  per question, in the checkout's root. A `{field}` becomes one whole
+  per question, in the checkout's root, and never where there is none. A
+  `{field}` becomes one whole
   argument; one that begins an argument goes after `--`, or the check
   refuses it, so a value can never be read as a flag.
 - It gets one JSON document on stdin, `{protocol, context, input}`, and
@@ -482,7 +545,7 @@ path and recorded (`nvidia-smi → /usr/lib/wsl/lib/nvidia-smi`); a run
 never searches `PATH` again, and a name found only inside the project,
 UZE's home or a temporary directory is refused. A name not found leaves
 its source saying "`gh` not found" until the operator presses **Resolve
-again** on the Extensions screen.
+again** in the Marketplace.
 
 Where the machine confines (Linux with Landlock, macOS), a program reads
 the checkout, its Git directory, its extension's files and the system,
@@ -503,9 +566,9 @@ machine is.
 
 ## The store
 
-An extension that wants `store` keeps one JSON object per project
-(`store:global`: one for the machine, asked about on its own), at most
-1 MiB, removed with its plugin. Any answer's envelope may carry `store`,
+An extension that wants `store` keeps one JSON object per project, or per
+folder where the agent is in none (`store:global`: one for the machine,
+asked about on its own), at most 1 MiB, removed with the extension. Any answer's envelope may carry `store`,
 an object whose keys replace the store's (`null` removes one), applied in
 the order answers arrive. A script reads it with `store()`; a program
 source that declares `store` gets it on its input.
@@ -523,9 +586,9 @@ history.push(load);
 |---|---|
 | `read:checkout` | `read_checkout(path)` (a file's text, at most 1 MiB) and `list_checkout(path)` (`#{ name, kind }` with `kind` one of `file`, `dir`, `link`), beneath the checkout root; `..` and a link leading out are refused |
 | `clipboard` | a `clipboard` action |
-| `open-path` | an `open-path` action |
+| `open-path` | an `open-path` action, of a file in the checkout |
 | `exec:<program>` | running that program, pinned and confined as above; `sh`, `python3`, `node`, `git` and the like are named to the operator as able to run anything |
-| `store` · `store:global` | the extension's store, per project or for the machine |
+| `store` · `store:global` | the extension's store, per place (a project, or a folder in none) or for the machine |
 | `notify` | a notification and a sound an answer asks for, rate-limited |
 | `agent:observe` | the `agents` source, `agent.*` events and `focus-agent` |
 | `agent:prompt` | `agent-prompt` on a gesture, shown first |
@@ -554,7 +617,7 @@ if runs.status != 200 { return #{ notice: `GitHub said ${runs.status}` }; }
   `https://` on a granted host, follows no redirect and answers
   `#{ status, body, json }` (`json` when the body is JSON). Options:
   `method` (`GET` or `POST`), `headers`, `body`, and `secret`.
-- A `secret` preference is typed once on the Extensions screen into a
+- A `secret` preference is typed once in the Marketplace into a
   masked field and kept in the system's keychain. Nothing reads it back:
   `{pref.*}` and `input.preferences` never hold it, and a script names it
   only in `fetch`'s `secret` option, which sends it as a header. Its value
@@ -579,16 +642,58 @@ let month = mcp("rtc", "rtc_timesheet", #{ month: "2026-10" });
 - One grant per tool, `mcp:<server>/<tool>`: the operator consents to each
   by name, and a tool no grant names is refused before the server hears
   of it. Never grant a server's writing tools to read with.
-- The server is the extension's own plugin's, or the one an `mcp` node
-  names with `plugin="<plugin>@<marketplace>"`. It is started from that
-  plugin's `mcp.json` exactly as a harness starts it (a stdio server with
-  no `env` or `cwd` of its own), unconfined, kept alive between calls and
-  ended after five idle minutes.
+- The `mcp` node is required: it names the plugin that delivers the server,
+  `plugin="<plugin>@<marketplace>"`. Until that plugin is installed the call
+  fails saying so, and the extension's drawer shows what is missing. A plugin
+  the extension relies on in any other way is named by a node of its own,
+  `needs "<plugin>@<marketplace>"`. Neither installs anything.
+- The server is started from that plugin's `mcp.json` exactly as a harness starts it (a stdio server with
+  no `env` or `cwd` of its own), unconfined, on the first call, and kept
+  alive between calls.
+- It ends after five idle minutes and when a call times out. It also ends
+  when its reason does: its plugin is updated or removed, the extension is
+  disabled or loses the grant, or the workspace closes. After an update the
+  next call is answered by the new code; nobody reopens the workspace.
+- Disabling and enabling an extension is no way to restart its server: it
+  ends only if the workspace looked, every few seconds, while the
+  extension was disabled.
+- Each project, and each checkout of it an agent calls from, has a server of
+  its own.
+- Its environment is the whole environment the workspace was opened with,
+  the operator's tokens included; nothing is added or taken out. It has no
+  terminal, so it cannot ask for a password.
+- That environment is fixed when the workspace opens. A server started
+  again, as after an update, reads its files anew, a CLI's stored login
+  among them, but sees the same variables. A token exported or replaced
+  since reaches it only when the workspace is closed and opened from a
+  shell that has it. So
+  prefer a login the CLI keeps in its own files to a token in a variable,
+  and have a tool say which it used when it is refused with a 401.
 - `mcp(server, tool, args)` answers the tool's structured content, or its
   text read as JSON when it is JSON, else the text. A tool's error is
   thrown; catch it with `try { … } catch (error) { … }`.
 - A call may take 30 s, or what the `mcp` node's `timeout` says, up to
   `10m`. A check starts no server: give the source a fixture to test with.
+
+To use a CLI that is signed in (`gh`, `glab`), write a tool of an
+MCP server a plugin delivers that runs it, and call that tool. An `exec:gh` grant does
+not do it: a confined program has no network, by design, and is handed no
+token.
+
+```kdl
+wants "mcp:forge/open_requests"
+mcp "forge" plugin="forge@team"
+```
+
+```rhai
+fn answer(input, context) {
+    #{ data: mcp("forge", "open_requests", #{}) }
+}
+```
+
+Give the server one tool per question, each running one fixed command, and
+never a tool that runs whatever arguments it is handed: the operator
+accepts the tool by its name.
 
 `edit:checkout` is refused: no extension writes the checkout.
 There is no `write:checkout`, and `exec:uze` and a harness's own program
@@ -598,14 +703,14 @@ what the operator is asked about.
 ## The check loop
 
 ```bash
-uze agent plugin check <the plugin's directory>
+uze agent extension check <the extension's directory>
 ```
 
-It compiles every extension with the rules the workspace hosts it with,
+It compiles the extension with the rules the workspace hosts it with,
 scans every script for a host function its grants do not register, binds
 each surface's view to its fixture, and runs every `tests/*.test.kdl`.
 Each finding is `file:line:column: message (suggestion)`; fix it and check
-again. A test runs nothing the plugin ships, so a surface fed by a script
+again. A test runs nothing the extension ships, so a surface fed by a script
 is given its data from a fixture:
 
 ```kdl
@@ -626,16 +731,21 @@ test "refresh is the action its key presses" {
 `press` spells a key the way the keymap does (`ctrl+r`), not the way the
 manifest suggests one. The rest of the test vocabulary, snapshots and
 `--update-snapshots` are in *Test an extension*, below.
-`uze agent plugin check --run` executes the scripts in the engine against
+`uze agent extension check --run` executes the scripts in the engine against
 a checkout, and the programs too where this machine confines them, their
 `exec:` names resolved on the spot; elsewhere their recorded answers
-stand in. Then `uze update <plugin> -m` puts the change in the
-workspace (`SKILL.md`, *Install and iterate*).
+stand in. A script that reads nothing of the checkout answers outside one
+too; one that reads it fails the check there, saying it needs a checkout.
+While its marketplace is linked, an installed extension is read from the
+working tree, so what you save is what the workspace draws.
 
 ## What a view can draw
 
 A view is built from the catalog's nodes, PascalCase, each documented in
-the language server's hover:
+the language server's hover and, with every property and icon, in
+[`reference.md`](reference.md). Each one is recorded, with the KDL that
+draws it, in the [component catalog](https://github.com/uze-sh/uze/blob/main/docs/extensions/components/README.md),
+whose source is the `showcase` and `surfaces` extensions of the `uze` marketplace:
 
 - layout: `Box`, `Stack`, `Row`, `Grid`, `Tabs`/`Tab`, `Rule`
 - text: `Text`, `Markdown`, `Code`, `Log`, `Kbd`
@@ -652,6 +762,105 @@ is, use the heat ramp, `heat-0` (none) to `heat-4` (the most), five steps of
 one hue the theme keeps apart in light and dark: a contribution map, a load
 chart. `ui.` and `context.` are scopes: a fixture field named `context`
 is not reachable as `{context.…}`.
+
+### The drawer's first row: `header`
+
+A surface is a **body**, the nodes at the top level of its `<view>`, and a
+few named **regions** UZE places around it. A drawer has two, on the row that
+heads it, and each has a default you may leave alone: `title`, the manifest's
+title, and `trailing`, nothing. They are written in one `header { … }` at the
+top of the view.
+
+The title kept, with controls at the row's end:
+
+```kdl
+header {
+    title "Requests"
+    trailing {
+        Text "{count} open" role="muted"
+        Tabs id="state" { Tab "Open" value="open"; Tab "Merged" value="merged"; }
+        Button "Sync" action="sync"
+    }
+}
+```
+
+Tabs in the title's place:
+
+```kdl
+header {
+    title { Tabs id="state" { Tab "Open" value="open"; Tab "Merged" value="merged"; } }
+}
+```
+
+- `title` is a literal text, one `Tabs`, or `#false` for nothing. With no
+  title and no `trailing`, the row is gone and the body starts on it. The
+  bar's door, the index and the consent always use the manifest's `title`.
+- `trailing` holds `Text`, `Badge`, `Icon`, `Pips`, `Elapsed`, `Activity`,
+  `Tabs` and `Button`. UZE lays them out, spaces them and cuts them: `each`,
+  `grow`, `sticky`, `truncate`, `marquee` and `primary` are refused there,
+  a `Text` or a `Badge` is at most 24 cells, and the region holds eight nodes.
+- A header's `Tabs` take the tab keys, one `Tabs` per header. `Tabs` in the
+  body under them are then reached by pointer alone.
+- A header's `Button` names an action with a `key`, and takes no `item`:
+  clicked or by its key, it is handed the row chosen in the drawer. Its key is
+  a function key or a character with `ctrl` or `alt` (no symbol with both,
+  which AltGr types), and none the workspace holds.
+- In a drawer, an action answers its key only while something there stands for
+  it. A `Button`: with `when` or `show` it takes its key along, and with its
+  own `item` it counts once a row is chosen. Or the row chosen in the list,
+  for an action that acts on a row (a `{field}` in what it does, a `call`, a
+  `run`) and that no node of the view names. Never a `Form`, which is sent
+  through itself: a key has none of its fields. So a test clicks a row before
+  it presses such a key. The drawer takes keys after a click in it.
+- On a narrow drawer things leave in one order: the title's end, the texts
+  and marks from the last written, the tabs around the chosen one (`+2` says
+  how many), the title, the buttons, so write what matters most first. What fits
+  the room a wide one left comes back: a button, the title, the other tabs or
+  their `+2`, then the texts and marks. A
+  test at a size that drops a node says so in the check, as a note, and
+  `expect-absent "Text" because="no room"` asserts it.
+- Until the source answers, the title and tabs written literally are drawn;
+  the rest waits for the data.
+- To let the person choose what the row shows, read a preference:
+  `Elapsed since="{started}" when="pref.clock"`.
+- `header` or `sticky`? What names or switches the whole drawer, one row, is
+  the header's. A filter, a form or column names stay at the top of the body
+  with `sticky`.
+
+### A head that stays: `sticky`
+
+A view, a drawer or an overlay scrolls as one. What should stay in sight
+while the rest scrolls, tabs or a filter, is marked `sticky=#true`:
+
+```kdl
+Tabs id="state" sticky=#true { Tab "Open" value="open"; Tab "Merged" value="merged"; }
+Row sticky=#true { Text "Newest first" role="muted"; }
+Table "Request" "State" each="requests" action="open-request" {
+    Row { Text "{title}"; Text "{state}"; }
+}
+```
+
+- Only what opens the view: the first nodes of the view, or of the one
+  `Stack` it is, one after the other, with something under them to scroll.
+  A node that repeats (`each`, but for a `List` and a `Table`) or comes
+  after one that scrolls is refused; wrap several in one
+  `Row sticky=#true` or `Stack sticky=#true`.
+- The head stays while it takes half the height or less and leaves three
+  rows under it. Otherwise it scrolls with the rest, so keep it to a few
+  rows. A test drawn at a size that does not keep it says so in the check,
+  as a note.
+- In a section, a band, a bar or a status it does nothing: they never
+  scroll.
+
+### Rows and the space between them
+
+- `List gap=1` leaves a blank row between items. It belongs to neither: it
+  is not lit under the pointer and a click on it does nothing. An item is
+  lit whole, every line of it.
+- A `Table` with an `action` is chosen and pressed as a `List` is, by
+  click, arrows and Enter, and hands the action the row's item. One with an
+  `id` and no `action` is only chosen from. With neither it is read, not
+  pressed.
 
 ### A free-form area: `Box`
 
@@ -701,7 +910,7 @@ Row gap=1 {
 }
 ```
 
-The host's icons are listed in `docs/extensions/reference.md` (`clock`,
+The host's icons are listed in [`reference.md`](reference.md#icons) (`clock`,
 `timer`, `calendar`, `check`, `cross`, `warning`, `git-branch`,
 `pull-request`, `rocket`, `bug`…). For an idea they do not hold, declare
 it in `extension.kdl` with all three spellings:
@@ -713,7 +922,10 @@ icon "kennel" nerd="\u{f0a43}" unicode="⌂" ascii="K"
 `nerd` is one character of a Nerd Font's private use area, `unicode` one
 character drawn as text (not an emoji), `ascii` one or two printable
 characters. A declared name may not be one of the host's. `Icon
-"{state}"` may name an icon by data: a name nothing holds draws nothing.
+"{state}"` may name an icon by data: a name nothing holds draws nothing, the
+inspector says which, and the check warns when a fixture gives it. Better is
+a lookup table, `Icon "{mark:state}"`: the check refuses an entry that names
+no icon, and `""` in one is no icon.
 
 ## Test an extension
 
@@ -730,7 +942,9 @@ test "the notes tab shows the notes" {
     now 1761570125000                     // ms since the epoch an Elapsed counts to; default: 0
     click "Notes"                         // a tab, a row: what draws this text
     press "down"                          // a key, as the keymap spells it
+    press "pagedown"                      // the page keys, Enter and the arrows among them
     press-button "refresh"
+    scroll "down" 12                      // the wheel, a row each; one when unsaid
     expect-text "A fixture is a sample"
     expect-no-text "Nothing to do"
     expect-absent "List" because="ui.tab=tasks"  // or a field a `when` missed
@@ -739,54 +953,58 @@ test "the notes tab shows the notes" {
 }
 ```
 
+A `scroll` stops at the first and last rows, as the workspace's does, so
+`scroll "down" 100` is the end of a long drawer; a slot that never scrolls
+(a section, a band) fails the step.
+
 A failing step is said at its line with what was drawn. A snapshot lives
 at `tests/snapshots/<name>.<slot>.<width>x<height>.<theme>.snap`; after a
-change you meant, `uze agent plugin check <plugin> --update-snapshots`
+change you meant, `uze agent extension check <path> --update-snapshots`
 writes it again, and the diff is yours to review. Tests run nothing the
-plugin ships, so they pass the same on any machine.
+extension ships, so they pass the same on any machine.
 
 ## Point your editor at the language server
 
-`uze agent plugin lsp` serves completion, hover and the check's own
+`uze agent extension lsp` serves completion, hover and the check's own
 diagnostics for `extension.kdl`, components and tests, as you type;
 inside a component's `<view>` it completes and hovers as in a view, and
 inside its `<script>` it answers nothing yet. Editors know no `.uze`
 language, so name one:
 
 - **Helix** (`languages.toml`): `[language-server.uze] command = "uze"`,
-  `args = ["agent", "plugin", "lsp"]`, `language-servers = ["uze"]` on the
+  `args = ["agent", "extension", "lsp"]`, `language-servers = ["uze"]` on the
   `kdl` language, and a `[[language]] name = "uze"`, `file-types =
   ["uze"]`, `language-servers = ["uze"]`.
 - **Neovim**: `vim.filetype.add({ extension = { uze = "uze" } })`, then
-  `vim.lsp.start({ name = "uze", cmd = { "uze", "agent", "plugin", "lsp"
+  `vim.lsp.start({ name = "uze", cmd = { "uze", "agent", "extension", "lsp"
   }, root_dir = vim.fs.root(0, "extension.kdl") })` in an autocommand for
   `*.kdl` and `*.uze`.
 - **VS Code**: `"files.associations": { "*.uze": "uze" }`, and any generic
-  LSP client extension with the command `uze agent plugin lsp` for the
+  LSP client extension with the command `uze agent extension lsp` for the
   `kdl` and `uze` languages.
 
 ## Consent and enabling
 
 A fixture draws with no question asked. An extension that wants a grant,
 has a script source, or an action that runs a script runs nothing until
-the operator has **consented** to its grants and **enabled** it in the
-project; until then its surfaces say `needs consent` or `needs enabling
-in this project` where the data would be. Consent is recorded per
-extension, by `plugin@marketplace/id`, with the grants and the digest of
-the files consented to. The workspace's offer enables in the project, or
-in every project when the operator chooses so; the Extensions screen
-enables and disables for every project. One wanting an `agent:*` grant is
-only ever enabled project by project.
+the operator has **consented** to its grants and **enabled** it where the
+agent stands: its project, or its folder where it is in none. Until then
+its surfaces say `needs consent` or `needs enabling here` where the data
+would be. Consent is recorded per extension, by `<id>@<marketplace>`,
+with the grants and the digest of the files consented to. The workspace's
+offer enables in the project, or everywhere when the operator chooses so;
+the Marketplace enables and disables everywhere. One wanting an
+`agent:*` grant is only ever enabled by name, one place at a time.
 
-- An update that wants the same grants or fewer is applied without
-  asking. One that wants a new grant is **held** (`held: its update wants
+- An update is applied when the operator asks for it in the Marketplace.
+  One that wants the same grants or fewer needs no new consent. One that wants a new grant is **held** (`held: its update wants
   …`) and runs nothing until the operator consents again.
 - Programs are asked about on a step of their own, after the other
   grants, each with where it was pinned and whether it runs confined. One
   allowed to run as the operator is asked again on every update, and one
   allowed confined is asked again if the machine stops confining.
 - Both answers are the operator's: they are given on the workspace's
-  Extensions screen, which shows the grants, and asked by `uze add` or
-  `uze install` on a terminal. From an agent's pane both are refused. An agent writing
+  Marketplace, which shows the grants, or in the offer it makes for a
+  project that recommends the extension. No command gives either, so an agent writing
   an extension tells the person what to consent to and where, and does
   not try to answer for them.

@@ -5,7 +5,7 @@
 use kdl::KdlNode;
 use uze_contract::{MCP_TIMEOUT_MAX, McpDecl, is_mcp_name};
 
-use super::{prop, string_arg, string_prop};
+use super::{needs, prop, string_arg, string_prop};
 use crate::capability::extension::document::{Place, Report, entries, refuse_extra};
 
 pub(super) fn decode(node: &KdlNode, report: &mut Report<'_>) -> Option<McpDecl> {
@@ -20,19 +20,21 @@ pub(super) fn decode(node: &KdlNode, report: &mut Report<'_>) -> Option<McpDecl>
         );
         return None;
     }
-    let plugin = prop(&parts, "plugin").and_then(|entry| {
-        let written = string_prop("plugin", entry, report)?;
-        if is_plugin_reference(&written) {
-            Some(written)
-        } else {
-            report.at(
-                entry.offset(),
-                format!("`{written}` is not a plugin as `<plugin>@<marketplace>`"),
-                Some("write it as `uze` lists it, such as `std@cardinal`".to_owned()),
+    let plugin = match prop(&parts, "plugin") {
+        Some(entry) => string_prop("plugin", entry, report)
+            .and_then(|written| needs::plugin(written, entry.offset(), report)),
+        None => {
+            report.on(
+                node,
+                format!("`mcp \"{server}\"` names no plugin"),
+                Some(
+                    "add `plugin=\"<plugin>@<marketplace>\"`, the plugin that brings the server"
+                        .to_owned(),
+                ),
             );
             None
         }
-    });
+    };
     let timeout = prop(&parts, "timeout").and_then(|entry| {
         let written = string_prop("timeout", entry, report)?;
         match super::source::duration(&written) {
@@ -52,44 +54,7 @@ pub(super) fn decode(node: &KdlNode, report: &mut Report<'_>) -> Option<McpDecl>
     });
     Some(McpDecl {
         server,
-        plugin,
+        plugin: plugin?,
         timeout,
     })
-}
-
-/// `<plugin>@<marketplace>`, each a package's name: lowercase letters,
-/// digits, `-`, `_` and `.`.
-fn is_plugin_reference(written: &str) -> bool {
-    let name = |part: &str| {
-        !part.is_empty()
-            && part.bytes().all(|byte| {
-                byte.is_ascii_lowercase()
-                    || byte.is_ascii_digit()
-                    || matches!(byte, b'-' | b'_' | b'.')
-            })
-    };
-    written
-        .split_once('@')
-        .is_some_and(|(plugin, marketplace)| name(plugin) && name(marketplace))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_plugin_reference_is_two_package_names_around_an_at() {
-        assert!(is_plugin_reference("std@cardinal"));
-        assert!(is_plugin_reference("std-2.0_x@market.place"));
-        for refused in [
-            "std",
-            "@cardinal",
-            "std@",
-            "Std@cardinal",
-            "std@Cardinal",
-            "std@car dinal",
-        ] {
-            assert!(!is_plugin_reference(refused), "{refused}");
-        }
-    }
 }

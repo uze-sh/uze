@@ -1051,12 +1051,10 @@ impl SpaceOverviewView {
         match section {
             Section::Plugins => {
                 let plugins = &project.plugins;
-                if plugins.lock_problem.is_some() {
+                if plugins.declaration_problem.is_some() {
                     Health::Failing
-                } else if plugins.plugins.iter().any(|plugin| !plugin.installed)
-                    || !plugins.drift.unresolved.is_empty()
-                    || !plugins.drift.surplus.is_empty()
-                    || !plugins.drift.missing.is_empty()
+                } else if !plugins.drift.missing.is_empty()
+                    || !plugins.drift.held_differently.is_empty()
                 {
                     Health::Warning
                 } else {
@@ -1131,10 +1129,10 @@ impl SpaceOverviewView {
                 issues.push(alert(Severity::Medium, "Context".to_owned(), issue.clone()));
             }
             let plugins = &project.plugins;
-            if let Some(problem) = &plugins.lock_problem {
+            if let Some(problem) = &plugins.declaration_problem {
                 issues.push(alert(
                     Severity::High,
-                    "agents.lock is malformed".to_owned(),
+                    "agents.yaml is malformed".to_owned(),
                     problem.clone(),
                 ));
             }
@@ -1142,22 +1140,16 @@ impl SpaceOverviewView {
                 issues.push(alert(
                     Severity::Medium,
                     format!("{} is not installed", plugin.plugin),
-                    "`uze install` installs what agents.lock records.".to_owned(),
+                    "`uze install` installs what agents.yaml declares.".to_owned(),
                 ));
             }
             let drift = &plugins.drift;
-            for (label, names) in [
-                ("Declared, not locked yet", &drift.unresolved),
-                ("Locked, no longer declared", &drift.surplus),
-                ("Locked, not in the store", &drift.missing),
-            ] {
-                if !names.is_empty() {
-                    issues.push(alert(
-                        Severity::Medium,
-                        label.to_owned(),
-                        format!("{}. `uze install` puts it right.", names.join(", ")),
-                    ));
-                }
+            for held in &drift.held_differently {
+                issues.push(alert(
+                    Severity::Medium,
+                    format!("{} is not as declared", held.plugin),
+                    format!("It is {}. {}.", held.summary(), held.action()),
+                ));
             }
             if drift.stale_projection {
                 issues.push(alert(

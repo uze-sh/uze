@@ -13,7 +13,7 @@ fn launched_agent() -> super::WorkspaceModel {
     model
 }
 
-fn prompt(text: &str) -> AgentRequest {
+pub(super) fn prompt(text: &str) -> AgentRequest {
     AgentRequest {
         what: AgentAsk::Prompt {
             text: text.to_owned(),
@@ -495,7 +495,7 @@ fn the_asking_extension_is_told_whether_its_write_was_typed_refused_or_declined(
 
 /// A bundled extension's send is asked in the operator's words: what the
 /// agent is told and where its answers come back, never the commands the
-/// line names, which are the agent's. A plugin's summary is not taken: what
+/// line names, which are the agent's. An extension's summary is not taken: what
 /// a plugin types is shown whole.
 #[test]
 fn a_bundled_extensions_ask_is_said_in_the_operators_words_and_a_plugins_whole() {
@@ -713,8 +713,8 @@ fn pasting_over_an_unknown_line_leaves_text_no_answer_sends_along() {
 }
 
 /// Only a bundled extension's send, asked about each time, may go over a
-/// line nobody can vouch for: whatever is there would undo what a plugin's
-/// text is held to.
+/// line nobody can vouch for: whatever is there would undo what a declared
+/// one's text is held to.
 #[test]
 fn only_a_bundled_extensions_attended_prompt_may_go_over_an_unknown_line() {
     let write = |owner, unattended| super::Write {
@@ -729,7 +729,6 @@ fn only_a_bundled_extensions_attended_prompt_may_go_over_an_unknown_line() {
     };
     let plugin = Owner::Declared(uze_application::ExtensionIdentity {
         marketplace: "market".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     });
     assert!(write(Owner::Builtin("review"), false).may_go_over_unknown_line());

@@ -107,8 +107,8 @@ impl Origin {
     }
 }
 
-/// Where the bytes a build was rendered from came from: the commit the lock
-/// pins, or a checkout the operator develops in (`uze market link`).
+/// Where the bytes a build was rendered from came from: the commit its
+/// marketplace resolved to, or a checkout the operator develops in (`uze market link`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum BuildSource {
     Pinned,

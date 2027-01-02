@@ -37,11 +37,10 @@ pingpong-mcp: ## Install the pingpong example's MCP server on PATH.
 	cargo install --locked --force --path . --features dev-servers --bin pingpong-mcp
 
 TRY_DIR ?= $(HOME)/uze-try
-EXAMPLES := workspace pingpong
 
-try: install pingpong-mcp ## Make a project in TRY_DIR (~/uze-try) with this checkout's examples, built into its uze, installed in it.
-	python3 plugins/uze/skills/try/demo.py "$(TRY_DIR)"
-	cd "$(TRY_DIR)" && for plugin in $(EXAMPLES); do uze add --trust "$$plugin@uze" || exit 1; done
+try: install pingpong-mcp ## Make a project in TRY_DIR (~/uze-try) that recommends this checkout's extensions, with the pingpong example installed in it.
+	python3 plugins/uze/skills/try/demo.py "$(TRY_DIR)" showcase@uze surfaces@uze
+	cd "$(TRY_DIR)" && uze add --trust pingpong@uze
 	@echo "cd $(TRY_DIR) && uze workspace"
 
 playground-windows: ## Open a fresh Windows Sandbox with this checkout's uze installed (run from WSL).
@@ -71,7 +70,7 @@ test-installer: ## Exercise install.sh offline against a synthetic release (Linu
 harness-matrix: ## Regenerate the docs harness matrix (used by lefthook's --check).
 	$(CARGO) run --quiet --bin uze-harness-matrix
 
-extension-docs: ## Regenerate docs/extensions/ (the extension schema and reference) from uze-contract.
+extension-docs: ## Regenerate the extension schema and reference (docs/extensions/, the author Skill) from uze-contract.
 	$(CARGO) run --quiet -p uze-contract --features schema --example extension-docs
 
 observe: ## Start the local Jaeger (UI on :16686, OTLP on :4318) and print the endpoint to trace against.

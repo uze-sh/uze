@@ -1,4 +1,4 @@
-//! An extension's tests, run by `uze agent plugin check`: each surface
+//! An extension's tests, run by `uze agent extension check`: each surface
 //! drawn by the engine and the renderer the workspace uses, on a test
 //! backend, driven by the gestures an operator could make.
 //!
@@ -9,8 +9,6 @@
 
 mod snapshot;
 
-use std::collections::BTreeMap;
-
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -18,13 +16,17 @@ use ratatui::layout::Rect;
 use uze_application::{CheckedExtension, ExtensionDiagnostic, UzeApplication};
 use uze_contract::{GivenData, Slot, StepKind, TestDecl, ThemeName};
 use uze_extensions::contract::Extension as _;
-use uze_extensions::declared::{Absence, DeclaredExtension, TraceEntry, TraceNode};
-use uze_extensions::view::{Size, ViewHit};
+use uze_extensions::declared::{Absence, DeclaredExtension, NO_ROOM, TraceEntry, TraceNode};
+use uze_extensions::view::{
+    Command, ContentRows, ScrollDirection, ScrollTarget, Size, TEXT_PADDING, ViewHit,
+};
 use uze_keys::{Action, Front, Resolution, Scope};
 
 use crate::ui::extension_view::{
-    FooterKeys, NavigatorFrame, SectionState, command_for, render, render_docked, render_section,
-    tree::render_title,
+    FooterKeys, NavigatorFrame, SectionState, command_for, header_of, render, render_docked,
+    render_header, render_section, render_title,
+    tree::{AIR_UNDER_DRAWER_TITLE, Head, TreeFrame},
+    under_header,
 };
 use uze_theme::Token;
 
@@ -53,6 +55,9 @@ pub struct TestRun {
     pub failures: Vec<ExtensionDiagnostic>,
     /// Snapshots written by `--update-snapshots`, by path in the extension.
     pub written: Vec<String>,
+    /// What a test drew that its author may not expect and that fails
+    /// nothing: a head its size left no room to keep.
+    pub notes: Vec<String>,
 }
 
 /// Runs every test `checked` decoded. With `update`, a snapshot that is
@@ -66,7 +71,7 @@ pub fn run_tests(app: &UzeApplication, checked: &CheckedExtension, update: bool)
         for test in &tests.tests {
             let now_ms = test.world.now_ms.unwrap_or(0);
             let ran = crate::ui::extension_view::tree::stopped_at(now_ms, || {
-                run_one(app, checked, compiled, file, test, update, &mut run.written)
+                run_one(app, checked, compiled, file, test, update, &mut run)
             });
             match ran {
                 Ok(()) => run.passed += 1,
@@ -84,7 +89,7 @@ fn run_one(
     file: &str,
     test: &TestDecl,
     update: bool,
-    written: &mut Vec<String>,
+    run: &mut TestRun,
 ) -> Result<(), ExtensionDiagnostic> {
     let fail = |offset: usize, why: String| {
         let (line, column) = checked.place(file, offset).unwrap_or((0, 0));
@@ -159,8 +164,29 @@ fn run_one(
     for (source, value) in data {
         stage.engine.set_data(source, Ok(value));
     }
+    let mut noted = false;
+    let mut left_out = Vec::new();
     for step in &test.steps {
         stage.draw();
+        if let Some(head) = stage.head_not_kept().filter(|_| !noted) {
+            noted = true;
+            run.notes.push(format!(
+                "test \"{}\": head of {} rows not kept at {width}x{height} (kept while ≤ half of {} rows and ≥ {} left)",
+                test.name,
+                head.rows,
+                head.room,
+                Head::ROWS_UNDER,
+            ));
+        }
+        for node in stage.without_room() {
+            if !left_out.contains(&node) {
+                run.notes.push(format!(
+                    "test \"{}\": no room for a `{node}` of the header at {width}x{height}",
+                    test.name,
+                ));
+                left_out.push(node);
+            }
+        }
         let at = step.span.offset;
         match &step.kind {
             StepKind::ExpectText(text) => {
@@ -195,15 +221,39 @@ fn run_one(
                     owner: &stage.owner,
                     surface: &stage.surface,
                 };
-                let meaning =
-                    uze_keys::active().resolve_for(parsed, &[Scope::Declared], Some(front));
+                let keymap = uze_keys::active();
+                let typing = stage.engine.typing(&stage.surface);
+                let scopes = [match typing {
+                    true => Scope::CodeEditing,
+                    false => Scope::Declared,
+                }];
+                let meaning = match stage.slot {
+                    Slot::Drawer if !typing => crate::keymap::drawer_action(parsed, front)
+                        .map_or_else(|| keymap.resolve(parsed, &scopes), Resolution::Act),
+                    _ => keymap.resolve_for(parsed, &scopes, Some(front)),
+                };
                 if let Resolution::Act(Action::Extension(id)) = meaning {
                     let action = uze_keys::extension::local(id);
+                    if !stage.engine.answers(&stage.surface, &action) {
+                        return Err(fail(
+                            at,
+                            format!(
+                                "`{chord}` does nothing while the drawer shows no control for \
+                                 `{action}` and no row it acts on is chosen{}",
+                                stage.drawn_rows()
+                            ),
+                        ));
+                    }
                     stage.engine.press(&stage.surface, &action);
                     continue;
                 }
                 let command = match meaning {
                     Resolution::Act(action) => command_for(action),
+                    Resolution::Text => match parsed.key {
+                        uze_keys::Key::Char(character) => Some(Command::Type(character)),
+                        uze_keys::Key::Space => Some(Command::Type(' ')),
+                        _ => None,
+                    },
                     _ => None,
                 }
                 .ok_or_else(|| {
@@ -214,16 +264,31 @@ fn run_one(
                 })?;
                 stage.engine.command(&stage.surface, command, stage.size());
             }
+            StepKind::Scroll { down, notches } => {
+                if !scrolls(stage.slot) {
+                    return Err(fail(at, format!("a {} does not scroll", stage.slot.name())));
+                }
+                let direction = match down {
+                    true => ScrollDirection::Down,
+                    false => ScrollDirection::Up,
+                };
+                for _ in 0..*notches {
+                    stage.engine.scroll(
+                        &stage.surface,
+                        ScrollTarget::Content,
+                        direction,
+                        stage.size(),
+                    );
+                }
+            }
             StepKind::ExpectAbsent { node, because } => {
                 let Some(trace) = stage.engine.trace(&stage.surface) else {
                     return Err(fail(at, "the surface draws nothing yet".to_owned()));
                 };
                 let mut reasons = Vec::new();
-                let found = absent_because(&trace.items, *node, because, &mut reasons)
-                    || trace
-                        .templates
-                        .values()
-                        .any(|body| absent_because(body, *node, because, &mut reasons));
+                let found = trace
+                    .lists()
+                    .any(|nodes| absent_because(nodes, *node, because, &mut reasons));
                 if !found {
                     let said = match reasons.is_empty() {
                         true => format!("no `{node}` is absent"),
@@ -285,7 +350,7 @@ fn run_one(
                     }
                     std::fs::write(&target, &taken)
                         .map_err(|error| fail(at, format!("cannot write {path}: {error}")))?;
-                    written.push(path);
+                    run.written.push(path);
                     continue;
                 }
                 return Err(fail(
@@ -306,9 +371,15 @@ fn run_one(
     Ok(())
 }
 
+/// Whether the workspace scrolls what is drawn in `slot`: a section folds
+/// what does not fit, and the slots of a fixed few rows cut it.
+fn scrolls(slot: Slot) -> bool {
+    matches!(slot, Slot::View | Slot::Drawer | Slot::Overlay)
+}
+
 /// `relative` under the extension's `dir`, refused when it, or a directory
 /// on the way to it, is a link: a snapshot is read and written there, and
-/// a plugin's link would aim that write at a file of the operator's.
+/// an extension's link would aim that write at a file of the operator's.
 fn unlinked(dir: &std::path::Path, relative: &str) -> Result<std::path::PathBuf, String> {
     let mut at = dir.to_path_buf();
     for part in relative.split('/') {
@@ -343,6 +414,7 @@ fn absent_because(
                     | Absence::EachEmpty { field }
                     | Absence::EachNotList { field } => field.clone(),
                     Absence::Show { id, value, .. } => format!("ui.{id}={value}"),
+                    Absence::NoRoom => NO_ROOM.to_owned(),
                     _ => return false,
                 };
                 let matched = reason == because || reason.trim_start_matches("ui.") == because;
@@ -371,6 +443,7 @@ struct Stage {
 struct Drawn {
     buffer: Buffer,
     hits: Vec<(Rect, ViewHit)>,
+    head: Head,
 }
 
 impl Stage {
@@ -379,6 +452,31 @@ impl Stage {
             width: self.width,
             height: self.height,
         }
+    }
+
+    /// The head the last drawing had and could not keep in sight.
+    fn head_not_kept(&self) -> Option<Head> {
+        let head = self.drawn.as_ref()?.head;
+        (head.rows > 0 && !head.kept).then_some(head)
+    }
+
+    /// The nodes of the header the last drawing had no room for.
+    fn without_room(&self) -> Vec<uze_contract::NodeName> {
+        fn walk(nodes: &[TraceNode], found: &mut Vec<uze_contract::NodeName>) {
+            for node in nodes {
+                if let TraceEntry::Node(name) = node.entry
+                    && node.absent.contains(&Absence::NoRoom)
+                {
+                    found.push(name);
+                }
+                walk(&node.children, found);
+            }
+        }
+        let mut found = Vec::new();
+        if let Some(trace) = self.engine.trace(&self.surface) {
+            trace.lists().for_each(|nodes| walk(nodes, &mut found));
+        }
+        found
     }
 
     /// The surface's title, as the workspace heads it.
@@ -408,6 +506,9 @@ impl Stage {
             let mut terminal =
                 Terminal::new(TestBackend::new(self.width, self.height)).expect("a test backend");
             let mut hits = Vec::new();
+            let mut rows = ContentRows::default();
+            let mut head = Head::default();
+            let mut controls = Vec::new();
             let said = self.title();
             terminal
                 .draw(|frame| {
@@ -433,16 +534,35 @@ impl Stage {
                                 area,
                                 crate::ui::widget::Edge::Left,
                                 crate::ui::widget::drawer::DOCKED_GAP,
-                                false,
+                                crate::ui::widget::drawer::Hold::Rest,
                                 None,
                             );
-                            let content = render_title(frame, inner, &said);
+                            let under = under_header(inner, self.engine.header_rows(&self.surface));
                             let space = Size {
-                                width: content.width,
-                                height: content.height,
+                                width: under.width,
+                                height: under.height,
                             };
                             if let Some(view) = self.engine.view(&self.surface, space) {
-                                render_docked(frame, &view, content, None, &mut hits);
+                                let headed = render_header(
+                                    frame,
+                                    inner,
+                                    &said,
+                                    header_of(&view),
+                                    TreeFrame::now(None),
+                                    &mut hits,
+                                );
+                                self.engine.header_left_out(&self.surface, &headed.left_out);
+                                let docked = render_docked(
+                                    frame,
+                                    &view,
+                                    headed.under,
+                                    AIR_UNDER_DRAWER_TITLE,
+                                    None,
+                                    &mut hits,
+                                );
+                                rows = docked.told_rows();
+                                head = docked.head;
+                                controls = docked.controls;
                             }
                         }
                         // A row of the header, an item of the bar or a band
@@ -455,7 +575,7 @@ impl Stage {
                                 height: area.height,
                             };
                             if let Some(view) = self.engine.view(&self.surface, space) {
-                                render_docked(frame, &view, area, None, &mut hits);
+                                render_docked(frame, &view, area, TEXT_PADDING, None, &mut hits);
                             }
                         }
                         Slot::View | Slot::Overlay => {
@@ -465,27 +585,36 @@ impl Stage {
                                 height: content.height,
                             };
                             if let Some(view) = self.engine.view(&self.surface, space) {
-                                render(
+                                let rendered = render(
                                     frame,
                                     &view,
                                     content,
                                     NavigatorFrame::default(),
                                     FooterKeys {
-                                        scope: Scope::Declared,
+                                        scope: match self.engine.typing(&self.surface) {
+                                            true => Scope::CodeEditing,
+                                            false => Scope::Declared,
+                                        },
                                         hovered: None,
                                         host: &self.footer,
                                     },
                                     None,
                                     &mut hits,
                                 );
+                                rows = rendered.told_rows();
+                                head = rendered.head;
+                                controls = rendered.controls;
                             }
                         }
                     }
                 })
                 .expect("a test backend draws");
+            self.engine.measured(&self.surface, rows);
+            self.engine.controls_drawn(&self.surface, &controls);
             Drawn {
                 buffer: terminal.backend().buffer().clone(),
                 hits,
+                head,
             }
         });
         self.drawn = Some(drawn);
@@ -599,15 +728,12 @@ impl Stage {
     }
 }
 
-/// The extensions' tests a check runs, by extension id.
-pub type Runs = BTreeMap<String, TestRun>;
-
 /// What a test's click on `text` reaches on `surface`, drawn at `size` in
 /// the dark theme: for proving a test and the workspace agree.
 #[cfg(test)]
 pub(crate) fn hit_for_text(
     compiled: &uze_contract::CompiledExtension,
-    data: BTreeMap<String, serde_json::Value>,
+    data: std::collections::BTreeMap<String, serde_json::Value>,
     surface: &str,
     (width, height): (u16, u16),
     text: &str,
@@ -617,7 +743,7 @@ pub(crate) fn hit_for_text(
         engine: DeclaredExtension::new(compiled.clone(), DEFAULT_LOCALE),
         surface: surface.to_owned(),
         slot,
-        owner: crate::keymap::extension_owner(&compiled.identity),
+        owner: compiled.identity.to_string(),
         footer: vec![Action::ToggleInspector],
         theme: ThemeName::Dark,
         width,

@@ -3,7 +3,8 @@ title: Marketplaces
 description: Where plugins come from, how to add private ones, and how to create your own
 ---
 
-A marketplace is a Git repository that lists plugins. `uze` is built
+A marketplace is a Git repository that lists plugins and
+[extensions of the workspace](/docs/workspace/extensions). `uze` is built
 in; add any other one by where it lives:
 
 ```bash
@@ -15,7 +16,7 @@ uze market add ./my-marketplace                  # a directory on this machine
 
 ```bash
 uze market list            # what is registered
-uze market remove <name>   # take it and its plugins off this machine
+uze market remove <name>   # take it, its plugins and its extensions off this machine
 ```
 
 ## A marketplace inside a larger repository
@@ -29,9 +30,31 @@ uze market add gitlab:team/monorepo#aikit
 ```
 
 The repository stays the marketplace's identity, and every plugin is read
-below that directory, from a mirror, from a linked checkout and from
-`agents.lock` alike. `market add` says which directory it reads and whether
+below that directory, from a mirror and from a linked checkout alike. `market add` says which directory it reads and whether
 installs follow its commits (mirrored) or your working tree (linked).
+
+## Hold a marketplace at one revision
+
+In `agents.yaml`, a marketplace's `ref:` says what its plugins follow:
+
+```yaml
+marketplaces:
+  ours:
+    git: https://github.com/acme/plugins
+    ref: 4f1c0e9b7a3d2f6685c1b0e94d7a8f3b2c6e5d10
+    plugins: [review]
+```
+
+With a full commit, every machine installs that revision and `uze update`
+leaves it there until you change the `ref:`. With a branch or a tag,
+`uze update` moves them to what it names then: a tag is usually still, but its
+author can move it. Without a `ref:`, they follow the repository's default
+branch.
+
+A machine keeps one revision of each plugin for all its projects. When two
+projects declare one marketplace at different refs, the installed plugin stays,
+and `uze install` and `uze status` name both; run `uze update` in the project
+whose `ref:` you want.
 
 ## Private marketplaces
 

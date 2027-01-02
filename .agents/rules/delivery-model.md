@@ -37,14 +37,13 @@ the test behind each property.
 - **The runtime PATH shim** (`src/shim.rs`, `uze_core::harness_runtime`)
   projects what a harness does not read itself (Claude Code's `.agents/`)
   without writing into the project and must never invoke itself (`tests/integrations/runtime_boundary.rs`).
-- **`agents.yaml` is authored, `agents.lock` is derived**: the lock holds
-  only a commit per marketplace, a digest per package and, while a plugin
-  of the built-in marketplace is locked, the uze version that resolved it, so it is
-  regenerated, never repaired. A marketplace is a Git repository whether
-  spelled as a URL or a local path. `uze install` converges the manifest in
-  both directions: a plugin dropped from `agents.yaml` leaves the lock,
-  while the Store and every harness keep it (`uze remove <plugin> -m`
-  takes it off the machine).
+- **`agents.yaml` is authored, and nothing derived sits beside it**: what is
+  installed is the Store's to answer, and a marketplace's `ref:` is the pin,
+  which the package carries (`Provenance::declared_ref`) so every update of
+  this machine resolves it. A marketplace is a Git repository whether
+  spelled as a URL or a local path. `uze install` adds what is missing and
+  moves nothing; a plugin dropped from `agents.yaml` stays in the Store and
+  in every harness (`uze remove <plugin> -m` takes it off the machine).
 - `IntegrationPort` stays one trait proven by conformance across all
   harnesses; splitting it per capability was considered and rejected absent
   a concrete implementation problem.

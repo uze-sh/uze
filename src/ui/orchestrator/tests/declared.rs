@@ -1,4 +1,4 @@
-//! The surfaces plugins declare, hosted: opening and closing a view, a
+//! The surfaces extensions declare, hosted: opening and closing a view, a
 //! gesture that runs nothing, answers that arrive too late, a reload that
 //! keeps the viewer's place, and an error that keeps the last draw.
 
@@ -86,6 +86,9 @@ impl Extension for Board {
             content: Content::Tree {
                 heading: "Board".to_owned(),
                 scroll: 0,
+                head: 0,
+                sight: None,
+                header: Some(Default::default()),
                 root,
             },
             footer: vec![Command::Close],
@@ -116,6 +119,7 @@ impl Extension for Board {
             }
             Command::Activate => Outcome::Copy(format!("tab {}", self.tab)),
             Command::Back => Outcome::OpenPath {
+                label: Some("Open the plan".to_owned()),
                 project: PathBuf::from("/project"),
                 target: PathBuf::from("src/lib.rs"),
                 line: None,
@@ -186,7 +190,6 @@ fn board(_compiled: CompiledExtension, _locale: &str) -> Box<dyn Hosted> {
 fn identity() -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "market".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     }
 }
@@ -194,7 +197,7 @@ fn identity() -> ExtensionIdentity {
 fn installed() -> InstalledExtension {
     InstalledExtension {
         identity: identity(),
-        dir: PathBuf::from("/market/plugins/gsd/extensions/gsd-band"),
+        dir: PathBuf::from("/market/extensions/gsd-band"),
         linked: true,
     }
 }
@@ -222,6 +225,7 @@ fn compiled() -> CompiledExtension {
                 surface("board", uze_contract::Slot::View),
                 surface("band", uze_contract::Slot::Section),
             ],
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: vec![uze_contract::SourceDecl::new(
                 "board",
@@ -370,7 +374,7 @@ fn a_declared_view_opens_from_the_index() {
         panic!("one view, one entry: {doors:?}");
     };
     assert!(door.label().starts_with("Open "), "{}", door.label());
-    assert_eq!(door.description(), "gsd@market/gsd-band");
+    assert_eq!(door.description(), "gsd-band@market");
 
     driven.press_key(key_event(uze_keys::Chord::parse("f1").unwrap()));
     let index = driven.attach.model.action_index.as_ref().expect("open");
@@ -407,10 +411,10 @@ fn a_declared_extensions_toasts_are_attributed() {
     model.follow_surface(Outcome::Copy("phase 12".to_owned()));
     let said = format!("{:?}", model.toast_stack());
     assert!(
-        said.contains("gsd@market/gsd-band: phase 12 is in use"),
+        said.contains("gsd-band@market: phase 12 is in use"),
         "{said}"
     );
-    assert!(said.contains("gsd@market/gsd-band: phase 12"), "{said}");
+    assert!(said.contains("gsd-band@market: phase 12"), "{said}");
     assert_eq!(
         model.clipboard.as_deref(),
         Some("phase 12"),
@@ -476,6 +480,30 @@ fn a_view_that_asks_for_a_copy_or_a_path_gets_the_clipboard_or_the_code_surface(
     model.tell_surface(Command::Activate, space);
     assert_eq!(model.clipboard.as_deref(), Some("tab 0"));
 
+    // An extension's opens a file of a checkout it may read, and nothing where
+    // there is none or where that is not known yet.
+    model.tell_surface(Command::Back, space);
+    assert_eq!(model.open_slot, Some(slot), "not known yet: nothing opens");
+    let project = PathBuf::from("/project");
+    let nowhere = uze_application::NotACheckout::OutsideGit(project.clone());
+    place_found(&mut model, &project, &project, Err(nowhere));
+    model.tell_surface(Command::Back, space);
+    assert_eq!(model.open_slot, Some(slot), "no checkout: nothing opens");
+    for width in [80, 120] {
+        let area = ratatui::layout::Rect::new(0, 0, width, 24);
+        let rows = frame_rows_at(&mut model, area);
+        for said in [
+            "Open the plan did not run",
+            "this folder is not a Git checkout",
+        ] {
+            assert!(
+                rows.iter().any(|row| row.contains(said)),
+                "{said}: {rows:#?}"
+            );
+        }
+    }
+
+    place_found(&mut model, &project, &project, Ok(()));
     model.tell_surface(Command::Back, space);
     assert_ne!(model.open_slot, Some(slot), "the view gave way");
     let code = code_view(&model).expect("the code surface opened");
@@ -655,9 +683,7 @@ fn a_switched_off_extension_takes_its_button_and_its_view() {
     let mut model = hosting_the_board();
     let slot = view_slot(&model);
     super::open_surface(&mut model, slot);
-    model.follow_extension_switch(std::collections::BTreeSet::from([super::switch_id(
-        &identity(),
-    )]));
+    model.follow_extension_switch(std::collections::BTreeSet::from([identity().to_string()]));
     assert_eq!(model.open_slot, None);
     assert!(model.declared_views().next().is_none());
 }
@@ -689,39 +715,11 @@ fn the_inspector_stands_beside_the_view_and_esc_puts_it_away_first() {
     assert_eq!(driven.attach.model.open_slot, None, "then the view");
 }
 
-/// The `gsd` fixture plugin installed from a marketplace linked to its
+/// The `gsd` fixture extensions installed from a marketplace linked to its
 /// working tree under `root`, answering with the view file an author edits.
 fn the_gsd_band_installed(root: &std::path::Path, home: &uze_application::UzeHome) -> PathBuf {
-    let market = root.join("market");
-    let manifest = serde_json::json!({
-        "name": "studio",
-        "plugins": [{ "name": "gsd", "source": "./plugins/gsd", "description": "GSD band." }],
-    });
-    uze_testkit::marketplace::stage(
-        &market,
-        &manifest.to_string(),
-        &[("gsd".to_owned(), uze_testkit::fixtures::canonical("gsd"))],
-    );
-    let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
-    app.marketplace()
-        .add(&market.display().to_string())
-        .unwrap();
-    app.marketplace().link("studio", &market).unwrap();
-    app.marketplace()
-        .install_plugin("gsd@studio", &uze_application::AlwaysTrust)
-        .unwrap();
-    market.join("plugins/gsd/extensions/gsd-band/board.uze")
-}
-
-/// What the real job answers, waited for: the read runs on its own
-/// thread, as the attach loop runs it, and is absorbed once it answers.
-fn answered(model: &mut WorkspaceModel, home: &uze_application::UzeHome, job: super::ExtensionJob) {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    super::spawn_extension_job(home, job, sender);
-    let answer = receiver
-        .recv_timeout(std::time::Duration::from_secs(60))
-        .expect("the extension job answers");
-    assert!(model.absorb_extension_answer(answer));
+    let [band, panel] = ["gsd-band", "gsd-panel"].map(uze_testkit::fixtures::extension);
+    installed_from_a_market(root, home, &[&band, &panel]).join("extensions/gsd-band/board.uze")
 }
 
 fn shown(rows: &[String], wanted: &str) -> bool {
@@ -827,15 +825,14 @@ fn the_real_gsd_band_opens_switches_its_tab_and_redraws_a_save() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// A second plugin's extension, installed while the workspace is open.
+/// A second extension, installed while the workspace is open.
 fn notes() -> InstalledExtension {
     InstalledExtension {
         identity: ExtensionIdentity {
             marketplace: "market".to_owned(),
-            plugin: "notes".to_owned(),
             id: "notes".to_owned(),
         },
-        dir: PathBuf::from("/market/plugins/notes/extensions/notes"),
+        dir: PathBuf::from("/market/extensions/notes"),
         linked: false,
     }
 }
@@ -1478,9 +1475,7 @@ fn a_switched_off_extension_takes_its_drawer_away() {
     let mut model = hosting_the_drawer();
     let slot = drawer_slot(&model);
     model.toggle_drawer(slot, ratatui::layout::Rect::new(0, 0, 200, 60));
-    model.follow_extension_switch(std::collections::BTreeSet::from([super::switch_id(
-        &identity(),
-    )]));
+    model.follow_extension_switch(std::collections::BTreeSet::from([identity().to_string()]));
     assert_eq!(model.open_drawer(), None);
     assert!(model.declared_drawers().next().is_none());
     model.follow_extension_switch(std::collections::BTreeSet::new());
@@ -1840,7 +1835,7 @@ fn a_failed_discovery_lets_the_next_one_be_asked() {
     let declared = &model.remembered.declared;
     assert!(!declared.discovery_pending);
     assert!(
-        declared.discovery_due(declared.plugins_seen + 1, std::time::Instant::now()),
+        declared.discovery_due(declared.installed_seen + 1, std::time::Instant::now()),
         "a plugin installed since is looked for"
     );
 }
@@ -1983,7 +1978,6 @@ fn a_section_is_drawn_from_a_script_that_reads_the_checkout_once_enabled() {
     let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
     let identity = ExtensionIdentity {
         marketplace: "studio".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     };
     let extensions = app.extensions();
@@ -2022,6 +2016,100 @@ fn a_section_is_drawn_from_a_script_that_reads_the_checkout_once_enabled() {
     let rows = drawn_once_answered(&mut model, &home, area, "4 lines of state");
     assert!(shown(&rows, "4 lines of state"), "{rows:#?}");
     assert_eq!(model.remembered.declared.runner.runs(), 1);
+
+    let _ = std::fs::remove_dir_all(root);
+    let _ = std::fs::remove_dir_all(checkout);
+}
+
+/// An update that adds an item to the bar and a grant nobody accepted yet:
+/// the bar stays whole, and the drawer the item opens keeps the door it
+/// had, which says what the extension waits for.
+#[test]
+fn an_update_waiting_for_consent_leaves_the_bar_and_its_door_standing() {
+    let root = uze_testkit::temp::scratch("declared-bar-update");
+    let home = uze_application::UzeHome::at(root.join("uze"));
+    let band = the_gsd_band_installed(&root, &home)
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    std::fs::write(
+        band.join("lines.uze"),
+        "<view>\nStack {\n    Text \"{lines} lines of state\"\n}\n</view>\n",
+    )
+    .unwrap();
+    let manifest = band.join("extension.kdl");
+    let declared = std::fs::read_to_string(&manifest).unwrap().replace(
+        "source \"milestone\" {",
+        "surface \"lines\" slot=\"drawer\" view=\"lines.uze\" source=\"state\" title=\"Lines\"\n\n\
+         source \"milestone\" {",
+    );
+    std::fs::write(&manifest, &declared).unwrap();
+    let checkout = checkout_outside_the_temporary_directory("declared-bar-update");
+    std::fs::write(checkout.join(".planning/STATE.md"), "a\nb\nc\nd").unwrap();
+
+    let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
+    let identity = ExtensionIdentity {
+        marketplace: "studio".to_owned(),
+        id: "gsd-band".to_owned(),
+    };
+    let extensions = app.extensions();
+    extensions
+        .consent(
+            &identity,
+            &extensions.digest(&identity).unwrap(),
+            uze_application::Asker::Operator,
+        )
+        .unwrap();
+    extensions
+        .enable(
+            &identity,
+            &uze_application::project_root_of(&checkout),
+            uze_application::Asker::Operator,
+        )
+        .unwrap();
+    let mut model = agent_session_in(&checkout.display().to_string());
+    model.remembered.declared.discovered_at = Some(std::time::Instant::now());
+    answered(
+        &mut model,
+        &home,
+        super::ExtensionJob::Discover(Default::default()),
+    );
+    let area = ratatui::layout::Rect::new(0, 0, 120, 40);
+    let foot = |rows: &[String]| rows.last().unwrap().clone();
+    let bar = foot(&frame_rows_at(&mut model, area));
+    assert!(bar.contains(" lines ") && bar.contains(" uze"), "{bar}");
+
+    std::fs::write(
+        &manifest,
+        declared
+            .replace(
+                "wants \"read:checkout\"",
+                "wants \"read:checkout\" \"store\"",
+            )
+            .replace(
+                "source \"milestone\" {",
+                "surface \"count\" slot=\"bar\" align=\"right\" view=\"lines.uze\" source=\"state\" opens=\"lines\"\n\n\
+                 source \"milestone\" {",
+            ),
+    )
+    .unwrap();
+    let installed: Vec<InstalledExtension> = model
+        .remembered
+        .declared
+        .extensions
+        .values()
+        .map(|hosted| hosted.installed.clone())
+        .collect();
+    answered(&mut model, &home, super::ExtensionJob::Recompile(installed));
+    let bar = foot(&frame_rows_at(&mut model, area));
+    assert!(
+        bar.contains("Waiting for data") && bar.contains(" uze"),
+        "until its source answers the item stands, a door itself: {bar}"
+    );
+    let rows = drawn_once_answered(&mut model, &home, area, "1 issue");
+    assert!(shown(&rows, "1 issue"), "{rows:#?}");
+    let bar = foot(&rows);
+    assert!(bar.contains(" lines ") && bar.contains(" uze"), "{bar}");
 
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(checkout);
@@ -2071,7 +2159,6 @@ fn a_section_asks_again_once_its_extension_is_enabled_or_disabled() {
     let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
     let identity = ExtensionIdentity {
         marketplace: "studio".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     };
     let project = uze_application::project_root_of(&checkout);
@@ -2135,7 +2222,6 @@ fn inspecting_the_linked_band(label: &str) -> (Driven<'static>, PathBuf, PathBuf
     let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
     let identity = ExtensionIdentity {
         marketplace: "studio".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "gsd-band".to_owned(),
     };
     app.extensions()
@@ -2195,6 +2281,23 @@ fn tool(driven: &Driven<'_>, wanted: &super::InspectorTool) -> usize {
         .iter()
         .position(|tool| tool == wanted)
         .unwrap_or_else(|| panic!("{wanted:?} is not offered"))
+}
+
+/// The inspector's chosen tool is used by either key that presses what is
+/// chosen anywhere else.
+#[test]
+fn enter_and_space_use_the_inspectors_chosen_tool() {
+    for key in ["enter", "space"] {
+        let (mut driven, root, ..) = inspecting_the_linked_band(&format!("declared-tool-{key}"));
+        driven.press_key(key_event(uze_keys::Chord::parse(key).unwrap()));
+        let edited = driven.attach.model.inspector.edit.as_ref();
+        assert_eq!(
+            edited.map(|(source, _)| source.as_str()),
+            Some("state"),
+            "{key}"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
 
 /// The inspector of a linked extension lists its runs, events, grants

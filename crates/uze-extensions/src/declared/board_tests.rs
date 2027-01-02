@@ -196,6 +196,7 @@ fn the_board_is_drawn_from_its_fixture() {
                 NodeKind::Button {
                     label: String::new(),
                     primary: false,
+                    focused: false,
                 }
             ),
             view::Node::new(
@@ -203,6 +204,7 @@ fn the_board_is_drawn_from_its_fixture() {
                 NodeKind::Button {
                     label: String::new(),
                     primary: false,
+                    focused: false,
                 }
             ),
         ])
@@ -225,6 +227,7 @@ fn the_board_is_drawn_from_its_fixture() {
         NodeKind::Button {
             label: "▶ executar fase 12".into(),
             primary: false,
+            focused: false,
         }
     );
 
@@ -253,7 +256,8 @@ fn the_board_is_drawn_from_its_fixture() {
         list.kind,
         NodeKind::List {
             selected: None,
-            empty: Some("Nenhuma fase em andamento".into())
+            empty: Some("Nenhuma fase em andamento".into()),
+            gap: 0,
         }
     );
     assert_eq!(list.children.len(), 3);

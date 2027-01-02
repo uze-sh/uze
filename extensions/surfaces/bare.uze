@@ -1,0 +1,5 @@
+<view>
+header { title #false; }
+Text "The first row is the view's own" role="muted"
+List each="checks" { Text "{name}"; }
+</view>

@@ -1,12 +1,14 @@
 //! Offering a project's extensions where it opens (`extension-consent`,
-//! "Enabling is per project"): the toast that says what a plugin the
-//! project declares brings and runs nothing there yet, and the one dialog
-//! that lists them all to choose from, as a project's commands are offered
-//! (ADR-055).
+//! "Enabling is per project"): the toast that says what the project
+//! recommends and runs nothing there yet, and the one dialog that lists them
+//! all to choose from, as a project's commands are offered (ADR-055).
 //!
 //! The answer is the operator's alone: the dialog seals the keyboard while
-//! it is open. Putting it away answers nothing ("not now"): the offer is
-//! made again the next time the project opens. A row left off is the same.
+//! it is open. What a confirmed answer leaves off is put away: never offered
+//! again there, and still marked as recommended in the Marketplace. Closing
+//! the question answers nothing for good: it comes back with the next session.
+//! One not installed is installed by the answer, and offered again at once to be
+//! enabled: nobody allows an extension whose files were not read.
 //! Programs are asked about on a step of their own, once for every row
 //! chosen, because agreeing to "reads the checkout" must never also agree
 //! to a program running (`extension-programs-and-confinement` D22).
@@ -15,7 +17,7 @@ use std::cell::Cell;
 
 use super::*;
 use crate::ui::widget::dialog::{self, CANCEL, Dialog, Tone};
-use crate::ui::widget::{Button, Scrollbar, button_row, text};
+use crate::ui::widget::{Button, Scrollbar, button_row, text, wrapped_height};
 use uze_application::{ExtensionCondition, ExtensionReport};
 
 /// The rows the list shows at least and at most: below the least the
@@ -26,9 +28,9 @@ const LIST_ROWS: (u16, u16) = (4, 14);
 /// dialog never changes height as the cursor moves: its heading, then what
 /// it asks for. Fewer on a short terminal, never fewer than the least.
 const DETAIL_ROWS: (u16, u16) = (3, 6);
-/// The narrowest and widest the list is drawn: wider than a question,
-/// because a row carries a name, a plugin and what it asks.
-const WIDTH: (u16, u16) = (60, 96);
+/// The widest the list is drawn: wider than a question, because a row
+/// carries a name, a marketplace and what it asks.
+const WIDTH: u16 = 96;
 /// The column a grant's name takes in the detail, its meaning beside it.
 const GRANT_COLUMN: usize = 20;
 
@@ -70,7 +72,7 @@ pub(super) struct ExtensionOfferDialog {
 impl ExtensionOfferDialog {
     /// Every row chosen but an update that wants more than was allowed:
     /// widening what an extension reaches is never the default.
-    fn new(project: PathBuf, named: String, offers: Vec<ExtensionReport>) -> Self {
+    pub(super) fn new(project: PathBuf, named: String, offers: Vec<ExtensionReport>) -> Self {
         let chosen = offers
             .iter()
             .map(|offer| offer.condition != ExtensionCondition::Held)
@@ -101,6 +103,19 @@ impl ExtensionOfferDialog {
 
     fn chosen_count(&self) -> usize {
         self.chosen.iter().filter(|chosen| **chosen).count()
+    }
+
+    /// How many of the rows chosen are installed by the answer, and how many
+    /// it enables.
+    fn chosen_by_answer(&self) -> (usize, usize) {
+        let chosen = self.chosen_offers();
+        let install = chosen.iter().filter(|offer| installs(offer)).count();
+        (install, chosen.len() - install)
+    }
+
+    /// Whether any row is there to be enabled, which is what `where` is about.
+    fn enables_any(&self) -> bool {
+        self.offers.iter().any(|offer| !installs(offer))
     }
 
     /// The rows chosen whose programs nobody accepted yet.
@@ -159,9 +174,17 @@ impl ExtensionOfferDialog {
     }
 }
 
+/// Whether answering `offer` installs it, leaving it off.
+pub(super) fn installs(offer: &ExtensionReport) -> bool {
+    offer.condition == ExtensionCondition::NotInstalled
+}
+
 /// Whether allowing `offer` asks for consent rather than only enabling.
-fn consents(offer: &ExtensionReport) -> bool {
-    offer.condition != ExtensionCondition::NeedsEnabling
+pub(super) fn consents(offer: &ExtensionReport) -> bool {
+    matches!(
+        offer.condition,
+        ExtensionCondition::NeedsConsent | ExtensionCondition::Held
+    )
 }
 
 /// Whether allowing `offer` owes the programs' step.
@@ -169,20 +192,27 @@ fn owes_programs(offer: &ExtensionReport) -> bool {
     consents(offer) && !offer.programs.is_empty()
 }
 
-/// What an answer asks for: the extensions to enable, and where.
+/// What an answer asks for: the extensions to install or enable, where the
+/// enabled ones run, and the ones put away.
 pub(super) struct OfferAnswer {
     pub(super) project: PathBuf,
-    pub(super) enable: Vec<ExtensionReport>,
+    pub(super) taken: Vec<ExtensionReport>,
+    pub(super) put_away: Vec<ExtensionReport>,
     pub(super) everywhere: bool,
 }
 
 /// What answering did, extension by extension.
+#[derive(Default)]
 pub(super) struct ExtensionOfferResolution {
     pub(super) project: PathBuf,
     pub(super) everywhere: bool,
+    /// The names installed, each off until it is enabled.
+    pub(super) installed: Vec<String>,
+    /// What the installed ones now wait for.
+    pub(super) then: Vec<ExtensionReport>,
     /// The names enabled where the answer said.
     pub(super) enabled: Vec<String>,
-    /// The names enabled in the project alone although every project was
+    /// The names enabled in the project alone although everywhere was
     /// asked for: they reach agents.
     pub(super) kept_here: Vec<String>,
     /// Each one not enabled, by attribution, and why.
@@ -191,28 +221,27 @@ pub(super) struct ExtensionOfferResolution {
 
 impl WorkspaceModel {
     /// Keeps what `project` offers and says so, once a session per
-    /// project: every extension a plugin it declares carries that waits
-    /// for the operator there.
+    /// project: every extension it recommends that waits for the operator
+    /// there.
     pub(super) fn extensions_offered(&mut self, project: PathBuf, offers: Vec<ExtensionReport>) {
         if offers.is_empty() || self.remembered.extension_offers.contains_key(&project) {
             return;
         }
-        let detail = match offers.as_slice() {
-            [one] => format!(
-                "{}: {} runs nothing there yet",
-                self.project_named(&project),
-                one.name
+        let named = self.project_named(&project);
+        let (title, detail) = match offers.as_slice() {
+            [one] => (
+                "recommended extension",
+                format!("{named}: {} runs nothing there yet", one.name),
             ),
-            many => format!(
-                "{}: {} extensions run nothing there yet",
-                self.project_named(&project),
-                many.len()
+            many => (
+                "recommended extensions",
+                format!("{named}: {} run nothing there yet", many.len()),
             ),
         };
         self.remembered.extension_offers.insert(project, offers);
         self.raise_toast(
             ToastKind::Told,
-            "extension to enable",
+            title,
             detail,
             Some(("Review".to_owned(), WorkspaceHit::ReviewExtensions)),
         );
@@ -250,58 +279,101 @@ impl WorkspaceModel {
             .is_some_and(|open| open.step != OfferStep::Programs)
     }
 
+    /// Goes back to the list from either step past it, and closes the
+    /// question from the list: it answered nothing, so nothing is recorded,
+    /// and this session does not ask it again.
+    pub(super) fn dismiss_extension_offer(&mut self) {
+        self.dirty = true;
+        let Some(open) = self.extension_offer.as_mut() else {
+            return;
+        };
+        if open.step != OfferStep::List {
+            open.step = OfferStep::List;
+            open.on_allow = true;
+            return;
+        }
+        if let Some(open) = self.extension_offer.take() {
+            self.offered_already(&open.project);
+        }
+    }
+
+    /// Nothing of `project` waits to be reviewed any more, this session.
+    fn offered_already(&mut self, project: &Path) {
+        if let Some(offers) = self.remembered.extension_offers.get_mut(project) {
+            offers.clear();
+        }
+    }
+
     /// Takes an answer off the dialog. Allowing the list moves on to the
     /// programs when a row chosen runs any; allowing them, or a list that
-    /// owes none, answers. Putting the list away answers nothing, and the
-    /// project offers it all again the next time it opens; putting the
-    /// programs away leaves their rows off and enables the rest.
+    /// owes none, answers. Cancelling the list dismisses it; cancelling the
+    /// programs leaves their rows off, unrecorded, and takes the rest.
     pub(super) fn answer_extension_offer(&mut self, allow: bool) -> Option<OfferAnswer> {
         self.dirty = true;
         let open = self.extension_offer.as_mut()?;
+        let mut unanswered = Vec::new();
         match (open.step, allow) {
-            (OfferStep::Whole { .. }, false) => {
-                open.step = OfferStep::List;
+            (OfferStep::List | OfferStep::Whole { .. }, false) => {
+                self.dismiss_extension_offer();
                 return None;
             }
             (OfferStep::List | OfferStep::Whole { .. }, true) => {
-                if open.chosen_count() == 0 {
-                    return None;
-                }
                 if !open.owing_programs().is_empty() {
                     open.step = OfferStep::Programs;
                     open.on_allow = false;
                     return None;
                 }
             }
-            (OfferStep::Programs, false) => {
-                for index in open.owing_programs() {
-                    open.chosen[index] = false;
-                }
-            }
-            (OfferStep::List, false) | (OfferStep::Programs, true) => {}
+            (OfferStep::Programs, false) => unanswered = open.owing_programs(),
+            (OfferStep::Programs, true) => {}
         }
         let dialog = self.extension_offer.take()?;
-        // Answered for this session either way; what was left off waits
-        // for the next opening.
-        if let Some(offers) = self.remembered.extension_offers.get_mut(&dialog.project) {
-            offers.clear();
+        self.offered_already(&dialog.project);
+        let mut taken = Vec::new();
+        let mut put_away = Vec::new();
+        for (index, (offer, chosen)) in dialog.offers.into_iter().zip(dialog.chosen).enumerate() {
+            if !chosen {
+                put_away.push(offer);
+            } else if !unanswered.contains(&index) {
+                taken.push(offer);
+            }
         }
-        let enable = if allow || dialog.step == OfferStep::Programs {
-            dialog.chosen_offers()
-        } else {
-            Vec::new()
-        };
-        (!enable.is_empty()).then_some(OfferAnswer {
+        if taken.is_empty() && !put_away.is_empty() {
+            self.raise_toast(
+                ToastKind::Told,
+                "recommendations put away",
+                "still in the Marketplace",
+                None,
+            );
+        }
+        Some(OfferAnswer {
             project: dialog.project,
-            enable,
+            taken,
+            put_away,
             everywhere: dialog.everywhere,
         })
     }
 
-    /// What answering said, in one toast for what was enabled and one for
-    /// what was not.
+    /// What answering said: a toast for what was installed, offering to
+    /// enable it, one for what was enabled and one for what was not.
     pub(super) fn absorb_extension_offer(&mut self, resolution: ExtensionOfferResolution) {
         let project = self.project_named(&resolution.project);
+        if !resolution.installed.is_empty() {
+            let title = match resolution.installed.len() {
+                1 => "extension installed".to_owned(),
+                n => format!("{n} extensions installed"),
+            };
+            let waits = !resolution.then.is_empty();
+            let mut detail = listed(&resolution.installed);
+            if waits {
+                detail.push_str(" · off until you enable it");
+                self.remembered
+                    .extension_offers
+                    .insert(resolution.project.clone(), resolution.then);
+            }
+            let review = waits.then(|| ("Review".to_owned(), WorkspaceHit::ReviewExtensions));
+            self.raise_toast(ToastKind::Done, title, detail, review);
+        }
         let enabled = resolution.enabled.len() + resolution.kept_here.len();
         if enabled > 0 {
             let names: Vec<&String> = resolution
@@ -309,15 +381,17 @@ impl WorkspaceModel {
                 .iter()
                 .chain(&resolution.kept_here)
                 .collect();
-            let place = if resolution.everywhere && resolution.kept_here.is_empty() {
-                "every project".to_owned()
-            } else if resolution.everywhere {
+            let place = if !resolution.everywhere {
+                project.clone()
+            } else if resolution.kept_here.is_empty() {
+                "everywhere".to_owned()
+            } else if resolution.enabled.is_empty() {
+                format!("{project} alone, as it reaches agents")
+            } else {
                 format!(
-                    "every project, {} in {project} alone",
+                    "everywhere, {} in {project} alone",
                     listed(&resolution.kept_here)
                 )
-            } else {
-                project.clone()
             };
             let (title, detail) = match names.as_slice() {
                 [one] => ("extension enabled".to_owned(), format!("{one} · {place}")),
@@ -330,8 +404,8 @@ impl WorkspaceModel {
         }
         if let Some((attribution, reason)) = resolution.failed.first() {
             let title = match resolution.failed.len() {
-                1 => "extension not enabled".to_owned(),
-                n => format!("{n} extensions not enabled"),
+                1 => "extension failed".to_owned(),
+                n => format!("{n} extensions failed"),
             };
             self.raise_toast(
                 ToastKind::Failed,
@@ -355,8 +429,9 @@ fn listed(names: &[impl AsRef<str>]) -> String {
 
 impl Attach<'_> {
     /// The operator's answer, by click or by key: each extension chosen is
-    /// consented to when it must be and enabled where the answer said,
-    /// off the frame, since each writes a record.
+    /// installed, or consented to when it must be and enabled where the
+    /// answer said, and the rest is put away, off the frame, since each
+    /// writes a record.
     pub(super) fn answer_extension_offer(&mut self, allow: bool) {
         if let Some(answer) = self.model.answer_extension_offer(allow) {
             spawn_extension_offer_answer(
@@ -380,7 +455,7 @@ impl Attach<'_> {
                 let allow = open.on_allow;
                 self.answer_extension_offer(allow);
             }
-            (_, Action::Dismiss) => self.answer_extension_offer(false),
+            (_, Action::Dismiss) => self.model.dismiss_extension_offer(),
             (OfferStep::Programs, Action::FocusNext | Action::FocusPrevious)
             | (OfferStep::List | OfferStep::Whole { .. }, Action::FocusNext) => {
                 open.on_allow = !open.on_allow;
@@ -396,7 +471,7 @@ impl Attach<'_> {
             (
                 OfferStep::List | OfferStep::Whole { .. },
                 Action::NextValue | Action::PreviousValue,
-            ) => {
+            ) if open.enables_any() => {
                 open.everywhere = !open.everywhere;
             }
             (OfferStep::List, Action::Expand) => open.step = OfferStep::Whole { first: 0 },
@@ -407,8 +482,8 @@ impl Attach<'_> {
 
     /// A press while the question is open: on an answer it is that answer,
     /// on a row's mark it switches the row, on a row it marks it, and
-    /// anywhere outside the dialog it puts the question away, the way a
-    /// click outside closes every dialog here.
+    /// anywhere outside the dialog it does what its dismissing key does, the
+    /// way a click outside closes every dialog here.
     pub(super) fn extension_offer_press(&mut self, column: u16, row: u16) {
         let hit = self.model.hit_at(column, row);
         let Some(open) = self.model.extension_offer.as_mut() else {
@@ -432,7 +507,7 @@ impl Attach<'_> {
             }
             Some(WorkspaceHit::ExtensionOfferBar(first)) => open.first = first,
             Some(WorkspaceHit::ExtensionOfferBody) => {}
-            _ => self.answer_extension_offer(false),
+            _ => self.model.dismiss_extension_offer(),
         }
     }
 
@@ -469,7 +544,7 @@ pub(super) fn render_extension_offer(
 
 /// The programs of every row chosen that runs any: where each was found
 /// and what running it means on this machine, the same words the
-/// Extensions screen asks with.
+/// Marketplace asks with.
 fn render_programs(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
@@ -488,11 +563,11 @@ fn render_programs(
         .collect();
     let mut body = crate::ui::overlay::programs_lines(&programs, confined);
     let subject = match owing.as_slice() {
-        [one] => one.attribution(),
+        [one] => one.identity().to_string(),
         many => format!("{} programs of {} extensions", programs.len(), many.len()),
     };
     if open.chosen_count() > owing.len() {
-        body.push("Cancel leaves these off and enables the rest.".to_owned());
+        body.push("Cancel leaves these off and goes on with the rest.".to_owned());
     }
     let answers = dialog::render(
         frame,
@@ -512,6 +587,7 @@ fn render_programs(
             subject: Some(Line::from(subject)),
             body,
             confirm: Some("Allow and enable"),
+            dismiss: Some("back"),
             focus: Some(if open.on_allow { 1 } else { CANCEL }),
             field: None,
             ..Default::default()
@@ -552,15 +628,25 @@ struct Asked {
 /// which the next step asks about.
 fn asked_of(offer: &ExtensionReport) -> Vec<Asked> {
     let mut asked: Vec<Asked> = offer
-        .grants
+        .registers
         .iter()
-        .filter(|grant| !grant.starts_with("exec:"))
-        .map(|grant| Asked {
-            name: grant.clone(),
-            meaning: uze_application::grant_meaning(grant).to_owned(),
-            wider: offer.new_grants.contains(grant),
+        .map(|source| Asked {
+            name: "marketplace".to_owned(),
+            meaning: format!("adds {} from {source}", offer.marketplace),
+            wider: false,
         })
         .collect();
+    asked.extend(
+        offer
+            .grants
+            .iter()
+            .filter(|grant| !grant.starts_with("exec:"))
+            .map(|grant| Asked {
+                name: grant.clone(),
+                meaning: uze_application::grant_meaning(grant).to_owned(),
+                wider: offer.new_grants.contains(grant),
+            }),
+    );
     asked.extend(offer.band_rows.map(|rows| Asked {
         name: "band".to_owned(),
         meaning: crate::ui::overlay::band_rows_said(rows),
@@ -581,6 +667,7 @@ fn asked_of(offer: &ExtensionReport) -> Vec<Asked> {
 /// `notes · new · 2 grants`: the marked row's heading.
 fn standing_of(offer: &ExtensionReport, everywhere: bool) -> String {
     let standing = match offer.condition {
+        ExtensionCondition::NotInstalled => return "not installed".to_owned(),
         ExtensionCondition::Held => "its update wants more than you allowed",
         ExtensionCondition::NeedsEnabling => "you allowed it on this machine",
         _ => "new",
@@ -602,6 +689,9 @@ fn standing_of(offer: &ExtensionReport, everywhere: bool) -> String {
 
 /// What a row says against its end: what is notable about it.
 fn tag_of(offer: &ExtensionReport) -> (String, Token) {
+    if installs(offer) {
+        return ("to install".to_owned(), Token::TextMuted);
+    }
     if offer.condition == ExtensionCondition::Held {
         return ("wants more".to_owned(), Token::StateWarning);
     }
@@ -636,44 +726,72 @@ fn render_list(
     lit: Lit,
     hits: &mut Vec<(Rect, WorkspaceHit)>,
 ) {
-    let width = area
-        .width
-        .saturating_sub(4)
-        .clamp(WIDTH.0, WIDTH.1)
-        .min(area.width);
+    let width = area.width.saturating_sub(4).min(WIDTH);
     let measure = usize::from(width.saturating_sub(dialog::shell_chrome_width()));
-    let intro = text::fold(
-        &format!(
-            "Plugins this project uses bring them. Each runs a script inside the workspace, \
-             {}.",
+    let alone = open.offers.len() == 1;
+    let mut intro = format!(
+        "This project recommends {}.",
+        if alone { "it" } else { "them" }
+    );
+    if open.enables_any() {
+        intro.push_str(&format!(
+            " {} runs a script inside the workspace, {}.",
+            if alone { "It" } else { "Each" },
             if open.everywhere {
-                "in every project".to_owned()
+                "everywhere an agent stands".to_owned()
             } else {
                 format!("in {} only", open.named)
             }
-        ),
-        measure,
-    );
+        ));
+    }
+    if open.offers.iter().any(installs) {
+        intro.push_str(" Installing runs nothing: enabling comes after.");
+    }
+    intro.push_str(" What your answer leaves off is not offered here again.");
+    let intro = text::fold(&intro, measure);
     // The subject, air, the intro, air; the list; the rule, the detail;
     // air, then the answers. The list and the detail share what is left,
     // the detail taking no more than half.
-    let fixed = 1 + 1 + intro.len() as u16 + 1 + 1 + 1 + 1;
+    let buttons = answer_buttons(open);
+    let place = open.enables_any().then(|| where_field(open, lit));
+    // The field goes over the answers where one row does not hold both.
+    let place_over = place.as_ref().is_some_and(|place| {
+        let beside = measure.saturating_sub(place.width() + 2);
+        wrapped_height(&buttons, beside as u16) > 1
+    });
+    let fixed = 1 + 1 + intro.len() as u16 + 1 + 1 + 1 + 1 + u16::from(place_over);
     let available = area.height.saturating_sub(2 + dialog::SHELL_ROWS + fixed);
     let detail_rows = (available / 2).clamp(DETAIL_ROWS.0, DETAIL_ROWS.1);
     let room = available
         .saturating_sub(detail_rows)
         .clamp(LIST_ROWS.0, LIST_ROWS.1);
-    let shown = (open.offers.len() as u16).min(room);
+    // Under the least terminal the answers stay: the detail gives way to
+    // its last row, then the list, which scrolls.
+    let shown = (open.offers.len() as u16)
+        .min(room)
+        .min(available.saturating_sub(1).max(1));
+    let detail_rows = detail_rows.min(available.saturating_sub(shown)).max(1);
     open.shown.set(usize::from(shown));
     open.detail.set(detail_rows);
     let fixed = fixed + detail_rows;
     let whole = matches!(open.step, OfferStep::Whole { .. });
-    let hint = dialog::border_hint(
-        &[uze_keys::Scope::Global, uze_keys::Scope::Choose],
-        &list_hint(open, whole),
-    );
+    let mut keys = list_hint(open, whole);
+    let hint = loop {
+        let scopes = [uze_keys::Scope::Global, uze_keys::Scope::Choose];
+        let hint = dialog::border_hint(&scopes, &keys);
+        if keys.len() == 1 || hint.width() <= usize::from(width.saturating_sub(2)) {
+            break hint;
+        }
+        // What answers is at the end; the moves over the list go first.
+        keys.remove(0);
+    };
     let title = match open.offers.as_slice() {
+        [one] if installs(one) => format!("Install {}?", one.name),
         [one] => format!("Enable {} in {}?", one.name, open.named),
+        _ if !open.enables_any() => "Install these extensions?".to_owned(),
+        _ if open.offers.iter().any(installs) => {
+            format!("Install and enable extensions in {}?", open.named)
+        }
         _ => format!("Enable extensions in {}?", open.named),
     };
     let shell = dialog::shell(frame, area, width, fixed + shown, &title, hint);
@@ -684,38 +802,35 @@ fn render_list(
             frame.render_widget(Paragraph::new(line), Rect::new(body.x, y, body.width, 1));
         }
     };
-    let plugins: std::collections::BTreeSet<(&str, &str)> = open
+    let markets: std::collections::BTreeSet<&str> = open
         .offers
         .iter()
-        .map(|offer| (offer.plugin.as_str(), offer.marketplace.as_str()))
+        .map(|offer| offer.marketplace.as_str())
         .collect();
+    const ALL: &str = "switch all";
     let subject = if whole {
         "all it asks for".to_owned()
     } else {
         let count = open.offers.len();
-        let mut said = format!(
-            "{count} {} from {} {}",
-            if count == 1 {
-                "extension"
-            } else {
-                "extensions"
-            },
-            plugins.len(),
-            if plugins.len() == 1 {
-                "plugin"
-            } else {
-                "plugins"
-            }
+        let extensions = format!("{count} extension{}", if count == 1 { "" } else { "s" });
+        let from = format!(
+            " from {} marketplace{}",
+            markets.len(),
+            if markets.len() == 1 { "" } else { "s" }
         );
-        if count > 1 {
-            said.push_str(&format!(" · {} on", open.chosen_count()));
-        }
-        said
+        let on = match count {
+            1 => String::new(),
+            _ => format!(" · {} on", open.chosen_count()),
+        };
+        // Each row names its marketplace, so that is what a narrow dialog
+        // leaves out.
+        let all = text::columns(&format!("{extensions}{from}{on} · {ALL}"));
+        let from = if all <= measure { from.as_str() } else { "" };
+        format!("{extensions}{from}{on}")
     };
     let mut subject_line = vec![Span::styled(subject.clone(), theme::fg(Token::TextMuted))];
     if !whole && open.offers.len() > 1 {
         // The pointer's way to what `a` does: a quiet word that brightens.
-        const ALL: &str = "switch all";
         let x = body.x + (text::columns(&subject) + 3) as u16;
         subject_line.push(Span::styled(" · ", theme::fg(Token::TextDim)));
         subject_line.push(Span::styled(
@@ -760,19 +875,39 @@ fn render_list(
             hits,
         );
     }
-    let answers_row = Rect::new(body.x, region.bottom() + 1, body.width, 1);
+    let place_row = Rect::new(body.x, region.bottom() + 1, body.width, 1);
+    let answers_row = Rect {
+        y: place_row.y + u16::from(place_over),
+        ..place_row
+    };
     if answers_row.y < body.bottom() {
-        render_answers(frame, answers_row, open, lit, hits);
+        if let Some(place) = place {
+            let taken = Rect {
+                width: (place.width() as u16).min(place_row.width),
+                ..place_row
+            };
+            frame.render_widget(Paragraph::new(place), taken);
+            hits.push((taken, WorkspaceHit::ExtensionOfferWhere));
+        }
+        hits.extend(button_row(
+            frame,
+            answers_row,
+            &buttons,
+            crate::ui::widget::Align::Right,
+        ));
     }
     hits.push((shell.popup, WorkspaceHit::ExtensionOfferBody));
 }
 
 /// The keys the list answers to now, for its bottom border.
 fn list_hint(open: &ExtensionOfferDialog, whole: bool) -> Vec<(Action, &'static str)> {
-    let enable = if open.chosen_count() == 0 {
-        "select one first"
-    } else if open.on_allow {
-        "enable"
+    let enable = if open.on_allow {
+        match open.chosen_by_answer() {
+            (0, 0) => "leave all off",
+            (_, 0) => "install",
+            (0, _) => "enable",
+            _ => "install and enable",
+        }
     } else {
         "cancel"
     };
@@ -786,8 +921,10 @@ fn list_hint(open: &ExtensionOfferDialog, whole: bool) -> Vec<(Action, &'static 
     let mut keys = vec![
         (Action::SelectNext, "move"),
         (Action::ToggleChoice, "switch"),
-        (Action::NextValue, "where"),
     ];
+    if open.enables_any() {
+        keys.push((Action::NextValue, "where"));
+    }
     if open
         .offers
         .get(open.cursor)
@@ -800,7 +937,7 @@ fn list_hint(open: &ExtensionOfferDialog, whole: bool) -> Vec<(Action, &'static 
 }
 
 /// The rows from `first`, each with the cursor, its mark, its name, its
-/// plugin and what is notable about it, and the scrollbar when they do
+/// marketplace and what is notable about it, and the scrollbar when they do
 /// not all fit.
 fn render_rows(
     frame: &mut ratatui::Frame<'_>,
@@ -843,10 +980,7 @@ fn render_rows(
         let mark_hit = WorkspaceHit::ExtensionOfferMark(index);
         let mark = crate::ui::widget::form::check(open.chosen[index], lit.0 == Some(mark_hit));
         let name = text::elide(&offer.name, name_width);
-        let attribution = text::elide(
-            &format!("{}@{}", offer.plugin, offer.marketplace),
-            attribution_width,
-        );
+        let attribution = text::elide(&offer.identity().to_string(), attribution_width);
         let gap = usize::from(row.width).saturating_sub(
             cursor_width + 2 + name_width + 2 + text::columns(&attribution) + tag_width,
         );
@@ -986,7 +1120,7 @@ fn render_whole(
         ),
         Span::styled(offer.name.clone(), theme::fg_bold(Token::TextBright)),
         Span::styled(
-            format!(" · {}", offer.attribution()),
+            format!(" · {}", offer.identity()),
             theme::fg(Token::TextMuted),
         ),
     ]);
@@ -1051,67 +1185,38 @@ fn render_whole(
     }
 }
 
-/// `where ‹ this project ›` against the start, the answers against the
-/// end.
-fn render_answers(
-    frame: &mut ratatui::Frame<'_>,
-    row: Rect,
-    open: &ExtensionOfferDialog,
-    lit: Lit,
-    hits: &mut Vec<(Rect, WorkspaceHit)>,
-) {
+/// `where ‹ this project ›`, a press on which changes it.
+fn where_field(open: &ExtensionOfferDialog, lit: Lit) -> Line<'static> {
     let place = if open.everywhere {
-        "every project"
+        "everywhere"
     } else {
         "this project"
     };
-    let arrows = lit.tone(WorkspaceHit::ExtensionOfferWhere, Token::TextDim);
-    let field = Line::from(vec![
+    let arrows = theme::fg(lit.tone(WorkspaceHit::ExtensionOfferWhere, Token::TextDim));
+    Line::from(vec![
         Span::styled("where  ", theme::fg(Token::TextMuted)),
-        Span::styled(
-            format!("{} ", theme::glyph(Symbol::StepPrevious)),
-            theme::fg(arrows),
-        ),
+        Span::styled(format!("{} ", theme::glyph(Symbol::StepPrevious)), arrows),
         Span::styled(place, theme::fg_bold(Token::TextBright)),
-        Span::styled(
-            format!(" {}", theme::glyph(Symbol::StepNext)),
-            theme::fg(arrows),
-        ),
-    ]);
-    let field_width = field.width() as u16;
-    frame.render_widget(Paragraph::new(field), row);
-    hits.push((
-        Rect::new(row.x, row.y, field_width.min(row.width), 1),
-        WorkspaceHit::ExtensionOfferWhere,
-    ));
-    let count = open.chosen_count();
-    let confirm = match count {
-        0 => "Enable".to_owned(),
-        n if open.everywhere => format!("Enable {n} everywhere"),
-        n => format!("Enable {n}"),
+        Span::styled(format!(" {}", theme::glyph(Symbol::StepNext)), arrows),
+    ])
+}
+
+fn answer_buttons(open: &ExtensionOfferDialog) -> [(Button, WorkspaceHit); 2] {
+    let everywhere = if open.everywhere { " everywhere" } else { "" };
+    let confirm = match open.chosen_by_answer() {
+        (0, 0) => "Leave all off".to_owned(),
+        (install, 0) => format!("Install {install}"),
+        (0, enable) => format!("Enable {enable}{everywhere}"),
+        (install, enable) => format!("Install {install}, enable {enable}{everywhere}"),
     };
-    let buttons = button_row(
-        frame,
-        row,
-        &[
-            (
-                Button::new("Cancel", Token::TextSecondary).strong(!open.on_allow),
-                WorkspaceHit::ExtensionOfferAnswer(false),
-            ),
-            (
-                Button::new(
-                    confirm,
-                    if count == 0 {
-                        Token::TextFaint
-                    } else {
-                        Tone::Caution.token()
-                    },
-                )
-                .strong(open.on_allow && count > 0),
-                WorkspaceHit::ExtensionOfferAnswer(true),
-            ),
-        ],
-        crate::ui::widget::Align::Right,
-    );
-    hits.extend(buttons);
+    [
+        (
+            Button::new("Cancel", Token::TextSecondary).strong(!open.on_allow),
+            WorkspaceHit::ExtensionOfferAnswer(false),
+        ),
+        (
+            Button::new(confirm, Tone::Caution.token()).strong(open.on_allow),
+            WorkspaceHit::ExtensionOfferAnswer(true),
+        ),
+    ]
 }

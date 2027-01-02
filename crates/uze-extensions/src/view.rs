@@ -366,8 +366,8 @@ pub struct Navigator {
 /// agreeing does, and the word agreeing is said in — "Discard", not "OK".
 /// The answer comes back as [`ViewHit::Answer`], or as the commands an
 /// open question answers: `Activate` for the one the keyboard is on,
-/// `Close` for no, and `FocusNext`, `Collapse` and `Expand` to move
-/// between the two.
+/// `Close` for no, and `FocusNext`, `FocusPrevious`, `Collapse` and
+/// `Expand` to move between the two.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Confirm {
     pub title: String,
@@ -624,8 +624,55 @@ pub enum Content {
         heading: String,
         /// First row to show. The host clamps it to what the tree takes.
         scroll: usize,
+        /// The rows of the head the last frame kept, as [`ContentRows::head`]
+        /// said them.
+        head: usize,
+        /// The `List` or `Table` the keys act on, when there is one.
+        sight: Option<Sight>,
+        /// The row that heads the surface, `None` for one its author left
+        /// without.
+        header: Option<Header>,
         root: Node,
     },
+}
+
+/// The row over a surface's body, which never scrolls. What stands on it is
+/// the extension's; where, how wide and what gives way first is the host's.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Header {
+    pub title: Heading,
+    /// At the row's end, in the order written.
+    pub trailing: Vec<Node>,
+}
+
+/// What stands at the start of a [`Header`].
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum Heading {
+    /// The surface's own title, [`View::title`].
+    #[default]
+    Surface,
+    Text(String),
+    Node(Box<Node>),
+    Hidden,
+}
+
+/// What the keys act on in a tree, which the host looks for as it draws,
+/// since only the drawing knows where anything stands.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Sight {
+    pub of: Sought,
+    /// Whether to show from the row nearest `scroll` that has it on screen,
+    /// rather than only to say whether it is.
+    pub bring: bool,
+}
+
+/// One thing of a tree the keys act on, by node id.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Sought {
+    /// The chosen row of a `List` or a `Table`.
+    ChosenRow(usize),
+    /// The control that has focus.
+    Control(usize),
 }
 
 /// One node of a [`Content::Tree`].
@@ -639,6 +686,9 @@ pub struct Node {
     pub grow: bool,
     /// The fewest cells it is drawn in, so a column of numbers lines up.
     pub min_width: u16,
+    /// Kept in sight while what follows it scrolls, when it leads the root's
+    /// children; ignored anywhere else.
+    pub sticky: bool,
     pub children: Vec<Node>,
 }
 
@@ -649,6 +699,7 @@ impl Node {
             kind,
             grow: false,
             min_width: 0,
+            sticky: false,
             children: Vec::new(),
         }
     }
@@ -708,12 +759,19 @@ pub enum NodeKind {
         selected: Option<usize>,
         /// Said when there are no rows, instead of an empty space.
         empty: Option<String>,
+        /// The blank rows between two of them, which belong to neither.
+        gap: u16,
     },
     /// Its children are rows whose children are the cells under these
     /// headings.
     Table {
         columns: Vec<String>,
         empty: Option<String>,
+        /// Whether its rows are chosen and pressed as a [`Self::List`]'s
+        /// are, `selected` the index of the chosen one. One that does not
+        /// answers nothing.
+        choosable: bool,
+        selected: Option<usize>,
     },
     /// A choice of what is shown, one of them active. The choice is the
     /// host's state; the engine reports which tab it holds.
@@ -723,12 +781,14 @@ pub enum NodeKind {
     Toggle {
         label: String,
         on: bool,
+        focused: bool,
     },
     Button {
         label: String,
         /// The one button a surface means to be pressed next, drawn in
         /// the accent rather than the neutral of every other button.
         primary: bool,
+        focused: bool,
     },
     /// A mark the host animates while `busy`, on its own clock.
     Activity {
@@ -871,7 +931,11 @@ pub enum NodeKind {
 /// the extension declares in every glyph set; the host picks the operator's.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IconGlyph {
+    /// One of [`uze_contract::icons::ICONS`], by its name there.
     Host(String),
+    /// A symbol of the theme's by its whole name, for what UZE's own
+    /// surfaces draw and no extension may name.
+    Own(&'static str),
     Declared {
         nerd: String,
         unicode: String,
@@ -1015,7 +1079,8 @@ pub enum NodeAct {
     Toggle,
     /// A [`NodeKind::Button`], pressed.
     Press,
-    /// A row of a [`NodeKind::List`], by its index.
+    /// A row of a [`NodeKind::List`] or of a choosable [`NodeKind::Table`],
+    /// by its index.
     Row(usize),
     /// A region of a [`NodeKind::Cells`], by its index.
     Region(usize),
@@ -1300,6 +1365,51 @@ pub enum ScrollDirection {
     Down,
 }
 
+/// The rows a frame drew a surface's content in: the first it showed, how
+/// many at once, of how many there are. All nought for content that fits,
+/// which has nowhere to scroll.
+///
+/// The host's to say: how many rows a tree takes is settled by the width
+/// its text wrapped at, which only the drawing knows.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ContentRows {
+    pub first: usize,
+    pub visible: usize,
+    pub total: usize,
+    /// Whether what the keys act on, the chosen row of a list or the
+    /// control that has focus, is out of sight or cut at an edge.
+    pub chosen_hidden: bool,
+    /// The rows of the head kept over the ones that scroll, none of them
+    /// counted above.
+    pub head: usize,
+    /// Whether the frame showed the view from its top of its own accord: the
+    /// head it kept outgrew the room, and what was pressed there would have
+    /// left the screen with it.
+    pub from_top: bool,
+}
+
+/// A control of a tree the frame drew a target for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ControlDrawn {
+    pub node: usize,
+    /// Whether its line is on screen, rather than scrolled past an edge. A
+    /// field's is the one its caret is on.
+    pub in_sight: bool,
+}
+
+impl ContentRows {
+    /// The first row shown when the last one is on screen.
+    pub fn furthest(self) -> usize {
+        self.total.saturating_sub(self.visible)
+    }
+
+    /// What a page moves by: the rows shown less one, so the row read last
+    /// is still there to read on from.
+    pub fn page(self) -> usize {
+        self.visible.saturating_sub(1).max(1)
+    }
+}
+
 /// How many cells a tab takes on screen.
 ///
 /// A contract rather than a detail of either side: the host draws a tab
@@ -1379,6 +1489,9 @@ pub enum Command {
     Close,
     /// Move to the next part of it.
     FocusNext,
+    /// Move to the part before. Where a surface has only two it is the
+    /// other one, as [`Command::FocusNext`] is.
+    FocusPrevious,
     SelectNext,
     SelectPrevious,
     /// Fold the selection away.

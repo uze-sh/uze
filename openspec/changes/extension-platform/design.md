@@ -461,6 +461,10 @@ them (`~/.cargo/bin`, `~/.nvm/versions/node/*/bin`, `/opt/homebrew`), with
 `no_new_privs`: what the OS enforces is reach, not which binary, because
 every real CLI executes helpers (`git` → `git-core/*`, `gh` → `git`).
 
+*Amended by `extension-anywhere`: the rule below is kept whole, and is now
+asked only by what reads a checkout or runs a program. An extension also
+runs where there is none.*
+
 **A checkout is a Git worktree root the workspace already knows** (S6): the
 root of a task's checkout or the project's root, never a string an
 extension supplied, canonicalised through `uze-git`'s `rev-parse

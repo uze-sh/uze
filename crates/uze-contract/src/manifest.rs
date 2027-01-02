@@ -38,6 +38,9 @@ pub struct Manifest {
     /// a call may take, by server.
     #[serde(default)]
     pub mcp: Vec<McpDecl>,
+    /// The plugins it names as needed, each `<plugin>@<marketplace>`.
+    #[serde(default)]
+    pub needs: Vec<String>,
 }
 
 /// An icon an extension declares, in every glyph set the operator may
@@ -85,6 +88,16 @@ pub struct SpriteState {
 }
 
 impl Manifest {
+    /// Every plugin it relies on, once: those it names and those its MCP
+    /// servers come from.
+    pub fn needed_plugins(&self) -> BTreeSet<&str> {
+        self.needs
+            .iter()
+            .chain(self.mcp.iter().map(|decl| &decl.plugin))
+            .map(String::as_str)
+            .collect()
+    }
+
     pub fn sprite(&self, id: &str) -> Option<&SpriteDecl> {
         self.sprites.iter().find(|sprite| sprite.id == id)
     }
@@ -182,7 +195,8 @@ impl Manifest {
 /// Where an extension's store is kept.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum StoreScope {
-    /// One per project the extension is enabled in.
+    /// One per place the extension is enabled in: a project, or a folder
+    /// that is in none.
     Project,
     /// One for the machine, consented to on its own.
     Global,
@@ -198,15 +212,13 @@ pub struct ExecDecl {
 }
 
 /// `mcp "<server>" plugin="<plugin>@<marketplace>" timeout="5m"`: whose
-/// server an `mcp:` grant calls, when not the extension's own plugin's,
-/// and how long one call may take (`extension-mcp` D2, D7).
+/// server an `mcp:` grant calls, and how long one call may take (`extension-mcp` D2, D7).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct McpDecl {
     pub server: String,
-    /// The installed plugin that delivers it, `<plugin>@<marketplace>`;
-    /// the extension's own plugin when absent.
-    pub plugin: Option<String>,
+    /// The plugin that delivers it, `<plugin>@<marketplace>`.
+    pub plugin: String,
     /// How long one call may take, at most [`MCP_TIMEOUT_MAX`]; the host's
     /// [`MCP_TIMEOUT`] when absent.
     pub timeout: Option<Duration>,
@@ -391,7 +403,7 @@ impl BarAlign {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PreferenceDecl {
     pub name: String,
-    /// What the Extensions screen calls it.
+    /// What the Marketplace calls it.
     pub label: String,
     pub kind: PreferenceKind,
     /// What it holds until the operator says otherwise.
@@ -957,7 +969,7 @@ pub enum Grant {
     Clipboard,
     /// Opening a file inside the checkout, on a gesture.
     OpenPath,
-    /// Keeping a store per project.
+    /// Keeping a store per project, or per folder that is in none.
     Store,
     /// Keeping one store for the machine, across projects.
     StoreGlobal,
@@ -1236,6 +1248,7 @@ mod tests {
             id: "meter".into(),
             name: "Meter".into(),
             description: String::new(),
+            needs: Vec::new(),
             wants: Vec::new(),
             surfaces: Vec::new(),
             sources: vec![

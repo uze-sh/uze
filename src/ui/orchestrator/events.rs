@@ -21,6 +21,7 @@ impl WorkspaceModel {
                 self.panes.clear();
                 self.follow_session(identities);
                 self.follow_drawer_space();
+                self.settle_the_keys();
                 self.occupancy_stale = true;
             }
             ClientEvent::SessionUpdated { session } => {
@@ -31,6 +32,7 @@ impl WorkspaceModel {
                 self.follow_session(identities);
                 self.name_the_new_space();
                 self.follow_drawer_space();
+                self.settle_the_keys();
                 self.prune_dragging_tab();
                 self.prune_dragging_space();
                 self.occupancy_stale = true;
@@ -85,6 +87,7 @@ impl WorkspaceModel {
     /// still holds the pane.
     fn follow_session(&mut self, identities: &[AgentIdentity]) {
         self.note_strip_selection(identities);
+        self.note_greeting(identities);
         self.note_space_projects(identities);
         self.put_away_space_overview_left_behind(identities);
         self.settle_pane();

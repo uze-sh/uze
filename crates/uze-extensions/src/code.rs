@@ -80,13 +80,13 @@ use files::Files;
 use map::{Followed, Map};
 
 /// This extension's registry entry — registered once in
-/// `ExtensionRegistry::builtin`; the management TUI's Extensions screen
+/// `ExtensionRegistry::builtin`; the management TUI's Marketplace
 /// renders it.
 pub const CATALOG: crate::registry::BuiltinExtension = crate::registry::BuiltinExtension {
     id: "code",
     name: "Code",
     description: "Contents, history and a map of the active checkout.",
-    surface: "Workspace TUI",
+    slots: &[uze_contract::Slot::View, uze_contract::Slot::Section],
     usage: "The timeline sits in the sidebar; open the files with Alt+E or the code chip. `m`, or the Map chip, shows the checkout as a map of where its lines are. Ctrl+F searches every file; open files stand as tabs over the content. The changes are the review's, behind the +N -M door.",
     declares: crate::registry::no_preferences,
 };
@@ -592,6 +592,11 @@ impl CodeView {
     /// for typing, or a new name being typed for one.
     pub fn typing(&self) -> bool {
         self.editing() || self.renaming.is_some() || self.typing_a_search()
+    }
+
+    /// Whether a new name or a deletion waits on its dialog's answer.
+    pub(crate) fn asks(&self) -> bool {
+        self.renaming.is_some() || self.confirming_delete.is_some()
     }
 
     /// Whether keys land in the search's field.
@@ -1733,7 +1738,7 @@ pub fn handle_command(view: &mut CodeView, command: Command, space: Size) -> Cod
                 answer_delete(view, yes);
             }
             Command::Close => answer_delete(view, false),
-            Command::FocusNext | Command::Collapse | Command::Expand => {
+            Command::FocusNext | Command::FocusPrevious | Command::Collapse | Command::Expand => {
                 deleting.on_confirm = !deleting.on_confirm;
             }
             _ => {}
@@ -1768,7 +1773,8 @@ pub fn handle_command(view: &mut CodeView, command: Command, space: Size) -> Cod
     }
 
     match command {
-        Command::FocusNext => {
+        // Its two parts are each other's next and previous.
+        Command::FocusNext | Command::FocusPrevious => {
             view.focus = match view.focus {
                 Focus::Navigator => Focus::Content,
                 Focus::Content => Focus::Navigator,

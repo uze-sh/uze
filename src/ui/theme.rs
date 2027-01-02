@@ -193,6 +193,21 @@ pub(crate) fn scrimmed_by(color: Color, absent: Token, toward_backdrop: u16) -> 
     )
 }
 
+/// `color` leaned `share` percent of the way toward `token`: a drawn
+/// colour taking on some of another's hue, as a creature's body flushes
+/// when it blushes.
+pub(crate) fn leaned(color: Color, token: Token, share: u16) -> Color {
+    let (red, green, blue) = channels(color, token);
+    let toward = uze_theme::active().color(token);
+    let mix =
+        |from: u8, to: u8| ((u16::from(from) * (100 - share) + u16::from(to) * share) / 100) as u8;
+    Color::Rgb(
+        mix(red, toward.0),
+        mix(green, toward.1),
+        mix(blue, toward.2),
+    )
+}
+
 /// A token's colour, softened into the surface a control sits on.
 ///
 /// What a button wears at rest: the hue of its meaning — accent, danger —
@@ -241,11 +256,13 @@ pub(crate) fn solid(token: Token, into: Token) -> Color {
 /// extension declares is the spelling of the glyph set the operator chose.
 pub(crate) fn icon(glyph: &uze_extensions::view::IconGlyph) -> (String, u16) {
     use uze_extensions::view::IconGlyph;
+    let symbol = |name: &str| match Symbol::from_name(name) {
+        Some(symbol) => (self::glyph(symbol), width(symbol)),
+        None => (String::new(), 0),
+    };
     match glyph {
-        IconGlyph::Host(name) => match Symbol::from_name(&format!("icon.{name}")) {
-            Some(symbol) => (self::glyph(symbol), width(symbol)),
-            None => (String::new(), 0),
-        },
+        IconGlyph::Host(name) => symbol(&format!("icon.{name}")),
+        IconGlyph::Own(name) => symbol(name),
         IconGlyph::Declared {
             nerd,
             unicode,
@@ -341,6 +358,15 @@ pub(crate) fn tinted(token: Token, into: Token) -> Color {
     Color::Rgb(blended.0, blended.1, blended.2)
 }
 
+/// `color` with `share` percent of `into` mixed in.
+pub(crate) fn faded_into(color: Color, into: Color, share: u16) -> Color {
+    let (red, green, blue) = channels(color, Token::SurfaceBackground);
+    let (to_red, to_green, to_blue) = channels(into, Token::SurfaceBackground);
+    let mix =
+        |from: u8, to: u8| ((u16::from(from) * (100 - share) + u16::from(to) * share) / 100) as u8;
+    Color::Rgb(mix(red, to_red), mix(green, to_green), mix(blue, to_blue))
+}
+
 /// The channels behind a drawn colour — for the one operation that has to
 /// do arithmetic on one rather than pass it through.
 fn channels(color: Color, absent: Token) -> (u8, u8, u8) {
@@ -390,7 +416,7 @@ pub(crate) fn token_of(color: Color) -> Option<Token> {
 
 /// Runs `draw` in the bundled theme `name` on this thread alone, or in the
 /// one in force when there is none of that name: what lets the inspector
-/// show a plugin's surface in another theme than the workspace's while the
+/// show an extension's surface in another theme than the workspace's while the
 /// rest of the frame keeps it.
 pub(crate) fn drawn_in<R>(name: &str, draw: impl FnOnce() -> R) -> R {
     match uze_theme::builtin(name) {
@@ -407,6 +433,36 @@ mod tests {
     fn a_token_resolves_to_the_active_themes_colour() {
         let rgb = uze_theme::active().color(Token::Accent);
         assert_eq!(color(Token::Accent), Color::Rgb(rgb.0, rgb.1, rgb.2));
+    }
+
+    /// The list an extension names icons from and the glyphs the host keeps
+    /// for them are two crates' that know nothing of each other.
+    #[test]
+    fn every_icon_an_extension_may_name_draws_in_every_glyph_set() {
+        use uze_extensions::view::IconGlyph;
+        for set in ["nerd", "unicode", "ascii"] {
+            let mut layers = vec![uze_theme::default_file()];
+            layers.extend(uze_theme::glyph_set_file(set));
+            let identity = uze_theme::Identity::from_file(set, uze_theme::default_file());
+            let theme = uze_theme::resolve_stack(&identity, &layers)
+                .expect("the bundled set resolves")
+                .theme;
+            uze_theme::with_active(theme, || {
+                for (name, _) in uze_contract::icons::ICONS {
+                    let (drawn, cells) = icon(&IconGlyph::Host((*name).to_owned()));
+                    assert!(!drawn.is_empty() && cells > 0, "`{name}` in {set}");
+                }
+            });
+        }
+        let kept = Symbol::ALL
+            .iter()
+            .filter_map(|symbol| symbol.to_string().strip_prefix("icon.").map(str::to_owned));
+        for name in kept {
+            assert!(
+                uze_contract::icons::is_vocabulary(&name),
+                "`{name}` has glyphs and no extension may name it"
+            );
+        }
     }
 
     #[test]

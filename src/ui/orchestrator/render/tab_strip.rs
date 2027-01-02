@@ -244,9 +244,9 @@ pub(in crate::ui::orchestrator) fn render_tab_strip(
         // covers. Said by the ground, not by the word's hue or weight.
         // In the order a change is read: what it intends, what it was
         // described as, and what it is.
-        // UZE's own surfaces only: a plugin's views and drawers have their
+        // UZE's own surfaces only: an extension's views and drawers have their
         // doors in the bar under the agent area (`render_bar`), so nothing
-        // a plugin adds reads as part of the product.
+        // an extension adds reads as part of the product.
         let built_in = [
             (
                 spec::CATALOG.id,
@@ -752,7 +752,7 @@ pub(super) struct GroupButton {
 /// The columns one member of a group claims: its label, and the air each
 /// side of it that is as much of the control as the label is.
 pub(super) fn group_member_width(label: &str) -> u16 {
-    Span::raw(label).width() as u16 + 2 * chip::PAD
+    text::laid_out(label) as u16 + 2 * chip::PAD
 }
 
 pub(super) fn group_width(buttons: &[GroupButton]) -> u16 {

@@ -14,7 +14,7 @@ Antigravity. See [Harnesses](/docs/reference/harnesses).
 servers, agents, hooks and rules. See [Creating a plugin](/docs/plugins/creating).
 
 **Marketplace.** A Git repository with a `marketplace.json`, remote or cloned
-locally. Every plugin is resolved through one. `uze` ships inside the
+locally. Every plugin and every extension is resolved through one. `uze` ships inside the
 binary, and a project declares its plugins with no source.
 
 **Sources.** Where uze keeps a plugin's bytes, under `~/.uze/sources`. The
@@ -69,17 +69,23 @@ it. Experimental. See
 **Machine scope.** What lives in `~/.uze`: the store, your agents' setup,
 marketplaces and configuration. `-m` makes a command act on it alone.
 
-**Project scope.** What lives in a project: `agents.yaml`, `agents.lock` and,
+**Project scope.** What lives in a project: `agents.yaml` and,
 under `.agents/rules/`, the rules of the plugins it declares. A command run
 inside a project maintains them. `AGENTS.md` is yours, and uze writes nothing
 into it.
+
+**Dots.** A Git repository in `~/.uze/dots` that declares the plugins and the
+projects a team has in common, in its `dots.yaml`. Each machine keeps where its
+own clones are. See [Dots](/docs/plugins/dots).
 
 **`agents.yaml`.** What the project declares: marketplaces and plugins and,
 under `workspace:`, how its agents work, what they are asked at each state, and
 where its artifacts live. You write it. See [Project files](/docs/reference/project-files).
 
-**`agents.lock`.** What resolving `agents.yaml` produced: a commit per
-marketplace and a digest per plugin. Written by uze; deleting it loses nothing.
+**`ref:`.** The branch, tag or commit a project takes a marketplace at. A
+branch or a tag is followed by `uze update`; a full commit holds its plugins
+there.
+See [Marketplaces](/docs/plugins/marketplaces#hold-a-marketplace-at-one-revision).
 
 ## Workspace
 
@@ -128,7 +134,7 @@ when a line changes. Only a person at a terminal can give it. See
 [Approving the commands](/docs/reference/project-files#approving-the-commands).
 
 **Extension.** Something the workspace shows beside your agents. Three are
-built in (**Spec**, **Architect** and **Code**), and a plugin can declare more,
+built in (**Spec**, **Architect** and **Code**), and a marketplace can offer more,
 which run nothing until you allow what they may reach and enable them.
 See [Extensions](/docs/workspace/extensions) and
 [writing one](/docs/workspace/extensions#writing-an-extension).

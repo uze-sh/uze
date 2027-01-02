@@ -1,0 +1,110 @@
+journey: an extension is refused by `uze add`, from a person's terminal and from an agent's pane, and nothing of it reaches the machine
+tags: [gate, cli, tui, workspace]
+about: |
+  Only the workspace installs an extension, where a person answers what it
+  may reach. `uze add` of one is refused, saying what it is and where it is
+  installed, and so it is from a shell carrying the stamp of an agent's
+  launch.
+
+  The machine is what each scene checks: UZE's sources, the project's
+  declaration and the consent record, none of which either command wrote.
+  The stamp the shell runs with is read off the agent's own process, never
+  written by the journey.
+
+world:
+  project: demo-app
+  commits:
+    - message: "chore: initial commit"
+      files:
+        README.md: "# demo-app\n"
+  files:
+    market/marketplace.json: |
+      {
+        "name": "studio",
+        "description": "A marketplace this journey stages and installs from its clone.",
+        "extensions": [
+          { "name": "notes", "source": "./extensions/notes" }
+        ]
+      }
+    market/extensions/notes/extension.kdl: |
+      protocol 1
+      id "notes"
+      name "Notes"
+      description "The checkout's README, read by a script"
+
+      wants "read:checkout"
+
+      surface "row" slot="status" view="row.uze" source="readme" title="Notes"
+
+      source "readme" {
+          script "readme.uze"
+          input file="README.md"
+      }
+    market/extensions/notes/row.uze: |
+      <view>
+      Text "{said}" role="muted"
+      </view>
+    market/extensions/notes/readme.uze: |
+      <script>
+      fn answer(input, context) {
+          let lines = lines(read_checkout(input.file));
+          #{ data: #{ said: `${input.file} has ${lines.len()} lines` } }
+      }
+      </script>
+
+scenes:
+  - scene: a person adds an extension as if it were a plugin, and is told where it is installed
+    when:
+      - shell: "{uze} market add {world}/market"
+        say: register the marketplace
+      - shell: "cd {project} && ! {uze} add notes@studio > {world}/add.log 2>&1"
+        say: add the extension from a terminal, which fails
+    then:
+      - file: "{world}/add.log"
+        contains: "`notes@studio` is an extension, not a plugin: it is installed, updated and removed in the workspace's Marketplace"
+        about: the refusal says what it is, and where it is handled
+      - dir: "{uze_home}/sources/extensions"
+        exists: false
+        about: nothing of it was installed
+      - file: "{project}/agents.yaml"
+        exists: false
+        about: the project declares nothing
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: and nobody consented to anything
+
+  - scene: and then an agent works on the project, and the same command from its pane is refused
+    when:
+      - open: ["{uze}", "workspace"]
+        expect: demo-app
+        expect_timeout: 20
+        pause: 1.0
+      - click: "new"
+        say: open the new-agent popup from the space's row
+        in: sidebar
+        expect: 'overrides .*Claude Code'
+      - type: "{project}"
+        say: place an agent on the project
+        expect: 'agent 1(?!: preparing)'
+        expect_timeout: 90
+        pause: 1.5
+      # Run as the agent: the stamp is the one its launch carried, read
+      # from its own process rather than from any record.
+      - shell: "cd {project} && ! {uze} add notes@studio > {world}/agent-add.log 2>&1"
+        inherit: { from: "{world}/bin/claude", names: [UZE_AGENT, UZE_AGENT_KEY] }
+        say: the agent adds the extension from a shell in its pane, which fails
+    then:
+      - agents: { count: 1, live: 1 }
+        about: one agent runs, whose launch carries its stamp
+      - file: "{world}/agent-add.log"
+        contains: "`notes@studio` is an extension, not a plugin"
+        about: the agent is refused as the person was
+      - dir: "{uze_home}/sources/extensions"
+        exists: false
+        about: nothing of it was installed
+      - file: "{project}/agents.yaml"
+        exists: false
+        about: the project declares nothing
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: and nobody consented to anything

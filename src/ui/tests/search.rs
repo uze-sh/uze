@@ -4,78 +4,41 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use uze_application::application::MarketplacePluginSummary;
 
-use crate::ui::model::{Focus, ListScreen, PluginPane, Remembered, Route, Status, TuiModel};
+use crate::ui::model::{Focus, Route, Status, TuiModel};
 
 use super::support::*;
 
+/// A search narrows the cards by name, whichever kind is listed, and
+/// leaving it puts the list back.
 #[test]
-fn marketplace_filter_narrows_visible_selection() {
-    let mut model = TuiModel {
-        route: Route::Plugins,
-        focus: Focus::Content,
-        remembered: Remembered {
-            marketplace_plugins: vec![
-                marketplace_plugin("ai", "std", false),
-                marketplace_plugin("ai", "flow", true),
-            ],
-            ..TuiModel::default().remembered
-        },
-        ..TuiModel::default()
-    };
-    assert_eq!(model.marketplace_visible_indices(), vec![0, 1]);
+fn a_search_narrows_the_cards_of_either_kind() {
+    use crate::ui::marketplace::Kind;
 
-    model.apply_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
-    assert!(model.filtering);
-    for c in "flow".chars() {
-        model.apply_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
-    }
-    assert_eq!(model.marketplace_visible_indices(), vec![1]);
-    assert_eq!(model.selected_marketplace_plugin().unwrap().name, "flow");
-
-    model.apply_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-    assert!(!model.filtering);
-    assert!(model.remembered.plugin_screen.filter.is_empty());
-    assert_eq!(model.marketplace_visible_indices(), vec![0, 1]);
-}
-
-#[test]
-fn extension_filter_narrows_visible_selection() {
-    use uze_extensions::registry::BuiltinExtension;
-
-    let mut model = TuiModel {
-        route: Route::Extensions,
-        focus: Focus::Content,
-        extensions: vec![
-            BuiltinExtension {
-                id: "git",
-                name: "Git",
-                description: "Review the working tree",
-                surface: "Workspace TUI",
-                usage: "Open from the tab strip",
-                declares: uze_extensions::registry::no_preferences,
-            },
-            BuiltinExtension {
-                id: "task-list",
-                name: "Task List",
-                description: "Track workspace tasks",
-                surface: "Management TUI",
-                usage: "Open from the sidebar",
-                declares: uze_extensions::registry::no_preferences,
-            },
+    let mut model = offering(
+        Vec::new(),
+        vec![
+            marketplace_plugin("ai", "std", false),
+            marketplace_plugin("ai", "review-kit", true),
         ],
-        ..TuiModel::default()
-    };
+    );
+    for (kind, found) in [
+        (Kind::Plugins, "review-kit@ai"),
+        (Kind::Extensions, "review"),
+    ] {
+        model.remembered.market = on_the_cards(kind);
+        let all = model.listed().len();
+        assert!(all > 1);
+        model.apply_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+        for c in "review".chars() {
+            model.apply_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+        assert_eq!(model.selected_id().as_deref(), Some(found));
+        assert!(model.listed().len() < all);
 
-    model.apply_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
-    for c in "task".chars() {
-        model.apply_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        model.apply_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(!model.filtering);
+        assert_eq!(model.listed().len(), all);
     }
-    assert_eq!(model.extension_visible_indices(), vec![1]);
-    assert_eq!(model.selected_extension().unwrap().name(), "Task List");
-
-    model.apply_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-    assert!(model.remembered.extension_screen.filter.is_empty());
-    assert_eq!(model.extension_visible_indices(), vec![0, 1]);
 }
 
 /// An action that belongs to a screen with a list still answers on one
@@ -103,7 +66,7 @@ fn a_key_with_nothing_to_act_on_here_says_so() {
 
     // On a screen that has them, both land.
     let mut model = TuiModel {
-        route: Route::Plugins,
+        route: Route::Marketplace,
         focus: Focus::Content,
         ..model_with_data()
     };
@@ -141,7 +104,7 @@ fn the_keys_screen_is_searchable_by_its_own_key() {
 /// did nothing at all — it was rendered without a hit of its own.
 #[test]
 fn clicking_the_search_field_starts_a_search() {
-    for route in [Route::Plugins, Route::Extensions, Route::Harnesses] {
+    for route in [Route::Marketplace, Route::Harnesses, Route::Keys] {
         let mut model = model_with_data();
         model.set_route(route);
         let (_terminal, hits) = drawn_at(&model, 100, 40);
@@ -168,21 +131,15 @@ fn a_plugin_reads_and_filters_by_its_category() {
         ..marketplace_plugin("ai", "notes", false)
     };
     let mut model = TuiModel {
-        route: Route::Plugins,
-        focus: Focus::Content,
-        plugin_pane: PluginPane::Plugins,
         marketplace_detail: Some(MarketplacePluginDetail {
             revision: None,
             summary: summary.clone(),
             capabilities: Vec::new(),
-            declared_extensions: Vec::new(),
         }),
-        remembered: Remembered {
-            plugin_screen: ListScreen::default(),
-            marketplace_plugins: vec![summary, marketplace_plugin("ai", "other", false)],
-            ..TuiModel::default().remembered
-        },
-        ..TuiModel::default()
+        ..offering(
+            Vec::new(),
+            vec![summary, marketplace_plugin("ai", "other", false)],
+        )
     };
     let (terminal, _hits) = drawn_at(&model, 120, 40);
     let rows = buffer_rows(&terminal);
@@ -192,11 +149,7 @@ fn a_plugin_reads_and_filters_by_its_category() {
         "the drawer names the category: {rows:#?}"
     );
 
-    model.remembered.plugin_screen.filter = "product".to_owned();
-    let names: Vec<String> = model
-        .marketplace_visible_indices()
-        .into_iter()
-        .map(|index| model.marketplace_rows()[index].name.clone())
-        .collect();
-    assert_eq!(names, ["notes"]);
+    model.remembered.market.list.filter = "product".to_owned();
+    assert_eq!(model.listed().len(), 1);
+    assert_eq!(model.selected_id().as_deref(), Some("notes@ai"));
 }

@@ -19,7 +19,7 @@ fn uze(home: &PathBuf) -> Command {
         .isolated_home(home)
         .env("PATH", uze_testkit::process::system_path())
         // Isolates project-root resolution from this repo's own real
-        // `agents.lock` — see `root_remove_no_longer_falls_back_to_global_removal`
+        // `agents.yaml` — see `root_remove_no_longer_falls_back_to_global_removal`
         // in tests/cli.rs for why this matters.
         .current_dir(home);
     command
@@ -27,6 +27,23 @@ fn uze(home: &PathBuf) -> Command {
 
 fn package_fixture() -> PathBuf {
     uze_testkit::fixtures::canonical("skill-plugin")
+}
+
+/// The installers and the updater read this line to tell which release a
+/// binary is, so a build given no label prints the version and nothing else.
+#[test]
+fn the_version_flag_prints_the_name_and_the_plain_version() {
+    let home = temporary_home("version-flag");
+    std::fs::create_dir_all(&home).unwrap();
+    for flag in ["--version", "-V"] {
+        let output = uze(&home).arg(flag).output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            concat!("uze ", env!("CARGO_PKG_VERSION"), "\n")
+        );
+    }
+    let _ = std::fs::remove_dir_all(home);
 }
 
 /// `uze flow@ai` — no marketplace `ai` registered, so this must reach the
@@ -48,8 +65,8 @@ fn shorthand_reaches_project_resolution_not_unrecognized_command() {
         "expected a marketplace-not-found error, got: {stderr}"
     );
     assert!(
-        !PathBuf::from("agents.lock").exists() || !home.join("agents.lock").is_file(),
-        "a failed shorthand must never leave a lock behind"
+        !home.join("agents.yaml").exists(),
+        "a failed shorthand must never leave a declaration behind"
     );
     let _ = std::fs::remove_dir_all(home);
 }
@@ -77,10 +94,10 @@ fn remove_is_the_builtin_not_shorthand() {
     let _ = std::fs::remove_dir_all(home);
 }
 
-/// `uze market add <path>` — machine-level, must never touch a project's
-/// `agents.lock` even though one is present in the working directory.
+/// `uze market add <path>` — machine-level, must never declare anything
+/// in the working directory.
 #[test]
-fn market_add_never_touches_the_project_lock() {
+fn market_add_declares_nothing_in_the_working_directory() {
     let home = temporary_home("market-add");
     std::fs::create_dir_all(&home).unwrap();
     // A local marketplace root: needs its own `marketplace.json`.
@@ -102,17 +119,17 @@ fn market_add_never_touches_the_project_lock() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        !home.join("agents.lock").is_file(),
-        "`market add` must never create agents.lock"
+        !home.join("agents.yaml").exists(),
+        "`market add` must never create agents.yaml"
     );
     let _ = std::fs::remove_dir_all(home);
 }
 
 /// `uze add <path>` — a direct source without a marketplace is
 /// rejected by the product (the marketplace is the provenance contract,
-/// ADR-019), and the marketplace flow never touches the project lock.
+/// ADR-019), and `-m` declares nothing.
 #[test]
-fn plugin_add_requires_a_marketplace_and_never_touches_the_project_lock() {
+fn plugin_add_requires_a_marketplace_and_a_machine_add_declares_nothing() {
     let home = temporary_home("plugin-install-path");
     std::fs::create_dir_all(&home).unwrap();
     let rejected = uze(&home)
@@ -129,8 +146,8 @@ fn plugin_add_requires_a_marketplace_and_never_touches_the_project_lock() {
         "the rejection must point at the marketplace contract: {stderr}"
     );
     assert!(
-        !home.join("agents.lock").is_file(),
-        "`add` must never create agents.lock"
+        !home.join("agents.yaml").exists(),
+        "`add` must never create agents.yaml"
     );
 
     // The marketplace flow is the supported path.
@@ -149,8 +166,8 @@ fn plugin_add_requires_a_marketplace_and_never_touches_the_project_lock() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        !home.join("agents.lock").is_file(),
-        "`add -m` must never create agents.lock"
+        !home.join("agents.yaml").exists(),
+        "`add -m` must never create agents.yaml"
     );
     let _ = std::fs::remove_dir_all(home);
 }
@@ -234,8 +251,8 @@ fn shorthand_rejects_an_unknown_flag_instead_of_ignoring_it() {
         "expected clap's own unrecognized-argument error, got: {stderr}"
     );
     assert!(
-        !home.join("agents.lock").is_file(),
-        "a rejected flag must never let the shorthand proceed and write a lock"
+        !home.join("agents.yaml").exists(),
+        "a rejected flag must never let the shorthand proceed and declare anything"
     );
     let _ = std::fs::remove_dir_all(home);
 }
@@ -581,7 +598,7 @@ fn install_refuses_what_belongs_to_add_and_touches_no_project_file() {
         );
         assert!(!stderr.contains("--help"), "{arguments:?}: {stderr}");
     }
-    for file in ["agents.yaml", "agents.lock", "AGENTS.md"] {
+    for file in ["agents.yaml", "AGENTS.md"] {
         assert!(!home.join(file).exists(), "`install` wrote {file}");
     }
     let _ = std::fs::remove_dir_all(home);
@@ -633,12 +650,10 @@ fn install_refuses_a_directory_that_is_not_a_project_root() {
             "{argument} must point to `{next}`: {stderr}"
         );
     }
-    for file in ["agents.yaml", "agents.lock"] {
-        assert!(
-            !home.join(file).exists(),
-            "`install` converged the enclosing project"
-        );
-    }
+    assert!(
+        !home.join("agents.yaml").exists(),
+        "`install` converged the enclosing project"
+    );
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -680,6 +695,7 @@ fn a_removed_spelling_names_its_replacement_on_any_argv_it_prefixes() {
         (vec!["theme"], "uze config theme"),
         (vec!["theme", "list"], "uze config theme"),
         (vec!["plugin", "install", "x@y"], "root verbs"),
+        (vec!["agent", "plugin", "lsp"], "→ uze agent extension lsp"),
     ] {
         let output = uze(&home).args(&arguments).output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -803,6 +819,7 @@ fn an_extension_is_switched_from_the_cli() {
     };
     assert_eq!(enabled("architect"), Some(false));
     assert_eq!(enabled("code"), Some(true));
+    assert_eq!(enabled("bits"), Some(true), "the creatures ship on");
 
     let output = uze(&home)
         .args(["config", "extension", "nope", "off"])

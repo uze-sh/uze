@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use uze_document::earlier::{Earlier, Lasts, Release};
 
-use crate::store::PackageId;
+use crate::{capability::extension::Identity, store::PackageId};
 
 use super::UzeHome;
 
@@ -69,7 +69,10 @@ impl Tier {
             || first == relative_to(home, home.shims_dir())
         {
             Tier::Generated
-        } else if !nested || first == relative_to(home, home.themes_dir()) {
+        } else if !nested
+            || first == relative_to(home, home.themes_dir())
+            || first == relative_to(home, home.dots_dir())
+        {
             Tier::Authored
         } else {
             return None;
@@ -316,12 +319,18 @@ const fn retired(
 const PROJECT: &str = "{project}";
 const AGENT: &str = "{agent}";
 const PLUGIN: &str = "{plugin}";
-const EXTENSION: &str = "{extension}";
 const VENDOR: &str = "{vendor}";
 
 fn package() -> PackageId {
     PackageId::from_qualified("plugin@marketplace", std::path::Path::new("plugin.json"))
         .expect("a valid placeholder id")
+}
+
+fn extension() -> Identity {
+    Identity {
+        marketplace: "{marketplace}".to_owned(),
+        id: "{extension}".to_owned(),
+    }
 }
 
 use Form::{Directory, Document, Lock, Opaque};
@@ -340,6 +349,13 @@ const OWNED: &[OwnedPath] = &[
     }),
     owned("restoring_dir", Bytes, Directory, |home| {
         home.restoring_dir(&package())
+    }),
+    owned("extensions_dir", Bytes, Directory, UzeHome::extensions_dir),
+    owned("extension_dir", Bytes, Directory, |home| {
+        home.extension_dir(&extension())
+    }),
+    owned("installing_dir", Bytes, Directory, |home| {
+        home.installing_dir(&extension())
     }),
     retired("pre_sources_layout", Bytes, Directory, |home| {
         home.pre_sources_layout()[0].0.clone()
@@ -379,30 +395,58 @@ const OWNED: &[OwnedPath] = &[
         Document,
         UzeHome::marketplaces_path,
     ),
+    owned("clones_path", Record, Document, UzeHome::clones_path),
     owned("hosts_path", Record, Document, UzeHome::hosts_path),
     owned("launches_path", Record, Document, UzeHome::launches_path),
     owned("consent_path", Record, Document, UzeHome::consent_path),
     owned(
-        "extension_stores_dir",
+        "extensions_state_dir",
         Record,
         Directory,
-        UzeHome::extension_stores_dir,
+        UzeHome::extensions_state_dir,
     ),
-    owned("extension_plugin_stores_dir", Record, Directory, |home| {
-        home.extension_plugin_stores_dir(PLUGIN)
+    owned(
+        "installed_extensions_path",
+        Record,
+        Document,
+        UzeHome::installed_extensions_path,
+    ),
+    owned("extension_state_dir", Record, Directory, |home| {
+        home.extension_state_dir(&extension())
+    }),
+    owned("extension_store_dir", Record, Directory, |home| {
+        home.extension_store_dir(&extension())
     }),
     owned("extension_store_path", Record, Document, |home| {
-        home.extension_store_path(PLUGIN, EXTENSION, Some(PROJECT))
+        home.extension_store_path(&extension(), Some(PROJECT))
     }),
     owned("extension_secrets_set_path", Record, Document, |home| {
-        home.extension_secrets_set_path(PLUGIN, EXTENSION)
+        home.extension_secrets_set_path(&extension())
     }),
     owned("extension_secret_path", Record, Document, |home| {
-        home.extension_secret_path(PLUGIN, EXTENSION, "{name}")
+        home.extension_secret_path(&extension(), "{name}")
     }),
-    owned("extension_plugin_secrets_dir", Record, Directory, |home| {
-        home.extension_plugin_secrets_dir(PLUGIN)
-    }),
+    owned(
+        "uncarried_extensions_dir",
+        Record,
+        Directory,
+        UzeHome::uncarried_extensions_dir,
+    ),
+    // What extensions kept when each belonged to a plugin, carried by
+    // `uze-workspace`'s `extensions::earlier` once no client of an earlier
+    // release can be open: the keychain holds secrets only they name.
+    retired(
+        "retired_extension_stores_dir",
+        Record,
+        Directory,
+        UzeHome::retired_extension_stores_dir,
+    ),
+    retired(
+        "retired_extension_secrets_dir",
+        Record,
+        Directory,
+        UzeHome::retired_extension_secrets_dir,
+    ),
     owned(
         "client_layout_path",
         Record,
@@ -610,6 +654,10 @@ const OWNED: &[OwnedPath] = &[
         UzeHome::mutation_lock_path,
     ),
     owned("config_lock_path", Record, Lock, UzeHome::config_lock_path),
+    owned("clones_lock_path", Record, Lock, UzeHome::clones_lock_path),
+    owned("dots_lock_path", Record, Lock, |home| {
+        home.dots_lock_path("{dots}")
+    }),
     owned(
         "launches_lock_path",
         Record,
@@ -622,11 +670,17 @@ const OWNED: &[OwnedPath] = &[
         Lock,
         UzeHome::consent_lock_path,
     ),
+    owned(
+        "installed_extensions_lock_path",
+        Record,
+        Lock,
+        UzeHome::installed_extensions_lock_path,
+    ),
     owned("extension_store_lock_path", Record, Lock, |home| {
-        home.extension_store_lock_path(PLUGIN, EXTENSION, Some(PROJECT))
+        home.extension_store_lock_path(&extension(), Some(PROJECT))
     }),
     owned("extension_secrets_set_lock_path", Record, Lock, |home| {
-        home.extension_secrets_set_lock_path(PLUGIN, EXTENSION)
+        home.extension_secrets_set_lock_path(&extension())
     }),
     owned(
         "release_lock_path",
@@ -679,6 +733,7 @@ const OWNED: &[OwnedPath] = &[
     )
     .spelled(&["theme-overrides.json"]),
     owned("themes_dir", Authored, Directory, UzeHome::themes_dir),
+    owned("dots_dir", Authored, Opaque, UzeHome::dots_dir),
     // Generated.
     owned("runtime_dir", Generated, Directory, UzeHome::runtime_dir).swept(),
     owned(
@@ -799,7 +854,7 @@ const OWNED: &[OwnedPath] = &[
         UzeHome::extension_pictures_root,
     ),
     owned("extension_pictures_dir", Generated, Directory, |home| {
-        home.extension_pictures_dir(PLUGIN, EXTENSION)
+        home.extension_pictures_dir(&extension())
     })
     .swept(),
     owned(

@@ -36,10 +36,10 @@ macro_rules! actions {
             /// [`Action::SelectTab`], whose chords stay live over the
             /// overview and choose a tab of the strip behind it.
             SelectSection(u8),
-            /// An action a plugin's extension declares, named
-            /// `ext.<plugin>@<marketplace>/<id>.<action>` and live only
+            /// An action an installed extension declares, named
+            /// `ext.<id>@<marketplace>.<action>` and live only
             /// while that extension's surface is in front. Never in
-            /// [`ALL_ACTIONS`]: what plugins declare is not this build's
+            /// [`ALL_ACTIONS`]: what extensions declare is not this build's
             /// vocabulary. See [`crate::extension`].
             Extension(ExtensionActionId),
         }
@@ -139,7 +139,7 @@ actions! {
     OpenActionIndex => "open-action-index", false,
         "Everything you can do", "List every action available here, with the key that reaches it";
     SwitchMode => "switch-mode", false,
-        "Manage", "Open or close the management modal over the workspace";
+        "Manage", "Open or close the management modal: the Marketplace, integrations, settings";
     Quit => "quit", false,
         "Quit", "Leave uze, detaching from the session rather than ending it";
 
@@ -185,15 +185,17 @@ actions! {
 
     // --- Management, things done to a package ---------------------------
     InstallPlugin => "install-plugin", false,
-        "Install", "Install the selected plugin onto this machine";
+        "Install", "Install the selected plugin or extension onto this machine";
     UpdatePlugin => "update-plugin", false,
-        "Update", "Update the selected plugin to what its marketplace offers";
+        "Update", "Update the selected plugin or extension to what its marketplace offers";
     RemovePlugin => "remove-plugin", true,
-        "Remove", "Remove the selected plugin from this machine";
+        "Remove", "Remove the selected plugin or extension from this machine";
     AddMarketplace => "add-marketplace", false,
         "Add marketplace", "Register a marketplace by path or URL";
+    FetchMarketplace => "fetch-marketplace", false,
+        "Fetch", "Read again what the selected marketplace offers";
     RemoveMarketplace => "remove-marketplace", true,
-        "Remove", "Remove the selected marketplace and every plugin it delivered";
+        "Remove", "Remove the selected marketplace with every plugin and extension it delivered";
 
     // --- Management, things done to an extension -----------------------
     EnableExtension => "enable-extension", false,
@@ -206,14 +208,6 @@ actions! {
         "Resolve again", "Find the selected extension's programs again on this machine";
     EditPreferences => "edit-preferences", false,
         "Preferences", "Set the selected extension's preferences";
-
-    // --- Management, from one screen to its sibling ---------------------
-    ShowExtension => "show-extension", false,
-        "Show extension",
-        "Show the extension the selected plugin declares on the Extensions screen, where \
-         whether it runs is decided";
-    ShowPlugin => "show-plugin", false,
-        "Show plugin", "Show the plugin the selected extension comes with on the Marketplace";
 
     // --- Management, things done to a project ---------------------------
     InstallProjectEnvironment => "install-project-environment", false,
@@ -260,7 +254,7 @@ actions! {
          uncommitted changes stay here";
     ReviewExtensions => "review-extensions", false,
         "Review extensions",
-        "Enable, or put away, the extensions a project's plugins offer where it opens";
+        "Install, enable or put away the extensions a project recommends";
     RestartUze => "restart-uze", false,
         "Restart uze",
         "Restart into the release installed while uze was open; every pane keeps running";
@@ -324,11 +318,11 @@ actions! {
     ToggleMap => "toggle-map", false,
         "Map", "Show the checkout as a map of where its lines are, or leave it";
 
-    // --- A plugin's surface ----------------------------------------------
+    // --- An extension's surface ------------------------------------------
     ToggleInspector => "toggle-inspector", false,
-        "Inspector", "Show how a plugin's surface was drawn: its nodes, data, state and actions";
+        "Inspector", "Show how an extension's surface was drawn: its nodes, data, state and actions";
     ToggleDrawer => "toggle-drawer", false,
-        "Drawer", "Open or close the drawer a plugin docks beside the pane";
+        "Drawer", "Open or close the drawer an extension docks beside the pane";
 
     // --- The code surface, and typing into a file ------------------------
     EditFile => "edit-file", false,

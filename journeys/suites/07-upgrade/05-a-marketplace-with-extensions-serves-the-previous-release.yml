@@ -1,0 +1,94 @@
+journey: a marketplace that lists extensions beside its plugins goes on serving the release a user has installed
+tags: [upgrade, cli]
+unsupported:
+  windows: |
+    No Windows release exists yet to upgrade from: the previous release is
+    built from its tag, and every tag so far predates native Windows.
+about: |
+  A marketplace publishes its `marketplace.json` once, for every machine
+  that follows it, and machines update when their people do. The day one
+  lists extensions in `extensions`, the release already installed reads
+  that file too. It knows no such list, and must go on with the plugins.
+
+  The machine is what the checks read: the plugin's bytes in UZE's sources
+  and in the harness, written by the previous release from that manifest.
+
+world:
+  project: demo-app
+  # The release a user has installed: the newest tag, which is also the
+  # release floor (`uze_document::earlier::FLOOR`).
+  released: v1.0.0-beta.22
+  files:
+    market/marketplace.json: |
+      {
+        "name": "studio",
+        "plugins": [
+          { "name": "flow", "source": "./plugins/flow" }
+        ],
+        "extensions": [
+          { "name": "tally", "source": "./extensions/tally" }
+        ]
+      }
+    market/plugins/flow/plugin.json: |
+      {
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "flow",
+        "version": "1.0.0",
+        "description": "How this team reviews."
+      }
+    market/plugins/flow/skills/review/SKILL.md: |
+      ---
+      name: review
+      description: Reviews a change the way this team does.
+      ---
+
+      Read the diff before the description.
+    market/extensions/tally/extension.kdl: |
+      protocol 1
+      id "tally"
+      name "Tally"
+      description "A number in the bar"
+
+      surface "count" slot="bar" view="count.uze" source="count"
+
+      source "count" { fixture "count.json"; }
+    market/extensions/tally/count.uze: |
+      <view>
+      Text "tally {n}"
+      </view>
+    market/extensions/tally/count.json: |
+      { "n": 3 }
+
+scenes:
+  - scene: the release a user has installed adds the marketplace and installs a plugin from it
+    when:
+      - shell: "{released_uze} market add {world}/market"
+        say: register the marketplace, whose manifest has both lists
+      - shell: "cd {project} && {released_uze} add flow@studio"
+        say: install its plugin
+    then:
+      - file: "{uze_home}/store/plugins/studio/flow/skills/review/SKILL.md"
+        contains: "Read the diff before the description."
+        about: the plugin's bytes are in the release's store
+      - file: "{project}/agents.yaml"
+        contains: flow
+        about: and the project declares it
+
+  - scene: and then this build updates the plugin from the same manifest
+    when:
+      - shell: |
+          set -e
+          cd {world}/market
+          echo 'Then run the tests.' >> plugins/flow/skills/review/SKILL.md
+          git add -A
+          git commit -qm "feat: run the tests"
+        say: the marketplace publishes a change
+      - shell: "cd {project} && {uze} update"
+        say: the operator, updated to this build, updates the project
+    then:
+      - file: "{uze_home}/sources/plugins/studio/flow/skills/review/SKILL.md"
+        contains: "Then run the tests."
+        about: the change reached UZE's sources
+      - dir: "{uze_home}/sources/extensions"
+        exists: false
+        about: and the extension beside it was not installed by any of it

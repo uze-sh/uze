@@ -1,0 +1,180 @@
+name: Preview
+
+# Builds `uze` from a branch and leaves the executable as an artifact of the
+# run, to try a change on a machine that should not hold the source. It is
+# not a release: no tag, no entry in the releases list, no checksum
+# signature, SBOM or provenance, and the artifact expires by itself.
+#
+# Started by hand, naming the ref to build. The workflow runs from the
+# default branch whatever ref it builds, so a branch needs nothing merged
+# into it to be previewed:
+#
+#   gh workflow run preview.yml -f ref=<branch>
+#   gh run download <run-id> -n uze-preview-<platform> -D uze-preview
+#
+# `-D` is not optional everywhere: `gh` 2.46 refuses the download into the
+# current directory as a path traversal.
+#
+# The binary keeps the version number of the tree it was built from and says
+# beside it that it is a preview and of which commit (`build.rs` reads
+# `UZE_BUILD_LABEL`). A ref older than that label builds without one.
+#
+# Nothing but the build runs here. A preview says the tree compiles for the
+# platform, never that it passed the gate: `ci.yml` answers that.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build
+        required: true
+        type: string
+      platform:
+        description: Platform to build for
+        required: false
+        default: x86_64-linux-musl
+        type: choice
+        options:
+          - x86_64-linux-musl
+          - x86_64-linux-gnu
+          - aarch64-linux-musl
+          - aarch64-linux-gnu
+          - aarch64-macos
+          - x86_64-macos
+          - x86_64-windows
+          - aarch64-windows
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # The same targets, runners and names as `release.yml`'s `package` job, so
+  # a preview is the binary a release of that tree would ship.
+  target:
+    name: Resolve the platform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      target: ${{ steps.resolve.outputs.target }}
+      runner: ${{ steps.resolve.outputs.runner }}
+      archive: ${{ steps.resolve.outputs.archive }}
+    steps:
+      - id: resolve
+        env:
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          set -euo pipefail
+          archive=tar.gz
+          case "${PLATFORM}" in
+            x86_64-linux-gnu)   target=x86_64-unknown-linux-gnu;   runner=ubuntu-24.04 ;;
+            x86_64-linux-musl)  target=x86_64-unknown-linux-musl;  runner=ubuntu-24.04 ;;
+            aarch64-linux-gnu)  target=aarch64-unknown-linux-gnu;  runner=ubuntu-24.04-arm ;;
+            aarch64-linux-musl) target=aarch64-unknown-linux-musl; runner=ubuntu-24.04-arm ;;
+            aarch64-macos)      target=aarch64-apple-darwin;       runner=macos-15 ;;
+            x86_64-macos)       target=x86_64-apple-darwin;        runner=macos-15 ;;
+            x86_64-windows)     target=x86_64-pc-windows-msvc;     runner=windows-2025;   archive=zip ;;
+            aarch64-windows)    target=aarch64-pc-windows-msvc;    runner=windows-11-arm; archive=zip ;;
+            *) echo "::error::unknown platform ${PLATFORM}"; exit 1 ;;
+          esac
+          {
+            echo "target=${target}"
+            echo "runner=${runner}"
+            echo "archive=${archive}"
+          } >> "${GITHUB_OUTPUT}"
+
+  build:
+    name: Build ${{ inputs.platform }}
+    needs: target
+    runs-on: ${{ needs.target.outputs.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: ${{ needs.target.outputs.target }}
+      - name: Name the build after its commit
+        id: label
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse --short=7 HEAD)"
+          echo "label=preview ${commit}" >> "${GITHUB_OUTPUT}"
+      # No build cache, as in `release.yml`: the caches this repository keeps
+      # are of the test profile, and a run that builds an arbitrary ref must
+      # not write one a pull request's run would restore.
+      - name: Build
+        shell: bash
+        env:
+          UZE_BUILD_LABEL: ${{ steps.label.outputs.label }}
+          BUILD_TARGET: ${{ needs.target.outputs.target }}
+        run: cargo build --locked --release --bin uze --target "${BUILD_TARGET}"
+      # What the summary reports is what the binary itself answers: a ref
+      # older than the build label builds without one, and says so here.
+      - name: Ask the binary what it is
+        id: built
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ needs.target.outputs.target }}
+        run: |
+          set -euo pipefail
+          answer="$("target/${BUILD_TARGET}/release/uze" --version)"
+          echo "${answer}"
+          echo "version=${answer}" >> "${GITHUB_OUTPUT}"
+      # A tarball, not the bare file: an artifact does not keep the
+      # executable bit. The licence files travel with the binary as they do
+      # in a release (Apache-2.0 4(a) and 4(d)).
+      - name: Package
+        if: needs.target.outputs.archive != 'zip'
+        env:
+          BUILD_TARGET: ${{ needs.target.outputs.target }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          mkdir -p dist staging
+          cp "target/${BUILD_TARGET}/release/uze" staging/
+          cp LICENSE NOTICE CREDITS.md staging/
+          tar -C staging -czf "dist/uze-${PLATFORM}.tar.gz" \
+            uze LICENSE NOTICE CREDITS.md
+      - name: Package (zip)
+        if: needs.target.outputs.archive == 'zip'
+        shell: pwsh
+        env:
+          BUILD_TARGET: ${{ needs.target.outputs.target }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          New-Item -ItemType Directory -Force dist, staging | Out-Null
+          Copy-Item "target/$env:BUILD_TARGET/release/uze.exe", LICENSE, NOTICE, CREDITS.md staging/
+          & "$env:SystemRoot\System32\tar.exe" -a -cf "dist/uze-$env:PLATFORM.zip" -C staging uze.exe LICENSE NOTICE CREDITS.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: uze-preview-${{ inputs.platform }}
+          path: dist/uze-${{ inputs.platform }}.${{ needs.target.outputs.archive }}
+          retention-days: 3
+          if-no-files-found: error
+      - name: Say what was built and how to fetch it
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          REF: ${{ inputs.ref }}
+          ANSWER: ${{ steps.built.outputs.version }}
+        run: |
+          {
+            echo "### uze preview"
+            echo
+            echo "Built \`${REF}\` at \`$(git rev-parse HEAD)\` for \`${PLATFORM}\`. Not a release; the artifact expires in 3 days."
+            echo
+            echo "\`uze --version\` answers: \`${ANSWER}\`."
+            echo
+            echo '```'
+            echo "gh run download ${GITHUB_RUN_ID} -R ${GITHUB_REPOSITORY} -n uze-preview-${PLATFORM} -D uze-preview"
+            echo "tar -xzf uze-preview/uze-${PLATFORM}.tar.gz -C uze-preview"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"

@@ -1,0 +1,91 @@
+test "a header's tab and button answer by pointer and by key" {
+    surface "headed"
+    size 64 20
+    expect-text "Checks before merging"
+    expect-no-text "Headed"
+    click "tests"
+    click "Open"
+    expect-action "open-check" name="tests"
+    press "down"
+    press "ctrl+y"
+    expect-action "open-check" name="lint"
+    click "Branch"
+    expect-text "feat/rate-limit"
+    press "tab"
+    expect-text "lint"
+}
+
+test "a narrow header cuts its title and drops its quiet text first" {
+    surface "headed"
+    size 46 30
+    expect-absent "Text" because="no room"
+    expect-text "Checks bef"
+    expect-text "checks · branch"
+    expect-text "open"
+}
+
+test "tabs stand where the title was" {
+    surface "switched"
+    expect-no-text "Switched"
+    click "Branch"
+    expect-text "feat/rate-limit"
+}
+
+test "with no title and nothing else there is no row" {
+    surface "bare"
+    expect-no-text "Bare"
+}
+
+test "headed at 46 by 30" {
+    surface "headed"
+    size 46 30
+    snapshot "headed"
+}
+
+test "headed at 46 by 8" {
+    surface "headed"
+    size 46 8
+    snapshot "headed"
+}
+
+test "headed at 30 by 12" {
+    surface "headed"
+    size 30 12
+    snapshot "headed"
+}
+
+test "switched at 46 by 30" {
+    surface "switched"
+    size 46 30
+    snapshot "switched"
+}
+
+test "switched at 46 by 8" {
+    surface "switched"
+    size 46 8
+    snapshot "switched"
+}
+
+test "switched at 30 by 12" {
+    surface "switched"
+    size 30 12
+    snapshot "switched"
+}
+
+test "bare at 46 by 30" {
+    surface "bare"
+    size 46 30
+    snapshot "bare"
+}
+
+test "bare at 46 by 8" {
+    surface "bare"
+    size 46 8
+    snapshot "bare"
+}
+
+test "bare at 30 by 12" {
+    surface "bare"
+    size 30 12
+    snapshot "bare"
+}

@@ -32,6 +32,10 @@ class AntigravityBindings(Bindings):
     #: enough — `agy` treats a lone interrupt as "clear the line".
     exit_keys = ("\x03", "/exit\r")
 
+    def reads_as_data(self, path):
+        """Where its own Go runtime looks for its sources."""
+        return path == "third_party/go/gc/src"
+
     def session(self, cfg, prov_ip):
         setup = agy_setup(cfg, prov_ip, include_mcp=True, final_cmd=self.launch)
         return Tui(cfg, docker_base(cfg, prov_ip, setup), "antigravity-contract")
@@ -183,7 +187,10 @@ timeout 240 agy --print {shlex.quote(prompt)} --dangerously-skip-permissions \\
                 "every command runs in the workspace, and a call naming one "
                 "is refused before any hook runs"
             )
-        if prop == "rules-always-on-after-compaction":
+        if prop in (
+            "rules-always-on-after-compaction",
+            "instructions-outlive-a-compaction-once",
+        ):
             # Measured on 1.4.2: `/compact` (added in 1.3.5) answers
             # "Unknown command: /compact"; the binary gates it behind the
             # experiment flag `enable-compact-slash-command`, which the

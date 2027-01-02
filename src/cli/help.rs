@@ -166,7 +166,12 @@ pub(crate) const ROOT_COMMANDS: &[(progress::CommandGroup, &[RootCommand])] = &[
                 "What this project has, and what it still needs",
             ),
             ("inspect", "<plugin>", "How your agents receive a plugin"),
-            ("market", "<command>", "Where plugins come from"),
+            (
+                "market",
+                "<command>",
+                "Where plugins and extensions come from",
+            ),
+            ("dots", "<command>", "Plugins and projects a team shares"),
         ],
     ),
     (
@@ -210,7 +215,7 @@ pub(crate) fn print_root_help() {
     println!(
         "{} {}",
         progress::title("uze"),
-        progress::label(env!("CARGO_PKG_VERSION"))
+        progress::label(uze::version::displayed())
     );
     println!("{}", progress::label(env!("CARGO_PKG_DESCRIPTION")));
     println!();
@@ -326,6 +331,14 @@ pub(crate) const COMMAND_EXAMPLES: &[(&str, &[&str])] = &[
         &[
             "uze market add acme/plugins",
             "uze market link acme ~/src/acme-plugins",
+        ],
+    ),
+    (
+        "dots",
+        &[
+            "uze dots init acme",
+            "uze dots add git@github.com:acme/dots.git ~/src/acme",
+            "uze dots project add ~/src/site --dots acme",
         ],
     ),
     (

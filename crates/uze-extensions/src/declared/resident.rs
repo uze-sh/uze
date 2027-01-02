@@ -36,7 +36,7 @@ pub const INPUT_QUEUED: usize = 64;
 /// One open session, as the engine sees it.
 #[derive(Debug)]
 pub(super) struct Session {
-    checkout: PathBuf,
+    directory: PathBuf,
     /// The surface it was opened for, whose size a render is asked at.
     surface: String,
     /// Numbers its calls' answers, so one from a closed session is dropped.
@@ -52,7 +52,8 @@ pub(super) struct Session {
     rendered_at: Option<Instant>,
     /// The frames drawn when the last render was asked.
     rendered_frame: Option<u64>,
-    /// A call failed or was withheld: nothing more is asked of it.
+    /// A call failed, was withheld or does not apply here: nothing more is
+    /// asked of it.
     stopped: bool,
 }
 
@@ -89,9 +90,9 @@ impl DeclaredExtension {
             .shown_sources()
             .into_iter()
             .filter(|(source, ..)| in_view.contains(source) && self.is_resident(source))
-            .map(|(source, checkout, _)| {
+            .map(|(source, directory, _)| {
                 let surface = self.surface_in_view(&source, visible);
-                (source, checkout, surface)
+                (source, directory, surface)
             })
             .collect();
         let showing: BTreeSet<&String> = shown.iter().map(|(source, ..)| source).collect();
@@ -104,14 +105,21 @@ impl DeclaredExtension {
         for source in gone {
             self.close_resident(&source);
         }
-        for (source, checkout, surface) in shown {
+        for (source, directory, surface) in shown {
             let current = self
                 .residents
                 .get(&source)
-                .is_some_and(|session| session.checkout == checkout);
+                .is_some_and(|session| session.directory == directory);
             if !current {
                 self.close_resident(&source);
-                self.open_resident(source, checkout, surface);
+                if !self.source_applies(&source, &directory)
+                    || self
+                        .not_here
+                        .stands(&source, &directory, &Value::Null, Some(now))
+                {
+                    continue;
+                }
+                self.open_resident(source, directory, surface);
             }
         }
         for session in self.residents.values_mut() {
@@ -135,7 +143,7 @@ impl DeclaredExtension {
             .unwrap_or_default()
     }
 
-    fn open_resident(&mut self, source: String, checkout: PathBuf, surface: String) {
+    fn open_resident(&mut self, source: String, directory: PathBuf, surface: String) {
         // A failure said by the last session is no longer the news; its
         // last frame stands until the new one renders.
         if matches!(self.data.get(&source), Some(Err(_))) {
@@ -157,7 +165,7 @@ impl DeclaredExtension {
         self.residents.insert(
             source,
             Session {
-                checkout,
+                directory,
                 surface,
                 number: self.questions,
                 busy: false,
@@ -174,10 +182,10 @@ impl DeclaredExtension {
     }
 
     /// Closes `source`'s session: its `Stop` goes out with the next jobs.
-    fn close_resident(&mut self, source: &str) {
+    pub(super) fn close_resident(&mut self, source: &str) {
         if let Some(session) = self.residents.remove(source) {
             self.closing
-                .push((source.to_owned(), session.checkout, session.number));
+                .push((source.to_owned(), session.directory, session.number));
         }
     }
 
@@ -196,11 +204,11 @@ impl DeclaredExtension {
     pub(super) fn resident_jobs(&mut self) -> Vec<Job> {
         let mut jobs: Vec<Job> = std::mem::take(&mut self.closing)
             .into_iter()
-            .map(|(source, checkout, number)| {
+            .map(|(source, directory, number)| {
                 resident_job(
                     self,
                     source,
-                    checkout,
+                    directory,
                     number,
                     ResidentCall::Stop,
                     json!({}),
@@ -243,8 +251,8 @@ impl DeclaredExtension {
                 }
             };
             session.busy = true;
-            let (checkout, number) = (session.checkout.clone(), session.number);
-            jobs.push(resident_job(self, source, checkout, number, call, input));
+            let (directory, number) = (session.directory.clone(), session.number);
+            jobs.push(resident_job(self, source, directory, number, call, input));
         }
         jobs
     }
@@ -293,6 +301,10 @@ impl DeclaredExtension {
             return Outcome::Stay;
         };
         session.busy = false;
+        let directory = session.directory.clone();
+        if call == ResidentCall::Start && matches!(answer, Answer::Answered { .. }) {
+            self.not_here.remove(&source, &directory);
+        }
         match answer {
             Answer::Answered { envelope, .. } => {
                 if let Some(ms) = envelope.timer {
@@ -319,6 +331,12 @@ impl DeclaredExtension {
                 self.withhold(source, reason);
                 Outcome::Stay
             }
+            Answer::NotHere { reason } => {
+                session.stopped = true;
+                session.queue.clear();
+                self.absent_here(source, directory, Value::Null, reason);
+                Outcome::Stay
+            }
         }
     }
 
@@ -336,7 +354,7 @@ impl DeclaredExtension {
 fn resident_job(
     engine: &DeclaredExtension,
     source: String,
-    checkout: PathBuf,
+    directory: PathBuf,
     number: u64,
     call: ResidentCall,
     input: Value,
@@ -346,7 +364,7 @@ fn resident_job(
         declaration: source.clone(),
         asking: Asking::Resident(call),
         input,
-        checkout: Some(checkout),
+        directory: Some(directory),
     };
     let stopped = source.clone();
     Job {

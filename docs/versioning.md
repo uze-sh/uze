@@ -29,6 +29,11 @@ make release
 target/release/uze --version
 ```
 
+A preview (`preview.yml`) is the exception: it keeps the number of the tree
+it was built from, because the caches and the updater compare that number, and
+says beside it what it is:
+`uze 1.0.0-beta.N (preview abc1234)`.
+
 ## Releasing a binary
 
 UZE's official distribution channel is GitHub Releases, consumed by

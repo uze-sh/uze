@@ -25,7 +25,6 @@ const LATER_MS: u64 = NOW_MS + 120;
 fn identity() -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "proving".to_owned(),
-        plugin: "gsd".to_owned(),
         id: "phase".to_owned(),
     }
 }
@@ -55,6 +54,7 @@ fn compiled() -> CompiledExtension {
                 title: None,
                 applies_when: None,
             }],
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: vec![source],
             actions: Vec::new(),
@@ -70,6 +70,7 @@ fn compiled() -> CompiledExtension {
             uze_contract::CompiledView {
                 file: "phase.uze".to_owned(),
                 items: Vec::new(),
+                regions: BTreeMap::new(),
                 templates: BTreeMap::new(),
                 lookups: Vec::new(),
             },

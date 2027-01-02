@@ -625,6 +625,14 @@ impl uze_extensions::Host for EngineHost {
         }
     }
 
+    /// By the one question the runner asks, since `applies-when` is a
+    /// declared extension's and no run of it stands between it and the
+    /// files it asks about.
+    fn has_checkout(&self, asking: &uze_contract::Identity, directory: &Path) -> bool {
+        super::tui_application(self.home.clone())
+            .is_ok_and(|app| app.extensions().answers_about_files(asking, directory))
+    }
+
     /// Through the runner alone, which finds the file in the installed
     /// extension or in what its programs' runs kept.
     fn media(&self, identity: &uze_contract::Identity, name: &str) -> Result<Vec<u8>, String> {
@@ -871,6 +879,50 @@ mod tests {
         assert!(unwound.is_err());
         let answer = super::shared_status(&root, &["status"], || Ok("fresh".to_owned()));
         assert_eq!(answer, Ok("fresh".to_owned()));
+    }
+
+    /// The marker an `applies-when` names is there in a checkout, and not
+    /// in a home directory that is a Git worktree or outside a repository.
+    #[test]
+    fn a_declared_extension_is_told_nothing_of_the_files_of_a_home_directory() {
+        use std::path::{Path, PathBuf};
+
+        let outside = |label: &str| -> PathBuf {
+            let root = uze_testkit::temp::TempDir::outside_the_temporary_directory(label)
+                .keep()
+                .path()
+                .to_path_buf();
+            uze_testkit::git::isolated_git_in(&root, &["init", "-q"]);
+            std::fs::write(root.join("marker"), "here").unwrap();
+            root
+        };
+        let (checkout, home) = (outside("host-applies"), outside("host-applies-home"));
+        let plain = uze_testkit::temp::scratch("host-applies-plain");
+        std::fs::write(plain.join("marker"), "here").unwrap();
+        let host = super::EngineHost {
+            home: uze_application::UzeHome::at(plain.join("uze")),
+            runner: std::sync::Arc::default(),
+        };
+
+        let mut environment = uze_testkit::env::scope();
+        environment.home(&home);
+        let asking = uze_contract::Identity {
+            marketplace: "studio".to_owned(),
+            id: "pulse".to_owned(),
+        };
+        assert!(host.checkout_has(&asking, &checkout, Path::new("marker")));
+        for refused in [&home, &plain] {
+            assert!(refused.join("marker").is_file());
+            assert!(
+                !host.checkout_has(&asking, refused, Path::new("marker")),
+                "{}",
+                refused.display()
+            );
+        }
+        drop(environment);
+        for root in [checkout, home, plain] {
+            let _ = std::fs::remove_dir_all(root);
+        }
     }
 
     /// A slot whose `.git` was pointed at a repository of its occupant's

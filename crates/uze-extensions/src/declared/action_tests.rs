@@ -148,7 +148,7 @@ fn a_confirmed_action_asks_with_its_arguments_attributed_and_runs_only_once_acce
         .confirm
         .expect("a question");
     assert_eq!(asked.title, "Archive auth?");
-    assert_eq!(asked.subject, "gsd@market/gsd-band");
+    assert_eq!(asked.subject, "gsd-band@market");
     assert!(
         asked.body.starts_with("Runs archive in archive.uze on "),
         "{asked:?}"
@@ -170,13 +170,16 @@ fn a_confirmed_action_asks_with_its_arguments_attributed_and_runs_only_once_acce
     press(&mut engine, 0);
     engine.command(VIEW, Command::FocusNext, SPACE);
     assert!(engine.asking(VIEW).expect("asking").on_confirm);
+    engine.command(VIEW, Command::FocusPrevious, SPACE);
+    assert!(!engine.asking(VIEW).expect("asking").on_confirm, "and back");
+    engine.command(VIEW, Command::FocusPrevious, SPACE);
     let outcome = engine.command(VIEW, Command::Activate, SPACE);
     assert!(matches!(&outcome, Outcome::Notice(span) if span.text == "Archive…"));
     let (asked, _) = ask_all(&mut engine, answered(Value::Null));
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].asking, Asking::Action);
     assert_eq!(asked[0].declaration, "go");
-    assert_eq!(asked[0].checkout, Some(PathBuf::from("/work/a")));
+    assert_eq!(asked[0].directory, Some(PathBuf::from("/work/a")));
     assert_eq!(asked[0].input["item"]["name"], "auth");
 
     press(&mut engine, 0);
@@ -307,6 +310,7 @@ fn a_path_is_opened_only_inside_the_checkout() {
     assert_eq!(
         press(&mut engine, 0),
         Outcome::OpenPath {
+            label: Some("Go".to_owned()),
             project: PathBuf::from("/work/a"),
             target: PathBuf::from("/work/a/src/auth.rs"),
             line: None,

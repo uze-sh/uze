@@ -1,0 +1,42 @@
+test "the tabs stay and answer at the end of the runs" {
+    surface "runs"
+    size 46 30
+    snapshot "runs"
+    scroll "down" 100
+    expect-text "run 81"
+    expect-no-text "run 120"
+    click "Notes"
+    expect-text "Retries back off with jitter"
+    expect-text "12 notes"
+    expect-no-text "newest first"
+}
+
+test "a run is chosen with the arrows and pressed with Enter" {
+    surface "runs"
+    press "down"
+    press "down"
+    press "enter"
+    expect-action "open-run" name="run 119"
+}
+
+test "a run is pressed where it is drawn" {
+    surface "runs"
+    click "run 118"
+    expect-action "open-run" name="run 118"
+}
+
+test "a drawer too short for its head scrolls it away with the runs" {
+    surface "runs"
+    size 46 8
+    scroll "down" 100
+    expect-no-text "Notes"
+    expect-text "run 81"
+    snapshot "runs-end"
+}
+
+test "a wide drawer" {
+    surface "runs"
+    size 100 30
+    click "Notes"
+    snapshot "notes"
+}

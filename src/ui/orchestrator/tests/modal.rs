@@ -14,7 +14,7 @@ use uze_core::UzeHome;
 
 // --- The management modal --------------------------------------------
 
-fn manage_chord() -> uze_keys::Chord {
+pub(super) fn manage_chord() -> uze_keys::Chord {
     uze_keys::active()
         .chord_for(
             uze_keys::Action::SwitchMode,
@@ -98,7 +98,7 @@ fn the_header_control_opens_the_modal_and_a_click_beside_it_closes_it() {
         .find_map(|(rect, hit)| {
             matches!(
                 hit,
-                crate::ui::hit::Hit::Route(crate::ui::model::Route::Plugins)
+                crate::ui::hit::Hit::Route(crate::ui::model::Route::Marketplace)
             )
             .then_some(*rect)
         })
@@ -106,7 +106,7 @@ fn the_header_control_opens_the_modal_and_a_click_beside_it_closes_it() {
     driven.press(plugins.x, plugins.y);
     assert_eq!(
         manage_route(&driven),
-        crate::ui::model::Route::Plugins,
+        crate::ui::model::Route::Marketplace,
         "a click inside the modal reaches the modal"
     );
 
@@ -204,6 +204,11 @@ fn the_modal_is_about_the_space_it_was_opened_over() {
         PathBuf::from("/repo"),
         "the modal speaks about the space, not about where uze was started"
     );
+    assert_eq!(
+        driven.attach.model.manage.as_ref().unwrap().agent_at,
+        Some(PathBuf::from("/repo")),
+        "and enables an extension where its agent stands"
+    );
 
     // A space with no agent works in no project: the modal is about home.
     let mut shells = super::support::driven(model_of(session("/tmp")), &home);
@@ -221,6 +226,11 @@ fn the_modal_is_about_the_space_it_was_opened_over() {
         ),
         uze_platform::home::user_home(),
         "a space with no agent speaks about home, not where uze was started"
+    );
+    assert_eq!(
+        shells.attach.model.manage.as_ref().unwrap().agent_at,
+        None,
+        "and enables nothing there: nobody stands in it"
     );
 }
 
@@ -394,7 +404,7 @@ fn a_waiting_plugin_updates_review_opens_the_plugins_screen() {
         .find_map(|(rect, hit)| (*hit == WorkspaceHit::ToastAction(0)).then_some(*rect))
         .expect("the toast offers its review");
     driven.press(review.x, review.y);
-    assert_eq!(manage_route(&driven), crate::ui::model::Route::Plugins);
+    assert_eq!(manage_route(&driven), crate::ui::model::Route::Marketplace);
 }
 
 /// The notes and the index are modals like every other: their way out is

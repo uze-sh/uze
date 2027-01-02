@@ -1,6 +1,9 @@
 //! Harness-agnostic integration and managed-attachment contracts.
 
-use std::{ffi::OsString, path::Path};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -35,7 +38,7 @@ pub struct BuildInputs<'a> {
     /// The package's recorded digest: part of the build key.
     pub digest: &'a str,
     /// Whether its bytes came from a checkout the operator develops in
-    /// (`uze market link`) rather than the commit the lock pins.
+    /// (`uze market link`) rather than the commit its marketplace resolved to.
     pub linked: bool,
 }
 
@@ -747,6 +750,31 @@ pub trait IntegrationPort: Send + Sync {
     /// measured behavior.
     fn project_resource_route(&self, _resource: AgentsDirectoryResource) -> ProjectResourceRoute {
         ProjectResourceRoute::Unsupported
+    }
+
+    /// What this harness loads from a directory it is started in, or from one
+    /// above it in the repository, that can run something or lift a question:
+    /// hooks, servers, plugins, permissions, and what declares any of them.
+    /// Files and directories, relative to that directory. Instructions are
+    /// not among them. What a harness loads and does not say here is loaded
+    /// unseen from a repository a person was sent, so every registered one
+    /// answers, and the Lab proves each answer.
+    fn configuration_in_a_directory(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// What of the same kind this harness loads from a directory below the one
+    /// it is started in, once it works on a file there. Nothing by default:
+    /// the Lab fails on a harness that loads some and does not say so.
+    fn configuration_below_a_directory(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The directories `arguments` has this harness load its configuration
+    /// from besides the one it is started in, as they are written there. One
+    /// that turns out to name no directory is passed over.
+    fn directories_named_by(&self, _arguments: &[OsString]) -> Vec<PathBuf> {
+        Vec::new()
     }
 
     /// Why what setup delivered for a [`ProjectResourceRoute::SetupDelivered`]

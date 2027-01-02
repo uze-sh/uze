@@ -66,7 +66,7 @@ pub const CATALOG: BuiltinExtension = BuiltinExtension {
     id: "spec",
     name: "Spec",
     description: "What a checkout intends: the proposals, designs, tasks and specs a spec-driven-development tool keeps, listed by change and read as documents.",
-    surface: "Workspace TUI",
+    slots: &[uze_contract::Slot::View, uze_contract::Slot::Section],
     usage: "Alt+X opens it over the workspace, as does its chip in the tab strip; the change the checkout is working on opens first, and Enter hands a document to the code surface to edit.",
     declares: crate::registry::no_preferences,
 };
@@ -619,11 +619,13 @@ impl SpecView {
         self.select(first);
     }
 
-    fn next_subject(&mut self) {
+    fn step_subject(&mut self, forward: bool) {
         let subjects = self.subjects();
-        if let Some(at) = subjects.iter().position(|subject| *subject == self.subject) {
-            self.switch_subject(subjects[(at + 1) % subjects.len()]);
-        }
+        let Some(at) = subjects.iter().position(|subject| *subject == self.subject) else {
+            return;
+        };
+        let by = if forward { 1 } else { subjects.len() - 1 };
+        self.switch_subject(subjects[(at + by) % subjects.len()]);
     }
 
     fn show(&mut self, showing: Showing) {
@@ -1061,7 +1063,8 @@ pub fn handle_command(state: &mut SpecView, command: Command, space: Size) -> Sp
         Command::Collapse => state.collapse(),
         Command::Activate => return state.activate(),
         Command::TogglePreview | Command::NextMode => state.toggle_showing(),
-        Command::FocusNext => state.next_subject(),
+        Command::FocusNext => state.step_subject(true),
+        Command::FocusPrevious => state.step_subject(false),
         Command::ScrollPageDown => state.scroll_by(page),
         Command::ScrollPageUp => state.scroll_by(-page),
         _ => {}

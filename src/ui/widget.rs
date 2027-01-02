@@ -86,6 +86,7 @@ pub(crate) const POPUP_V_PAD: u16 = 1;
 
 pub(crate) mod action_index;
 pub(crate) mod alerts;
+pub(crate) mod avatar;
 pub(crate) mod banner;
 pub(crate) mod button;
 pub(crate) mod chip;
@@ -107,12 +108,13 @@ pub(crate) mod screen_header;
 pub(crate) mod scrim;
 pub(crate) mod scrollbar;
 pub(crate) mod segmented;
+pub(crate) mod side_menu;
 pub(crate) mod surface;
 pub(crate) mod tabs;
 pub(crate) mod text;
 pub(crate) mod toast;
 
-pub(crate) use button::{Align, Button, button_row};
+pub(crate) use button::{Align, Button, button_row, wrapped_height};
 pub(crate) use chip::{ChipState, Status, StatusKind};
 pub(crate) use field::Field;
 pub(crate) use row::RowState;

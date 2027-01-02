@@ -14,6 +14,7 @@
 
 pub(crate) mod agent;
 pub(crate) mod agent_context;
+pub(crate) mod arguments;
 pub(crate) mod build;
 pub(crate) mod dialect;
 pub(crate) mod earlier;

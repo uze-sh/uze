@@ -40,7 +40,7 @@ pub(super) struct OverridesStep {
 }
 
 impl OverridesStep {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             line: RenameBuffer::new(String::new()),
             marked: None,

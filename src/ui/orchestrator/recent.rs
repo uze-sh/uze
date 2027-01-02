@@ -127,7 +127,7 @@ impl Reason {
 
     pub(super) fn words(self) -> String {
         match self {
-            Self::Conflict { files: 0 } => "conflict".to_owned(),
+            Self::Conflict { files: 0 } => "rebase paused".to_owned(),
             Self::Conflict { files: 1 } => "conflict in 1 file".to_owned(),
             Self::Conflict { files } => format!("conflict in {files} files"),
             Self::ChecksFailed => "checks failed".to_owned(),

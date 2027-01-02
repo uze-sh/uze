@@ -40,9 +40,10 @@ LABEL sh.uze.lab.source=$UZE_SOURCE_DIGEST
 # `procps` is Codex's: since 0.157.0 an interactive launch starts the shared
 # app-server daemon by default, which reads its process's start time with
 # `ps` and exits the TUI without one. Every machine it ships to has `ps`;
-# only a slim image does not.
+# only a slim image does not. `strace` is the configuration contract's: it
+# shows which files of a directory a harness looks for.
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y ca-certificates curl git jq ripgrep tini bubblewrap procps \
+    && apt-get install --no-install-recommends -y ca-certificates curl git jq ripgrep tini bubblewrap procps strace \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /work \
     && chown node:node /work

@@ -15,13 +15,14 @@
 mod digits;
 mod display;
 
+use std::ops::Range;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ratatui::widgets::{Block, BorderType, Borders};
 use uze_contract::catalog::Size as Length;
 use uze_extensions::view::{
     Align, Border, BorderStyle, BoxLayout, CellGlyph, CellRegion, Ground, Justify, Node, NodeAct,
-    NodeKind, Picture, Segment, Tab, sprite_frame, sprite_moves,
+    NodeKind, Picture, Segment, Sight, Sought, Tab, sprite_frame, sprite_moves,
 };
 
 use super::*;
@@ -30,6 +31,10 @@ use crate::ui::widget::{Button, form, row::RowState};
 /// How long an activity mark shows each of its frames: the CLI spinner's
 /// beat, so the two read as one motion.
 const ACTIVITY_FRAME_MS: u64 = 120;
+
+/// The narrowest a field's box shows its caret: the column of air it opens
+/// with, and the caret's.
+const BOX_WITH_A_CARET: u16 = 2;
 
 /// The air each side of a badge's label, part of its ground.
 const BADGE_PAD: u16 = 1;
@@ -45,11 +50,11 @@ const PROGRESS_MIN_WIDTH: u16 = 12;
 /// The columns an elapsed time is laid out in, whatever it says now:
 /// `59m59s` is the widest it gets before it turns to hours, and a row that
 /// changed width every minute would shove everything beside it.
-const ELAPSED_WIDTH: u16 = 6;
+pub(super) const ELAPSED_WIDTH: u16 = 6;
 
 /// The columns a countdown is laid out in, for the same reason:
 /// `9:59:59`, the widest it gets in a day.
-const COUNTDOWN_WIDTH: u16 = 7;
+pub(super) const COUNTDOWN_WIDTH: u16 = 7;
 
 /// What a countdown in block digits is measured at: `00:00`, a clock
 /// under an hour, which is what a countdown mostly is.
@@ -143,14 +148,94 @@ impl TreeFrame {
 }
 
 /// What one frame of a tree left behind for the host.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct TreeDrawn {
+    /// The controls it has a target for, in the order drawn, scrolled out of
+    /// sight or not.
+    pub(crate) controls: Vec<ControlDrawn>,
     /// Whether anything on it moves with the clock, which is what keeps
     /// the host's clock turning for the next frame.
     pub(crate) animates: bool,
-    pub(crate) bar: Option<Scrollbar>,
+    /// Its scrollbar and the first row it showed, when it scrolls.
+    pub(crate) bar: Option<(Scrollbar, usize)>,
+    /// Whether what was looked for is not on screen.
+    pub(crate) chosen_hidden: bool,
     /// Whether the tree's last row is on screen.
     pub(crate) at_end: bool,
+    pub(crate) head: Head,
+}
+
+/// The nodes that open a view and ask to stay while the rest scrolls, and
+/// what one frame that had to scroll did with them.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Head {
+    /// The rows they take, the gap under them included.
+    pub(crate) rows: usize,
+    /// Whether they were kept in sight. Otherwise the view scrolled as one
+    /// block, since they would have left it too little room.
+    pub(crate) kept: bool,
+    /// The rows the content had.
+    pub(crate) room: usize,
+    /// Whether the last frame kept them and they have grown out of this
+    /// one, which showed the view from its top.
+    pub(crate) outgrew: bool,
+}
+
+impl Head {
+    /// The rows a kept one always leaves under it.
+    pub(crate) const ROWS_UNDER: usize = 3;
+
+    /// What becomes of `root`'s head in `room` rows, `before` the rows of
+    /// the one the last frame kept.
+    fn over(root: &Node, width: u16, room: usize, before: usize) -> Self {
+        let rows = head_rows(root, width);
+        let kept = rows > 0 && rows * 2 <= room && room.saturating_sub(rows) >= Self::ROWS_UNDER;
+        Self {
+            rows,
+            kept,
+            room,
+            outgrew: !kept && before > 0 && rows > before,
+        }
+    }
+}
+
+/// The row `root` lays its first drawn child that is not sticky on: none
+/// when it stacks nothing, or nothing that scrolls.
+fn head_rows(root: &Node, width: u16) -> usize {
+    match root.kind {
+        NodeKind::Stack { gap } => stack_rows(&root.children, gap, width)
+            .find(|laid| !laid.child.sticky)
+            .map_or(0, |laid| laid.at),
+        _ => 0,
+    }
+}
+
+/// A child of a stack, by its index, and the row it stands on, counted from
+/// the stack's first.
+struct Laid<'n> {
+    index: usize,
+    child: &'n Node,
+    at: usize,
+}
+
+/// The drawn children of a stack where it lays them, one above another. A
+/// child is measured only to place the next one, so stopping at one costs
+/// what stands over it.
+fn stack_rows(children: &[Node], gap: u16, width: u16) -> impl Iterator<Item = Laid<'_>> {
+    children
+        .iter()
+        .enumerate()
+        .filter(|(_, child)| !draws_nothing(child))
+        .scan((0, None), move |(at, over), (index, child)| {
+            if let Some(over) = over.replace(child) {
+                *at += height(over, width) + usize::from(gap);
+            }
+            Some(Laid {
+                index,
+                child,
+                at: *at,
+            })
+        })
 }
 
 /// Draws `root` into `area` from row `scroll`, registering a hit for every
@@ -164,6 +249,21 @@ pub(super) fn render_tree(
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
     let total = height(root, area.width);
+    render_tree_seeking(frame, area, scroll, (root, total, 0), None, held, hits)
+}
+
+/// [`render_tree`] of a `root` of `total` rows, saying whether `sought`
+/// came out on screen, the `over` rows of the tree's head being drawn
+/// apart, over `area`.
+fn render_tree_seeking(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    scroll: usize,
+    (root, total, over): (&Node, usize, usize),
+    sought: Option<Sought>,
+    held: TreeFrame,
+    hits: &mut Vec<(Rect, ViewHit)>,
+) -> TreeDrawn {
     let room = usize::from(area.height);
     let scroll = scroll.min(total.saturating_sub(room));
     let overflows = total.saturating_sub(scroll) > room;
@@ -181,10 +281,12 @@ pub(super) fn render_tree(
         held,
         hits,
         folded: None,
+        search: sought.map(|of| Search { of, rows: None }),
         gauge_labels: None,
         form_labels: None,
         ink: None,
         sliding: false,
+        placing: None,
     };
     painter.node(root, area.x, area.width, 0);
     if held.fold && overflows {
@@ -192,6 +294,13 @@ pub(super) fn render_tree(
         painter.more(at.min(scroll + rows), more);
     }
     let sliding = painter.sliding;
+    // One below the window is not even reached, so it is not found; one
+    // that starts in the head is on screen there.
+    let chosen_hidden = painter.search.is_some_and(|search| {
+        search
+            .rows
+            .is_none_or(|rows| rows.start >= over && nearest_showing(&rows, scroll, room) != scroll)
+    });
     // A cut line's target only reads the pointer: behind every target that
     // answers a press, so a row whose text is cut is still what a click on
     // that text chooses.
@@ -205,24 +314,134 @@ pub(super) fn render_tree(
         )
     });
     TreeDrawn {
+        controls: Vec::new(),
         animates: tree_animates(root) || sliding,
         bar: None,
+        chosen_hidden,
         at_end: !overflows,
+        head: Head::default(),
     }
+}
+
+/// The rows `sought` takes, counted from the first of `root`, of `total`
+/// rows, drawn in `area`.
+fn rows_of(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    tree: (&Node, usize),
+    sought: Sought,
+    held: TreeFrame,
+) -> Option<Range<usize>> {
+    let search = Some(Search {
+        of: sought,
+        rows: None,
+    });
+    walk(frame, area, tree, (search, None), held).0?.rows
+}
+
+/// The controls of `root`, of `total` rows, that `area` has columns for,
+/// each with the row its line is on, counted from the first. A target is
+/// registered where [`Painter::span`] says, here as on the screen, so a
+/// control is among these exactly when scrolling could put it under the
+/// pointer.
+fn controls_of(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    tree: (&Node, usize),
+    held: TreeFrame,
+) -> Vec<(usize, usize)> {
+    if !holds_a_control(tree.0) {
+        return Vec::new();
+    }
+    let placing = Placing {
+        columns: (area.x, area.right()),
+        placed: Vec::new(),
+    };
+    walk(frame, area, tree, (None, Some(placing)), held)
+        .1
+        .map(|placing| placing.placed)
+        .unwrap_or_default()
+}
+
+/// Walks all of `root` as it is drawn, with no column to draw in, so where
+/// anything stands is said in one place.
+fn walk(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    (root, total): (&Node, usize),
+    (search, placing): (Option<Search>, Option<Placing>),
+    held: TreeFrame,
+) -> (Option<Search>, Option<Placing>) {
+    let mut painter = Painter {
+        frame,
+        area: Rect { width: 0, ..area },
+        scroll: 0,
+        rows: total,
+        held,
+        hits: &mut Vec::new(),
+        folded: None,
+        search,
+        gauge_labels: None,
+        form_labels: None,
+        ink: None,
+        sliding: false,
+        placing,
+    };
+    painter.node(root, area.x, area.width, 0);
+    (painter.search, painter.placing)
+}
+
+fn is_a_control(kind: &NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Select { .. }
+            | NodeKind::Field { .. }
+            | NodeKind::Toggle { .. }
+            | NodeKind::Button { .. }
+            | NodeKind::Form { .. }
+    )
+}
+
+fn holds_a_control(node: &Node) -> bool {
+    is_a_control(&node.kind) || node.children.iter().any(holds_a_control)
+}
+
+/// The first row nearest `scroll` that shows all of `row` in `room` rows, or
+/// its top when it is taller than that.
+fn nearest_showing(row: &Range<usize>, scroll: usize, room: usize) -> usize {
+    scroll.max(row.end.saturating_sub(room)).min(row.start)
+}
+
+/// A [`Content::Tree`], as its surface asks for it to be drawn.
+pub(super) struct TreeContent<'v> {
+    pub(super) heading: &'v str,
+    pub(super) scroll: usize,
+    /// The rows of the head the last frame kept.
+    pub(super) head: usize,
+    pub(super) sight: Option<Sight>,
+    pub(super) root: &'v Node,
 }
 
 /// A tree as a view's content: its heading over it, the way a view's lines
 /// have one, and the standard scrollbar on the edge beside it when it is
-/// taller than the room.
+/// taller than the room. `air` is the blank rows kept over the tree, none
+/// where the host drew a title right above it.
 pub(super) fn render_tree_content(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
-    tree: (&str, usize, &Node),
+    tree: TreeContent<'_>,
     modes: &[Mode],
+    air: u16,
     held: TreeFrame,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> TreeDrawn {
-    let (heading, scroll, root) = tree;
+    let TreeContent {
+        heading,
+        scroll,
+        head,
+        sight,
+        root,
+    } = tree;
     let mut body = area;
     if !heading.is_empty() || !modes.is_empty() {
         frame.render_widget(
@@ -245,9 +464,9 @@ pub(super) fn render_tree_content(
             area.height.saturating_sub(1),
         );
     }
-    let padding = match body.height > TEXT_PADDING.saturating_mul(2) {
-        true => TEXT_PADDING,
-        false => 0,
+    let (over, under) = match body.height > air.saturating_add(TEXT_PADDING) {
+        true => (air, TEXT_PADDING),
+        false => (0, 0),
     };
     let inset = match body.width > PROSE_INSET.saturating_mul(2) {
         true => PROSE_INSET,
@@ -255,26 +474,88 @@ pub(super) fn render_tree_content(
     };
     let content = Rect::new(
         body.x.saturating_add(inset),
-        body.y.saturating_add(padding),
+        body.y.saturating_add(over),
         body.width.saturating_sub(inset.saturating_mul(2)),
-        body.height.saturating_sub(padding.saturating_mul(2)),
+        body.height.saturating_sub(over.saturating_add(under)),
     );
     let total = height(root, content.width);
-    let scroll = scroll.min(total.saturating_sub(usize::from(content.height)));
-    let mut drawn = render_tree(frame, content, scroll, root, held, hits);
-    let bar = Scrollbar::measure(
-        Rect::new(body.right(), body.y, Scrollbar::width(), body.height),
-        usize::from(content.height),
-        total,
-    );
+    let room = usize::from(content.height);
+    let head = match total > room {
+        true => Head::over(root, content.width, room, head),
+        false => Head::default(),
+    };
+    let over = if head.kept { head.rows } else { 0 };
+    // Counted from the first row under the head, so what is left to scroll
+    // is the same number with one and without.
+    let scroll = match head.outgrew {
+        true => 0,
+        false => scroll.min(total.saturating_sub(room)),
+    };
+    let scroll = sight
+        .filter(|sight| sight.bring)
+        .and_then(|sight| rows_of(frame, content, (root, total), sight.of, held))
+        // One that starts in the head is in sight, whatever it runs under.
+        .filter(|row| row.start >= over)
+        .map_or(scroll, |row| {
+            let under_the_head = row.start - over..row.end - over;
+            nearest_showing(&under_the_head, scroll, room - over)
+        });
+    let sought = sight.map(|sight| sight.of);
+    let (kept, under) = content_under(content, cells_of(over));
+    let tree = (root, total, over);
+    let mut drawn = render_tree_seeking(frame, under, scroll + over, tree, sought, held, hits);
+    drawn.head = head;
+    if head.kept {
+        render_tree_seeking(frame, kept, 0, (root, total, 0), None, held, hits);
+    }
+    let track = match head.kept {
+        true => Rect::new(
+            body.right(),
+            under.y,
+            Scrollbar::width(),
+            body.bottom() - under.y,
+        ),
+        false => Rect::new(body.right(), body.y, Scrollbar::width(), body.height),
+    };
+    // Under the head from the row the scroll left at its top; in it, always.
+    let (top, bottom) = (scroll + over, scroll + room);
+    drawn.controls = controls_of(frame, content, (root, total), held)
+        .into_iter()
+        .map(|(node, row)| ControlDrawn {
+            node,
+            in_sight: row < over || (top..bottom).contains(&row),
+        })
+        .collect();
+    let bar = Scrollbar::measure(track, room - over, total - over);
     drawn.bar = render_scrollbar(frame, bar, scroll, hits, ViewHit::DragContentScrollbar);
     drawn
+}
+
+/// `content` cut under its first `over` rows: those, and the rest.
+fn content_under(content: Rect, over: u16) -> (Rect, Rect) {
+    (
+        Rect {
+            height: over,
+            ..content
+        },
+        Rect {
+            y: content.y + over,
+            height: content.height - over,
+            ..content
+        },
+    )
 }
 
 /// The rows [`render_tree_content`] needs to draw all of `root` under its
 /// heading at `width`, padding included: what a drawer that fits what it
 /// holds is cut to.
-pub(super) fn content_rows(heading: &str, modes: &[Mode], root: &Node, width: u16) -> u16 {
+pub(super) fn content_rows(
+    heading: &str,
+    modes: &[Mode],
+    root: &Node,
+    width: u16,
+    air: u16,
+) -> u16 {
     let heading = u16::from(!heading.is_empty() || !modes.is_empty());
     let inset = match width > PROSE_INSET.saturating_mul(2) {
         true => PROSE_INSET,
@@ -283,7 +564,8 @@ pub(super) fn content_rows(heading: &str, modes: &[Mode], root: &Node, width: u1
     let body = tree_height(root, width.saturating_sub(inset.saturating_mul(2)));
     heading
         .saturating_add(body)
-        .saturating_add(TEXT_PADDING.saturating_mul(2))
+        .saturating_add(air)
+        .saturating_add(TEXT_PADDING)
 }
 
 /// The rows `root` takes at `width`, for a host reserving a section's
@@ -329,41 +611,14 @@ fn picture_columns(picture: &Picture, rows: u16) -> u16 {
     cells_of(columns.max(1))
 }
 
-/// The rows [`render_title`] takes off the top of a surface: its title; the
-/// air under it is the view's own.
-pub(crate) const TITLE_ROWS: u16 = 1;
-
-/// A declared surface's title across the top of `area` — the name its
-/// extension gave it, muted, as UZE's own surfaces head theirs — answering
-/// with the room left under it: the view is drawn there, so no part of it
-/// can cover the title. Whose it is (the plugin and its marketplace) is
-/// the Extensions screen's and the consent's to say, not every surface's.
-pub(crate) fn render_title(frame: &mut ratatui::Frame<'_>, area: Rect, said: &str) -> Rect {
-    if area.height == 0 {
-        return area;
-    }
-    let strip = Rect::new(area.x, area.y, area.width, 1);
-    let room = usize::from(area.width.saturating_sub(TRAILING_PAD.saturating_mul(2)));
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            TextSpan::raw(" ".repeat(usize::from(TRAILING_PAD))),
-            TextSpan::styled(text::elide(said, room), theme::fg(Token::TextMuted)),
-        ])),
-        strip,
-    );
-    let taken = TITLE_ROWS.min(area.height);
-    Rect::new(
-        area.x,
-        area.y.saturating_add(taken),
-        area.width,
-        area.height.saturating_sub(taken),
-    )
-}
+/// The blank rows between an extension's drawer's header and what it draws: the
+/// header is all the head a drawer has.
+pub(crate) const AIR_UNDER_DRAWER_TITLE: u16 = 0;
 
 /// Whose a declared extension is, where that is the question (the
-/// Extensions screen, a consent, what it asks an agent): the extension, and
-/// the plugin and marketplace it came from, as the identity spells itself. Never the
-/// name the extension gives itself, which any plugin may choose.
+/// Marketplace, a consent, what it asks an agent): the extension, and
+/// its id and the marketplace it came from, as the identity spells itself. Never the
+/// name the extension gives itself, which any may choose.
 pub(crate) fn attribution(identity: &uze_contract::Identity) -> String {
     identity.to_string()
 }
@@ -393,6 +648,55 @@ pub(super) fn countdown(until_ms: u64, now_ms: u64) -> String {
         0 => format!("{minutes}:{:02}", seconds % 60),
         _ => format!("{hours}:{minutes:02}:{:02}", seconds % 60),
     }
+}
+
+/// What an `Elapsed` says at `clock`: what is left when it counts down,
+/// else the time since; nothing with neither.
+pub(super) fn clock_said(
+    since_ms: Option<u64>,
+    until_ms: Option<u64>,
+    clock: Clock,
+) -> Option<String> {
+    match (until_ms, since_ms) {
+        (Some(until), _) => Some(countdown(until, clock.now_ms)),
+        (None, Some(since)) => Some(elapsed(since, clock.now_ms)),
+        (None, None) => None,
+    }
+}
+
+/// A badge at most `width` cells wide, its label cut inside its ground.
+pub(super) fn badge_line(label: &str, role: Role, width: u16) -> Line<'static> {
+    let label = text::elide_laid_out(label, usize::from(width.saturating_sub(BADGE_PAD * 2)));
+    let pad = " ".repeat(usize::from(BADGE_PAD));
+    let style = Style::default()
+        .fg(color(role))
+        .bg(theme::color(Token::SurfaceRaisedSubtle));
+    Line::from(TextSpan::styled(format!("{pad}{label}{pad}"), style))
+}
+
+pub(super) fn pips_line(done: u16, total: u16) -> Line<'static> {
+    let done = done.min(total);
+    Line::from(vec![
+        TextSpan::styled(
+            theme::glyph(Symbol::PipFilled).repeat(usize::from(done)),
+            theme::fg(Token::TextSecondary),
+        ),
+        TextSpan::styled(
+            theme::glyph(Symbol::PipEmpty).repeat(usize::from(total - done)),
+            theme::fg(Token::TextFaint),
+        ),
+    ])
+}
+
+pub(super) fn activity_line(busy: bool, clock: Clock) -> Line<'static> {
+    let (glyph, ink) = match busy {
+        true => (
+            theme::frame(Symbol::ActivityBusy, clock.tick()),
+            Token::StateInFlight,
+        ),
+        false => (theme::glyph(Symbol::ActivityIdle), Token::TextFaint),
+    };
+    Line::from(TextSpan::styled(glyph, theme::fg(ink)))
 }
 
 /// What a `Digits` says at `now_ms`: its countdown, or its text.
@@ -431,7 +735,7 @@ fn drawn(children: &[Node]) -> usize {
 }
 
 /// The cells a node asks for when nothing tells it otherwise.
-fn natural(node: &Node) -> u16 {
+pub(super) fn natural(node: &Node) -> u16 {
     let own = match &node.kind {
         NodeKind::Box(layout) => box_natural(node, layout),
         NodeKind::Icon { glyph, .. } => theme::icon(glyph).1,
@@ -461,19 +765,28 @@ fn natural(node: &Node) -> u16 {
                 .unwrap_or(0)
                 .saturating_add(TRAILING_PAD * 2),
         },
-        NodeKind::Table { columns, empty } => match node.children.is_empty() {
+        NodeKind::Table {
+            columns,
+            empty,
+            choosable,
+            ..
+        } => match node.children.is_empty() {
             true => cells_of(empty.as_deref().map_or(0, text::columns)),
             false => {
                 let widths = column_widths(columns, &node.children);
                 let gaps = TABLE_GAP.saturating_mul(cells_of(widths.len().saturating_sub(1)));
-                sum(widths).saturating_add(gaps)
+                let inset = match choosable {
+                    true => TRAILING_PAD * 2,
+                    false => 0,
+                };
+                sum(widths).saturating_add(gaps).saturating_add(inset)
             }
         },
         NodeKind::Tabs { tabs } => modes_width(&modes_of(tabs)),
         NodeKind::Toggle { label, .. } => toggle_mark_width()
             .saturating_add(1)
             .saturating_add(cells_of(text::columns(label))),
-        NodeKind::Button { label, primary } => button(label, *primary, false).width(),
+        NodeKind::Button { label, .. } => button(label, (false, false), false).width(),
         NodeKind::Select { label, options, .. } => select_width(label, options),
         NodeKind::Field {
             label,
@@ -489,7 +802,7 @@ fn natural(node: &Node) -> u16 {
             .map(natural)
             .max()
             .unwrap_or(0)
-            .max(button(submit, false, false).width()),
+            .max(button(submit, (false, false), false).width()),
         NodeKind::Activity { .. } => {
             theme::width(Symbol::ActivityBusy).max(theme::width(Symbol::ActivityIdle))
         }
@@ -560,6 +873,8 @@ fn natural(node: &Node) -> u16 {
 
 /// The rows a node takes at `width`.
 fn height(node: &Node, width: u16) -> usize {
+    #[cfg(test)]
+    tests::MEASURED.with(|measured| measured.set(measured.get() + 1));
     match &node.kind {
         NodeKind::Box(layout) => box_height(node, layout, own_width(layout, width)),
         NodeKind::Stack { gap } => {
@@ -592,20 +907,28 @@ fn height(node: &Node, width: u16) -> usize {
             Some(_) => digits::ROWS,
             None => digits::height(text),
         },
-        NodeKind::List { empty, .. } => match node.children.is_empty() {
+        NodeKind::List { empty, gap, .. } => match node.children.is_empty() {
             true => usize::from(empty.is_some()),
             false => {
                 let inner = list_inner(width);
-                node.children
+                let rows: usize = node
+                    .children
                     .iter()
                     .map(|child| height(child, inner).max(1))
-                    .sum()
+                    .sum();
+                rows + usize::from(*gap) * (node.children.len() - 1)
             }
         },
-        NodeKind::Table { columns, empty } => match node.children.is_empty() {
+        NodeKind::Table {
+            columns,
+            empty,
+            choosable,
+            ..
+        } => match node.children.is_empty() {
             true => usize::from(empty.is_some()),
             false => {
-                let widths = fitted_columns(columns, &node.children, width);
+                let widths =
+                    fitted_columns(columns, &node.children, table_inner(*choosable, width));
                 // The headings and the blank row under them, then the rows.
                 2 + node
                     .children
@@ -1049,9 +1372,23 @@ fn table_row_height(row: &Node, widths: &[u16]) -> usize {
 /// What a withheld surface offers: the way to where it is answered.
 const REVIEW: &str = "review";
 
+/// Whether the node `id` is `node` or stands anywhere in it.
+fn holds(node: &Node, id: usize) -> bool {
+    node.id == id || node.children.iter().any(|child| holds(child, id))
+}
+
 fn list_inner(width: u16) -> u16 {
     match width > TRAILING_PAD * 2 {
         true => width - TRAILING_PAD * 2,
+        false => width,
+    }
+}
+
+/// The width a table's columns share: a choosable one keeps the inset a
+/// list does, headings included, so text never touches the ground's edge.
+fn table_inner(choosable: bool, width: u16) -> u16 {
+    match choosable {
+        true => list_inner(width),
         false => width,
     }
 }
@@ -1109,7 +1446,7 @@ fn modes_of(tabs: &[Tab]) -> Vec<Mode> {
         .collect()
 }
 
-fn pip_width() -> u16 {
+pub(super) fn pip_width() -> u16 {
     theme::width(Symbol::PipFilled).max(theme::width(Symbol::PipEmpty))
 }
 
@@ -1136,16 +1473,17 @@ fn glyph_runs(glyphs: &[CellGlyph]) -> Vec<TextSpan<'static>> {
     spans
 }
 
-/// A plugin's button: what it does is recorded, never run, so none of
-/// them builds or destroys anything, and each is neutral, save the one the
-/// surface means to be pressed next, in the accent UZE's own buttons wear
-/// for what builds.
-fn button(label: &str, primary: bool, hovered: bool) -> Button {
-    let hue = match primary {
+/// How an extension's button stands: what it does is recorded, never run, so
+/// none of them builds or destroys anything, and each is neutral at rest,
+/// save the one the surface means to be pressed next, in the accent UZE's
+/// own buttons wear for what builds. The one with focus is filled with the
+/// accent, as a question's answer the keys are on is.
+pub(super) fn button(label: &str, (primary, focused): (bool, bool), hovered: bool) -> Button {
+    let hue = match primary || focused {
         true => Token::Accent,
         false => Token::TextSecondary,
     };
-    Button::new(label, hue).strong(hovered)
+    Button::new(label, hue).strong(focused || hovered)
 }
 
 /// A segmented bar `width` cells wide: each segment as wide as its weight
@@ -1272,6 +1610,8 @@ struct Painter<'p, 'f> {
     hits: &'p mut Vec<(Rect, ViewHit)>,
     /// Where a folded tree stopped and how many nodes it left out there.
     folded: Option<(usize, usize)>,
+    /// What is being looked for, if anything is.
+    search: Option<Search>,
     /// The label column the gauges of the stack being drawn share, so
     /// their bars start together.
     gauge_labels: Option<u16>,
@@ -1283,6 +1623,31 @@ struct Painter<'p, 'f> {
     ink: Option<Color>,
     /// Whether a cut line slid under the pointer: the clock turns for it.
     sliding: bool,
+    /// What the controls that have a target are noted in, by a walk that
+    /// draws nothing.
+    placing: Option<Placing>,
+}
+
+/// The columns a tree really has, `from..to`, and each control met that has
+/// a target in them, by its node and the row its line is on.
+struct Placing {
+    columns: (u16, u16),
+    placed: Vec<(usize, usize)>,
+}
+
+/// What is looked for, and the rows it was found to take.
+struct Search {
+    of: Sought,
+    rows: Option<Range<usize>>,
+}
+
+/// A row of a list or of a choosable table: the node id of its `chooser`,
+/// its place there, and the nodes it holds.
+struct RowToChoose<'n> {
+    chooser: usize,
+    index: usize,
+    chosen: bool,
+    held: &'n Node,
 }
 
 impl Painter<'_, '_> {
@@ -1329,9 +1694,39 @@ impl Painter<'_, '_> {
 
     /// `x`..`x + width`, kept inside the area.
     fn columns(&self, x: u16, width: u16) -> Option<(u16, u16)> {
-        let start = x.max(self.area.x);
-        let end = x.saturating_add(width).min(self.area.right());
-        (end > start).then_some((start, end - start))
+        Self::span((self.area.x, self.area.right()), x, width)
+    }
+
+    /// `x`..`x + width`, kept inside `from..to`.
+    fn span((from, to): (u16, u16), x: u16, width: u16) -> Option<(u16, u16)> {
+        let start = x.max(from);
+        let end = x.saturating_add(width).min(to);
+        (end > start).then(|| (start, end - start))
+    }
+
+    /// A control's target over `rows` rows from `y`, the first its own line:
+    /// where it is, when it is on screen.
+    fn target(
+        &mut self,
+        (y, rows): (usize, usize),
+        (x, width): (u16, u16),
+        hit: ViewHit,
+    ) -> Option<Rect> {
+        if let (Some(placing), ViewHit::Node { node, .. }) = (&mut self.placing, hit)
+            && Self::span(placing.columns, x, width).is_some()
+            && placing.placed.last() != Some(&(node, y))
+        {
+            placing.placed.push((node, y));
+        }
+        let rect = self.visible(y, rows, x, width)?;
+        self.hits.push((rect, hit));
+        Some(rect)
+    }
+
+    /// Whether nothing from row `y` on is drawn: a fold still walks on, to
+    /// count what it leaves out.
+    fn past_the_window(&self, y: usize) -> bool {
+        y >= self.scroll + self.rows && !self.held.fold
     }
 
     fn fits(&self, y: usize, rows: usize) -> bool {
@@ -1396,8 +1791,21 @@ impl Painter<'_, '_> {
         self.hit(y, 1, x, width, hit);
     }
 
+    /// Notes where `drawn` stands, when it is what is looked for.
+    fn found(&mut self, drawn: Sought, rows: Range<usize>) {
+        if let Some(search) = self.search.as_mut().filter(|search| search.of == drawn) {
+            search.rows = Some(rows);
+        }
+    }
+
     fn hovered(&self, hit: ViewHit) -> bool {
         self.held.hovered == Some(hit)
+    }
+
+    /// Whether the pointer is on something `node` holds that answers it,
+    /// such as a button in a list's row: the row is still the one pointed at.
+    fn pointed_inside(&self, node: &Node) -> bool {
+        matches!(self.held.hovered, Some(ViewHit::Node { node: id, .. }) if holds(node, id))
     }
 
     /// Ends a fold at row `y`, `left` nodes short.
@@ -1427,8 +1835,21 @@ impl Painter<'_, '_> {
     /// Draws `node` at row `y`, `width` cells from `x`. Answers `false`
     /// once a fold has ended the tree, so nothing after it is drawn.
     fn node(&mut self, node: &Node, x: u16, width: u16, y: usize) -> bool {
-        if y >= self.scroll + self.rows && !self.held.fold {
+        if self.past_the_window(y) {
             return true;
+        }
+        // Nothing to find in what neither answers nor holds anything.
+        if self.placing.is_some() && !is_a_control(&node.kind) && node.children.is_empty() {
+            return true;
+        }
+        match &node.kind {
+            NodeKind::Select { .. }
+            | NodeKind::Field { .. }
+            | NodeKind::Toggle { .. }
+            | NodeKind::Button { .. } => {
+                self.found(Sought::Control(node.id), y..y + height(node, width));
+            }
+            _ => {}
         }
         match &node.kind {
             NodeKind::Box(layout) => {
@@ -1466,12 +1887,7 @@ impl Painter<'_, '_> {
                 }
             },
             NodeKind::Badge { text: label, role } => {
-                let pad = " ".repeat(usize::from(BADGE_PAD));
-                let style = Style::default()
-                    .fg(color(*role))
-                    .bg(theme::color(Token::SurfaceRaisedSubtle));
-                let line = Line::from(TextSpan::styled(format!("{pad}{label}{pad}"), style));
-                self.line(y, x, width, line);
+                self.line(y, x, width, badge_line(label, *role, u16::MAX));
             }
             NodeKind::Marks(roles) => {
                 let mark = theme::glyph(Symbol::MarkFacet);
@@ -1481,20 +1897,7 @@ impl Painter<'_, '_> {
                     .collect();
                 self.line(y, x, width, Line::from(spans));
             }
-            NodeKind::Pips { done, total } => {
-                let done = (*done).min(*total);
-                let line = Line::from(vec![
-                    TextSpan::styled(
-                        theme::glyph(Symbol::PipFilled).repeat(usize::from(done)),
-                        theme::fg(Token::TextSecondary),
-                    ),
-                    TextSpan::styled(
-                        theme::glyph(Symbol::PipEmpty).repeat(usize::from(total - done)),
-                        theme::fg(Token::TextFaint),
-                    ),
-                ]);
-                self.line(y, x, width, line);
-            }
+            NodeKind::Pips { done, total } => self.line(y, x, width, pips_line(*done, *total)),
             NodeKind::Progress { segments, line } => {
                 let drawn = match line {
                     true => thin_progress_line(segments, width),
@@ -1502,11 +1905,21 @@ impl Painter<'_, '_> {
                 };
                 self.line(y, x, width, drawn);
             }
-            NodeKind::List { selected, empty } => {
-                return self.list(node, *selected, empty.as_deref(), (x, width), y);
+            NodeKind::List {
+                selected,
+                empty,
+                gap,
+            } => {
+                return self.list(node, *selected, *gap, empty.as_deref(), (x, width), y);
             }
-            NodeKind::Table { columns, empty } => {
-                return self.table(node, columns, empty.as_deref(), (x, width), y);
+            NodeKind::Table {
+                columns,
+                empty,
+                choosable,
+                selected,
+            } => {
+                let chooser = choosable.then_some(*selected);
+                return self.table(node, columns, chooser, empty.as_deref(), (x, width), y);
             }
             NodeKind::Tabs { tabs } => self.tabs(node.id, tabs, x, width, y),
             NodeKind::Select {
@@ -1538,45 +1951,23 @@ impl Painter<'_, '_> {
             NodeKind::Form { submit, focused } => {
                 return self.form(node, submit, *focused, (x, width), y);
             }
-            NodeKind::Toggle { label, on } => self.toggle(node, label, *on, (x, width), y),
-            NodeKind::Button { label, primary } => {
-                let hit = ViewHit::Node {
-                    node: node.id,
-                    act: NodeAct::Press,
-                };
-                let drawn = button(label, *primary, self.hovered(hit));
-                if let Some(rect) = self.visible(y, 1, x, drawn.width().min(width)) {
-                    drawn.render(self.frame, rect);
-                    self.hits.push((rect, hit));
-                }
+            NodeKind::Toggle { label, on, focused } => {
+                self.toggle(node, label, (*on, *focused), (x, width), y);
             }
+            NodeKind::Button {
+                label,
+                primary,
+                focused,
+            } => self.button(node.id, label, (*primary, *focused), (x, width), y),
             NodeKind::Activity { busy } => {
-                let (glyph, ink) = match busy {
-                    true => (
-                        theme::frame(Symbol::ActivityBusy, self.held.clock.tick()),
-                        Token::StateInFlight,
-                    ),
-                    false => (theme::glyph(Symbol::ActivityIdle), Token::TextFaint),
-                };
-                self.line(
-                    y,
-                    x,
-                    width,
-                    Line::from(TextSpan::styled(glyph, theme::fg(ink))),
-                );
+                self.line(y, x, width, activity_line(*busy, self.held.clock));
             }
             NodeKind::Elapsed {
                 since_ms,
                 until_ms,
                 role,
             } => {
-                let now = self.held.clock.now_ms;
-                let said = match (until_ms, since_ms) {
-                    (Some(until), _) => Some(countdown(*until, now)),
-                    (None, Some(since)) => Some(elapsed(*since, now)),
-                    (None, None) => None,
-                };
-                if let Some(said) = said {
+                if let Some(said) = clock_said(*since_ms, *until_ms, self.held.clock) {
                     let line =
                         Line::from(TextSpan::styled(said, Style::default().fg(color(*role))));
                     self.line(y, x, width, line);
@@ -1949,43 +2340,75 @@ impl Painter<'_, '_> {
     }
 
     fn stacked(&mut self, children: &[Node], gap: u16, x: u16, width: u16, y: usize) -> bool {
-        let mut at = y;
-        for (index, child) in children.iter().enumerate() {
-            if draws_nothing(child) {
-                continue;
+        for laid in stack_rows(children, gap, width) {
+            let at = y + laid.at;
+            if self.past_the_window(at) {
+                break;
             }
-            let rows = height(child, width);
-            if self.held.fold && !self.fits(at, rows) {
-                return self.fold_at(at, drawn(&children[index..]));
+            if self.held.fold && !self.fits(at, height(laid.child, width)) {
+                return self.fold_at(at, drawn(&children[laid.index..]));
             }
-            if !self.node(child, x, width, at) {
+            if !self.node(laid.child, x, width, at) {
                 return false;
             }
-            at += rows + usize::from(gap);
         }
         true
     }
 
+    /// A button and its target, `focused` while the keys are on it.
+    fn button(
+        &mut self,
+        id: usize,
+        label: &str,
+        (primary, focused): (bool, bool),
+        (x, width): (u16, u16),
+        y: usize,
+    ) {
+        let hit = ViewHit::Node {
+            node: id,
+            act: NodeAct::Press,
+        };
+        let drawn = button(label, (primary, focused), self.hovered(hit));
+        if let Some(rect) = self.target((y, 1), (x, drawn.width().min(width)), hit) {
+            drawn.render(self.frame, rect);
+        }
+    }
+
     /// The mark and the label, the whole of it a click target, the label
-    /// brightening under the pointer.
-    fn toggle(&mut self, node: &Node, label: &str, on: bool, (x, width): (u16, u16), y: usize) {
+    /// brightening under the pointer; while it has focus, on the ground of
+    /// a chosen row, its label in the ink a focused key's has.
+    fn toggle(
+        &mut self,
+        node: &Node,
+        label: &str,
+        (on, focused): (bool, bool),
+        (x, width): (u16, u16),
+        y: usize,
+    ) {
         let hit = ViewHit::Node {
             node: node.id,
             act: NodeAct::Toggle,
         };
-        let ink = match (self.hovered(hit), on) {
-            (true, _) => Token::TextBright,
-            (false, true) => Token::TextPrimary,
-            (false, false) => Token::TextSecondary,
+        let ink = match (focused, self.hovered(hit), on) {
+            (true, _, _) => theme::fg_bold(Token::TextBright),
+            (false, true, _) => theme::fg(Token::TextBright),
+            (false, false, true) => theme::fg(Token::TextPrimary),
+            (false, false, false) => theme::fg(Token::TextSecondary),
         };
         let line = Line::from(vec![
             crate::ui::widget::form::check(on, false),
             TextSpan::raw(" "),
-            TextSpan::styled(label.to_owned(), theme::fg(ink)),
+            TextSpan::styled(label.to_owned(), ink),
         ]);
         let taken = natural(node).min(width);
+        if let (Some(ground), Some(rect)) = (
+            RowState::of(focused, false).ground(),
+            self.visible(y, 1, x, taken),
+        ) {
+            widget::fill(self.frame, rect, ground);
+        }
         self.line(y, x, taken, line);
-        self.hit(y, 1, x, taken, hit);
+        self.target((y, 1), (x, taken), hit);
     }
 
     /// Where an input's label and control stand, `width` columns from its
@@ -2029,9 +2452,11 @@ impl Painter<'_, '_> {
             false => form::key(label, state, control, layout, lit),
         };
         self.line(y, x, width, key.line);
+        // A part past the node's own width is not drawn.
         key.parts
             .into_iter()
-            .map(|(at, cells, part)| (at, cells, target(part)))
+            .map(|(at, cells, part)| (at, cells.min(width.saturating_sub(at)), target(part)))
+            .filter(|(_, cells, _)| *cells > 0)
             .collect()
     }
 
@@ -2080,7 +2505,7 @@ impl Painter<'_, '_> {
             y,
         );
         for (at, cells, hit) in parts {
-            self.hit(y, 1, x.saturating_add(at), cells, hit);
+            self.target((y, 1), (x.saturating_add(at), cells), hit);
         }
     }
 
@@ -2114,18 +2539,21 @@ impl Painter<'_, '_> {
             },
         };
         let lit = self.hovered(hit).then_some(form::Part::Value);
-        self.input(
+        let boxed = self.input(
             (label, control, lit),
             focused || editing,
             |_| hit,
             (x, width),
             y,
         );
-        self.hit(y, 2, x, width, hit);
+        // One with no room for its box has nowhere to show what is typed.
+        if boxed.iter().any(|(_, cells, _)| *cells >= BOX_WITH_A_CARET) {
+            self.target((y, 2), (x, width), hit);
+        }
     }
 
-    /// A form's fields one above another, then its button, accent while it
-    /// has focus, sending the form when pressed as Enter does.
+    /// A form's fields one above another, then its button, sending the form
+    /// when pressed as Enter does.
     fn form(
         &mut self,
         node: &Node,
@@ -2158,19 +2586,8 @@ impl Painter<'_, '_> {
         if self.held.fold && !self.fits(at, 1) {
             return self.fold_at(at, 1);
         }
-        let hit = ViewHit::Node {
-            node: node.id,
-            act: NodeAct::Press,
-        };
-        let hue = match focused {
-            true => Token::Accent,
-            false => Token::TextSecondary,
-        };
-        let drawn = Button::new(submit, hue).strong(self.hovered(hit));
-        if let Some(rect) = self.visible(at, 1, x, drawn.width().min(width)) {
-            drawn.render(self.frame, rect);
-            self.hits.push((rect, hit));
-        }
+        self.found(Sought::Control(node.id), at..at + 1);
+        self.button(node.id, submit, (false, focused), (x, width), at);
         true
     }
 
@@ -2187,11 +2604,13 @@ impl Painter<'_, '_> {
     }
 
     /// The rows of a list, each on the ground a row of every other list
-    /// takes when it is chosen or pointed at, and each a click target.
+    /// takes when it is chosen or pointed at, and each a click target. The
+    /// `gap` between two is nobody's: no ground, and no target.
     fn list(
         &mut self,
         node: &Node,
         selected: Option<usize>,
+        gap: u16,
         empty: Option<&str>,
         (x, width): (u16, u16),
         y: usize,
@@ -2202,49 +2621,117 @@ impl Painter<'_, '_> {
         }
         let inner = list_inner(width);
         let inset = (width - inner) / 2;
+        let gap = usize::from(gap);
         let mut at = y;
         for (index, child) in node.children.iter().enumerate() {
+            if self.past_the_window(at) {
+                break;
+            }
             let rows = height(child, inner).max(1);
             if self.held.fold && !self.fits(at, rows) {
-                return self.fold_at(at, node.children.len() - index);
+                let gap_over_it = if index > 0 { gap } else { 0 };
+                return self.fold_at(at - gap_over_it, node.children.len() - index);
             }
-            let hit = ViewHit::Node {
-                node: node.id,
-                act: NodeAct::Row(index),
+            let row = RowToChoose {
+                chooser: node.id,
+                index,
+                chosen: selected == Some(index),
+                held: child,
             };
-            let state = RowState::of(selected == Some(index), self.hovered(hit));
-            // A section's rows read as the sidebar's own: no ground, the
-            // text held back at rest and lit in its own hues under the
-            // pointer or once chosen. A ground there read as a block laid
-            // over the column.
-            let in_section = self.held.fold;
-            if !in_section
-                && let (Some(ground), Some(rect)) =
-                    (state.ground(), self.visible(at, rows, x, width))
-            {
-                widget::fill(self.frame, rect, ground);
-            }
-            if !self.node(child, x.saturating_add(inset), inner, at) {
+            let drawn = self.row_to_choose(row, (x, width), (at, rows), |painter| {
+                painter.node(child, x.saturating_add(inset), inner, at)
+            });
+            if !drawn {
                 return false;
             }
-            if in_section && let Some(rect) = self.visible(at, rows, x, width) {
-                match state {
-                    RowState::Resting => widget::hold_back(self.frame, rect),
-                    _ => widget::lift(self.frame, rect),
-                }
-            }
-            self.hit(at, rows, x, width, hit);
-            at += rows;
+            at += rows + gap;
         }
         true
     }
 
+    /// One row of a list or of a choosable table, `rows` tall from `at`:
+    /// its ground, what `draw` draws on it, and its target behind the
+    /// targets of what it holds. Answers what `draw` did.
+    fn row_to_choose(
+        &mut self,
+        row: RowToChoose<'_>,
+        (x, width): (u16, u16),
+        (at, rows): (usize, usize),
+        draw: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        let hit = ViewHit::Node {
+            node: row.chooser,
+            act: NodeAct::Row(row.index),
+        };
+        let pointed = self.hovered(hit) || self.pointed_inside(row.held);
+        if row.chosen {
+            self.found(Sought::ChosenRow(row.chooser), at..at + rows);
+        }
+        let state = RowState::of(row.chosen, pointed);
+        // A section's rows read as the sidebar's own: no ground, the text
+        // held back at rest and lit in its own hues under the pointer or
+        // once chosen. A ground there read as a block laid over the column.
+        let in_section = self.held.fold;
+        if !in_section
+            && let (Some(ground), Some(rect)) = (state.ground(), self.visible(at, rows, x, width))
+        {
+            widget::fill(self.frame, rect, ground);
+        }
+        let first_hit = self.hits.len();
+        if !draw(self) {
+            return false;
+        }
+        if in_section && let Some(rect) = self.visible(at, rows, x, width) {
+            match state {
+                RowState::Resting => widget::hold_back(self.frame, rect),
+                _ => self.lift_row(rect, first_hit),
+            }
+        }
+        self.hit(at, rows, x, width, hit);
+        true
+    }
+
+    /// Lifts a section's row but for the control under the pointer in it,
+    /// among the hits from `first_hit`: that one drew its own hover, and a
+    /// filled button's dark ink lifted toward its fill could not be read.
+    fn lift_row(&mut self, row: Rect, first_hit: usize) {
+        let control = self.hits[first_hit..]
+            .iter()
+            .find(|(_, hit)| self.hovered(*hit))
+            .map(|(rect, _)| rect.intersection(row))
+            .filter(|within| !within.is_empty());
+        let Some(control) = control else {
+            widget::lift(self.frame, row);
+            return;
+        };
+        let (above, beside, below) = (
+            control.y - row.y,
+            control.height,
+            row.bottom() - control.bottom(),
+        );
+        for part in [
+            Rect::new(row.x, row.y, row.width, above),
+            Rect::new(row.x, control.y, control.x - row.x, beside),
+            Rect::new(
+                control.right(),
+                control.y,
+                row.right() - control.right(),
+                beside,
+            ),
+            Rect::new(row.x, control.bottom(), row.width, below),
+        ] {
+            widget::lift(self.frame, part);
+        }
+    }
+
     /// Headings over a blank row, then the rows, every cell in the column
-    /// its heading stands over.
+    /// its heading stands over. A `chooser`, with the row it holds chosen,
+    /// has rows to choose as a list has; its headings answer nothing.
     fn table(
         &mut self,
         node: &Node,
         columns: &[String],
+        chooser: Option<Option<usize>>,
         empty: Option<&str>,
         (x, width): (u16, u16),
         y: usize,
@@ -2253,10 +2740,11 @@ impl Painter<'_, '_> {
             self.empty(empty, x, width, y);
             return true;
         }
-        let widths = fitted_columns(columns, &node.children, width);
+        let inner = table_inner(chooser.is_some(), width);
+        let widths = fitted_columns(columns, &node.children, inner);
         let starts: Vec<u16> = widths
             .iter()
-            .scan(x, |at, width| {
+            .scan(x.saturating_add((width - inner) / 2), |at, width| {
                 let start = *at;
                 *at = at.saturating_add(*width).saturating_add(TABLE_GAP);
                 Some(start)
@@ -2271,42 +2759,81 @@ impl Painter<'_, '_> {
         }
         let mut at = y + 2;
         for (index, row) in node.children.iter().enumerate() {
+            if self.past_the_window(at) {
+                break;
+            }
             let rows = table_row_height(row, &widths);
             if self.held.fold && !self.fits(at, rows) {
                 return self.fold_at(at, node.children.len() - index);
             }
-            for ((cell, start), column) in cells(row).iter().zip(&starts).zip(&widths) {
-                if !self.node(cell, *start, *column, at) {
-                    return false;
+            let draw = |painter: &mut Self| {
+                cells(row)
+                    .iter()
+                    .zip(&starts)
+                    .zip(&widths)
+                    .all(|((cell, start), column)| painter.node(cell, *start, *column, at))
+            };
+            let drawn = match chooser {
+                Some(selected) => {
+                    let row = RowToChoose {
+                        chooser: node.id,
+                        index,
+                        chosen: selected == Some(index),
+                        held: row,
+                    };
+                    self.row_to_choose(row, (x, width), (at, rows), draw)
                 }
+                None => draw(self),
+            };
+            if !drawn {
+                return false;
             }
             at += rows;
         }
         true
     }
 
-    /// The tabs as the segmented control a view's modes are drawn as, as
-    /// many as fit whole; one at rest brightens under the pointer.
+    /// The tabs as the chips a view's modes are drawn as: all of them, or
+    /// the chosen one, the neighbours that fit whole and how many are left
+    /// out; one at rest brightens under the pointer.
     fn tabs(&mut self, id: usize, tabs: &[Tab], x: u16, width: u16, y: usize) {
         let (Some(row), Some((x, room))) = (self.screen_row(y), self.columns(x, width)) else {
             return;
         };
-        let modes = modes_of(tabs);
-        let mut used = 0u16;
-        let fitting = modes
-            .iter()
-            .take_while(|mode| {
-                used = used.saturating_add(mode_width(mode));
-                used <= room
-            })
-            .count();
-        let first = self.hits.len();
-        render_chips(self.frame, x, row, &modes[..fitting], self.hits, |index| {
-            ViewHit::Node {
-                node: id,
-                act: NodeAct::Tab(index),
+        if tabs.is_empty() {
+            return;
+        }
+        let chosen = strip::chosen(tabs);
+        let mut modes = modes_of(tabs);
+        let widths: Vec<u16> = modes.iter().map(mode_width).collect();
+        let range = strip::standing(tabs.len(), chosen, 0, room, |index| widths[index]);
+        if widths[chosen] > room {
+            let label = usize::from(room.saturating_sub(MODE_PAD * 2));
+            modes[chosen].label = text::elide_laid_out(&modes[chosen].label, label);
+            if modes[chosen].label.is_empty() {
+                return;
             }
-        });
+        }
+        let first = self.hits.len();
+        let first_tab = range.start;
+        render_chips(
+            self.frame,
+            x,
+            row,
+            &modes[range.clone()],
+            self.hits,
+            |index| ViewHit::Node {
+                node: id,
+                act: NodeAct::Tab(first_tab + index),
+            },
+        );
+        let used = strip::width(&widths[range.clone()], 0).min(room);
+        if let Some(more) = strip::more(tabs.len() - range.len())
+            && usize::from(used) + text::laid_out(&more) <= usize::from(room)
+        {
+            let line = Line::from(TextSpan::styled(more, theme::fg(Token::TextFaint)));
+            self.line(y, x + used, room - used, line);
+        }
         let hovered = self.held.hovered;
         for (rect, hit) in &self.hits[first..] {
             if let ViewHit::Node {

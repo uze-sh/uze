@@ -1,11 +1,11 @@
-//! The actions a plugin's extension adds to the keyboard.
+//! The actions an installed extension adds to the keyboard.
 //!
 //! [`Action`](crate::Action) stays closed, `Copy` and listed once in
-//! [`ALL_ACTIONS`](crate::ALL_ACTIONS): what a plugin declares is not known
+//! [`ALL_ACTIONS`](crate::ALL_ACTIONS): what an extension declares is not known
 //! when this crate is built. Each declared action is one interned number,
 //! [`ExtensionActionId`], carried by the one variant
 //! `Action::Extension`; the table here maps it to its keymap name,
-//! `ext.<plugin>@<marketplace>/<id>.<action>`, and to the words the
+//! `ext.<id>@<marketplace>.<action>`, and to the words the
 //! manifest gave it. The words arrive already sanitized: this crate names
 //! no contract, and the host cleans every third-party string before it
 //! reaches a surface.
@@ -23,7 +23,7 @@ use crate::chord::{Chord, ChordProblem};
 /// What every extension action's name starts with.
 pub const PREFIX: &str = "ext.";
 
-/// The longest name read as an extension action: a plugin, a marketplace
+/// The longest name read as an extension action: a marketplace
 /// and two ids of at most 32 characters, with room to spare.
 const NAME_MAX: usize = 256;
 
@@ -57,13 +57,13 @@ fn interner() -> &'static RwLock<Interner> {
     INTERNER.get_or_init(|| RwLock::new(Interner::default()))
 }
 
-/// `ext.<owner>.<action>`, where the owner is `plugin@marketplace/id`.
+/// `ext.<owner>.<action>`, where the owner is `id@marketplace`.
 pub fn action_name(owner: &str, action: &str) -> String {
     format!("{PREFIX}{owner}.{action}")
 }
 
 /// Whether `name` is spelled as an extension action: the prefix, an owner
-/// `plugin@marketplace/id`, a dot and the action's id, with nothing blank
+/// `id@marketplace`, a dot and the action's id, with nothing blank
 /// or unprintable in it.
 pub fn is_name(name: &str) -> bool {
     if name.len() > NAME_MAX || name.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
@@ -75,13 +75,10 @@ pub fn is_name(name: &str) -> bool {
     else {
         return false;
     };
-    let Some((plugin, rest)) = owner.split_once('@') else {
+    let Some((id, marketplace)) = owner.split_once('@') else {
         return false;
     };
-    let Some((marketplace, id)) = rest.split_once('/') else {
-        return false;
-    };
-    [plugin, marketplace, id, action]
+    [id, marketplace, action]
         .iter()
         .all(|part| !part.is_empty() && !part.contains(['@', '/']))
 }
@@ -118,7 +115,7 @@ pub fn name(id: ExtensionActionId) -> String {
         .unwrap_or_default()
 }
 
-/// The extension `id` belongs to: `plugin@marketplace/id`.
+/// The extension `id` belongs to: `id@marketplace`.
 pub fn owner(id: ExtensionActionId) -> String {
     let name = name(id);
     split(&name).0.to_owned()
@@ -204,7 +201,7 @@ pub struct Offered {
 /// [`crate::Keymap::with_extensions`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExtensionTable {
-    /// `plugin@marketplace/id`.
+    /// `id@marketplace`.
     pub owner: String,
     pub offered: Vec<Offered>,
 }
@@ -326,7 +323,7 @@ mod tests {
 
     #[test]
     fn a_free_suggestion_answers_only_while_its_surface_is_in_front() {
-        let owner = "gsd@market/gsd-band";
+        let owner = "gsd-band@market";
         let keymap = default_keymap().with_extensions(vec![table(
             owner,
             vec![offered(owner, "refresh", "board", Some("ctrl+r"))],
@@ -356,7 +353,7 @@ mod tests {
 
     #[test]
     fn a_surfaces_key_is_not_answered_where_no_declared_surface_is_reached() {
-        let owner = "seen@m/x";
+        let owner = "seen@m";
         let keymap = default_keymap().with_extensions(vec![table(
             owner,
             vec![offered(owner, "refresh", "main", Some("ctrl+r"))],
@@ -377,7 +374,7 @@ mod tests {
 
     #[test]
     fn a_suggestion_the_host_holds_is_not_bound_and_is_said() {
-        let owner = "taken@m/x";
+        let owner = "taken@m";
         let keymap = default_keymap().with_extensions(vec![table(
             owner,
             vec![
@@ -419,7 +416,7 @@ mod tests {
 
     #[test]
     fn two_extensions_suggesting_one_chord_never_meet() {
-        let (first, second) = ("one@m/a", "two@m/b");
+        let (first, second) = ("one@m", "two@m");
         let keymap = default_keymap().with_extensions(vec![
             table(first, vec![offered(first, "go", "main", Some("g"))]),
             table(second, vec![offered(second, "run", "main", Some("g"))]),
@@ -437,7 +434,7 @@ mod tests {
 
     #[test]
     fn a_conflict_inside_one_extension_drops_only_that_binding() {
-        let owner = "clash@m/x";
+        let owner = "clash@m";
         let keymap = default_keymap().with_extensions(vec![table(
             owner,
             vec![
@@ -464,17 +461,17 @@ mod tests {
         let said = keymap.extension_problems();
         assert_eq!(said.len(), 1, "{said:?}");
         assert_eq!(said[0].severity, load::Severity::Warning);
-        assert!(said[0].message.contains("ext.clash@m/x.second"), "{said:?}");
+        assert!(said[0].message.contains("ext.clash@m.second"), "{said:?}");
     }
 
     #[test]
     fn the_operators_file_beats_the_suggestion() {
-        let owner = "gsd@market/gsd-band";
+        let owner = "gsd-band@market";
         let keymap = written(
             r#"{"bindings":{"declared":{
-                "ext.gsd@market/gsd-band.refresh":["r"],
-                "ext.gsd@market/gsd-band.inspect":["i"],
-                "ext.gsd@market/gsd-band.archive":[]
+                "ext.gsd-band@market.refresh":["r"],
+                "ext.gsd-band@market.inspect":["i"],
+                "ext.gsd-band@market.archive":[]
             }}}"#,
         )
         .with_extensions(vec![table(
@@ -513,7 +510,7 @@ mod tests {
         // What is saved back keeps what the operator wrote.
         let saved = load::difference_from_default(&keymap);
         assert_eq!(
-            saved.bindings["declared"]["ext.gsd@market/gsd-band.refresh"],
+            saved.bindings["declared"]["ext.gsd-band@market.refresh"],
             vec!["r".to_owned()]
         );
         // And a rebind of a host key keeps the tables.
@@ -528,8 +525,8 @@ mod tests {
 
     #[test]
     fn the_operator_cannot_take_a_key_the_host_holds_everywhere() {
-        let owner = "greedy@m/x";
-        let keymap = written(r#"{"bindings":{"declared":{"ext.greedy@m/x.leave":["ctrl+q"]}}}"#)
+        let owner = "greedy@m";
+        let keymap = written(r#"{"bindings":{"declared":{"ext.greedy@m.leave":["ctrl+q"]}}}"#)
             .with_extensions(vec![table(
                 owner,
                 vec![offered(owner, "leave", "main", None)],
@@ -545,8 +542,8 @@ mod tests {
     fn a_name_for_an_extension_not_installed_is_a_warning() {
         let file: KeymapFile = serde_json::from_str(
             r#"{"bindings":{
-                "declared":{"ext.gone@m/x.refresh":["r"]},
-                "workspace":{"ext.gone@m/x.other":["f6"]}
+                "declared":{"ext.gone@m.refresh":["r"]},
+                "workspace":{"ext.gone@m.other":["f6"]}
             }}"#,
         )
         .expect("a keymap file");
@@ -562,7 +559,7 @@ mod tests {
 
     #[test]
     fn an_extension_left_out_takes_its_keys_with_it() {
-        let owner = "leaving@m/x";
+        let owner = "leaving@m";
         let keymap = default_keymap().with_extensions(vec![table(
             owner,
             vec![offered(owner, "go", "main", Some("g"))],
@@ -584,10 +581,10 @@ mod tests {
 
     #[test]
     fn an_extension_action_is_never_part_of_the_vocabulary() {
-        let id = intern(&action_name("listed@m/x", "go"));
+        let id = intern(&action_name("listed@m", "go"));
         assert!(!crate::ALL_ACTIONS.contains(&Action::Extension(id)));
         assert_eq!(
-            Action::parse("ext.listed@m/x.go"),
+            Action::parse("ext.listed@m.go"),
             Some(Action::Extension(id)),
             "but its name reads back as one"
         );
@@ -595,13 +592,13 @@ mod tests {
 
     #[test]
     fn a_name_is_its_owner_and_its_action() {
-        let name = action_name("gsd@market/gsd-band", "refresh");
-        assert_eq!(name, "ext.gsd@market/gsd-band.refresh");
+        let name = action_name("gsd-band@market", "refresh");
+        assert_eq!(name, "ext.gsd-band@market.refresh");
         assert!(is_name(&name));
         let id = intern(&name);
         assert_eq!(intern(&name), id, "one name, one number");
         assert_eq!(self::name(id), name);
-        assert_eq!(owner(id), "gsd@market/gsd-band");
+        assert_eq!(owner(id), "gsd-band@market");
         assert_eq!(local(id), "refresh");
     }
 
@@ -610,22 +607,22 @@ mod tests {
         for bad in [
             "refresh",
             "ext.refresh",
-            "ext.gsd/gsd-band.refresh",
-            "ext.gsd@market.refresh",
-            "ext.gsd@market/gsd-band.",
-            "ext.@market/gsd-band.refresh",
-            "ext.gsd@market/gsd band.refresh",
+            "ext.gsd-band.refresh",
+            "ext.gsd@market/gsd-band.refresh",
+            "ext.gsd-band@market.",
+            "ext.@market.refresh",
+            "ext.gsd band@market.refresh",
         ] {
             assert!(!is_name(bad), "{bad}");
         }
-        assert!(!is_name(&action_name("p@m/x", &"a".repeat(NAME_MAX))));
-        let room = NAME_MAX - action_name("p@m/x", "").len();
-        assert!(is_name(&action_name("p@m/x", &"a".repeat(room))));
+        assert!(!is_name(&action_name("p@m", &"a".repeat(NAME_MAX))));
+        let room = NAME_MAX - action_name("p@m", "").len();
+        assert!(is_name(&action_name("p@m", &"a".repeat(room))));
     }
 
     #[test]
     fn the_words_are_the_manifests_once_it_said_them() {
-        let id = intern(&action_name("words@m/x", "archive"));
+        let id = intern(&action_name("words@m", "archive"));
         assert_eq!(label(id), "archive", "its id, before a manifest names it");
         assert!(!destructive(id));
         describe(

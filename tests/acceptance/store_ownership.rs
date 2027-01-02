@@ -197,7 +197,7 @@ fn the_bundled_plugin_is_delivered_with_receipts_and_remove_refuses_it() {
     assert_eq!(ledger(), before, "nothing it delivered was taken off");
 }
 
-/// OpenCode's `uze.ts` is delivered by setup on no package's account, and
+/// OpenCode's `uze` plugin is delivered by setup on no package's account, and
 /// owned by a receipt like everything else UZE delivers.
 #[test]
 fn opencodes_runtime_plugin_is_owned_by_a_receipt() {

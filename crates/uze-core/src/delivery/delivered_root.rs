@@ -5,7 +5,7 @@
 //! instead (`UzeHome::build_dir`). A server started by UZE reads files
 //! beside it through the root `${PLUGIN_ROOT}` names and may write there,
 //! so that root is a copy in the generated tier rather than the sources: a
-//! write into it changes nothing the lock pins, and the next launch puts the
+//! write into it never changes what the Store holds, and the next launch puts the
 //! package back as it is.
 
 use std::path::PathBuf;
@@ -66,6 +66,7 @@ mod tests {
                 resolved: ResolvedSource::Local {
                     path: base.join("source"),
                 },
+                declared_ref: None,
             },
             active_name: name.to_owned(),
         };

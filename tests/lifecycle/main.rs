@@ -2,8 +2,8 @@
 //! application layer, independent of any specific harness.
 
 mod declared_extension;
+mod declared_ref;
 mod extension_consent;
-mod extension_only;
 // Its probe is a POSIX `sh` script, which a Windows machine does not have;
 // Windows proves the same reaches with its own `cmd.exe`.
 #[cfg(unix)]
@@ -12,5 +12,7 @@ mod extension_programs;
 #[cfg(windows)]
 mod extension_programs_windows;
 mod install;
-mod manifest_and_lock;
+mod leftover_lock;
+mod manifest;
+mod nothing_to_deliver;
 mod subdirectory_marketplace;

@@ -1,4 +1,4 @@
-//! A plugin's drawer, docked beside the pane: the one open in the space in
+//! An extension's drawer, docked beside the pane: the one open in the space in
 //! front, where its viewer was in every space, and the navigation keys a
 //! click in it borrows from the pane.
 //!
@@ -10,6 +10,18 @@
 
 use super::*;
 use crate::ui::widget::ToastKind;
+
+/// Where the operator stands beside an open drawer: which drawer it is, the
+/// space and pane in front, and what stands in the pane. Anything that
+/// brings something else to the front, asked for or not, changes it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::ui::orchestrator) struct DrawerStand {
+    drawer: SlotId,
+    space: Option<SpaceId>,
+    pane: PaneId,
+    view: Option<SlotId>,
+    overview: bool,
+}
 
 /// The keys a drawer holding the focus takes from the pane: the moves
 /// every declared surface answers. Every other key stays the pane's, so
@@ -28,6 +40,41 @@ pub(in crate::ui::orchestrator) fn drawer_answers(action: Action) -> bool {
     )
 }
 
+/// What `chord` is to a field typed into in a drawer: a character of its
+/// text, or a move within it. A chord of ctrl or alt is neither, so what
+/// interrupts or edits the agent's prompt stays the agent's.
+pub(in crate::ui::orchestrator) fn field_answers(chord: uze_keys::Chord) -> Option<FieldKey> {
+    match uze_keys::active().resolve(
+        chord,
+        &[uze_keys::Scope::Global, uze_keys::Scope::CodeEditing],
+    ) {
+        uze_keys::Resolution::Text => Some(FieldKey::Text),
+        uze_keys::Resolution::Act(
+            action @ (Action::Dismiss
+            | Action::InsertNewline
+            | Action::InsertIndent
+            | Action::FocusPrevious
+            | Action::EraseBack
+            | Action::EraseForward
+            | Action::SelectNext
+            | Action::SelectPrevious
+            | Action::CaretLeft
+            | Action::CaretRight
+            | Action::CaretLineStart
+            | Action::CaretLineEnd
+            | Action::ScrollPageDown
+            | Action::ScrollPageUp),
+        ) => crate::ui::extension_view::command_for(action).map(FieldKey::Edit),
+        _ => None,
+    }
+}
+
+/// [`field_answers`]
+pub(in crate::ui::orchestrator) enum FieldKey {
+    Text,
+    Edit(Command),
+}
+
 impl WorkspaceModel {
     pub(in crate::ui::orchestrator) fn space_in_front(&self) -> Option<SpaceId> {
         self.session
@@ -35,7 +82,7 @@ impl WorkspaceModel {
             .map(|session| session.workspace.selected_space)
     }
 
-    /// The plugins' drawers the bar has doors for, in slot order. A
+    /// The extensions' drawers the bar has doors for, in slot order. A
     /// bundled extension's drawer is opened by its own item instead.
     pub(in crate::ui::orchestrator) fn declared_drawers(
         &self,
@@ -83,10 +130,103 @@ impl WorkspaceModel {
         crate::ui::orchestrator::render::Dock { place, width, rows }
     }
 
-    /// Whether the open drawer has the navigation keys now. Anything
-    /// drawn over the frame takes them back while it is up.
+    /// Where the operator stands now, while a drawer is open, the last
+    /// frame had room to draw it and nothing is over it, a question of the
+    /// view beside it included.
+    pub(in crate::ui::orchestrator) fn drawer_stand(&self) -> Option<DrawerStand> {
+        self.stand_under_the_index()
+            .filter(|_| self.chrome_answers())
+    }
+
+    /// [`Self::drawer_stand`], the action index open over it or not.
+    fn stand_under_the_index(&self) -> Option<DrawerStand> {
+        let drawer = self
+            .open_drawer()
+            .filter(|_| self.dock_drawn.get().is_some() && self.nothing_over_but_the_index())?;
+        Some(DrawerStand {
+            drawer,
+            space: self.space_in_front(),
+            pane: self.focused_pane(),
+            view: self.open_slot,
+            overview: self.space_overview.is_some(),
+        })
+    }
+
+    /// Whether the open drawer has the navigation keys now.
     pub(in crate::ui::orchestrator) fn drawer_focused(&self) -> bool {
-        self.dock_focused && self.open_drawer().is_some() && self.chrome_answers()
+        self.chrome_answers() && self.drawer_keeps_its_keys()
+    }
+
+    /// Whether the keys lent to the drawer are still lent: the operator
+    /// stands where they gave them, the action index open over it or not,
+    /// and the field it took them for is in sight.
+    pub(in crate::ui::orchestrator) fn drawer_keeps_its_keys(&self) -> bool {
+        self.dock_lent.is_some()
+            && self.dock_lent == self.stand_under_the_index()
+            && !self.drawer_is_done_with_them()
+    }
+
+    fn drawer_is_done_with_them(&self) -> bool {
+        let declared = &self.remembered.declared;
+        self.open_drawer_slot()
+            .and_then(|slot| Some((slot, declared.engine(&slot.owner)?)))
+            .is_some_and(|(slot, engine)| engine.done_with_the_keys(&slot.surface.id))
+    }
+
+    /// The extension's drawer in front of the keyboard: the one holding the
+    /// keys, or that held them when the index was opened over it, whose
+    /// actions the index then lists and runs.
+    pub(in crate::ui::orchestrator) fn drawer_in_keys(&self) -> Option<&HostedSlot> {
+        if !self.drawer_keeps_its_keys() {
+            return None;
+        }
+        self.open_drawer_slot()
+            .filter(|slot| slot.owner.declared().is_some())
+    }
+
+    /// The action of the drawer in front that `chord` reaches, while the
+    /// drawer shows a control for it.
+    pub(in crate::ui::orchestrator) fn drawer_action(
+        &self,
+        chord: uze_keys::Chord,
+    ) -> Option<Action> {
+        let slot = self.drawer_in_keys()?;
+        let (owner, surface) = super::front_of(slot)?;
+        let front = uze_keys::Front {
+            owner: &owner,
+            surface: &surface,
+        };
+        let action = crate::keymap::drawer_action(chord, front)?;
+        self.actions_of(slot)
+            .iter()
+            .any(|(answered, _)| *answered == action)
+            .then_some(action)
+    }
+
+    /// Whether a field of the open drawer takes what is typed: one is typed
+    /// into, and the drawer holds the keys. A field is typed into only after
+    /// a click on it or Enter in a drawer holding them.
+    pub(in crate::ui::orchestrator) fn drawer_typing(&self) -> bool {
+        self.drawer_focused()
+            && self
+                .open_drawer_slot()
+                .is_some_and(|slot| slot.owner.declared().is_some() && self.types_in(slot))
+    }
+
+    /// Text pasted into the drawer, while it takes text.
+    pub(in crate::ui::orchestrator) fn paste_into_drawer(&mut self, text: &str) {
+        let space = self.dock_space.get();
+        if let Some(id) = self.open_drawer()
+            && let Some((surface, engine)) = self.remembered.declared.slot_engine_mut(id)
+        {
+            engine.paste(&surface, text, space);
+        }
+        self.dirty = true;
+    }
+
+    /// Whether the open drawer answers `action` now.
+    pub(in crate::ui::orchestrator) fn drawer_takes(&self, action: Action) -> bool {
+        self.drawer_focused() && drawer_answers(action)
     }
 
     /// Opens `id`'s drawer in the space in front, closing whichever stood
@@ -123,9 +263,9 @@ impl WorkspaceModel {
             return;
         }
         self.remembered.declared.drawers.insert(space, id);
-        self.leave_drawer_keys();
         self.dock_notice = None;
         self.dirty = true;
+        self.settle_the_keys();
     }
 
     /// Follows the pointer holding the open drawer's edge, at `column`
@@ -184,14 +324,10 @@ impl WorkspaceModel {
         if let Some(space) = self.space_in_front() {
             self.remembered.declared.drawers.remove(&space);
         }
-        self.leave_drawer_keys();
         self.dock_notice = None;
         self.dirty = true;
-    }
-
-    /// Gives the navigation keys back to the pane.
-    pub(in crate::ui::orchestrator) fn leave_drawer_keys(&mut self) {
-        self.dock_focused = false;
+        // Whoever opens it again opens it at rest.
+        self.settle_the_keys();
     }
 
     /// Whether the cell at `column`, `row` is a floating drawer's, drawn
@@ -271,7 +407,6 @@ impl WorkspaceModel {
                 None => engine.forget(&surface),
             }
         }
-        self.leave_drawer_keys();
         self.dock_notice = None;
     }
 
@@ -289,9 +424,6 @@ impl WorkspaceModel {
             .declared
             .drawers
             .retain(|_, id| !off.contains(id));
-        if self.open_drawer().is_none() {
-            self.leave_drawer_keys();
-        }
     }
 
     /// Hands the open drawer's engine a command.
@@ -358,10 +490,11 @@ impl WorkspaceModel {
                 self.dock_notice = Some(span);
             }
             Outcome::OpenPath {
+                label,
                 project,
                 target,
                 line,
-            } => open_code_at(self, &project, &target, line),
+            } => self.open_path_for(self.open_drawer(), label, &project, &target, line),
             Outcome::Copy(text) => self.copy_answered_by(text, self.open_drawer()),
             Outcome::Toast(text) => {
                 if let Some(owner) = self.open_drawer_slot().map(|slot| slot.owner.clone()) {

@@ -4,9 +4,9 @@ proves: web/content/docs/reference/project-files.mdx
 about: |
   A contributor clones a project and runs `uze install` on a machine with no
   SSH key, no agent and no credential helper. The marketplace is public, so
-  anonymous HTTPS is all it takes — and the manifest spells it the way an
-  older lock or a hand-written file might, with a `.git` suffix, which UZE
-  records in its one canonical spelling.
+  anonymous HTTPS is all it takes — and the manifest spells it the way a
+  hand-written file might, with a `.git` suffix, and the package is
+  recorded from the repository's one canonical spelling.
 
 world:
   project: demo-app
@@ -157,6 +157,6 @@ scenes:
       - file: "{world}/bin/.invocations/ssh.log"
         exists: false
         about: ssh was never asked — anonymous HTTPS answered
-      - file: "{project}/agents.lock"
-        contains: "/team/plugins\n"
-        about: the lock records the repository without the suffix, in its canonical spelling
+      - file: "{uze_home}/state/packages.json"
+        contains: "/team/plugins\""
+        about: the package is recorded from the repository without the suffix, in its canonical spelling

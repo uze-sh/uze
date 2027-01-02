@@ -2,7 +2,9 @@ use std::path::Path;
 
 use serde_json::json;
 use uze_contract::binding::{Path as DataPath, Scope};
-use uze_contract::{Binding, CompiledView, Condition, Identity, Item, NodeName, Slot};
+use uze_contract::{
+    Binding, CompiledView, Condition, Fill, Identity, Item, NodeName, Region, RegionSpec, Slot,
+};
 use uze_testkit::temp::TempDir;
 
 use super::*;
@@ -68,7 +70,6 @@ Stack {
 fn identity(id: &str) -> Identity {
     Identity {
         marketplace: "market".into(),
-        plugin: "gsd".into(),
         id: id.into(),
     }
 }
@@ -103,13 +104,58 @@ fn compile_in(dir: &Path, id: &str) -> Result<CompiledExtension, Vec<Diagnostic>
     compile(identity(id), &dir.join(EXTENSIONS_DIR).join(id))
 }
 
-/// Compiles `source` as a view, returning it or what is wrong with it.
+/// A drawer over `board.uze`, with an action of each kind of key.
+const DRAWER: &str = r#"protocol 1
+id "gsd-band"
+name "GSD band"
+description "The milestone"
+surface "board" slot="drawer" view="board.uze" source="board"
+surface "other" slot="overlay" view="other.uze" source="board"
+source "board" { fixture "fixtures/board.json"; }
+action "refresh" label="Refresh" on="board" key="ctrl-r" { refresh "board"; }
+action "keyless" label="Refresh" on="board" { refresh "board"; }
+action "typed" label="Refresh" on="board" key="r" { refresh "board"; }
+action "elsewhere" label="Refresh" on="other" key="ctrl-e" { refresh "board"; }
+"#;
+
+fn manifest_of(source: &str) -> uze_contract::Manifest {
+    let mut report = Report::new(MANIFEST_FILE, source);
+    let document = bounded::parse(&mut report).expect("the manifest parses");
+    let decoded = manifest::decode(&document, "gsd-band", &mut report).expect("it decodes");
+    assert_eq!(report.into_diagnostics(), []);
+    decoded.manifest
+}
+
+/// Compiles `source` as a drawer's view, returning it or what is wrong
+/// with it.
 fn view(source: &str) -> Result<CompiledView, Vec<Diagnostic>> {
+    view_in(source, DRAWER)
+}
+
+fn view_in(source: &str, manifest: &str) -> Result<CompiledView, Vec<Diagnostic>> {
+    let manifest = manifest_of(manifest);
     let mut report = Report::new("board.uze", source);
     let compiled = bounded::parse(&mut report)
-        .map(|document| view::compile(&document, "board.uze", &mut report));
+        .map(|document| view::compile(&document, "board.uze", &manifest, &mut report));
     match compiled {
         Some(view) if report.diagnostics().is_empty() => Ok(view),
+        _ => Err(report.into_diagnostics()),
+    }
+}
+
+/// [`view_in`], with `more` regions than the surfaces have.
+fn view_with(
+    more: &[RegionSpec],
+    source: &str,
+    manifest: &str,
+) -> Result<CompiledView, Vec<Diagnostic>> {
+    let regions: Vec<RegionSpec> = uze_contract::REGIONS.iter().chain(more).copied().collect();
+    let manifest = manifest_of(manifest);
+    let mut report = Report::new("board.uze", source);
+    let document = bounded::parse(&mut report).expect("it parses");
+    let view = view::compile_with(&regions, &document, "board.uze", &manifest, &mut report);
+    match report.diagnostics() {
+        [] => Ok(view),
         _ => Err(report.into_diagnostics()),
     }
 }
@@ -406,6 +452,35 @@ fn identity_is_never_interpolated() {
 }
 
 #[test]
+fn a_sticky_node_is_refused_where_it_could_not_stay() {
+    view("Tabs id=\"t\" sticky=#true show=\"ui.t=a\" { Tab \"a\"; }\nList each=\"rows\" { Text \"{name}\"; }")
+        .expect("a head over what scrolls");
+
+    let after =
+        the_one("List each=\"rows\" { Text \"{name}\"; }\nRow sticky=#true { Text \"x\"; }");
+    assert_eq!((after.line, after.column), (2, 1), "{after}");
+    assert!(after.message.contains("before everything that scrolls"));
+
+    let deep = the_one("List each=\"rows\" {\n    Row sticky=#true { Text \"{name}\"; }\n}");
+    assert_eq!((deep.line, deep.column), (2, 5), "{deep}");
+    assert!(deep.message.contains("only what opens the view"));
+
+    let repeated = the_one("Badge \"{name}\" each=\"rows\" sticky=#true\nText \"x\"");
+    assert!(
+        repeated
+            .suggestion
+            .unwrap()
+            .contains("one `Row sticky=#true`")
+    );
+
+    let data = the_one("Text \"a\" sticky=\"{pinned}\"\nText \"b\"");
+    assert!(data.message.contains("never depends on data"), "{data}");
+
+    let broken = the_one("Text \"a\" sticky=#true\nText \"b\" colour=\"red\"");
+    assert!(broken.message.contains("`colour`"), "{broken}");
+}
+
+#[test]
 fn words_counts_and_flags_are_checked() {
     assert!(
         the_one(r#"Row align="middle" { }"#)
@@ -478,11 +553,9 @@ Text "a" show="ui.tab=phases""#,
             .message
             .contains("does not compare")
     );
-    assert!(
-        the_one(r#"Text "a" show="ui.tab=phases""#)
-            .message
-            .contains("never set")
-    );
+    let undeclared = the_one(r#"Text "a" show="ui.tab=phases""#);
+    assert!(undeclared.message.contains("never set"));
+    assert!(undeclared.suggestion.unwrap().contains("`Table`"));
     let missing = the_one(
         r#"Tabs id="tab" { Tab "a" value="phases"; }
 Text "a" show="ui.tab=log""#,
@@ -804,6 +877,8 @@ const A_TEST: &str = r##"test "the next step is offered" {
     click "Activity"
     press "down"
     press-button "▶ next"
+    scroll "down"
+    scroll "up" 12
     expect-action "next" command="/gsd 43" count=2
     expect-absent "Button" because="next"
     expect-no-text "Deploy"
@@ -835,6 +910,14 @@ fn a_test_file_decodes_its_world_and_steps_in_order() {
             Click("Activity".into()),
             Press("down".into()),
             PressButton("▶ next".into()),
+            Scroll {
+                down: true,
+                notches: 1,
+            },
+            Scroll {
+                down: false,
+                notches: 12,
+            },
             ExpectAction {
                 action: "next".into(),
                 args: vec![
@@ -850,6 +933,30 @@ fn a_test_file_decodes_its_world_and_steps_in_order() {
             Snapshot("panel".into()),
         ]
     );
+}
+
+#[test]
+fn a_scroll_says_which_way_and_a_count_a_wheel_could_turn() {
+    for wrong in [
+        "scroll",
+        "scroll \"left\"",
+        "scroll 3",
+        "scroll \"down\" 0",
+        "scroll \"down\" 10001",
+        "scroll \"down\" \"3\"",
+    ] {
+        let refused = super::decode_test(
+            "tests/a.test.kdl",
+            &format!("test \"a\" {{\n    surface \"x\"\n    {wrong}\n}}\n"),
+        )
+        .expect_err(wrong);
+        assert_eq!(refused.len(), 1, "{wrong}: {refused:?}");
+        let said = refused[0].to_string();
+        assert!(
+            said.starts_with("tests/a.test.kdl:3:5: `scroll` takes `\"down\"` or `\"up\"`"),
+            "{wrong}: {said}"
+        );
+    }
 }
 
 #[test]
@@ -924,7 +1031,7 @@ fn a_misspelled_name_is_answered_with_the_nearest_one() {
     let view = |source: &str| -> Vec<String> {
         let mut report = Report::new("board.uze", source);
         let document = bounded::parse(&mut report).expect("parses");
-        view::compile(&document, "board.uze", &mut report);
+        view::compile(&document, "board.uze", &manifest_of(DRAWER), &mut report);
         report
             .into_diagnostics()
             .iter()
@@ -1247,6 +1354,106 @@ fn an_icon_names_the_hosts_or_one_the_manifest_declares() {
     let declared = manifest(r#"icon "kennel" nerd="\u{f0a43}" unicode="⌂" ascii="K""#);
     let dir = plugin("icon-declared", &[("board", &gsd_files(&declared, board))]);
     compile_in(dir.path(), "board").expect("a declared icon and one the data names both compile");
+}
+
+/// A board whose view is `view`, in a manifest declaring the icon `kennel`.
+fn icon_files(view: &str) -> [(&'static str, String); 3] {
+    gsd_files(
+        "protocol 1\nid \"board\"\nname \"Board\"\ndescription \"A board.\"\nicon \"kennel\" nerd=\"\\u{f0a43}\" unicode=\"⌂\" ascii=\"K\"\nsurface \"board\" slot=\"view\" view=\"board.uze\" source=\"board\"\nsource \"board\" { fixture \"fixtures/board.json\"; }\n",
+        view,
+    )
+}
+
+/// What the check says of each icon `view` names, by the line of the view
+/// it says it at.
+fn icons_told(view: &str) -> Vec<(usize, String, String)> {
+    let dir = plugin("icons-told", &[("board", &icon_files(view))]);
+    compile_in(dir.path(), "board")
+        .err()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|said| {
+            let line = said.line - 1;
+            (line, said.message, said.suggestion.unwrap_or_default())
+        })
+        .collect()
+}
+
+#[test]
+fn an_unknown_icon_is_refused_with_what_it_is_close_to() {
+    let long = "z".repeat(200);
+    for (name, suggested) in [
+        ("calender", "did you mean `calendar`?"),
+        ("git-merge", "did you mean `merge` or `git-branch`?"),
+        ("kennell", "did you mean `kennel`?"),
+        ("zebra", "references/reference.md"),
+        (&long, "references/reference.md"),
+    ] {
+        let told = icons_told(&format!("Icon \"{name}\""));
+        let [(1, message, suggestion)] = told.as_slice() else {
+            panic!("{told:#?}");
+        };
+        assert_eq!(*message, format!("there is no icon `{name}`"));
+        assert!(suggestion.contains(suggested), "{name}: {suggestion}");
+    }
+}
+
+#[test]
+fn a_table_an_icon_reads_names_icons() {
+    let lines = |view: &str| -> Vec<(usize, String)> {
+        icons_told(view)
+            .into_iter()
+            .map(|(line, message, _)| (line, message.replace("there is no icon ", "")))
+            .collect()
+    };
+    let at = |line: usize, name: &str| (line, format!("`{name}`"));
+
+    let by_field = r#"Row { Icon "{mark:state}"; Text "{word:state}"; }
+lookup "mark" {
+    merged "git-merge"
+    open ""
+    done "check"
+    home "kennel"
+}
+lookup "mark" locale="pt" default="zebra" {
+    merged "merge"
+}
+lookup "word" { merged "git-merge"; }"#;
+    assert_eq!(lines(by_field), [at(3, "git-merge"), at(8, "zebra")]);
+
+    let by_key = r#"Icon "{mark::open}"
+lookup "mark" default="zebra" {
+    open "opened"
+    merged "git-merge"
+}
+lookup "mark" locale="pt" default="zebra" {
+    merged "git-merge"
+}"#;
+    assert_eq!(lines(by_key), [at(3, "opened"), at(6, "zebra")]);
+
+    let in_template = r#"use "row"
+template "row" { Icon "{mark:state}"; }
+lookup "mark" { merged "git-merge"; }"#;
+    assert_eq!(lines(in_template), [at(3, "git-merge")]);
+
+    let installed: Vec<(String, Vec<u8>)> = icon_files(by_field)
+        .into_iter()
+        .map(|(file, text)| (file.to_owned(), text.into_bytes()))
+        .collect();
+    let loaded = Loaded::from_files(installed.into_iter().collect());
+    compile_loaded(identity("board"), &loaded).expect("one installed still loads");
+}
+
+#[test]
+fn a_default_given_twice_is_said_once() {
+    let told = icons_told(
+        r#"Icon "{mark:state}"
+lookup "mark" default="check" default="merge" { open "check"; }"#,
+    );
+    let [(2, message, _)] = told.as_slice() else {
+        panic!("{told:#?}");
+    };
+    assert!(message.contains("given more than once"), "{message}");
 }
 
 fn png_head(width: u32, height: u32) -> Vec<u8> {
@@ -1583,5 +1790,535 @@ Text "a" show="ui.tab=""#,
     assert!(
         said.message.contains("does not compare a UI value"),
         "{said:?}"
+    );
+}
+
+fn region(view: &CompiledView, region: Region) -> &Fill {
+    view.regions.get(&region).expect("the region is filled")
+}
+
+const HEADED: &str = r#"Text "body"
+header {
+    trailing {
+        Badge "{waiting} waiting" when="waiting"
+        use "state"
+        Tabs id="tab" {
+            Tab "phases" value="phases"
+            Tab "log" value="log"
+        }
+        Button "refresh" action="refresh"
+    }
+    title "Milestone"
+}
+template "state" { Icon "clock"; }
+Text "log" show="ui.tab=log"
+"#;
+
+#[test]
+fn a_header_is_read_apart_from_the_body() {
+    let headed = view(HEADED).expect("a header compiles");
+    assert_eq!(headed.items.len(), 2, "the header is no item of the body");
+    assert_eq!(
+        region(&headed, Region::HeaderTitle),
+        &Fill::Text("Milestone".into())
+    );
+    assert_eq!(region(&headed, Region::HeaderTrailing).items().len(), 4);
+
+    let hidden = view("header { title #false; }\nText \"body\"\n").expect("no title");
+    assert_eq!(region(&hidden, Region::HeaderTitle), &Fill::Hidden);
+    assert!(!hidden.regions.contains_key(&Region::HeaderTrailing));
+
+    let tabs = view(
+        "header { title { Tabs id=\"tab\" { Tab each=\"names\" \"{.}\"; }; }; }\nText \"body\"\n",
+    )
+    .expect("tabs for a title");
+    assert!(matches!(
+        region(&tabs, Region::HeaderTitle).items(),
+        [Item::Node(node)] if node.name == NodeName::Tabs
+    ));
+
+    let cleaned = view("header { title \"GSD\\u{7}\"; }\nText \"body\"\n").expect("cleaned");
+    assert_eq!(
+        region(&cleaned, Region::HeaderTitle),
+        &Fill::Text("GSD".into())
+    );
+
+    let alone = the_one("header { title \"GSD\"; }\n");
+    assert!(alone.message.contains("draws nothing"), "{alone}");
+}
+
+/// What a header holding `trailing` is refused with, at its one fault.
+fn refused_in_trailing(trailing: &str) -> Diagnostic {
+    the_one(&format!(
+        "header {{\n    trailing {{\n        {trailing}\n    }}\n}}\nText \"body\"\ntemplate \"chart\" {{ Chart series=\"{{points}}\"; }}\n"
+    ))
+}
+
+fn says(said: &Diagnostic, place: (usize, usize), message: &str, write: &str) {
+    assert_eq!((said.line, said.column), place, "{said}");
+    assert!(said.message.contains(message), "{said}");
+    let suggestion = said.suggestion.as_deref().unwrap_or_default();
+    assert!(suggestion.contains(write), "{said}");
+}
+
+#[test]
+fn a_header_refuses_what_it_does_not_hold() {
+    for (written, message, write) in [
+        (
+            r#"List each="rows" { Text "{n}"; }"#,
+            "`trailing` does not hold `List`",
+            "`trailing` holds Text, Badge",
+        ),
+        (
+            r#"Toggle "on" id="on""#,
+            "`trailing` does not hold `Toggle`",
+            "`trailing` holds",
+        ),
+        (
+            r#"Kbd "ctrl r""#,
+            "`trailing` does not hold `Kbd`",
+            "`trailing` holds",
+        ),
+        (
+            r#"use "chart""#,
+            "places a `Chart` in a `trailing`",
+            "use the template where",
+        ),
+        (
+            r#"Badge "{n}" each="rows""#,
+            "`Badge` in a header takes no `each`",
+            "write each node",
+        ),
+        (r#"Text "a" grow=#true"#, "takes no `grow`", "remove `grow`"),
+        (
+            r#"Text "a" sticky=#true"#,
+            "takes no `sticky`",
+            "remove `sticky`",
+        ),
+        (
+            r#"Text "a" truncate=#true"#,
+            "takes no `truncate`",
+            "remove `truncate`",
+        ),
+        (
+            r#"Text "a" marquee=#true"#,
+            "takes no `marquee`",
+            "remove `marquee`",
+        ),
+        (
+            r#"Button "go" action="refresh" primary=#true"#,
+            "takes no `primary`",
+            "remove `primary`",
+        ),
+        (
+            r#"Text "a" min-width=25"#,
+            "at most 24 cells wide",
+            "min-width=24",
+        ),
+        (
+            r#"Tabs id="tab" min-width=8 { Tab "a"; }"#,
+            "`Tabs` in a header takes no `min-width`",
+            "remove `min-width`",
+        ),
+    ] {
+        says(&refused_in_trailing(written), (3, 9), message, write);
+    }
+    assert!(
+        view("header { trailing { Text \"a\" min-width=24; }; }\nText \"body\"\n").is_ok(),
+        "the cap itself is allowed"
+    );
+    says(
+        &the_one("header { title { Text \"GSD\"; }; }\nText \"body\"\n"),
+        (1, 18),
+        "one style",
+        "write `title \"…\"`",
+    );
+}
+
+#[test]
+fn a_header_is_written_one_way() {
+    for (written, place, message, write) in [
+        (
+            "header { title; }",
+            (1, 10),
+            "`title` says nothing",
+            "`title \"…\"`, `title #false`, `title { Tabs … }`",
+        ),
+        (
+            "header { title \"\"; }",
+            (1, 10),
+            "`title` says nothing",
+            "`title \"…\"`",
+        ),
+        (
+            "header { title \" \"; }",
+            (1, 10),
+            "`title` says nothing",
+            "`title \"…\"`",
+        ),
+        (
+            "header { title \"x\" { Tabs id=\"tab\" { Tab \"a\"; }; }; }",
+            (1, 10),
+            "both \"x\" and a block",
+            "keep one",
+        ),
+        (
+            "header { title \"GSD {version}\"; }",
+            (1, 16),
+            "fixed text",
+            "`trailing`",
+        ),
+        (
+            "header { title \"{pref.name}\"; }",
+            (1, 16),
+            "fixed text",
+            "`trailing`",
+        ),
+        (
+            "header { title #true; }",
+            (1, 16),
+            "`title` is not #true",
+            "`title #false`",
+        ),
+        (
+            "header { title \"x\" role=\"info\"; }",
+            (1, 20),
+            "no property `role`",
+            "it takes no properties",
+        ),
+        (
+            "header gap=1 { title \"x\"; }",
+            (1, 8),
+            "no property `gap`",
+            "it takes no properties",
+        ),
+        (
+            "header { trailing gap=1 { Text \"x\"; }; }",
+            (1, 19),
+            "no property `gap`",
+            "it takes no properties",
+        ),
+        (
+            "header { trailing #false; }",
+            (1, 10),
+            "empty unless the view fills it",
+            "remove `trailing`",
+        ),
+        (
+            "header { trailing { }; }",
+            (1, 10),
+            "`trailing` holds nothing",
+            "`trailing { Text … }`",
+        ),
+        (
+            "header { }",
+            (1, 1),
+            "`header` holds nothing",
+            "write `title` or `trailing`",
+        ),
+        (
+            "header { title { Tabs id=\"a\" { Tab \"a\"; }; }; trailing { Tabs id=\"b\" { Tab \"b\"; }; }; }",
+            (1, 58),
+            "one `Tabs`",
+            "move the other to the body",
+        ),
+        (
+            "header { trailing { Tabs id=\"a\" { Tab \"a\"; }; Tabs id=\"b\" { Tab \"b\"; }; }; }",
+            (1, 47),
+            "one `Tabs`",
+            "move the other to the body",
+        ),
+        (
+            "title \"GSD\"",
+            (1, 1),
+            "`title` is written inside the view's `header`",
+            "write `header { title … }`",
+        ),
+        (
+            "header { titel \"x\"; }",
+            (1, 10),
+            "`header` has no `titel`",
+            "did you mean `title`?",
+        ),
+        (
+            "header { leading { Text \"x\"; }; }",
+            (1, 10),
+            "`header` has no `leading`",
+            "it takes `title`, `trailing`",
+        ),
+        (
+            "header { title \"x\"; title \"y\"; }",
+            (1, 21),
+            "written twice",
+            "keep one",
+        ),
+        (
+            "header { title \"x\"; }; header { title \"y\"; }",
+            (1, 24),
+            "one `header`",
+            "keep one",
+        ),
+        (
+            "Header { title \"x\"; }",
+            (1, 1),
+            "directives are lowercase",
+            "write `header`",
+        ),
+        (
+            "Stack { header { title \"x\"; }; }",
+            (1, 9),
+            "only at the top of a view",
+            "move it out",
+        ),
+    ] {
+        let said = the_one(&format!("{written}\nText \"body\"\n"));
+        says(&said, place, message, write);
+    }
+    let off = refused("header #false\nText \"body\"\n");
+    assert!(
+        off[0]
+            .suggestion
+            .as_deref()
+            .unwrap()
+            .contains("title #false"),
+        "{off:#?}"
+    );
+}
+
+#[test]
+fn a_region_is_refused_unless_every_surface_of_the_view_has_it() {
+    const SIMPLE: &str = "header { title \"GSD\"; }\nText \"body\"\n";
+    let said = |manifest: &str| {
+        let mut diagnostics = view_in(SIMPLE, manifest).expect_err("refused");
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+        diagnostics.remove(0)
+    };
+    assert!(view_in(SIMPLE, DRAWER).is_ok());
+
+    let band = DRAWER.replace(
+        "surface \"board\" slot=\"drawer\"",
+        "surface \"board\" slot=\"band\" rows=1",
+    );
+    says(
+        &said(&band),
+        (1, 10),
+        "a band has no `title`",
+        "`slot=\"drawer\"`",
+    );
+
+    let shared = DRAWER.replace("other.uze", "board.uze");
+    says(
+        &said(&shared),
+        (1, 10),
+        "the surface `other`",
+        "a view of its own",
+    );
+
+    let composed = DRAWER.replace(
+        "source \"board\" { fixture \"fixtures/board.json\"; }",
+        "wants \"exec:gh\"\nsource \"board\" { run \"gh\" \"api\"; output \"view\"; }",
+    );
+    says(
+        &said(&composed),
+        (1, 1),
+        "the view its source `board` answers",
+        "remove the `header`",
+    );
+
+    let resident = DRAWER.replace(
+        "source \"board\" { fixture \"fixtures/board.json\"; }",
+        "wants \"resident\"\nsource \"board\" { resident \"board.uze\"; }",
+    );
+    says(
+        &said(&resident),
+        (1, 1),
+        "the view its source `board` answers",
+        "remove the `header`",
+    );
+}
+
+/// A kind of surface whose header takes less is judged by its own row, and
+/// a view two kinds draw by what both take.
+#[test]
+fn a_region_is_judged_by_every_surface_that_draws_the_view() {
+    const SECTIONS: &[RegionSpec] = &[
+        RegionSpec {
+            region: Region::HeaderTitle,
+            slot: Slot::Section,
+            text: true,
+            hides: false,
+            nodes: &[],
+        },
+        RegionSpec {
+            region: Region::HeaderTrailing,
+            slot: Slot::Section,
+            text: false,
+            hides: false,
+            nodes: &[NodeName::Badge],
+        },
+    ];
+    let section = DRAWER.replace(
+        "surface \"board\" slot=\"drawer\"",
+        "surface \"board\" slot=\"section\"",
+    );
+    let both = DRAWER.replace(
+        "surface \"other\" slot=\"overlay\" view=\"other.uze\"",
+        "surface \"other\" slot=\"section\" view=\"board.uze\"",
+    );
+    let header = |held: &str| format!("header {{ {held}; }}\nText \"body\"\n");
+    for manifest in [&section, &both] {
+        for held in ["title \"GSD\"", "trailing { Badge \"new\"; }"] {
+            let read = view_with(SECTIONS, &header(held), manifest);
+            assert!(read.is_ok(), "{held}: {read:?}");
+        }
+        for (held, message, write) in [
+            (
+                "title #false",
+                "`title` is not #false",
+                "write `title \"…\"`",
+            ),
+            (
+                "title { Tabs id=\"tab\" { Tab \"a\"; }; }",
+                "`title` holds no nodes",
+                "write `title \"…\"`",
+            ),
+            (
+                "title { Text \"GSD\"; }",
+                "`title` holds no nodes",
+                "write `title \"…\"`",
+            ),
+            ("title", "`title` says nothing", "write `title \"…\"`, or"),
+            (
+                "trailing { Text \"a\"; }",
+                "`trailing` does not hold `Text`",
+                "`trailing` holds Badge",
+            ),
+        ] {
+            let told = view_with(SECTIONS, &header(held), manifest).expect_err(held);
+            assert_eq!(told.len(), 1, "{told:#?}");
+            assert!(told[0].message.contains(message), "{}", told[0]);
+            let suggestion = told[0].suggestion.as_deref().unwrap_or_default();
+            assert!(suggestion.contains(write), "{}", told[0]);
+            assert!(!suggestion.contains("#false"), "{}", told[0]);
+        }
+    }
+    assert!(view_with(SECTIONS, &header("title #false"), DRAWER).is_ok());
+}
+
+#[test]
+fn a_header_holds_a_bounded_row() {
+    let trailing = |held: &str| format!("header {{\n    trailing {{\n{held}    }}\n}}\n{BODY}");
+    const BODY: &str = "Text \"body\"\ntemplate \"two\" { Icon \"clock\"; Icon \"clock\"; }\n";
+    let icons = |count: usize| "        Icon \"clock\"\n".repeat(count);
+    assert!(view(&trailing(&icons(8))).is_ok());
+    let over = the_one(&trailing(&icons(12)));
+    says(
+        &over,
+        (11, 9),
+        "at most 8 nodes",
+        "move the rest to the body",
+    );
+    let placed = the_one(&trailing(&format!("{}        use \"two\"\n", icons(7))));
+    says(&placed, (10, 9), "at most 8 nodes", "move the rest");
+}
+
+/// What a drawer never answers is no key of a header's button.
+#[test]
+fn a_headers_button_needs_a_key_its_drawer_answers() {
+    let keyed = |key: &str| DRAWER.replace("key=\"ctrl-r\"", &format!("key=\"{key}\""));
+    let source = "header { trailing { Button \"go\" action=\"refresh\"; }; }\nText \"body\"\n";
+    for free in ["ctrl-r", "f5", "alt-shift-r"] {
+        assert!(view_in(source, &keyed(free)).is_ok(), "{free}");
+    }
+    for (key, why) in [
+        ("r", "typed to the agent"),
+        ("R", "typed to the agent"),
+        ("shift-r", "typed to the agent"),
+        ("space", "typed to the agent"),
+        ("backspace", "typed to the agent"),
+        ("delete", "typed to the agent"),
+        ("esc", "moves in the surface"),
+        ("shift-tab", "moves in the surface"),
+        ("enter", "moves in the surface"),
+        ("down", "moves in the surface"),
+        ("pageup", "moves in the surface"),
+        ("ctrl-m", "another key"),
+        ("f1", "UZE answers itself"),
+        ("alt-k", "UZE answers itself"),
+    ] {
+        let told = view_in(source, &keyed(key)).expect_err(key);
+        assert_eq!(told.len(), 1, "{told:#?}");
+        says(&told[0], (1, 21), why, "ctrl-");
+    }
+}
+
+#[test]
+fn a_headers_button_needs_an_action_with_a_key() {
+    for (action, message, write) in [
+        (r#"action="keyless""#, "has no key", r#"key="ctrl-r""#),
+        (r#"action="typed""#, "typed to the agent", r#"key="ctrl-r""#),
+        (
+            r#"action="elsewhere""#,
+            "on the surface `other`",
+            r#"on="board""#,
+        ),
+        (
+            r#"action="gone""#,
+            "declares no action `gone`",
+            "declare it with a key",
+        ),
+        ("", "names no action", "declares with a `key`"),
+        (
+            r#"action="refresh" item="{next}""#,
+            "takes no `item`",
+            "remove `item`",
+        ),
+    ] {
+        let said = refused_in_trailing(&format!("Button \"go\" {action}"));
+        says(&said, (3, 9), message, write);
+    }
+}
+
+#[test]
+fn ids_icons_and_lookups_of_a_header_are_the_views() {
+    says(
+        &refused_in_trailing(r#"Tabs { Tab "a"; }"#),
+        (3, 9),
+        "needs an `id`",
+        "write `id=",
+    );
+    let tabs = r#"header { trailing { Tabs id="tab" { Tab "a" value="a"; }; }; }"#;
+    let twice = the_one(&format!("{tabs}\nTabs id=\"tab\" {{ Tab \"b\"; }}\n"));
+    assert_eq!(twice.line, 2, "{twice}");
+    assert!(twice.message.contains("declared twice"), "{twice}");
+    assert!(view(&format!("{tabs}\nText \"body\" show=\"ui.tab=a\"\n")).is_ok());
+    let unknown = the_one(&format!("{tabs}\nText \"body\" show=\"ui.tab=b\"\n"));
+    assert!(unknown.message.contains("no choice `b`"), "{unknown}");
+    let table = refused_in_trailing(r#"Badge "a" role="{tone:state}""#);
+    assert!(table.message.contains("no lookup table `tone`"), "{table}");
+
+    let files = icon_files("header { trailing { Icon \"clokc\"; }; }\nText \"body\"\n")
+        .map(|(file, text)| (file, text.replace("slot=\"view\"", "slot=\"drawer\"")));
+    let dir = plugin("icon-in-a-header", &[("board", &files)]);
+    let told = compile_in(dir.path(), "board").expect_err("refused");
+    assert_eq!(told.len(), 1, "{told:#?}");
+    says(
+        &told[0],
+        (2, 21),
+        "there is no icon `clokc`",
+        "did you mean `clock`?",
+    );
+}
+
+#[test]
+fn what_a_template_places_in_a_header_is_judged_where_it_is_used() {
+    let said = the_one(
+        "header {\n    trailing {\n        use \"go\"\n    }\n}\nText \"body\"\ntemplate \"go\" { Button \"go\" action=\"keyless\"; }\n",
+    );
+    says(
+        &said,
+        (3, 9),
+        "through the template `go`, the action `keyless` has no key",
+        "key=",
     );
 }

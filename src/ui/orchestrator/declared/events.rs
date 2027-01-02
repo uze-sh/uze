@@ -50,7 +50,9 @@ pub(in crate::ui::orchestrator) struct Watching {
 }
 
 impl WorkspaceModel {
-    /// What each enabled extension watches, as its engine says.
+    /// What each enabled extension watches, as its engine says, where it
+    /// has a checkout: elsewhere nothing changes for it, and nothing is
+    /// read.
     fn extension_watches(&self) -> Vec<(Owner, CheckoutEvent)> {
         self.remembered
             .declared
@@ -61,6 +63,7 @@ impl WorkspaceModel {
                 engine
                     .watches()
                     .into_iter()
+                    .filter(|watch| self.no_checkout_for(owner, &watch.checkout).is_none())
                     .map(move |watch| (owner.clone(), watch))
             })
             .collect()
@@ -194,6 +197,8 @@ impl WorkspaceModel {
     /// Tells every hosted engine this pass: the clock, its surfaces in
     /// view, and what happened to what it watches since the last one.
     pub(in crate::ui::orchestrator) fn pass_engines(&mut self, now: Instant) {
+        self.field_typing.pass(now);
+        self.arrival.pass(now);
         self.tell_agents(now);
         let visible = self.surfaces_in_view();
         let declared = &mut self.remembered.declared;

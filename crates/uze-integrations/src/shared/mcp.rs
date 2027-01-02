@@ -602,6 +602,7 @@ mod tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local {
                     path: root.to_path_buf(),
                 },
+                declared_ref: None,
             },
         }
     }

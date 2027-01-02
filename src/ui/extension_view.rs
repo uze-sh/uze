@@ -19,9 +19,10 @@ use ratatui::{
     widgets::{Clear, Padding, Paragraph},
 };
 use uze_extensions::view::{
-    COMMENT_MARK, Caret, Choosing, Command, Content, ContentLine, Layout as ViewLayout, LineTone,
-    MarkerSide, Medium, Mode, Navigator, NavigatorRow, PROSE_INSET, PanDirection, Role, RowIcon,
-    RowMark, ScrollTarget, Section, Size, Span, TAB_WIDTH, TEXT_PADDING, TrailStep, View, ViewHit,
+    COMMENT_MARK, Caret, Choosing, Command, Content, ContentLine, ContentRows, ControlDrawn,
+    Layout as ViewLayout, LineTone, MarkerSide, Medium, Mode, Navigator, NavigatorRow, PROSE_INSET,
+    PanDirection, Role, RowIcon, RowMark, ScrollTarget, Section, Size, Span, TAB_WIDTH,
+    TEXT_PADDING, TrailStep, View, ViewHit,
 };
 
 use crate::ui::selection::{Glyph, TextRow, TextSelection};
@@ -33,15 +34,18 @@ use crate::ui::widget::{
 mod file_tabs;
 mod footer;
 mod geometry;
+mod header;
 mod lines;
 mod navigator;
 mod picture;
 mod prose;
 mod section;
+mod strip;
 pub(crate) mod tree;
 
 pub(crate) use footer::*;
 pub(crate) use geometry::*;
+pub(crate) use header::*;
 pub(crate) use lines::*;
 use navigator::*;
 pub(crate) use prose::*;
@@ -76,7 +80,14 @@ pub(crate) struct Rendered {
     /// host's clock turning for the next frame of it.
     pub(crate) marquee: bool,
     pub(crate) navigator_bar: Option<Scrollbar>,
-    pub(crate) content_bar: Option<Scrollbar>,
+    /// The content's, with the first row it was shown from.
+    pub(crate) content_bar: Option<(Scrollbar, usize)>,
+    /// Whether the chosen row of the list the keys act on is not on screen.
+    pub(crate) chosen_hidden: bool,
+    /// What the frame did with the head the content asks to keep.
+    pub(crate) head: tree::Head,
+    /// The controls of the content's tree it has a target for.
+    pub(crate) controls: Vec<ControlDrawn>,
     /// How many columns of the content row the gutter took, so a click
     /// on it can be turned into a position in the text.
     ///
@@ -125,6 +136,12 @@ pub(crate) struct Rendered {
     pub(crate) hints: Vec<(Rect, uze_keys::Action)>,
 }
 
+impl Rendered {
+    pub(crate) fn told_rows(&self) -> ContentRows {
+        told_rows(self.content_bar, self.chosen_hidden, self.head)
+    }
+}
+
 /// The keys a surface's footer names: read from the scope the surface is
 /// open in, the one under the pointer drawn lit.
 #[derive(Clone, Copy, Debug)]
@@ -171,23 +188,54 @@ pub(crate) fn render(
     rendered
 }
 
+/// What an extension is told of the rows its content was drawn in, read
+/// from the scrollbar drawn beside it: none when everything fits.
+fn told_rows(
+    bar: Option<(Scrollbar, usize)>,
+    chosen_hidden: bool,
+    head: tree::Head,
+) -> ContentRows {
+    bar.map_or_else(ContentRows::default, |(bar, first)| ContentRows {
+        first,
+        visible: bar.visible,
+        total: bar.total,
+        chosen_hidden,
+        head: if head.kept { head.rows } else { 0 },
+        from_top: head.outgrew,
+    })
+}
+
 /// What a docked view drew that its host needs after the frame.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Docked {
     /// Whether anything on it moves with the clock.
     pub(crate) animates: bool,
     /// Its scrollbar, and the first row it showed, when it scrolls.
     pub(crate) bar: Option<(Scrollbar, usize)>,
+    /// Whether the chosen row of the list the keys act on is not on screen.
+    pub(crate) chosen_hidden: bool,
+    /// What the frame did with the head the view asks to keep.
+    pub(crate) head: tree::Head,
+    /// The controls it has a target for.
+    pub(crate) controls: Vec<ControlDrawn>,
+}
+
+impl Docked {
+    pub(crate) fn told_rows(&self) -> ContentRows {
+        told_rows(self.bar, self.chosen_hidden, self.head)
+    }
 }
 
 /// A view drawn in a drawer docked beside the pane rather than in the
 /// pane's place: its content alone, since a drawer has no navigator, no
 /// footer and no bar of its own. A tree scrolls as it does full-frame,
-/// its groove on the right edge `area` leaves past itself.
+/// its groove on the right edge `area` leaves past itself, with `air` rows
+/// kept blank over it.
 pub(crate) fn render_docked(
     frame: &mut ratatui::Frame<'_>,
     view: &View,
     area: Rect,
+    air: u16,
     hovered: Option<(ViewHit, usize)>,
     hits: &mut Vec<(Rect, ViewHit)>,
 ) -> Docked {
@@ -195,19 +243,32 @@ pub(crate) fn render_docked(
         Content::Tree {
             heading,
             scroll,
+            head,
+            sight,
             root,
+            header: _,
         } => {
             let drawn = tree::render_tree_content(
                 frame,
                 area,
-                (heading, *scroll, root),
+                tree::TreeContent {
+                    heading,
+                    scroll: *scroll,
+                    head: *head,
+                    sight: *sight,
+                    root,
+                },
                 &view.modes,
+                air,
                 tree::TreeFrame::resting(hovered),
                 hits,
             );
             Docked {
                 animates: drawn.animates,
-                bar: drawn.bar.map(|bar| (bar, *scroll)),
+                bar: drawn.bar,
+                chosen_hidden: drawn.chosen_hidden,
+                head: drawn.head,
+                controls: drawn.controls,
             }
         }
         Content::Message { text, hint, role } => {
@@ -220,10 +281,10 @@ pub(crate) fn render_docked(
 
 /// The rows [`render_docked`] needs to draw all of `view` at `width`;
 /// `None` for a view that is not a tree, which takes what it is given.
-pub(crate) fn docked_rows(view: &View, width: u16) -> Option<u16> {
+pub(crate) fn docked_rows(view: &View, width: u16, air: u16) -> Option<u16> {
     match &view.content {
         Content::Tree { heading, root, .. } => {
-            Some(tree::content_rows(heading, &view.modes, root, width))
+            Some(tree::content_rows(heading, &view.modes, root, width, air))
         }
         _ => None,
     }
@@ -303,18 +364,31 @@ fn render_surface(
         Content::Tree {
             heading,
             scroll,
+            head,
+            sight,
             root,
+            header: _,
         } => {
             rendered.heading = heading.clone();
             let drawn = tree::render_tree_content(
                 frame,
                 content_area,
-                (heading, *scroll, root),
+                tree::TreeContent {
+                    heading,
+                    scroll: *scroll,
+                    head: *head,
+                    sight: *sight,
+                    root,
+                },
                 column_modes,
+                TEXT_PADDING,
                 tree::TreeFrame::resting(held.sliding),
                 hits,
             );
             rendered.content_bar = drawn.bar;
+            rendered.chosen_hidden = drawn.chosen_hidden;
+            rendered.head = drawn.head;
+            rendered.controls = drawn.controls;
             rendered.content_at_end = drawn.at_end;
             rendered.marquee |= drawn.animates;
         }
@@ -440,7 +514,7 @@ pub(crate) fn render_row_menu(
 /// question in the product is asked in, centred in `area`, with the keys
 /// that answer it where the surface is open: `scope`. The caller puts the
 /// scrim behind it and its answers ahead of everything it covers.
-/// `attribution` names a third party's extension (`plugin@marketplace/id`)
+/// `attribution` names a third party's extension (`id@marketplace`)
 /// beside what it asks about: a question that may close a pane or delete
 /// a file says whose question it is.
 pub(crate) fn render_confirm(
@@ -536,18 +610,31 @@ fn render_board(
         Content::Tree {
             heading,
             scroll,
+            head,
+            sight,
             root,
+            header: _,
         } => {
             rendered.heading = heading.clone();
             let drawn = tree::render_tree_content(
                 frame,
                 board,
-                ("", *scroll, root),
+                tree::TreeContent {
+                    heading: "",
+                    scroll: *scroll,
+                    head: *head,
+                    sight: *sight,
+                    root,
+                },
                 &[],
+                TEXT_PADDING,
                 tree::TreeFrame::resting(sliding),
                 hits,
             );
             rendered.content_bar = drawn.bar;
+            rendered.chosen_hidden = drawn.chosen_hidden;
+            rendered.head = drawn.head;
+            rendered.controls = drawn.controls;
             rendered.content_at_end = drawn.at_end;
             rendered.marquee = drawn.animates;
         }

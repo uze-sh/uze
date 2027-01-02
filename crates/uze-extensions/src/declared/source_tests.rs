@@ -111,7 +111,7 @@ fn nothing_is_asked_until_a_surface_shows_its_source() {
     let asked = host.asked.borrow();
     assert_eq!(asked[0].identity, engine.compiled().identity);
     assert_eq!(asked[0].declaration, SOURCE);
-    assert_eq!(asked[0].checkout, Some(PathBuf::from("/work/a")));
+    assert_eq!(asked[0].directory, Some(PathBuf::from("/work/a")));
     assert!(engine.jobs().is_empty(), "asked once");
 }
 
@@ -128,7 +128,7 @@ fn a_view_and_a_section_showing_one_source_ask_it_once() {
     let host = Answering::with(answered(json!({ "count": 1 })));
     run(&mut engine, jobs, &host);
     assert_eq!(
-        host.asked.borrow()[0].checkout,
+        host.asked.borrow()[0].directory,
         Some(PathBuf::from("/work/b"))
     );
     assert!(

@@ -25,6 +25,7 @@
 
 mod affordances;
 mod collection;
+mod component_catalog;
 mod earlier;
 mod generated_docs;
 mod instrumentation;

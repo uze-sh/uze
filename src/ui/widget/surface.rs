@@ -79,7 +79,7 @@ impl Surface {
     }
 
     /// A box raised off the screen beside live content it does not cover —
-    /// a plugin's drawer docked by an agent's pane. The full hairline and
+    /// an extension's drawer docked by an agent's pane. The full hairline and
     /// a ground a step up from the backdrop's, so it reads as lifted over
     /// the work rather than a column of it; no inset, since what it holds
     /// keeps its own.
@@ -93,11 +93,20 @@ impl Surface {
     }
 
     /// The hairline in the accent, for a surface whose edge is held by
-    /// the pointer: the light every dragged handle wears.
-    pub(crate) fn held(mut self, held: bool) -> Self {
-        if held {
+    /// the pointer, the light every dragged handle wears, or that holds
+    /// the keys beside another that could.
+    pub(crate) fn lit(mut self, lit: bool) -> Self {
+        if lit {
             self.tone = Token::Accent;
         }
+        self
+    }
+
+    /// The hairline drawn heavy, in the cells it already took: a surface
+    /// that takes what is typed, beside another that otherwise would. Of its
+    /// weight rather than a hue, so it reads in any theme and in none.
+    pub(crate) fn heavy(mut self) -> Self {
+        self.border_type = BorderType::Thick;
         self
     }
 

@@ -17,10 +17,10 @@
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -40,6 +40,14 @@ pub const RESULT_MAX: usize = 1 << 20;
 
 /// What is kept of the server's standard error, its last bytes.
 pub const STDERR_KEPT: usize = 64 << 10;
+
+/// How many messages wait in memory, each way. Past them a server that
+/// writes more than is read is held at its own pipe.
+const WAITING: usize = 4;
+
+/// How long to let a server that is behind read before offering it a
+/// message again.
+const BEHIND: Duration = Duration::from_millis(1);
 
 /// How much of standard error an error quotes.
 const STDERR_QUOTED: usize = 512;
@@ -100,8 +108,8 @@ fn quoted(stderr: &str) -> String {
 /// ([`incoming`]); what a request asks and what an answer means is the
 /// session's.
 pub trait McpTransport: Send {
-    /// Sends a message that awaits no answer.
-    fn send(&mut self, message: &Value) -> Result<(), McpError>;
+    /// Sends a message that awaits no answer, by `deadline`.
+    fn send(&mut self, message: &Value, deadline: Instant) -> Result<(), McpError>;
 
     /// Sends `request` and hands back the message answering its `id`,
     /// waited for until `deadline`. How long that was is the session's to
@@ -148,9 +156,9 @@ struct Protocol {
 }
 
 impl Protocol {
-    fn notify(&mut self, method: &str) -> Result<(), McpError> {
+    fn notify(&mut self, method: &str, deadline: Instant) -> Result<(), McpError> {
         self.transport
-            .send(&json!({ "jsonrpc": "2.0", "method": method }))
+            .send(&json!({ "jsonrpc": "2.0", "method": method }), deadline)
     }
 
     /// Sends `method` and waits until `deadline` for its answer.
@@ -190,7 +198,7 @@ impl Protocol {
             }),
             deadline,
         )?;
-        self.notify("notifications/initialized")
+        self.notify("notifications/initialized", deadline)
     }
 
     fn call(&mut self, tool: &str, arguments: Value, deadline: Instant) -> Result<Value, McpError> {
@@ -233,6 +241,64 @@ pub fn result_value(result: &Value) -> Result<Value, McpError> {
     Ok(value)
 }
 
+/// Ends a session's server from any thread, whatever the session is doing:
+/// a call waiting on it fails as one whose server ended. Made before the
+/// server is, so one asked to end while it starts is ended as it does.
+#[derive(Clone, Default)]
+pub struct McpEnd(Arc<Mutex<Ending>>);
+
+#[derive(Default)]
+struct Ending {
+    asked: bool,
+    /// Where the session reads its lines from. Told too, since a process
+    /// that left the server's group may hold its standard output open.
+    lines: Option<SyncSender<Line>>,
+    /// The server's processes, for as long as the server is unreaped.
+    tree: Option<Tree>,
+}
+
+impl McpEnd {
+    pub fn end(&self) {
+        let mut ending = self.lock();
+        ending.asked = true;
+        if let Some(tree) = &ending.tree {
+            tree.end();
+        }
+        if let Some(lines) = &ending.lines {
+            // One with messages waiting is not asleep, and looks at `asked`
+            // before the next.
+            let _ = lines.try_send(Line::Closed);
+        }
+    }
+
+    /// Whether [`Self::end`] was asked.
+    pub fn asked(&self) -> bool {
+        self.lock().asked
+    }
+
+    /// Whether both end the same server.
+    pub fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// Takes the processes just started and where their lines are read
+    /// from, ending them if that was asked.
+    fn started(&self, tree: Tree, lines: SyncSender<Line>) {
+        let mut ending = self.lock();
+        if ending.asked {
+            tree.end();
+        }
+        ending.tree = Some(tree);
+        ending.lines = Some(lines);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Ending> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 /// One server, initialized over its transport, ended when dropped.
 pub struct McpSession {
     protocol: Protocol,
@@ -246,9 +312,9 @@ impl std::fmt::Debug for McpSession {
 
 impl McpSession {
     /// Starts the server `launch` describes and initializes it within
-    /// `within`.
-    pub fn start(launch: &McpLaunch, within: Duration) -> Result<Self, McpError> {
-        Self::over(Box::new(Process::spawn(launch)?), within)
+    /// `within`; `end` ends it from then on.
+    pub fn start(launch: &McpLaunch, within: Duration, end: McpEnd) -> Result<Self, McpError> {
+        Self::over(Box::new(Process::spawn(launch, end)?), within)
     }
 
     /// Initializes the server `transport` reaches within `within`.
@@ -295,22 +361,47 @@ enum Line {
 struct Pipe {
     writer: Box<dyn Write + Send>,
     lines: Receiver<Line>,
+    end: McpEnd,
+}
+
+impl Pipe {
+    /// What is left until `deadline`, or why there is no more waiting. Asked
+    /// before each message, so a server that never stops writing is held to
+    /// it as a silent one is.
+    fn left(&self, deadline: Instant) -> Result<Duration, McpError> {
+        if self.end.asked() {
+            return Err(McpError::Closed(String::new()));
+        }
+        match deadline.saturating_duration_since(Instant::now()) {
+            Duration::ZERO => Err(McpError::TimedOut(Duration::ZERO)),
+            left => Ok(left),
+        }
+    }
 }
 
 impl McpTransport for Pipe {
-    fn send(&mut self, message: &Value) -> Result<(), McpError> {
+    fn send(&mut self, message: &Value, deadline: Instant) -> Result<(), McpError> {
         let mut bytes = serde_json::to_vec(message).expect("a JSON value serializes");
         bytes.push(b'\n');
-        self.writer
-            .write_all(&bytes)
-            .and_then(|()| self.writer.flush())
-            .map_err(|_| McpError::Closed(String::new()))
+        loop {
+            match self
+                .writer
+                .write_all(&bytes)
+                .and_then(|()| self.writer.flush())
+            {
+                Ok(()) => return Ok(()),
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    thread::sleep(self.left(deadline)?.min(BEHIND));
+                }
+                Err(_) => return Err(McpError::Closed(String::new())),
+            }
+        }
     }
 
     fn exchange(&mut self, id: u64, request: &Value, deadline: Instant) -> Result<Value, McpError> {
-        self.send(request)?;
+        self.send(request, deadline)?;
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
+            let left = self.left(deadline)?;
             let line = match self.lines.recv_timeout(left) {
                 Ok(Line::Message(line)) => line,
                 Ok(Line::TooLong) => {
@@ -332,7 +423,7 @@ impl McpTransport for Pipe {
             })?;
             match incoming(&message, id) {
                 Incoming::Answer => return Ok(message),
-                Incoming::Asked(refusal) => self.send(&refusal)?,
+                Incoming::Asked(refusal) => self.send(&refusal, deadline)?,
                 Incoming::Passing => {}
             }
         }
@@ -343,12 +434,12 @@ impl McpTransport for Pipe {
 struct Process {
     pipe: Pipe,
     child: Child,
-    tree: Tree,
+    end: McpEnd,
     stderr: Arc<Mutex<VecDeque<u8>>>,
 }
 
 impl Process {
-    fn spawn(launch: &McpLaunch) -> Result<Self, McpError> {
+    fn spawn(launch: &McpLaunch, end: McpEnd) -> Result<Self, McpError> {
         let mut command = Command::new(&launch.command);
         command
             .args(&launch.args)
@@ -361,17 +452,21 @@ impl Process {
         let (mut child, tree) = spawn_tree(&mut command, Seat::NoTerminal).map_err(|error| {
             McpError::NotStarted(format!("{}: {error}", launch.command.display()))
         })?;
+        let (sender, lines) = mpsc::sync_channel(WAITING);
+        end.started(tree, sender.clone());
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
         let stderr = Arc::new(Mutex::new(VecDeque::new()));
         keep_tail(child.stderr.take().expect("piped"), Arc::clone(&stderr));
+        read_lines(stdout, sender.clone());
         Ok(Self {
             pipe: Pipe {
-                writer: Box::new(stdin),
-                lines: read_lines(stdout),
+                writer: Box::new(Unblocked::over(stdin, sender)),
+                lines,
+                end: end.clone(),
             },
             child,
-            tree,
+            end,
             stderr,
         })
     }
@@ -397,8 +492,8 @@ impl Process {
 }
 
 impl McpTransport for Process {
-    fn send(&mut self, message: &Value) -> Result<(), McpError> {
-        let sent = self.pipe.send(message);
+    fn send(&mut self, message: &Value, deadline: Instant) -> Result<(), McpError> {
+        let sent = self.pipe.send(message, deadline);
         sent.map_err(|error| self.explained(error))
     }
 
@@ -413,16 +508,61 @@ impl Drop for Process {
         // Ends the group twice, the second time while the child is dead
         // but unreaped, so no pid in it can have been reused (the
         // `ending-processes` rule).
-        self.tree.end();
-        uze_platform::process::wait_without_reaping(self.child.id());
-        self.tree.end();
+        let mut ending = self.end.lock();
+        if let Some(tree) = ending.tree.take() {
+            tree.end();
+            uze_platform::process::wait_without_reaping(self.child.id());
+            tree.end();
+        }
+        ending.lines = None;
         let _ = self.child.wait();
     }
 }
 
-/// Reads `stdout` line by line on a thread of its own, each bounded.
-fn read_lines(stdout: impl Read + Send + 'static) -> Receiver<Line> {
-    let (sender, lines) = mpsc::channel();
+/// A server's standard input, written on a thread of its own: a server that
+/// stops reading holds that thread and never the call. Takes a message
+/// whole, or none of it as `WouldBlock` while [`WAITING`] are unread.
+struct Unblocked(SyncSender<Vec<u8>>);
+
+impl Unblocked {
+    /// Over `input`; `closed` is told when the server takes no more.
+    fn over(mut input: impl Write + Send + 'static, closed: SyncSender<Line>) -> Self {
+        let (sender, messages) = mpsc::sync_channel::<Vec<u8>>(WAITING);
+        thread::spawn(move || {
+            for message in messages {
+                if input
+                    .write_all(&message)
+                    .and_then(|()| input.flush())
+                    .is_err()
+                {
+                    let _ = closed.send(Line::Closed);
+                    return;
+                }
+            }
+        });
+        Self(sender)
+    }
+}
+
+impl Write for Unblocked {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .try_send(bytes.to_vec())
+            .map(|()| bytes.len())
+            .map_err(|refused| match refused {
+                TrySendError::Full(_) => ErrorKind::WouldBlock.into(),
+                TrySendError::Disconnected(_) => ErrorKind::BrokenPipe.into(),
+            })
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Reads `stdout` line by line into `sender` on a thread of its own, each
+/// bounded, and no further ahead than `sender` holds.
+fn read_lines(stdout: impl Read + Send + 'static, sender: SyncSender<Line>) {
     thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
         loop {
@@ -443,7 +583,6 @@ fn read_lines(stdout: impl Read + Send + 'static) -> Receiver<Line> {
             }
         }
     });
-    lines
 }
 
 /// Keeps the last [`STDERR_KEPT`] bytes of `stderr`, read on a thread.
@@ -472,7 +611,7 @@ mod tests {
     /// request it reads with the lines it returns.
     fn wire(serve: impl Fn(&Value) -> Vec<String> + Send + 'static) -> Protocol {
         let (from_client, to_server) = std::io::pipe().unwrap();
-        let (sender, lines) = mpsc::channel();
+        let (sender, lines) = mpsc::sync_channel(WAITING);
         thread::spawn(move || {
             for line in BufReader::new(from_client).lines() {
                 let Ok(line) = line else { return };
@@ -489,6 +628,7 @@ mod tests {
             transport: Box::new(Pipe {
                 writer: Box::new(to_server),
                 lines,
+                end: McpEnd::default(),
             }),
             next_id: 0,
         }
@@ -609,7 +749,8 @@ mod tests {
             environment: Vec::new(),
             cwd: std::env::temp_dir(),
         };
-        let error = McpSession::start(&launch, Duration::from_secs(5)).unwrap_err();
+        let error =
+            McpSession::start(&launch, Duration::from_secs(5), McpEnd::default()).unwrap_err();
         assert_eq!(
             error,
             McpError::Closed("login failed: no NETWORK_USER\n".to_owned())
@@ -694,7 +835,8 @@ mod tests {
         let at_bound = format!("{}\n", "x".repeat(LINE_MAX - 1));
         let over = format!("{}\n", "y".repeat(LINE_MAX));
         let stream = format!("short\n{at_bound}{over}");
-        let lines = read_lines(std::io::Cursor::new(stream.into_bytes()));
+        let (sender, lines) = mpsc::sync_channel(WAITING);
+        read_lines(std::io::Cursor::new(stream.into_bytes()), sender);
         let next = || lines.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(next(), Line::Message(line) if line == "short\n"));
         assert!(matches!(next(), Line::Message(line) if line == at_bound));
@@ -726,8 +868,12 @@ mod tests {
     fn a_session_calls_its_server_and_ends_it_when_dropped() {
         let scratch = uze_testkit::temp::TempDir::new("mcp-session");
         let pid_file = scratch.join("pid");
-        let mut session =
-            McpSession::start(&answering_server(&pid_file), Duration::from_secs(5)).unwrap();
+        let mut session = McpSession::start(
+            &answering_server(&pid_file),
+            Duration::from_secs(5),
+            McpEnd::default(),
+        )
+        .unwrap();
         assert_eq!(
             session.call("t", json!({}), Duration::from_secs(5)),
             Ok(json!(42))
@@ -749,7 +895,7 @@ mod tests {
     }
 
     impl McpTransport for InMemory {
-        fn send(&mut self, message: &Value) -> Result<(), McpError> {
+        fn send(&mut self, message: &Value, _deadline: Instant) -> Result<(), McpError> {
             self.sent.lock().unwrap().push(message.clone());
             Ok(())
         }
@@ -758,9 +904,9 @@ mod tests {
             &mut self,
             id: u64,
             request: &Value,
-            _deadline: Instant,
+            deadline: Instant,
         ) -> Result<Value, McpError> {
-            self.send(request)?;
+            self.send(request, deadline)?;
             let result = (self.answers)(request).ok_or(McpError::TimedOut(Duration::ZERO))?;
             Ok(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
         }
@@ -821,5 +967,222 @@ mod tests {
         };
         assert_eq!(refusal["id"], 4);
         assert_eq!(refusal["error"]["code"], -32601);
+    }
+
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    #[test]
+    fn a_call_in_flight_fails_when_its_server_is_ended_from_another_thread() {
+        let scratch = uze_testkit::temp::TempDir::new("mcp-ended");
+        let pid_file = scratch.join("pid");
+        let end = McpEnd::default();
+        let within = Duration::from_secs(10);
+        let mut session =
+            McpSession::start(&answering_server(&pid_file), within, end.clone()).unwrap();
+        session.call("t", json!({}), within).unwrap();
+
+        let calling = thread::spawn(move || session.call("t", json!({}), within));
+        end.end();
+
+        assert!(matches!(calling.join().unwrap(), Err(McpError::Closed(_))));
+    }
+
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_asked_to_end_before_it_started_never_answers() {
+        let scratch = uze_testkit::temp::TempDir::new("mcp-ended-first");
+        let end = McpEnd::default();
+        end.end();
+        let started = McpSession::start(
+            &answering_server(&scratch.join("pid")),
+            Duration::from_secs(10),
+            end,
+        );
+        assert!(matches!(started, Err(McpError::Closed(_))), "{started:?}");
+    }
+
+    /// A process of the server's that left its group keeps its output open
+    /// after it is ended; the call waiting on it is told all the same.
+    // `setsid` and the `sh` script are Linux's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ending_a_server_wakes_a_call_whose_output_a_stray_process_holds() {
+        let scratch = uze_testkit::temp::TempDir::new("mcp-stray");
+        let (stray, asked) = (scratch.join("stray"), scratch.join("asked"));
+        let script = format!(
+            "setsid sh -c 'echo $$ > \"$0.new\"; mv \"$0.new\" \"$0\"; exec sleep 60' '{}' & \
+             read l; echo '{}'; read l; read l; echo > '{}'; wait",
+            stray.display(),
+            json!({ "jsonrpc": "2.0", "id": 1, "result": {} }),
+            asked.display(),
+        );
+        let launch = McpLaunch {
+            command: PathBuf::from("/bin/sh"),
+            args: vec!["-c".into(), script],
+            environment: vec![("PATH".into(), std::env::var_os("PATH").unwrap())],
+            cwd: std::env::temp_dir(),
+        };
+        let within = Duration::from_secs(20);
+        let end = McpEnd::default();
+        let mut session = McpSession::start(&launch, within, end.clone()).unwrap();
+        let calling = thread::spawn(move || session.call("t", json!({}), within));
+        while !(stray.exists() && asked.exists()) && !calling.is_finished() {
+            thread::yield_now();
+        }
+
+        end.end();
+        let answered = calling.join().unwrap();
+        let pid = std::fs::read_to_string(&stray).unwrap();
+        uze_platform::process::terminate(pid.trim().parse().unwrap());
+
+        assert!(matches!(answered, Err(McpError::Closed(_))), "{answered:?}");
+    }
+
+    /// More than a pipe holds, sent to a server that reads none of it.
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_stops_reading_holds_a_call_no_longer_than_its_time() {
+        let script = format!(
+            "read l; echo '{}'; read l; exec sleep 20",
+            json!({ "jsonrpc": "2.0", "id": 1, "result": {} }),
+        );
+        let launch = McpLaunch {
+            command: PathBuf::from("/bin/sh"),
+            args: vec!["-c".into(), script],
+            environment: vec![("PATH".into(), std::env::var_os("PATH").unwrap())],
+            cwd: std::env::temp_dir(),
+        };
+        let mut session =
+            McpSession::start(&launch, Duration::from_secs(10), McpEnd::default()).unwrap();
+        let within = Duration::from_millis(200);
+
+        let answered = session.call("t", json!({ "all": "x".repeat(4 << 20) }), within);
+
+        assert_eq!(answered, Err(McpError::TimedOut(within)));
+    }
+
+    /// A server that never stops writing, asked and answering nothing.
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    fn flooding(end: &McpEnd) -> McpSession {
+        let script = format!(
+            "read l; echo '{}'; while :; do echo '{}'; done",
+            json!({ "jsonrpc": "2.0", "id": 1, "result": {} }),
+            json!({ "jsonrpc": "2.0", "method": "notifications/progress" }),
+        );
+        let launch = McpLaunch {
+            command: PathBuf::from("/bin/sh"),
+            args: vec!["-c".into(), script],
+            environment: vec![("PATH".into(), std::env::var_os("PATH").unwrap())],
+            cwd: std::env::temp_dir(),
+        };
+        McpSession::start(&launch, Duration::from_secs(10), end.clone()).unwrap()
+    }
+
+    /// A wire whose server wrote ahead of being read: notifications, then
+    /// the answer to the first request.
+    fn written_ahead(end: &McpEnd) -> Protocol {
+        let (sender, lines) = mpsc::sync_channel(WAITING);
+        let notification = json!({ "jsonrpc": "2.0", "method": "notifications/progress" });
+        for _ in 1..WAITING {
+            let _ = sender.send(Line::Message(notification.to_string()));
+        }
+        let _ = sender.send(Line::Message(answer(&json!({ "id": 1 }), json!({}))));
+        Protocol {
+            transport: Box::new(Pipe {
+                writer: Box::new(std::io::sink()),
+                lines,
+                end: end.clone(),
+            }),
+            next_id: 0,
+        }
+    }
+
+    #[test]
+    fn what_a_server_wrote_ahead_is_read_neither_past_the_time_nor_past_its_end() {
+        let mut late = written_ahead(&McpEnd::default());
+        assert_eq!(
+            late.request("t", json!({}), Instant::now()),
+            Err(McpError::TimedOut(Duration::ZERO))
+        );
+        let end = McpEnd::default();
+        let mut ended = written_ahead(&end);
+        end.end();
+        assert_eq!(
+            ended.request("t", json!({}), soon()),
+            Err(McpError::Closed(String::new()))
+        );
+        assert_eq!(
+            written_ahead(&McpEnd::default()).request("t", json!({}), soon()),
+            Ok(json!({}))
+        );
+    }
+
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    #[test]
+    fn ending_a_server_that_never_stops_writing_ends_the_call_waiting_on_it() {
+        let end = McpEnd::default();
+        let mut session = flooding(&end);
+        let calling = thread::spawn(move || session.call("t", json!({}), Duration::from_secs(20)));
+        end.end();
+        let answered = calling.join().unwrap();
+        assert!(matches!(answered, Err(McpError::Closed(_))), "{answered:?}");
+    }
+
+    /// Endless lines, counting those taken.
+    struct Endless(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl Read for Endless {
+        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+            into.fill(b'\n');
+            self.0
+                .fetch_add(into.len(), std::sync::atomic::Ordering::Relaxed);
+            Ok(into.len())
+        }
+    }
+
+    #[test]
+    fn no_more_is_read_of_a_server_than_a_call_takes() {
+        let taken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (sender, lines) = mpsc::sync_channel(WAITING);
+        read_lines(Endless(Arc::clone(&taken)), sender);
+        let read = || taken.load(std::sync::atomic::Ordering::Relaxed);
+        // One fill of the reader's buffer is all it needs to have
+        // `WAITING` lines ahead.
+        let most = 64 << 10;
+        let settled = Instant::now() + Duration::from_millis(200);
+        while read() <= most && Instant::now() < settled {
+            thread::yield_now();
+        }
+        assert!(read() <= most, "{} lines ahead", read());
+        assert!(matches!(lines.recv(), Ok(Line::Message(_))));
+    }
+
+    /// Requests of its own a server sends without reading what it is told.
+    // The server stand-in is a POSIX `sh` script.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_asks_and_never_reads_holds_a_call_no_longer_than_its_time() {
+        let script = format!(
+            "read l; echo '{}'; while :; do echo '{}'; done",
+            json!({ "jsonrpc": "2.0", "id": 1, "result": {} }),
+            json!({ "jsonrpc": "2.0", "id": "s", "method": "roots/list" }),
+        );
+        let launch = McpLaunch {
+            command: PathBuf::from("/bin/sh"),
+            args: vec!["-c".into(), script],
+            environment: vec![("PATH".into(), std::env::var_os("PATH").unwrap())],
+            cwd: std::env::temp_dir(),
+        };
+        let mut session =
+            McpSession::start(&launch, Duration::from_secs(10), McpEnd::default()).unwrap();
+        let within = Duration::from_millis(500);
+        assert_eq!(
+            session.call("t", json!({}), within),
+            Err(McpError::TimedOut(within))
+        );
     }
 }

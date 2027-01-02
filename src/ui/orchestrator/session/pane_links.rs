@@ -143,7 +143,7 @@ impl WorkspaceModel {
     /// Whether a pane's cells are what the content column shows: no
     /// surface, no overview and nothing modal over it.
     pub(in crate::ui::orchestrator) fn shows_pane(&self) -> bool {
-        self.no_modal_open() && self.space_overview.is_none()
+        self.pane_answers() && self.space_overview.is_none()
     }
 
     /// Opens `link` in the code surface, unless the pane it was written in

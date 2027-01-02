@@ -156,23 +156,21 @@ impl Attach<'_> {
             // Said once for each new set of reasons, not on every pass:
             // the manifest is read again each time, and an unchanged typo
             // is not news.
-            if evaluation.ignored_actions.is_empty() {
-                self.model.remembered.ignored_actions.remove(&primary);
-            } else if self.model.remembered.ignored_actions.get(&primary)
-                != Some(&evaluation.ignored_actions)
-            {
-                if let Some(first) = evaluation.ignored_actions.first() {
+            if evaluation.left_out.is_empty() {
+                self.model.remembered.left_out.remove(&primary);
+            } else if self.model.remembered.left_out.get(&primary) != Some(&evaluation.left_out) {
+                if let Some(first) = evaluation.left_out.first() {
                     self.model.raise_toast(
                         ToastKind::Warned,
-                        "actions left out",
+                        "agents.yaml: left out",
                         first.clone(),
                         None,
                     );
                 }
                 self.model
                     .remembered
-                    .ignored_actions
-                    .insert(primary.clone(), evaluation.ignored_actions);
+                    .left_out
+                    .insert(primary.clone(), evaluation.left_out);
             }
             if evaluation.unheld {
                 let retry = &mut self.model.remembered.occupancy_retry;
@@ -357,6 +355,11 @@ impl Attach<'_> {
             self.home,
             opened.clone(),
             self.channels.commands_awaiting.sender.clone(),
+        );
+        spawn_extension_places(
+            self.home,
+            self.model.directories_to_place(Instant::now()),
+            self.channels.extension_places.sender.clone(),
         );
         spawn_extension_offers(
             self.home,
@@ -750,6 +753,13 @@ impl Attach<'_> {
         }
     }
 
+    /// Where the agents stand, as extensions are enabled there.
+    pub(super) fn absorb_extension_places(&mut self) {
+        while let Ok(read) = self.channels.extension_places.receiver.try_recv() {
+            self.model.absorb_extension_place(read, Instant::now());
+        }
+    }
+
     /// A project whose gates this machine cannot run: said once a session,
     /// before a delivery from it is refused for that.
     pub(super) fn absorb_unspelled_gates(&mut self) {
@@ -833,7 +843,7 @@ impl Attach<'_> {
     pub(super) fn schedule_surface_reads(&mut self) {
         self.model.schedule_extension_jobs(
             self.home,
-            crate::ui::extension_switch::plugins_revision(),
+            crate::ui::extension_switch::installed_revision(),
             &self.channels.extension_jobs.sender,
             &self.channels.extension_stamps.sender,
         );
@@ -850,6 +860,8 @@ impl Attach<'_> {
         // button's, and a caption sliding under the pointer, so it has to
         // turn for any of them even with every agent idle.
         if workspace_has_active_agent_operation(&self.model, &self.identities)
+            || workspace_has_unseen_completion(&self.model, &self.identities)
+            || workspace_has_a_greeting(&self.model)
             || self.model.notice_is_busy()
             || self.model.marquee
             || !self.model.remembered.delivery_pending.is_empty()

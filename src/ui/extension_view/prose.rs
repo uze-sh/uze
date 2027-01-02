@@ -39,7 +39,7 @@ pub(crate) fn token(role: Role) -> Token {
 /// began.
 ///
 /// Apart from [`fold`]'s word breaking, which is what content a reader
-/// may mark goes through: these rows are drawn for the plugins drawer and
+/// may mark goes through: these rows are drawn for the Marketplace's drawer and
 /// the release notes, where nothing is marked yet. A continuation that
 /// starts back at the edge reads as a new item: under a bullet it should
 /// sit under the bullet's text, in a quote it should still be quoted, and

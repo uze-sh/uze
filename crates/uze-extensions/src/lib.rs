@@ -4,16 +4,19 @@
 //! harness registry: one crate, one module per extension, one registry
 //! entry point ([`registry::ExtensionRegistry`]) naming the set.
 //!
-//! Three ship today, one per question a reader brings to a checkout.
+//! Four open a surface, one per question a reader brings to a checkout.
 //! [`spec`] answers what it *intends*: the proposals, designs, tasks and
 //! specs a spec-driven-development tool keeps, read as documents.
 //! [`architect`] answers what somebody *described*, drawing architecture
-//! diagrams in cells. [`code`] answers what it *is*, four ways: what
-//! changed in it, what it contains, its commit timeline, and a map of
-//! where its lines are. Another is a module with its own `CATALOG` entry, one
+//! diagrams in cells. [`code`] answers what it *is*: what it contains, its
+//! commit timeline, and a map of where its lines are. [`review`] answers
+//! what it *changed* against its target. A fifth, [`bits`], opens
+//! nothing: it is how the host draws each agent in the sidebar, the
+//! creature's behaviour as data the host renders, and switched off the
+//! rows are drawn without it. Another is a module with its own `CATALOG` entry, one
 //! registration in `ExtensionRegistry::builtin`, and its surfaces tagged
 //! with the slot the host stands them in ([`ExtensionHit`]), not a new
-//! crate. An extension a plugin declares is none of these: [`declared`]
+//! crate. An extension a marketplace offers is none of these: [`declared`]
 //! compiles its manifest into the same contract, and its logic answers
 //! through [`Host::answer`].
 //!
@@ -52,6 +55,7 @@
 #![forbid(unsafe_code)]
 
 pub mod architect;
+pub mod bits;
 pub mod code;
 pub mod contract;
 pub mod declared;
@@ -72,7 +76,7 @@ pub use uze_contract::{Answer, Asking, Envelope, Question};
 /// The slot is what routes: with two surfaces open in one session, "row 3
 /// was clicked" is meaningless without saying whose row 3. Which extension
 /// and which of its surfaces a slot is, built-in or declared, is the
-/// host's map to keep, since two plugins may declare the same ids.
+/// host's map to keep, since two of them may declare the same ids.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExtensionHit {
     pub slot: u32,
@@ -200,16 +204,31 @@ pub trait Host {
     /// never reads differently twice.
     fn list_dir(&self, path: &std::path::Path) -> Result<Vec<DirEntry>, String>;
 
-    /// Whether `root`, a checkout, has something at `relative`: what an
+    /// Whether the extension `asking` has a checkout it may read for an
+    /// agent in `directory`.
+    fn has_checkout(&self, _asking: &uze_contract::Identity, _directory: &std::path::Path) -> bool {
+        true
+    }
+
+    /// Whether `root`, a directory `asking` [has a checkout
+    /// in](Self::has_checkout), has something at `relative`: what an
     /// `applies-when` asks. One bit, from the listing of its parent, so
     /// nothing of the file is read; a path that climbs out has nothing.
-    fn checkout_has(&self, root: &std::path::Path, relative: &std::path::Path) -> bool {
+    fn checkout_has(
+        &self,
+        asking: &uze_contract::Identity,
+        root: &std::path::Path,
+        relative: &std::path::Path,
+    ) -> bool {
         let inside = relative
             .components()
             .all(|part| matches!(part, std::path::Component::Normal(_)));
         let (Some(name), true) = (relative.file_name(), inside) else {
             return false;
         };
+        if !self.has_checkout(asking, root) {
+            return false;
+        }
         let parent = relative
             .parent()
             .map_or(root.to_path_buf(), |parent| root.join(parent));
@@ -389,7 +408,6 @@ mod tests {
         assert_eq!(host.delivery_target(root), None);
         let identity = uze_contract::Identity {
             marketplace: "market".to_owned(),
-            plugin: "gsd".to_owned(),
             id: "gsd".to_owned(),
         };
         assert!(host.media(&identity, "pet.png").is_err());

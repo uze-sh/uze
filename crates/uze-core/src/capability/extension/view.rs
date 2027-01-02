@@ -6,6 +6,10 @@
 //! below it, a cycle of templates, an `each` nested through a template, a
 //! lookup table, a `show` naming a tab) is recorded on the way and judged
 //! by the second.
+//!
+//! - [`header`]: what a view writes in its surface's header.
+
+mod header;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,8 +18,8 @@ use uze_contract::binding::{Path, Scope, TextPart, binding_of, is_field_name, pa
 use uze_contract::catalog::{CATALOG, COMMON_PROPS, NodeSpec};
 use uze_contract::compiled::Span;
 use uze_contract::{
-    Binding, CompiledView, Condition, EXPANSION_MAX, Item, Lookup, Node, NodeName, PropKind,
-    RoleName,
+    Binding, CompiledView, Condition, EXPANSION_MAX, HEADER, Item, Lookup, Manifest, Node,
+    NodeName, PropKind, REGIONS, Region, RegionSpec, RoleName,
 };
 
 use super::document::{
@@ -24,12 +28,31 @@ use super::document::{
 
 /// How deep `each` may nest (D23).
 pub const EACH_MAX: usize = 2;
-const DIRECTIVES: &[&str] = &["template", "use", "lookup"];
+const DIRECTIVES: &[&str] = &["template", "use", "lookup", HEADER];
 const CONDITIONS: &[&str] = &["when", "unless", "show", "show-any"];
 
-pub fn compile(document: &KdlDocument, file: &str, report: &mut Report<'_>) -> CompiledView {
+/// Compiles `file` as the surfaces of `manifest` that draw it need it.
+pub fn compile(
+    document: &KdlDocument,
+    file: &str,
+    manifest: &Manifest,
+    report: &mut Report<'_>,
+) -> CompiledView {
+    compile_with(REGIONS, document, file, manifest, report)
+}
+
+/// [`compile`], the regions each kind of surface has given by `regions`.
+pub(super) fn compile_with(
+    regions: &[RegionSpec],
+    document: &KdlDocument,
+    file: &str,
+    manifest: &Manifest,
+    report: &mut Report<'_>,
+) -> CompiledView {
     let mut compiler = Compiler {
+        regions,
         report,
+        manifest,
         view: CompiledView {
             file: file.to_owned(),
             ..CompiledView::default()
@@ -40,11 +63,13 @@ pub fn compile(document: &KdlDocument, file: &str, report: &mut Report<'_>) -> C
         shows: Vec::new(),
         filters: Vec::new(),
         states: BTreeMap::new(),
+        header: None,
     };
     for node in document.nodes() {
         match node.name().value() {
             "template" => compiler.template(node),
             "lookup" => compiler.lookup(node),
+            HEADER => compiler.header(node),
             _ => {
                 let place = Within {
                     each: 0,
@@ -81,7 +106,7 @@ fn top_level(kind: NodeName) -> bool {
 }
 
 fn is_declaration(node: &KdlNode) -> bool {
-    matches!(node.name().value(), "template" | "lookup")
+    matches!(node.name().value(), "template" | "lookup" | HEADER)
 }
 
 /// Where a node sits: how many `each` enclose it, and in which template.
@@ -97,7 +122,7 @@ struct UseSite {
     offset: usize,
     /// The node it stands in and the nodes that node holds, `None` at the
     /// top of a view or of a template.
-    holder: Option<(NodeName, Vec<NodeName>)>,
+    holder: Option<(&'static str, Vec<NodeName>)>,
 }
 
 struct TemplateFacts {
@@ -113,7 +138,9 @@ struct State {
 }
 
 struct Compiler<'r, 'a> {
+    regions: &'r [RegionSpec],
     report: &'r mut Report<'a>,
+    manifest: &'r Manifest,
     view: CompiledView,
     uses: Vec<UseSite>,
     templates: BTreeMap<String, TemplateFacts>,
@@ -124,6 +151,8 @@ struct Compiler<'r, 'a> {
     /// Every list's `filter`, by the id it names, and where.
     filters: Vec<(String, usize)>,
     states: BTreeMap<String, State>,
+    /// Where the view's header is written.
+    header: Option<usize>,
 }
 
 impl Compiler<'_, '_> {
@@ -133,12 +162,12 @@ impl Compiler<'_, '_> {
         &mut self,
         node: &KdlNode,
         within: &Within,
-        parent: Option<(NodeName, &[NodeName])>,
+        parent: Option<(&'static str, &[NodeName])>,
     ) -> Option<Item> {
         let name = node.name().value();
         match name {
             "use" => self.use_template(node, within, parent),
-            "template" | "lookup" => {
+            "template" | "lookup" | HEADER => {
                 self.report.on(
                     node,
                     format!("`{name}` is declared only at the top of a view"),
@@ -195,6 +224,15 @@ impl Compiler<'_, '_> {
                 node,
                 format!("`{name}` is not a directive: directives are lowercase"),
                 Some(format!("write `{directive}`")),
+            );
+        } else if let Some(region) = Region::any_named(name) {
+            let directive = region.directive();
+            self.report.on(
+                node,
+                format!("`{name}` is written inside the view's `{directive}`"),
+                Some(format!(
+                    "write `{directive} {{ {name} … }}` at the top of the view"
+                )),
             );
         } else {
             let names: Vec<&str> = CATALOG.iter().map(|spec| spec.name.as_str()).collect();
@@ -364,6 +402,17 @@ impl Compiler<'_, '_> {
         let Some(binding) = self.bind(prop_kind, entry, &format!("`{prop}`")) else {
             return false;
         };
+        if prop == "sticky" && !matches!(binding, Binding::Literal(_)) {
+            self.report.on(
+                entry,
+                "where a view scrolls never depends on data, so `sticky` is a literal",
+                Some(
+                    "write `sticky=#true`, with `when` or `show` for a node drawn only at times"
+                        .to_owned(),
+                ),
+            );
+            return false;
+        }
         if prop == "filter" {
             let named = match &binding {
                 Binding::Literal(serde_json::Value::String(text)) => text
@@ -665,7 +714,7 @@ impl Compiler<'_, '_> {
         };
         let mut items = Vec::new();
         for child in block.nodes() {
-            match self.item(child, within, Some((kind, allowed))) {
+            match self.item(child, within, Some((kind.as_str(), allowed))) {
                 Some(item) => items.push(item),
                 None => *ok = false,
             }
@@ -716,7 +765,7 @@ impl Compiler<'_, '_> {
         &mut self,
         node: &KdlNode,
         within: &Within,
-        parent: Option<(NodeName, &[NodeName])>,
+        parent: Option<(&'static str, &[NodeName])>,
     ) -> Option<Item> {
         let parts = entries(node, self.report);
         refuse_extra(node, &parts, 1, &[], false, self.report);
@@ -735,7 +784,7 @@ impl Compiler<'_, '_> {
             template: name.clone(),
             within: within.clone(),
             offset: node.offset(),
-            holder: parent.map(|(kind, allowed)| (kind, allowed.to_vec())),
+            holder: parent.map(|(holder, allowed)| (holder, allowed.to_vec())),
         });
         Some(Item::Use {
             template: name,
@@ -900,13 +949,28 @@ impl Compiler<'_, '_> {
         let cycles = self.refuse_cycles();
         self.refuse_unknown_templates();
         self.refuse_deep_uses(&cycles);
-        if cycles.is_empty() {
-            self.refuse_fan_out();
+        if cycles.is_empty() && !self.refuse_fan_out() {
+            self.judge_header();
         }
         self.refuse_misplaced_uses();
         self.refuse_unknown_tables();
         self.refuse_unknown_shows();
         self.refuse_unknown_filters();
+        // A node refused above is not in the view, and one missing sibling
+        // would read as a head with nothing to stay over.
+        if self.report.diagnostics().is_empty() {
+            self.refuse_misplaced_sticky();
+        }
+    }
+
+    fn refuse_misplaced_sticky(&mut self) {
+        for misplaced in self.view.misplaced_sticky() {
+            self.report.at(
+                misplaced.span.offset,
+                misplaced.fault.said(),
+                Some(misplaced.fault.suggestion().to_owned()),
+            );
+        }
     }
 
     fn refuse_unknown_templates(&mut self) {
@@ -1019,9 +1083,11 @@ impl Compiler<'_, '_> {
     /// A view whose templates expand past what one bind may walk, before
     /// any `each` repeats them: ten uses of a template of ten uses, a few
     /// levels down, is a few hundred bytes that would walk for hours.
-    fn refuse_fan_out(&mut self) {
-        let expansion = self.view.expansion();
-        if expansion > EXPANSION_MAX {
+    ///
+    /// Answers whether it does.
+    fn refuse_fan_out(&mut self) -> bool {
+        let refused = self.view.expansion() > EXPANSION_MAX;
+        if refused {
             self.report.whole(
                 format!(
                     "templates expand this view to more than {EXPANSION_MAX} nodes, before any `each` repeats them"
@@ -1029,6 +1095,7 @@ impl Compiler<'_, '_> {
                 Some("use templates fewer times inside one another".to_owned()),
             );
         }
+        refused
     }
 
     /// The deepest `each` a template reaches through the ones it uses.
@@ -1166,7 +1233,8 @@ impl Compiler<'_, '_> {
                         "no node in this view declares `id=\"{id}\"`, so `ui.{id}` is never set"
                     ),
                     Some(
-                        "declare it on a `Tabs`, a `Select`, a `Field`, a `Toggle` or a `List`"
+                        "declare it on a `Tabs`, a `Select`, a `Field`, a `Toggle`, a `List` or a \
+                         `Table`"
                             .to_owned(),
                     ),
                 ),

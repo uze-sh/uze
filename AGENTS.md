@@ -8,23 +8,25 @@ arrives when it is relevant; check them with `uze agent rules check`.
 
 ## What this is
 
-uze is a Rust CLI: the package manager and workspace for coding agents
-(Claude Code, Codex, OpenCode, Antigravity CLI). You install a
-plugin once; uze stores its bytes centrally and delivers it through each
-harness's most native mechanism — a real plugin where one exists, native
-capabilities where it doesn't, a safe adapter only as a last resort. It
-treats one project context file, `AGENTS.md`, as the baseline every harness
+uze is a Rust CLI, the toolchain for coding agents (Claude Code, Codex,
+OpenCode, Antigravity CLI): a package manager, a terminal workspace and the
+extensions it shows. You install a plugin once; uze stores its bytes
+centrally and delivers it through each harness's most native mechanism — a
+real plugin where one exists, native capabilities where it doesn't, a safe
+adapter only as a last resort. It treats one project context file, `AGENTS.md`, as the baseline every harness
 reads, and writes nothing into it: what only means something inside UZE
 reaches an agent through its launch, and what a plugin tells every agent is
 an `always_on` rule.
 
-This repository is itself the official uze marketplace: `marketplace.json` +
-`plugins/**` at the root, with `plugins/uze` (the `uze:init`, `uze:rules`,
-`uze:worktree`, `uze:architect`, `uze:author` and `uze:try` Skills) as the
-one official plugin, and beside it `workspace` (the `gsd`, `focus` and
-`contributions` extensions in one package) and the `pingpong` example
-(category `example`), each
-checked by `every_plugin_of_the_repositorys_marketplace_checks_clean`.
+This repository is itself the official uze marketplace: `marketplace.json` at
+the root lists `plugins/**` and `extensions/**`. `plugins/uze` (the `uze:init`,
+`uze:rules`, `uze:worktree`, `uze:architect`, `uze:author` and `uze:try`
+Skills) is the one official plugin; `gsd`, `focus` and `contributions` are its
+workspace extensions. The examples (category `example`) are `pingpong`, one of
+every capability a plugin has, and the `showcase` and `surfaces` extensions, one
+of every component an extension can draw, recorded in
+`docs/extensions/components/`. Each is checked by
+`every_entry_of_the_repositorys_marketplace_checks_clean`.
 
 ## Commands
 
@@ -130,6 +132,9 @@ for a crate arrives when you touch it.
   `delivery/`, `project/`, `machine/`.
 - `crates/uze-workspace` — the workspace's domain: tasks, checkouts,
   conversations, landing, the `workspace:` declaration and its approval.
+- `crates/uze-dots` — what a team shares (ADR-063): a dots'
+  repository, its `dots.yaml`, and the record of where this machine has each
+  of its projects. Built on `uze-core`, never on the workspace.
 - `crates/uze-application` — the product-facing facade
   (`UzeApplication`) orchestrating Core + Integrations into lifecycle
   operations and the workspace's services.
@@ -148,7 +153,7 @@ for a crate arrives when you touch it.
 - `crates/uze-theme`, `crates/uze-keys` — the design and input
   vocabularies (`Token`, `Symbol`; `Action`, `Chord`, `Keymap`).
 - `crates/uze-extensions` — built-in TUI extensions (`code`, `architect`,
-  `spec`) and the engine for extensions a plugin declares, which describe
+  `spec`) and the engine for the extensions a marketplace offers, which describe
   and never draw.
 - `crates/uze-contract` — the extension contract: manifest and
   compiled-view types, the binding grammar, the catalog, the sanitizer.

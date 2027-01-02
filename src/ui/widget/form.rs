@@ -310,12 +310,16 @@ fn combo(said: &str, ink: ratatui::style::Style, width: usize) -> Vec<Span<'stat
 }
 
 /// What is being typed into a box `width` wide: the text either side of
-/// the caret, on the box's ground, padded so nothing under it shows.
+/// the caret, on the box's ground, padded so nothing under it shows. Too
+/// long for it, the text gives up its start, never the caret.
 pub(crate) fn typing(before: &str, after: &str, width: u16) -> Vec<Span<'static>> {
+    let caret = super::field::caret();
+    let room = usize::from(width).saturating_sub(1 + caret.width());
+    let before = text::tail_within(before, room);
     let mut spans = vec![
         Span::raw(" "),
         Span::styled(before.to_owned(), theme::fg(Token::TextBright)),
-        super::field::caret(),
+        caret,
         Span::styled(after.to_owned(), theme::fg(Token::TextBright)),
     ];
     row::pad_to(&mut spans, width, theme::color(Token::SurfaceRecessed));

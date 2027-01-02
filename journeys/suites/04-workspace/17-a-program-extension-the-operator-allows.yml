@@ -6,14 +6,13 @@ unsupported:
     the search path (Git for Windows adds only `Git\cmd`): the programs step
     rightly says `sh` is not found, so nothing this journey asserts can run.
 about: |
-  The operator's side of an extension that runs a program: its plugin comes
-  from a marketplace UZE cloned into its Store, and its source is answered
-  by a `sh` script packaged with it, so it wants `exec:sh`. Installing it
-  without a terminal leaves it disabled. The workspace opened on the
-  project offers it; the operator allows its grants, and then, on a second
-  question of their own, its programs, each named with the path it was
-  found at; its view opens drawn from what the program answered off the
-  checkout.
+  The operator's side of an extension that runs a program: its source is
+  answered by a `sh` script packaged with it, so it wants `exec:sh`. The
+  project recommends it, and installing it from the workspace's offer
+  leaves it disabled. Offered again, the operator allows its grants, and
+  then, on a second question of their own, its programs, each named with
+  the path it was found at; its view opens drawn from what the program
+  answered off the checkout.
 
   The machine is what each scene checks: the consent record in
   `state/extensions/consent.json` with `exec:sh` allowed, `sh` pinned to an
@@ -28,23 +27,22 @@ world:
     - message: "chore: initial commit"
       files:
         README.md: "# demo-app\n"
+  manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
+    workspace:
+      recommends: [lines@studio]
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "lines", "source": "./plugins/lines", "description": "How many lines the checkout's README has." }
+        "extensions": [
+          { "name": "lines", "source": "./extensions/lines" }
         ]
       }
-    market/plugins/lines/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "lines",
-        "version": "1.0.0",
-        "description": "How many lines the checkout's README has, counted by a packaged program."
-      }
-    market/plugins/lines/extensions/lines/extension.kdl: |
+    market/extensions/lines/extension.kdl: |
       protocol 1
       id "lines"
       name "Lines"
@@ -65,37 +63,20 @@ world:
       }
     # A packaged script runs as its `#!` interpreter, which is why the
     # manifest wants `exec:sh`. Its argv is `-- README.md`: the file is `$2`.
-    market/plugins/lines/extensions/lines/bin/count: |
+    market/extensions/lines/bin/count: |
       #!/bin/sh
       printf '%s\t%s\n' "$2" "$(wc -l < "$2" | tr -d ' ')"
-    market/plugins/lines/extensions/lines/board.uze: |
+    market/extensions/lines/board.uze: |
       <view>
       List each="." {
           Text "{file} has {lines} lines"
       }
       </view>
-    market/plugins/lines/extensions/lines/fixtures/count.json: |
+    market/extensions/lines/fixtures/count.json: |
       [ { "file": "FIXTURE.md", "lines": "7" } ]
 
 scenes:
-  - scene: a plugin installed from a marketplace's clone leaves its program extension disabled
-    when:
-      - shell: "{uze} market add {world}/market"
-        say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add lines@studio > {world}/install.log 2>&1"
-        say: add the plugin to the project, with nobody at a terminal to answer
-    then:
-      - file: "{uze_home}/sources/plugins/studio/lines/extensions/lines/bin/count"
-        contains: "wc -l"
-        about: the extension's program was installed from the clone, into UZE's sources
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-      - file: "{world}/install.log"
-        contains: "lines@studio installed disabled"
-        about: and the install said so
-
-  - scene: and then the workspace offers it, and the operator allows its grants and then its programs, on a step of their own
+  - scene: the workspace offers the extension the project recommends, and installing it leaves it disabled
     when:
       - open: ["{uze}", "workspace"]
         expect: demo-app
@@ -107,10 +88,28 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place an agent on the project
-        expect: "Lines runs nothing there yet"
+        expect: "recommended extension"
         expect_timeout: 90
       - click: "Review"
-        say: review the extension the project offers
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it, which runs nothing
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - file: "{uze_home}/sources/extensions/studio/lines/bin/count"
+        contains: "wc -l"
+        about: the extension's program was installed from the clone, into UZE's sources
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: nobody consented to anything, and nothing was enabled
+
+  - scene: and then the workspace offers it, and the operator allows its grants and then its programs, on a step of their own
+    when:
+      - click: "Review"
+        say: review what installing it offers, which is enabling it
         expect: "Enable Lines in demo-app"
         expect_timeout: 10
       - wait: screen
@@ -133,7 +132,7 @@ scenes:
         expect_timeout: 10
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.lines@studio/lines.accepted_grants.*
+        at: extensions.lines@studio.accepted_grants.*
         count: 2
         includes: ["exec:sh", "clipboard"]
         about: the consent holds exactly the grants the two questions showed
@@ -142,17 +141,17 @@ scenes:
             {python} -I -c "
             import json, os, sys
             record = json.load(open('{uze_home}/state/extensions/consent.json'))
-            pinned = record['extensions']['lines@studio/lines']['exec_paths']['sh']
+            pinned = record['extensions']['lines@studio']['exec_paths']['sh']
             print(pinned)
             sys.exit(0 if os.path.isabs(pinned) and os.access(pinned, os.X_OK) else 1)
             "
         about: sh is pinned to an absolute path of a program that is there, so no run searches PATH again
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.lines@studio/lines.enforced_at_accept
+        at: extensions.lines@studio.enforced_at_accept
         exists: true
         about: whether this machine confined it when it was allowed is recorded with the consent
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.lines@studio/lines.enabled_in.*
+        at: extensions.lines@studio.enabled_in.*
         equals: "{project}"
         count: 1
         about: and it is enabled in this project, and in no other

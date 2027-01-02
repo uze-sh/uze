@@ -1007,12 +1007,6 @@ const PACKAGE_MANAGER_APPLICATION: &[&str] = &[
     "crates/uze-application/src/application/read_models.rs",
 ];
 
-/// The package manager never depends on the workspace. In `uze-core` the
-/// crate graph says so; in `uze-application`, which orchestrates both, this
-/// does: a package-manager or shared file that names the workspace crate
-/// is a package command that could fail, change or wait over the
-/// workspace, which is what a person who only installs plugins must never
-/// meet.
 /// The machine Overview reads every harness's files and spawns a
 /// harness's own statistics command: that cost is paid only by the
 /// workspace, on its own thread — the Overview's worker when it is asked,
@@ -1055,6 +1049,12 @@ fn only_the_workspace_collects_what_the_harnesses_carry() {
     );
 }
 
+/// The package manager never depends on the workspace. In `uze-core` the
+/// crate graph says so; in `uze-application`, which orchestrates both, this
+/// does: a package-manager or shared file that names the workspace crate
+/// is a package command that could fail, change or wait over the
+/// workspace, which is what a person who only installs plugins must never
+/// meet.
 #[test]
 fn the_package_manager_never_names_the_workspace() {
     let root = repository_root();
@@ -1083,6 +1083,38 @@ fn the_package_manager_never_names_the_workspace() {
         "the package manager's half of uze-application reaches into the workspace. Move \
          the workspace's part into `services/` and have the workspace call the package \
          manager, never the reverse:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// The package manager tells an extension from a plugin by the list its
+/// marketplace names it in, asks `capability` whether its name is one an
+/// extension may have, and knows nothing else of one: what it declares,
+/// reaches or keeps is the workspace's to read.
+#[test]
+fn the_package_manager_names_no_extension_type() {
+    let root = repository_root();
+    let mut failures = Vec::new();
+    for half in [
+        "crates/uze-core/src/package",
+        "crates/uze-core/src/delivery",
+        "crates/uze-core/src/project",
+        "crates/uze-application/src/application/lifecycle",
+    ] {
+        for (file, contents) in production_sources(&root.join(half)) {
+            for named in ["capability::extension", "uze_contract", "extensions::"] {
+                if occurrences(&contents, named) > 0 {
+                    failures.push(format!(
+                        "  {} names `{named}`",
+                        file.strip_prefix(&root).unwrap_or(&file).display()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "the package manager reads extensions:\n{}",
         failures.join("\n")
     );
 }
@@ -1763,6 +1795,38 @@ fn an_extension_depends_on_the_contract_alone() {
         workspace_dependencies(&manifest("uze-contract")),
         Vec::<String>::new(),
         "uze-contract names no workspace crate"
+    );
+}
+
+/// A dots is made, brought and listed with no workspace running, so
+/// `uze-dots` is built on the package manager alone, and only
+/// `uze-application` is built on it: the workspace is handed what a
+/// dots declares and never reads it (ADR-063).
+#[test]
+fn a_dots_is_built_on_the_package_manager_and_reached_through_the_application() {
+    let root = repository_root();
+    let manifest = |path: &std::path::Path| fs::read_to_string(path.join("Cargo.toml")).unwrap();
+    let outside: Vec<_> = workspace_dependencies(&manifest(&root.join("crates/uze-dots")))
+        .into_iter()
+        .filter(|name| !["uze-core", "uze-document", "uze-git"].contains(&name.as_str()))
+        .collect();
+    assert!(
+        outside.is_empty(),
+        "uze-dots may depend on uze-core, uze-document and uze-git only, found {outside:?}"
+    );
+
+    let reaching: Vec<_> = fs::read_dir(root.join("crates"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.join("Cargo.toml").exists())
+        .chain([root.clone()])
+        .filter(|path| !path.ends_with("uze-application"))
+        .filter(|path| workspace_dependencies(&manifest(path)).contains(&"uze-dots".to_owned()))
+        .collect();
+    assert!(
+        reaching.is_empty(),
+        "only uze-application may depend on uze-dots; take a read model from it: {reaching:?}"
     );
 }
 

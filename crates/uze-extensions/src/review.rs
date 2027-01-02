@@ -51,7 +51,11 @@ pub const CATALOG: crate::registry::BuiltinExtension = crate::registry::BuiltinE
     id: "review",
     name: "Review",
     description: "The selected agent's branch against its target, commented line by line and sent back to the agent.",
-    surface: "Workspace TUI",
+    slots: &[
+        uze_contract::Slot::View,
+        uze_contract::Slot::Bar,
+        uze_contract::Slot::Drawer,
+    ],
     usage: "Open it with Alt+G or the +N −M door on the tab strip. Mark lines by their numbers or with shift and an arrow, press c to comment, v to mark a file viewed (leaving one read to its end marks it too), o to open a line in the code surface. Send the drafts from the comment count in the bar beside the agent.",
     declares: preferences,
 };
@@ -103,7 +107,7 @@ pub(crate) fn handle_command(view: &mut ReviewView, command: Command, space: Siz
                 answer_discard(view, confirmed);
             }
             Command::Close => answer_discard(view, false),
-            Command::FocusNext | Command::Collapse | Command::Expand => {
+            Command::FocusNext | Command::FocusPrevious | Command::Collapse | Command::Expand => {
                 discarding.on_confirm = !discarding.on_confirm;
             }
             _ => {}
@@ -141,7 +145,8 @@ pub(crate) fn handle_command(view: &mut ReviewView, command: Command, space: Siz
                 return Asked::Close;
             }
         }
-        Command::FocusNext => {
+        // Its two parts are each other's next and previous.
+        Command::FocusNext | Command::FocusPrevious => {
             view.focus = match view.focus {
                 Focus::Navigator => Focus::Content,
                 Focus::Content => Focus::Navigator,

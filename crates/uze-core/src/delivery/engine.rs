@@ -5,6 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     capability::{Capability, CapabilityKind, Resource},
     error::{Result, UzeError},
@@ -28,7 +30,7 @@ pub fn package_resources_at(id: &PackageId, root: &Path) -> Result<Vec<Resource>
     let mut resources = Vec::new();
     let skills_root = root.join("skills");
     if skills_root.is_dir() {
-        for path in discover_files(&skills_root, |path| path.ends_with("SKILL.md"))? {
+        for path in discover_files(&skills_root, is_skill)? {
             let payload = read_file(&path)?;
             resources.push(Resource::from_package(
                 id.clone(),
@@ -46,6 +48,55 @@ pub fn package_resources_at(id: &PackageId, root: &Path) -> Result<Vec<Resource>
     resources.extend(hook_resources(id, root)?);
     resources.sort_by_key(Resource::identity);
     Ok(resources)
+}
+
+/// How many resources of each kind a package brings.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Brings {
+    pub skills: usize,
+    pub agents: usize,
+    pub hooks: usize,
+    pub mcp: usize,
+}
+
+impl Brings {
+    /// Counted from the `paths` of a package nobody materialized, each
+    /// relative to its root, and the two manifests `read` opens by name. One
+    /// that cannot be read counts nothing: saying what is wrong with a
+    /// package is the check's.
+    pub fn count<'a>(
+        paths: impl IntoIterator<Item = &'a str>,
+        read: impl Fn(&str) -> Option<Vec<u8>>,
+    ) -> Self {
+        let mut brings = Self::default();
+        for path in paths.into_iter().map(Path::new) {
+            if path.starts_with("skills") && is_skill(path) {
+                brings.skills += 1;
+            } else if path.starts_with("agents") && is_agent(path) {
+                brings.agents += 1;
+            } else if path == Path::new(MCP_FILE) {
+                brings.mcp = read(MCP_FILE)
+                    .and_then(|bytes| crate::authored::json::<serde_json::Value>(&bytes).ok())
+                    .and_then(|manifest| manifest["mcpServers"].as_object().map(|all| all.len()))
+                    .unwrap_or_default();
+            } else if path == Path::new(crate::hook::HOOKS_FILE_NAME) {
+                brings.hooks = read(crate::hook::HOOKS_FILE_NAME)
+                    .and_then(|bytes| crate::hook::parse_manifest(path, &bytes).ok())
+                    .map_or(0, |hooks| hooks.len());
+            }
+        }
+        brings
+    }
+}
+
+const MCP_FILE: &str = "mcp.json";
+
+fn is_skill(path: &Path) -> bool {
+    path.ends_with("SKILL.md")
+}
+
+fn is_agent(path: &Path) -> bool {
+    path.extension().and_then(|extension| extension.to_str()) == Some("md")
 }
 
 /// Discovers a root `hooks.json` and materializes one stable resource per
@@ -86,29 +137,27 @@ fn agent_resources(id: &PackageId, package_root: &Path) -> Result<Vec<Resource>>
     if !agents_root.is_dir() {
         return Ok(Vec::new());
     }
-    discover_files(&agents_root, |path| {
-        path.extension().and_then(|extension| extension.to_str()) == Some("md")
-    })?
-    .into_iter()
-    .map(|path| {
-        let payload = read_file(&path)?;
-        if let Some(name) = crate::capability::agent::AgentDocument::parse(&payload)
-            .and_then(|document| document.name)
-            .filter(|name| crate::capability::agent::unsafe_name(name))
-        {
-            return Err(UzeError::UnsafeAgentName { path, name });
-        }
-        Ok(Resource::from_package(
-            id.clone(),
-            package_root.to_path_buf(),
-            Capability {
-                kind: CapabilityKind::Agent,
-                path,
-                payload,
-            },
-        ))
-    })
-    .collect()
+    discover_files(&agents_root, is_agent)?
+        .into_iter()
+        .map(|path| {
+            let payload = read_file(&path)?;
+            if let Some(name) = crate::capability::agent::AgentDocument::parse(&payload)
+                .and_then(|document| document.name)
+                .filter(|name| crate::capability::agent::unsafe_name(name))
+            {
+                return Err(UzeError::UnsafeAgentName { path, name });
+            }
+            Ok(Resource::from_package(
+                id.clone(),
+                package_root.to_path_buf(),
+                Capability {
+                    kind: CapabilityKind::Agent,
+                    path,
+                    payload,
+                },
+            ))
+        })
+        .collect()
 }
 
 /// Discovers a package's optional root-level `mcp.json` (Agent Plugins 1.0
@@ -121,7 +170,7 @@ fn agent_resources(id: &PackageId, package_root: &Path) -> Result<Vec<Resource>>
 /// consume that shape is evidence recorded in ADR-007, not a fact the Engine
 /// needs or holds.
 fn mcp_resources(id: &PackageId, package_root: &Path) -> Result<Vec<Resource>> {
-    let manifest_path = package_root.join("mcp.json");
+    let manifest_path = package_root.join(MCP_FILE);
     if !manifest_path.is_file() {
         return Ok(Vec::new());
     }
@@ -252,6 +301,59 @@ mod discovery_tests {
         assert_eq!(resources.len(), 1, "{resources:?}");
         assert_eq!(resources[0].capability.kind, CapabilityKind::AgentSkill);
         assert_eq!(resources[0].package_id, stored.id);
+    }
+
+    /// What a card counts before an install is what an install then
+    /// delivers: one package, read both ways.
+    #[test]
+    fn a_package_is_counted_as_it_is_discovered() {
+        let root = uze_testkit::temp::scratch("brings");
+        for (path, text) in [
+            ("AGENTS.md", "Use tabs."),
+            ("skills/review/SKILL.md", "# Review"),
+            ("skills/review/notes.md", "notes"),
+            ("agents/deep/critic.md", "critic"),
+            (
+                "mcp.json",
+                r#"{"mcpServers":{"a":{"command":"a"},"b":{"command":"b"}}}"#,
+            ),
+        ] {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let paths: Vec<String> = discover_files(&root, |_| true)
+            .unwrap()
+            .iter()
+            .map(|path| {
+                path.strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        let counted = Brings::count(paths.iter().map(String::as_str), |file| {
+            fs::read(root.join(file)).ok()
+        });
+        let id = PackageId::from_plugin_name("demo", Path::new("plugin.json")).unwrap();
+        let found = package_resources_at(&id, &root).unwrap();
+        let of = |kind| {
+            found
+                .iter()
+                .filter(|resource| resource.capability.kind == kind)
+                .count()
+        };
+        assert_eq!(
+            counted,
+            Brings {
+                skills: of(CapabilityKind::AgentSkill),
+                agents: of(CapabilityKind::Agent),
+                hooks: of(CapabilityKind::Hook),
+                mcp: of(CapabilityKind::Mcp),
+            }
+        );
+        assert_eq!((counted.skills, counted.agents, counted.mcp), (1, 1, 2));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

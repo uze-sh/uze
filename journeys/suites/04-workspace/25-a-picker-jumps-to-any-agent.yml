@@ -3,10 +3,11 @@ tags: [gate, tui, workspace]
 about: |
   The operator's side of `jump`, from the agent bridge's gallery: an
   overlay listing every agent, opened from anywhere by alt+j, whose
-  ctrl+g (or a row's Go) focuses the agent of the row chosen. Installed
-  without a terminal it is disabled; the workspace offers it, the
-  operator allows `agent:observe` and enables it. With two agents open,
-  the second in front, the picker takes the operator back to the first.
+  ctrl+g (or a row's Go) focuses the agent of the row chosen. The
+  project recommends it: the workspace installs it disabled, then asks,
+  and the operator allows `agent:observe` and enables it. With two
+  agents open, the second in front, the picker takes the operator back
+  to the first.
 
   Which agent is in front is the client's own state, kept on no disk, so
   the screen is what tells the jump landed: each agent's pane shows a
@@ -20,29 +21,26 @@ world:
       files:
         README.md: "# demo-app\n"
   manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
     workspace:
+      recommends: [jump@studio]
       worktree: always
       target: main
       slots: 2
   # `tests/_fixtures/canonical/bridge`'s `jump`, staged as a
-  # marketplace's plugin: a container mounts only `journeys/`.
+  # marketplace's extension: a container mounts only `journeys/`.
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "bridge", "source": "./plugins/bridge", "description": "The agent bridge's jump picker." }
+        "extensions": [
+          { "name": "jump", "source": "./extensions/jump" }
         ]
       }
-    market/plugins/bridge/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "bridge",
-        "version": "1.0.0",
-        "description": "The agent bridge's reference extension: jump to any agent."
-      }
-    market/plugins/bridge/extensions/jump/extension.kdl: |
+    market/extensions/jump/extension.kdl: |
       protocol 1
       id "jump"
       name "Jump"
@@ -61,7 +59,7 @@ world:
       action "go" label="Go" on="picker" key="ctrl-g" {
           focus-agent target="{id}"
       }
-    market/plugins/bridge/extensions/jump/picker.uze: |
+    market/extensions/jump/picker.uze: |
       <view>
       List id="agents" each="." empty="No agents" {
           Row gap=2 {
@@ -73,21 +71,7 @@ world:
       </view>
 
 scenes:
-  - scene: a plugin installed from a marketplace's clone leaves its picker disabled
-    when:
-      - shell: "{uze} market add {world}/market"
-        say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add bridge@studio > {world}/install.log 2>&1"
-        say: add the plugin to the project, with nobody at a terminal to answer
-    then:
-      - file: "{uze_home}/sources/plugins/studio/bridge/extensions/jump/extension.kdl"
-        contains: "focus-agent"
-        about: the extension was installed from the clone, into UZE's sources
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-
-  - scene: and then the operator enables it, and two agents work, the second in front
+  - scene: the workspace offers the extension the project recommends, and installing it leaves it disabled
     when:
       - open: ["{uze}", "workspace"]
         expect: demo-app
@@ -99,10 +83,28 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place the first agent on the project
-        expect: "Jump runs nothing there yet"
+        expect: "recommended extension"
         expect_timeout: 90
       - click: "Review"
-        say: review the extension the project offers
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it, which runs nothing
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - file: "{uze_home}/sources/extensions/studio/jump/extension.kdl"
+        contains: "focus-agent"
+        about: the extension was installed from the clone, into UZE's sources
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: nobody consented to anything, and nothing was enabled
+
+  - scene: and then the operator enables it, and two agents work, the second in front
+    when:
+      - click: "Review"
+        say: review what installing it offers, which is enabling it
         expect: "Enable Jump in demo-app"
         expect_timeout: 10
       - click: "Enable 1"
@@ -131,7 +133,7 @@ scenes:
         expect_timeout: 10
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.bridge@studio/jump.accepted_grants.*
+        at: extensions.jump@studio.accepted_grants.*
         count: 1
         includes: ["agent:observe"]
         about: the consent holds the one grant its question showed

@@ -131,6 +131,9 @@ uze uninstall           # remove the program; every plugin it delivered keeps wo
 uze uninstall --purge   # also take back everything it delivered, and remove ~/.uze
 ```
 
+Your [dots](/docs/plugins/dots) stay with the first. The second removes them, and
+stops if one holds work you did not push; `--force` removes it all the same.
+
 `--yes` skips the question. Do not delete `~/.uze` by hand: your agents read
 their plugins from it. On Windows, the installer does the same, and takes uze
 off your `Path`:
@@ -141,8 +144,8 @@ off your `Path`:
 
 Leave out `-Purge` to keep `~\.uze`.
 
-A project keeps what it declares. In each one, delete `agents.yaml`,
-`agents.lock` and `.worktrees/` if you no longer want them, the plugin folders
+A project keeps what it declares. In each one, delete `agents.yaml`
+and `.worktrees/` if you no longer want them, the plugin folders
 named `<plugin>@<market>` under `.agents/rules/`, and their entries in
 `.agents/rules.json`. Nothing was written into `AGENTS.md`, so there is nothing
 to take out of it.

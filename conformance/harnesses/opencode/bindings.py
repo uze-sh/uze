@@ -60,6 +60,19 @@ class OpenCodeBindings(Bindings):
     #: (2.0.26). Measured with no wait at all, every typed contract held.
     input_markers = ("UZE Conformance Model",)
 
+    def reads_as_data(self, path):
+        """The icon it shows beside a project, looked for where applications
+        keep theirs."""
+        return path.startswith(
+            (
+                "Assets.xcassets/",
+                "build/icon.",
+                "ios/App/Assets.xcassets/",
+                "resources/windows",
+                "src-tauri/icons/",
+            )
+        )
+
     def session(self, cfg, prov_ip):
         return Tui(
             cfg, opencode_container(cfg, prov_ip, self.launch), "opencode-contract"

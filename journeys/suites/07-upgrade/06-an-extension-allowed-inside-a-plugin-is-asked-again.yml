@@ -1,0 +1,179 @@
+journey: an extension the operator allowed when a plugin brought it is asked about again once its marketplace offers it on its own
+tags: [upgrade, tui]
+unsupported:
+  windows: |
+    No Windows release exists yet to upgrade from: the previous release is
+    built from its tag, and every tag so far predates native Windows.
+about: |
+  Until now an extension arrived inside a plugin, and the operator's
+  consent was kept under the plugin's name. An extension now has an entry
+  and an identity of its own, and a consent is never carried from one
+  identity to another: what was allowed was another thing's bytes.
+
+  So the release a user has installed installs the plugin, and its operator
+  allows its extension, which runs. Then the marketplace moves the
+  extension to a list of its own and this build opens on the same machine:
+  it is offered, installed and asked about again, and runs nothing until it
+  is allowed.
+
+  What it remembered is the operator's, and follows it.
+
+  The machine is what each scene checks: the consent record each build
+  wrote, and the store only the extension's script writes.
+
+world:
+  project: demo-app
+  # The release a user has installed: the newest tag, which is also the
+  # release floor (`uze_document::earlier::FLOOR`).
+  released: v1.0.0-beta.22
+  files:
+    market/marketplace.json: |
+      {
+        "name": "studio",
+        "plugins": [
+          { "name": "kit", "source": "./plugins/kit" }
+        ]
+      }
+    market/plugins/kit/plugin.json: |
+      {
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "kit",
+        "version": "1.0.0",
+        "description": "A note beside the agent."
+      }
+    market/plugins/kit/extensions/note/extension.kdl: |
+      protocol 1
+      id "note"
+      name "Note"
+      description "What the README opens with"
+
+      wants "read:checkout" "store"
+
+      surface "row" slot="status" view="row.uze" source="said" title="Note"
+
+      source "said" {
+          script "said.uze"
+          input file="README.md"
+      }
+    market/plugins/kit/extensions/note/row.uze: |
+      <view>
+      Text "{said}" role="muted"
+      </view>
+    market/plugins/kit/extensions/note/said.uze: |
+      <script>
+      fn answer(input, context) {
+          let read = lines(read_checkout(input.file));
+          #{ data: #{ said: `note read ${read.len()}` }, store: #{ ran: true } }
+      }
+      </script>
+
+scenes:
+  - scene: the release a user has installed runs the extension once its operator allows it
+    when:
+      - shell: "{released_uze} market add {world}/market"
+        say: register the marketplace
+      - shell: "cd {project} && {released_uze} add kit@studio"
+        say: install the plugin, its extension with it
+      - open: ["{released_uze}", "workspace"]
+        say: the release opens on the project
+        expect: demo-app
+        expect_timeout: 30
+        pause: 1.5
+      # Aimed at the released binary's screen: see 07-upgrade/01.
+      - click: "new"
+        say: open the new-agent picker from the space's row
+        in: sidebar
+        expect: new agent
+      - type: "{project}"
+        say: name the project in the picker's filter
+        submit: false
+        clear: all
+        expect: demo-app
+      - key: Enter
+        say: place the agent
+        expect: "runs nothing there yet"
+        expect_timeout: 90
+      - click: "Review"
+        say: review what the plugin brought
+        expect: "Enable Note"
+        expect_timeout: 10
+      - click: "Enable 1"
+        say: allow it
+        expect: "note read"
+        expect_timeout: 30
+      - shell: "{released_uze} workspace stop"
+        say: the release lets go of the workspace
+        check: false
+    then:
+      - json: "{uze_home}/state/extensions.json"
+        at: extensions.kit@studio/note.accepted_grants.*
+        count: 2
+        includes: ["read:checkout", "store"]
+        about: the release recorded the consent under the plugin's name
+
+  - scene: and then the marketplace offers the extension on its own, and this build installs it as one nobody has allowed
+    when:
+      - shell: |
+          set -e
+          cd {world}/market
+          mkdir extensions
+          git mv plugins/kit/extensions/note extensions/note
+          git rm -q -r plugins
+          sed -i.bak 's/ran: true/again: true/' extensions/note/said.uze
+          rm extensions/note/said.uze.bak
+          printf '{ "name": "studio", "extensions": [{ "name": "note", "source": "./extensions/note" }] }\n' > marketplace.json
+          git add -A
+          git commit -qm "feat!: offer the note on its own"
+          printf 'marketplaces:\n  studio:\n    path: {world}/market\nworkspace:\n  recommends: [note@studio]\n' > {project}/agents.yaml
+        say: the marketplace publishes it, and the project recommends it
+      - open: ["{uze}", "workspace"]
+        say: this build opens where the release left off
+        expect: "recommended extension"
+        expect_timeout: 60
+      - click: "Review"
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - file: "{uze_home}/sources/extensions/studio/note/said.uze"
+        contains: "note read"
+        about: the extension was installed under its own identity
+      - cmd:
+          run: "! grep -qs note@studio {uze_home}/state/extensions/consent.json"
+        about: the consent given to the plugin's extension was not carried to it
+      - cmd:
+          run: grep -q '"ran"' {uze_home}/state/extensions/note@studio/store/*.json
+        about: what it remembered inside the plugin came with it
+      - cmd:
+          run: "! grep -q again {uze_home}/state/extensions/note@studio/store/*.json"
+        about: and its script has not run since
+
+  - scene: and then it is asked about again, and runs once it is allowed
+    when:
+      - click: "Review"
+        say: review what installing it offers, which is enabling it
+        expect: "Enable Note in demo-app"
+        expect_timeout: 10
+      - click: "Enable 1"
+        say: allow it, again
+        expect: "extension enabled"
+        expect_timeout: 10
+      - click: "agent 1"
+        say: go back to the agent the release left asleep, whose checkout the script reads
+        in: sidebar
+        expect: "note read"
+        expect_timeout: 30
+      - wait: shell
+        until: grep -q again {uze_home}/state/extensions/note@studio/store/*.json
+        timeout: 20
+        say: its script ran, and kept its record
+    then:
+      - json: "{uze_home}/state/extensions/consent.json"
+        at: extensions.note@studio.accepted_grants.*
+        count: 2
+        includes: ["read:checkout", "store"]
+        about: the consent is the one just given, under its own name

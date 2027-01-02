@@ -5,7 +5,8 @@
 //! Delivery is performed by UZE on an explicit operator action, one task at
 //! a time under the repository write lock: rebase the branch onto the
 //! target's tip inside the task's own checkout, run the declared gate on
-//! the rebased commits, then do what the project's completion behaviour
+//! the rebased commits, sign those with no signature where the person signs
+//! theirs, then do what the project's completion behaviour
 //! says. The target is written here, in the fast-forward step of `merge`,
 //! and nowhere else.
 //!
@@ -33,6 +34,7 @@ mod naming;
 mod publish;
 mod readiness;
 mod request;
+mod signing;
 mod sync;
 
 pub use deliver::*;
@@ -40,6 +42,7 @@ pub use naming::*;
 use publish::*;
 pub use readiness::*;
 pub use request::*;
+use signing::*;
 pub use sync::*;
 
 /// A gate that has not finished in this long is a hung gate.

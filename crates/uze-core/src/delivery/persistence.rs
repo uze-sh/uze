@@ -384,12 +384,18 @@ pub fn temporary_path(path: &Path, parent: &Path) -> PathBuf {
 /// it, which also keeps the guard out of the PID-namespace hole a
 /// bind-mounted `$UZE_HOME` in a container opens, and out of PID reuse.
 pub struct MutationLock {
-    /// Closing this is what releases the `flock`.
-    _file: File,
+    _lock: FileLock,
 }
 
 impl MutationLock {
     pub fn acquire(home: &UzeHome) -> Result<Self> {
+        Self::acquire_within(home, CONTENTION_GRACE)
+    }
+
+    /// [`Self::acquire`], waiting up to `patience` for a holder to finish:
+    /// for a mutation a person asked for in the workspace, whose own
+    /// background upkeep may be the holder.
+    pub fn acquire_within(home: &UzeHome, patience: Duration) -> Result<Self> {
         home.ensure_layout()?;
         let path = home.mutation_lock_path();
         let mut file = OpenOptions::new()
@@ -398,7 +404,7 @@ impl MutationLock {
             .write(true)
             .open(&path)
             .map_err(UzeError::write(&path))?;
-        match try_lock_exclusive_briefly(&file) {
+        match try_lock_exclusive_within(&file, patience) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 // Read rather than trusted: the pid is display only, and a
@@ -417,7 +423,9 @@ impl MutationLock {
         // is who to go and look at, and no process outlives the page cache.
         let _ = file.set_len(0);
         let _ = writeln!(file, "pid={}", std::process::id());
-        let lock = Self { _file: file };
+        let lock = Self {
+            _lock: FileLock { file },
+        };
         // Every mutation passes here, so this is where a machine still on
         // the layout before `sources/` is carried across: once, held.
         crate::package::earlier::carry_into_sources(home)?;
@@ -434,18 +442,16 @@ fn recorded_pid(path: &Path) -> Option<u32> {
 
 /// How long a contended lock is retried before it is reported as held.
 ///
-/// A `flock` belongs to the open file description, and a `fork` on any
-/// thread of this process copies every descriptor into the child until its
-/// `exec` closes them — so a guard this thread just dropped can still be
-/// "held", by nobody, for the microseconds another thread's spawn is
-/// between the two calls. Detection spawns harness binaries constantly. A
-/// genuine holder is another UZE process that keeps the lock for the whole
-/// command, which this budget never masks.
+/// A holder killed outright never unlocks, and a child it was spawning may
+/// carry a copy of the descriptor until its `exec` closes it. A genuine
+/// holder is another UZE process that keeps the lock for the whole command,
+/// which this budget never masks. A guard that was dropped needs no grace:
+/// see [`FileLock`].
 const CONTENTION_GRACE: Duration = Duration::from_millis(25);
 const CONTENTION_POLL: Duration = Duration::from_millis(2);
 
-fn try_lock_exclusive_briefly(file: &File) -> std::io::Result<()> {
-    let deadline = Instant::now() + CONTENTION_GRACE;
+fn try_lock_exclusive_within(file: &File, patience: Duration) -> std::io::Result<()> {
+    let deadline = Instant::now() + patience;
     loop {
         match try_lock_exclusive(file) {
             Err(error)
@@ -462,11 +468,28 @@ fn try_lock_exclusive_briefly(file: &File) -> std::io::Result<()> {
 /// read-modify-write of something two processes rewrite. Releasing it is
 /// dropping this; a process that dies releases it with its descriptors.
 pub struct FileLock {
-    /// Closing this is what releases the lock.
-    _file: File,
+    file: File,
+}
+
+/// Unlocked rather than left to the close: a `flock` belongs to the open
+/// file description, and a `fork` on any thread copies every descriptor into
+/// the child until its `exec` closes them. Closing ours alone leaves the lock
+/// held by that child for as long as a loaded machine keeps it from running;
+/// unlocking ends it through every copy.
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        uze_platform::lock::unlock(&self.file);
+    }
 }
 
 impl FileLock {
+    /// Takes the lock on `file` without waiting; an error of kind
+    /// [`std::io::ErrorKind::WouldBlock`] is somebody else holding it.
+    pub(crate) fn try_on(file: File) -> std::io::Result<Self> {
+        try_lock_exclusive(&file)?;
+        Ok(Self { file })
+    }
+
     /// Waits up to `patience` for the lock at `path`, asking again every
     /// `retry`. Waiting longer is [`UzeError::MutationInProgress`], never a
     /// write without it.
@@ -499,7 +522,7 @@ impl FileLock {
             }
             std::thread::sleep(retry);
         }
-        Ok(Self { _file: file })
+        Ok(Self { file })
     }
 }
 
@@ -715,6 +738,29 @@ mod tests {
         ));
         drop(first);
         MutationLock::acquire(&home).unwrap();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// A duplicated descriptor shares the open file description exactly as
+    /// the copy a forked child carries until its `exec` does.
+    #[test]
+    fn a_dropped_guard_is_free_while_a_copy_of_its_descriptor_is_open() {
+        let root = uze_testkit::temp::scratch("lock-copied");
+        let home = UzeHome::at(&root);
+        let file_lock = root.join("record.lock");
+        let mutation = MutationLock::acquire(&home).unwrap();
+        let record = FileLock::acquire(&file_lock, Duration::ZERO, Duration::ZERO).unwrap();
+        let _copies = [
+            mutation._lock.file.try_clone().unwrap(),
+            record.file.try_clone().unwrap(),
+        ];
+
+        drop(mutation);
+        drop(record);
+
+        MutationLock::acquire(&home).expect("the mutation lock its guard let go of");
+        FileLock::acquire(&file_lock, Duration::ZERO, Duration::ZERO)
+            .expect("the file lock its guard let go of");
         let _ = fs::remove_dir_all(root);
     }
 

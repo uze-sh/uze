@@ -1,20 +1,21 @@
 journey: an extension's update that wants a grant nobody accepted is held, and its new code runs only once the operator allows what it wants
 tags: [gate, tui, workspace]
 about: |
-  Consent is to what an extension wants, not to whatever its next release
-  asks for. `release` is allowed and enabled in the project and draws a
-  status row from its script. Its marketplace then publishes a release
-  whose script keeps a record in the extension's store, which wants the
-  `store` grant nobody accepted. `uze update` brings it into the Store,
-  and there it stops: the consent is not widened, its new script never
-  runs, and the next time the workspace opens on the project it asks for
-  the new grant alone. Allowed, the new code runs, and its record appears.
+  Consent is to what an extension wants, not to whatever its next
+  release asks for. `release` is allowed and enabled in the project and
+  draws a status row from its script. Its marketplace then publishes a
+  release whose script keeps a record in the extension's store, which
+  wants the `store` grant nobody accepted. Updated from the Marketplace,
+  it is brought into UZE's sources, and there it stops: the consent is
+  not widened, its new script never runs, and the next time the
+  workspace opens on the project it asks for the new grant alone.
+  Allowed, the new code runs, and its record appears.
 
   The machine is what each scene checks: the consent record in
-  `state/extensions/consent.json` (its grants and the digest it accepted), the
-  Store the update wrote, and the extension's store under
-  `state/extensions/store/`, which only the new script writes. The screen
-  only gates each gesture.
+  `state/extensions/consent.json` (its grants and the digest it
+  accepted), the Store the update wrote, and the extension's store under
+  `state/extensions/release@studio/`, which only the new script writes. The
+  screen only gates each gesture.
 
 world:
   project: demo-app
@@ -22,23 +23,22 @@ world:
     - message: "chore: initial commit"
       files:
         README.md: "# demo-app\n"
+  manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
+    workspace:
+      recommends: [release@studio]
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages, installs from and publishes to.",
-        "plugins": [
-          { "name": "release", "source": "./plugins/release", "description": "Which release of its script answered." }
+        "extensions": [
+          { "name": "release", "source": "./extensions/release" }
         ]
       }
-    market/plugins/release/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "release",
-        "version": "1.0.0",
-        "description": "Which release of its script answered, as a status row."
-      }
-    market/plugins/release/extensions/release/extension.kdl: |
+    market/extensions/release/extension.kdl: |
       protocol 1
       id "release"
       name "Release"
@@ -52,11 +52,11 @@ world:
           script "said.uze"
           input file="README.md"
       }
-    market/plugins/release/extensions/release/row.uze: |
+    market/extensions/release/row.uze: |
       <view>
       Text "{said}" role="muted"
       </view>
-    market/plugins/release/extensions/release/said.uze: |
+    market/extensions/release/said.uze: |
       <script>
       fn answer(input, context) {
           let read = lines(read_checkout(input.file));
@@ -65,21 +65,7 @@ world:
       </script>
 
 scenes:
-  - scene: a plugin installed from a marketplace's clone leaves its extension disabled
-    when:
-      - shell: "{uze} market add {world}/market"
-        say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add release@studio > {world}/install.log 2>&1"
-        say: add the plugin to the project, with nobody at a terminal to answer
-    then:
-      - file: "{uze_home}/sources/plugins/studio/release/extensions/release/said.uze"
-        contains: "release one"
-        about: the first release's script was installed into UZE's sources
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-
-  - scene: and then the operator allows and enables it in the project, and its row draws what the first release answers
+  - scene: the workspace offers the extension the project recommends, and installing it leaves it disabled
     when:
       - open: ["{uze}", "workspace"]
         expect: demo-app
@@ -91,10 +77,28 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place an agent on the project
-        expect: "Release runs nothing there yet"
+        expect: "recommended extension"
         expect_timeout: 90
       - click: "Review"
-        say: review the extension the project offers
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it, which runs nothing
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - file: "{uze_home}/sources/extensions/studio/release/said.uze"
+        contains: "release one"
+        about: the first release's script was installed into UZE's sources
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: nobody consented to anything, and nothing was enabled
+
+  - scene: and then the operator allows and enables it in the project, and its row draws what the first release answers
+    when:
+      - click: "Review"
+        say: review what installing it offers, which is enabling it
         expect: "Enable Release in demo-app"
         expect_timeout: 10
       - click: "Enable 1"
@@ -110,12 +114,12 @@ scenes:
         say: keep the consent as it stands, to compare with after the update
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.release@studio/release.accepted_grants.*
+        at: extensions.release@studio.accepted_grants.*
         count: 1
         includes: ["read:checkout"]
         about: the consent holds the one grant the first release wants
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.release@studio/release.enabled_in.*
+        at: extensions.release@studio.enabled_in.*
         equals: "{project}"
         count: 1
         about: and it is enabled in this project
@@ -124,7 +128,7 @@ scenes:
     when:
       - shell: |
           set -e
-          cd {world}/market/plugins/release/extensions/release
+          cd {world}/market/extensions/release
           sed 's/^wants "read:checkout"$/wants "read:checkout" "store"/' extension.kdl > extension.kdl.next && mv extension.kdl.next extension.kdl
           cat > said.uze <<'EOF'
           <script>
@@ -141,14 +145,45 @@ scenes:
           git add -A
           git commit -qm "feat: keep a record in the store"
         say: the author publishes the second release
-      - shell: "cd {project} && {uze} update > {world}/update.log 2>&1"
-        say: the operator updates the project's plugins
+      - click: "≡ uze"
+        say: cross to the management modal by the bar's own door
+        in: bar
+        expect: Marketplace
+        expect_timeout: 20
+        pause: 1.0
+      - click: "Marketplace"
+        say: open the Marketplace from its tab, the first match from the top
+        expect: "filter plugins"
+        expect_timeout: 20
+        pause: 1.0
+      - click: "extensions"
+        say: choose the extensions in its menu
+        expect: "filter extensions"
+        expect_timeout: 10
+      - click: "studio"
+        say: and the marketplace, which is read where it is on this machine
+        expect: "Read where it is"
+        expect_timeout: 10
+        pause: 1.0
+      - click: "Release"
+        say: choose the extension
+        expect: "Update"
+        expect_timeout: 10
+      - click: "Update"
+        say: update it
+        occurrence: last
+        expect: "wants more than you allowed"
+        expect_timeout: 30
+      - key: "Escape"
+        say: put the modal away
+        expect: "first steps"
+        expect_timeout: 10
     then:
-      - file: "{uze_home}/sources/plugins/studio/release/extensions/release/said.uze"
+      - file: "{uze_home}/sources/extensions/studio/release/said.uze"
         contains: "release two"
         about: the second release is in UZE's sources
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.release@studio/release.accepted_grants.*
+        at: extensions.release@studio.accepted_grants.*
         count: 1
         includes: ["read:checkout"]
         about: the consent was not widened to what the update wants
@@ -156,14 +191,14 @@ scenes:
           run: |
             {python} -I -c "
             import json, sys
-            key = 'release@studio/release'
+            key = 'release@studio'
             before = json.load(open('{world}/consent-before-the-update.json'))['extensions'][key]
             after = json.load(open('{uze_home}/state/extensions/consent.json'))['extensions'][key]
             print(before['accepted_digest'], after['accepted_digest'])
             sys.exit(0 if before['accepted_digest'] == after['accepted_digest'] else 1)
             "
         about: and the release it accepted is still the first one, by digest
-      - dir: "{uze_home}/state/extensions/store/release@studio/release"
+      - dir: "{uze_home}/state/extensions/release@studio/store"
         exists: false
         about: the second release's script never ran, so nothing is kept
       - cmd:
@@ -185,7 +220,7 @@ scenes:
         expect: "its update wants more than you allowed"
         expect_timeout: 10
       - wait: screen
-        until: "store +keeps state for this project"
+        until: "store +keeps state for this project or folder"
         timeout: 5
         say: the question names the new grant
       # An update that wants more starts left off: allowing it is the
@@ -204,21 +239,21 @@ scenes:
         timeout: 20
         say: the row draws the second release's answer
       - wait: file
-        until: "{uze_home}/state/extensions/store/release@studio/release/*.json"
+        until: "{uze_home}/state/extensions/release@studio/store/*.json"
         timeout: 10
         say: and its record is kept
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.release@studio/release.accepted_grants.*
+        at: extensions.release@studio.accepted_grants.*
         count: 2
         includes: ["read:checkout", "store"]
         about: the consent now holds the grant the update wanted
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.release@studio/release.enabled_in.*
+        at: extensions.release@studio.enabled_in.*
         equals: "{project}"
         count: 1
         about: and it is still enabled in the project it was, without being asked again
-      - json: "{uze_home}/state/extensions/store/release@studio/release/*.json"
+      - json: "{uze_home}/state/extensions/release@studio/store/*.json"
         at: store.ran
         equals: "release two"
         count: 1

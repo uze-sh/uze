@@ -8,6 +8,8 @@ use crate::{
 use std::fs;
 use uze_testkit::git::Repository;
 
+mod signing;
+
 const TARGET: &str = "main";
 
 /// [`super::deliver`] with the gate's portable lines started from this
@@ -1304,6 +1306,40 @@ fn a_branch_its_agent_pushed_is_delivered_onto_a_moved_target() {
     );
     assert!(remote.starts_with(&tip_of(primary, &branch)), "{remote}");
     assert!(slot.join("theirs.rs").is_file(), "rebased onto the target");
+}
+
+/// Rebased, the branch no longer descends from what its agent pushed, and a
+/// delivery that stops before the push leaves it so for the next one.
+#[test]
+fn a_branch_its_agent_pushed_is_delivered_after_a_delivery_that_did_not_reach_the_push() {
+    let (repository, other) = published("landing-push-second-try");
+    let primary = repository.root();
+    let mut agent = launch(&repository, &mut AgentStore::default(), "agent pushed");
+    agent_commits(&repository, work(&agent), "mine.rs", "");
+    let slot = slot_path(primary, work(&agent)).unwrap();
+    repository.git_in(&slot, &["push", "--quiet", REMOTE, "HEAD"]);
+    push_from(&repository, &other, "theirs.rs");
+    let refusing = [fails_saying("not yet")];
+    let policy = |gate| Policy {
+        completion: CompletionBehavior::Push,
+        gate: Some(Approved::assumed(gate)),
+        vocabulary: &BranchVocabulary::Unset,
+    };
+    let stopped = deliver(primary, &mut agent, &policy(&refusing)).unwrap_err();
+    assert!(
+        matches!(stopped, DeliveryFailure::GateFailed { .. }),
+        "{stopped:?}"
+    );
+    assert!(slot.join("theirs.rs").is_file(), "rebased onto the target");
+
+    deliver(primary, &mut agent, &policy(&[])).unwrap();
+
+    let branch = &work(&agent).branch;
+    let remote = repository.git_in(
+        &other,
+        &["ls-remote", REMOTE, &format!("refs/heads/{branch}")],
+    );
+    assert!(remote.starts_with(&tip_of(primary, branch)), "{remote}");
 }
 
 /// The agent adds to a request UZE published: the remote tip is no

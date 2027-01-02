@@ -354,7 +354,7 @@ impl UzeApplication {
             reason: error.to_string(),
         };
         if let PackageSource::Embedded { id } = &installed.provenance.requested {
-            return crate::bootstrap::materialize(id)
+            return crate::bootstrap::materialize(Kind::Plugin, id)
                 .map(|materialized| (materialized, RecordedDigest::Replaced))
                 .map_err(|error| RepairOutcome::Unrepairable {
                     reason: error.to_string(),
@@ -366,8 +366,10 @@ impl UzeApplication {
         let materialized = match (&installed.provenance.resolved, record) {
             (ResolvedSource::Local { .. }, Some(record)) if record.link.is_some() => {
                 let checkout = record.link.clone().unwrap_or_default();
-                MarketplaceRequest::of(&record.source)
-                    .and_then(|request| request.materialize_from_link(plugin, &checkout))
+                MarketplaceRequest::following(&record, installed)
+                    .and_then(|request| {
+                        request.materialize_from_link(Kind::Plugin, plugin, &checkout)
+                    })
                     .map_err(|error| {
                         gone(format!(
                             "the checkout it is linked to cannot be read: {error}"
@@ -387,7 +389,7 @@ impl UzeApplication {
                 Some(record),
             ) => {
                 let entry = self.marketplace_entry(marketplace, &record.source, subdirectory);
-                MarketplaceRequest::of(&record.source)
+                MarketplaceRequest::following(&record, installed)
                     .map_err(|error| super::marketplace::CachedMiss::Unreached(Some(error)))
                     .and_then(|request| {
                         request.materialize_cached(
@@ -463,8 +465,9 @@ impl UzeApplication {
             .plugins
             .iter()
             .find(|entry| {
-                uze_core::acquisition::marketplace::plugin_subdirectory(
+                uze_core::acquisition::marketplace::entry_subdirectory(
                     &catalogue.manifest,
+                    Kind::Plugin,
                     &entry.name,
                 )
                 .is_ok_and(|within| subdirectory.ends_with(within.trim_start_matches("./")))

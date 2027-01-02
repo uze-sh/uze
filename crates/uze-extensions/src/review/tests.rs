@@ -327,6 +327,7 @@ fn open_file_from_the_menu_opens_the_code_at_its_top() {
     assert_eq!(
         opened,
         Outcome::OpenPath {
+            label: None,
             project: PathBuf::from("/w"),
             target: PathBuf::from("/w/naming.rs"),
             line: None,
@@ -1193,6 +1194,7 @@ fn open_in_code_lands_on_a_line_the_new_file_has() {
     assert_eq!(
         asked,
         Outcome::OpenPath {
+            label: None,
             project: PathBuf::from("/w"),
             target: path,
             line: Some(2),
@@ -2378,6 +2380,10 @@ fn the_discard_question_moves_between_its_answers_and_enter_gives_one() {
     assert!(!on_confirm(&view));
     handle_command(&mut view, Command::Expand, SPACE);
     assert!(on_confirm(&view));
+    handle_command(&mut view, Command::FocusPrevious, SPACE);
+    assert!(!on_confirm(&view));
+    handle_command(&mut view, Command::FocusPrevious, SPACE);
+    assert!(on_confirm(&view));
     handle_command(&mut view, Command::Activate, SPACE);
     assert!(view.discarding.is_none(), "answered");
     assert_eq!(
@@ -2962,6 +2968,7 @@ fn discarding_an_added_file_says_it_deletes_it() {
         path: PathBuf::from("/w").join("tests.rs"),
         on_confirm: false,
     });
+    assert!(view.asks(), "the host is told it stands");
     let body = super::view(&view, SPACE).confirm.expect("asked").body;
     assert!(body.starts_with("Deletes the file"), "{body}");
 }
@@ -3195,4 +3202,18 @@ fn a_comment_on_every_line_of_a_diff_is_found() {
     let cells = diff_of(&path, TESTS).cells;
     let rows: Vec<Row> = cells.iter().map(surface::row_of).collect();
     assert_eq!(surface::locate(&rows, &cells), Some(cells.len() - 1));
+}
+
+/// Two parts, so the one before is the other one.
+#[test]
+fn going_back_a_part_is_going_to_the_other() {
+    let mut view = reviewing();
+    let opened = view.focus;
+    handle_command(&mut view, Command::FocusNext, SPACE);
+    let other = view.focus;
+    assert_ne!(other, opened);
+    for part in [opened, other] {
+        handle_command(&mut view, Command::FocusPrevious, SPACE);
+        assert_eq!(view.focus, part);
+    }
 }

@@ -31,7 +31,7 @@ next to it.
 ## Will uze overwrite my files?
 
 No. It writes nothing into a file you author, `AGENTS.md` included. In your
-project it writes only `agents.yaml`, `agents.lock` and the rule files of the
+project it writes only `agents.yaml` and the rule files of the
 plugins you declare, each plugin's in a folder of its own under
 `.agents/rules/`, with one entry per folder in `.agents/rules.json`. Every other
 entry of that manifest is left as you wrote it. A copy you edit is reported,
@@ -62,7 +62,8 @@ needed. `~/.uze/sources` holds the plugins you installed, which come back only
 by installing them again. `~/.uze/store` is what your agents read, and deleting
 it uninstalls their plugins. `~/.uze/state` is the one to keep: it records what uze
 placed where, the marketplaces you registered, the commands you approved and
-your agents' history. `config.toml`, `keys.json` and
+your agents' history. `~/.uze/dots` holds your [dots](/docs/plugins/dots), which
+may have work you have not pushed. `config.toml`, `keys.json` and
 `themes/` are files you wrote.
 
 ## Does it work on Windows?
@@ -75,3 +76,7 @@ from source on anything Rust targets. See [Installation](/docs/installation).
 ## How do I take it off?
 
 See [Removing uze](/docs/installation#removing-uze).
+
+## How do you say uze?
+
+Like the verb *use*: `/juːz/`.

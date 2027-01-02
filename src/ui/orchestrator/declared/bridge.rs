@@ -91,8 +91,8 @@ impl WorkspaceModel {
     }
 
     /// Whether `owner` may see or reach the agent standing in `checkout`:
-    /// only one of a project the operator enabled it in (D42). An agent is
-    /// the workspace's, but what it does is its project's.
+    /// only one standing in a place the operator enabled it in (D42). An
+    /// agent is the workspace's, but what it does is its place's.
     pub(in crate::ui::orchestrator) fn reaches_agent_in(
         &self,
         owner: &Owner,
@@ -101,9 +101,8 @@ impl WorkspaceModel {
         if owner.declared().is_none() {
             return true;
         }
-        self.projects
-            .get(checkout)
-            .is_some_and(|project| self.enabled_in(owner, project))
+        self.found_place(checkout)
+            .is_some_and(|place| self.enabled_in(owner, place))
     }
 
     /// The journals the next watch reads: each agent's, from its cursor,

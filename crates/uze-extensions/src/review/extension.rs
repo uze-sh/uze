@@ -354,6 +354,7 @@ impl ReviewExtension {
         };
         match view.selected.clone() {
             Some(target) => Outcome::OpenPath {
+                label: None,
                 project: view.root.clone(),
                 target,
                 line: None,
@@ -385,6 +386,7 @@ impl ReviewExtension {
             })
             .map(|cell| cell.line_no);
         Outcome::OpenPath {
+            label: None,
             project: view.root.clone(),
             target: path,
             line,
@@ -975,6 +977,10 @@ impl Extension for ReviewExtension {
 
     fn typing(&self, surface: &str) -> bool {
         surface == SURFACE && self.open.as_ref().is_some_and(ReviewView::typing)
+    }
+
+    fn asks(&self, surface: &str) -> bool {
+        surface == SURFACE && self.open.as_ref().is_some_and(ReviewView::asks)
     }
 
     fn paste(&mut self, surface: &str, text: &str, _space: Size) {

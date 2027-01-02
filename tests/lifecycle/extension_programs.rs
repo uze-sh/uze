@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use uze_application::{Asker, ExtensionIdentity, ExtensionRunner, UzeApplication};
 use uze_contract::{Answer, Asking, Question};
-use uze_core::{UzeHome, trust::AlwaysTrust};
+use uze_core::UzeHome;
 use uze_testkit::temp::TestEnvironment;
 
 const MARKET: &str = "proving";
@@ -74,14 +74,8 @@ struct World {
 impl World {
     fn new(label: &str) -> Self {
         let env = TestEnvironment::isolated();
-        let plugin = env.root().join("plugin");
-        let extension = plugin.join("extensions/probe");
+        let extension = env.root().join("written/probe");
         fs::create_dir_all(extension.join("bin")).unwrap();
-        fs::write(
-            plugin.join("plugin.json"),
-            r#"{"name": "probe", "description": "Probe."}"#,
-        )
-        .unwrap();
         fs::write(extension.join("extension.kdl"), MANIFEST).unwrap();
         fs::write(
             extension.join("board.uze"),
@@ -94,23 +88,7 @@ impl World {
             format!("<script>\n{HISTORY}\n</script>\n"),
         )
         .unwrap();
-        let market = env.root().join("market");
-        let manifest = serde_json::json!({
-            "name": MARKET,
-            "plugins": [{ "name": "probe", "source": "./plugins/probe", "description": "Probe." }],
-        });
-        uze_testkit::marketplace::stage(
-            &market,
-            &manifest.to_string(),
-            &[("probe".to_owned(), plugin)],
-        );
-        let app = UzeApplication::new(UzeHome::at(&env.uze_home), Vec::new());
-        app.marketplace()
-            .add(&market.display().to_string())
-            .expect("the marketplace registers");
-        app.marketplace()
-            .install_plugin(&format!("probe@{MARKET}"), &AlwaysTrust)
-            .expect("the probe plugin installs");
+        let (app, probe) = installed(&env, &extension);
         // A checkout outside the system's temporary directory, which no
         // extension may read: Cargo's own scratch for integration tests.
         let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -123,13 +101,6 @@ impl World {
         let outside = base.join("outside");
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("id_ed25519"), "PRIVATE KEY\n").unwrap();
-        let probe = app
-            .extensions()
-            .installed()
-            .into_iter()
-            .find(|extension| extension.identity.id == "probe")
-            .expect("the probe is installed")
-            .identity;
         app.extensions()
             .consent(
                 &probe,
@@ -171,7 +142,7 @@ impl World {
                 declaration: source.to_owned(),
                 asking: Asking::Refresh,
                 input,
-                checkout: Some(self.checkout.clone()),
+                directory: Some(self.checkout.clone()),
             },
         )
     }
@@ -450,30 +421,7 @@ fn the_gpu_meter_reads_the_real_gpu_confined_and_keeps_its_history() {
     }
     let Some(runner) = confining() else { return };
     let env = TestEnvironment::isolated();
-    let market = env.root().join("market");
-    let manifest = serde_json::json!({
-        "name": MARKET,
-        "plugins": [{ "name": "gpu", "source": "./plugins/gpu", "description": "GPU." }],
-    });
-    uze_testkit::marketplace::stage(
-        &market,
-        &manifest.to_string(),
-        &[("gpu".to_owned(), uze_testkit::fixtures::canonical("gpu"))],
-    );
-    let app = UzeApplication::new(UzeHome::at(&env.uze_home), Vec::new());
-    app.marketplace()
-        .add(&market.display().to_string())
-        .unwrap();
-    app.marketplace()
-        .install_plugin(&format!("gpu@{MARKET}"), &AlwaysTrust)
-        .unwrap();
-    let meter = app
-        .extensions()
-        .installed()
-        .into_iter()
-        .find(|extension| extension.identity.id == "gpu-meter")
-        .expect("the meter is installed")
-        .identity;
+    let (app, meter) = installed(&env, &uze_testkit::fixtures::extension("gpu-meter"));
     let pins = app.extensions().programs_to_pin(&meter).unwrap();
     assert!(pins[0].path.is_some(), "nvidia-smi is pinned: {pins:?}");
     let checkout = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -504,7 +452,7 @@ fn the_gpu_meter_reads_the_real_gpu_confined_and_keeps_its_history() {
                 declaration: "gpu".to_owned(),
                 asking: Asking::Refresh,
                 input: serde_json::json!({}),
-                checkout: Some(checkout.clone()),
+                directory: Some(checkout.clone()),
             },
         )
     };
@@ -531,36 +479,18 @@ fn the_gpu_meter_reads_the_real_gpu_confined_and_keeps_its_history() {
     let _ = fs::remove_dir_all(&checkout);
 }
 
-/// The `media` reference plugin, installed from a marketplace nobody
-/// links, and the identity of its extension `id`.
-fn media_installed(env: &TestEnvironment, id: &str) -> (UzeApplication, ExtensionIdentity) {
+/// The extension in `written`, installed from a marketplace nobody links,
+/// and its identity.
+fn installed(env: &TestEnvironment, written: &Path) -> (UzeApplication, ExtensionIdentity) {
     let market = env.root().join("market");
-    let manifest = serde_json::json!({
-        "name": MARKET,
-        "plugins": [{ "name": "media", "source": "./plugins/media", "description": "Media." }],
-    });
-    uze_testkit::marketplace::stage(
-        &market,
-        &manifest.to_string(),
-        &[(
-            "media".to_owned(),
-            uze_testkit::fixtures::canonical("media"),
-        )],
-    );
+    uze_testkit::marketplace::stage_written_extensions(&market, MARKET, &[written]);
     let app = UzeApplication::new(UzeHome::at(&env.uze_home), Vec::new());
     app.marketplace()
         .add(&market.display().to_string())
         .unwrap();
-    app.marketplace()
-        .install_plugin(&format!("media@{MARKET}"), &AlwaysTrust)
-        .unwrap();
-    let identity = app
-        .extensions()
-        .installed()
-        .into_iter()
-        .find(|extension| extension.identity.id == id)
-        .unwrap_or_else(|| panic!("{id} is installed"))
-        .identity;
+    let id = written.file_name().unwrap().to_string_lossy();
+    let identity = ExtensionIdentity::parse(&format!("{id}@{MARKET}")).unwrap();
+    app.extensions().install(&identity).unwrap();
     (app, identity)
 }
 
@@ -576,7 +506,7 @@ fn png_size(bytes: &[u8]) -> (u32, u32) {
 #[test]
 fn the_pets_sheet_is_read_from_the_extension_it_ships_in() {
     let env = TestEnvironment::isolated();
-    let (app, pets) = media_installed(&env, "pets");
+    let (app, pets) = installed(&env, &uze_testkit::fixtures::extension("pets"));
     let sheet = ExtensionRunner::new()
         .media(&app.extensions(), &pets, "pet.png")
         .unwrap();
@@ -597,7 +527,7 @@ fn the_pets_sheet_is_read_from_the_extension_it_ships_in() {
 fn the_screen_program_leaves_a_picture_its_views_read_from_scratch() {
     let Some(runner) = confining() else { return };
     let env = TestEnvironment::isolated();
-    let (app, screen) = media_installed(&env, "screen");
+    let (app, screen) = installed(&env, &uze_testkit::fixtures::extension("screen"));
     let pins = app.extensions().programs_to_pin(&screen).unwrap();
     assert!(pins[0].path.is_some(), "sh is pinned: {pins:?}");
     let checkout = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -633,7 +563,7 @@ fn the_screen_program_leaves_a_picture_its_views_read_from_scratch() {
             declaration: "screen".to_owned(),
             asking: Asking::Refresh,
             input: serde_json::json!({}),
-            checkout: Some(checkout.clone()),
+            directory: Some(checkout.clone()),
         },
     );
     match answer {

@@ -141,7 +141,7 @@ this project's own layout, or when only this project follows it.
 A plugin's rules arrive in a folder of the plugin's own,
 `.agents/rules/<plugin>@<market>/<rule>.md`, registered in
 `.agents/rules.json` by an entry UZE writes. Those files are the
-plugin's, judged against the revision `agents.lock` pins. Never edit one
+plugin's, judged against the plugin installed on the machine. Never edit one
 in place: `uze status` reports the edit as drift, and no install or update
 overwrites it, so the project silently stops following the plugin for that
 rule. Either change the rule in the plugin and update, or take ownership
@@ -158,7 +158,7 @@ To move a project rule into a plugin:
    marketplace as the `uze:author` Skill describes.
 4. In each project, delete the project's own copy and run
    `uze <plugin>@<market>`: the plugin's copy takes its place in the
-   plugin's folder. Commit both changes together, with `agents.lock` and
+   plugin's folder. Commit both changes together, with `agents.yaml` and
    `.agents/rules.json`.
 5. `uze agent rules check` in the project, and `uze status`, which counts
    the plugin's rules apart from the project's own.

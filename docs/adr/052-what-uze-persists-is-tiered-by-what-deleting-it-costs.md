@@ -84,4 +84,11 @@ filesystem layout also becomes public surface — moving a tier later is
 expensive, which is the point, but it means the tiering has to be right
 before it ships rather than after.
 
+## More Information
+
+2027-01-01: the package bytes live in `sources/`, and what each harness reads
+is a tier of its own, `store/<vendor>/`: deleting it stops that harness's
+plugins until UZE delivers them again. The `persisted-state` spec holds the
+tiers as they are now.
+
 Source change: openspec/changes/archive/2026-09-20-redesign-persisted-state/

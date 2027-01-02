@@ -1,8 +1,8 @@
-//! A plugin's overlay: a card over the frame, opened by an `open` action
+//! An extension's overlay: a card over the frame, opened by an `open` action
 //! naming it or by its entry in the action index, under the host's
 //! attribution strip.
 //!
-//! It is modal while it stands: every key and click is its, a click
+//! It is modal while it stands: every key, click and notch is its, a click
 //! outside it or Esc puts it away, and whatever had the keys before it has
 //! them again, since nothing behind it moved while it was up.
 
@@ -24,7 +24,7 @@ impl WorkspaceModel {
         let Some(slot) = self.remembered.declared.slot(id) else {
             return;
         };
-        if !slot.is_overlay() || !self.offers_declared(&slot.owner) {
+        if !slot.is_overlay() || !self.offers_declared(&slot.owner) || self.a_question_stands() {
             return;
         }
         self.close_overlay();
@@ -69,15 +69,34 @@ impl WorkspaceModel {
     }
 
     /// What the overlay draws in `space`, with the host's last word from
-    /// its engine, and no footer close: the card's own mark closes it.
+    /// its engine, and no footer close: the card's own mark closes it. While
+    /// a field is typed into, Esc ends that, which no mark says.
     pub(in crate::ui::orchestrator) fn overlay_view(&self, space: Size) -> Option<View> {
         let slot = self.overlay_slot()?;
         let mut view = self.surface_view(slot, space);
-        view.footer.retain(|command| *command != Command::Close);
+        if !self.overlay_typing() {
+            view.footer.retain(|command| *command != Command::Close);
+        }
         if let Some(notice) = &self.overlay_notice {
             view.notice = Some(notice.clone());
         }
         Some(view)
+    }
+
+    /// Whether a field of the overlay takes a letter as text.
+    pub(in crate::ui::orchestrator) fn overlay_typing(&self) -> bool {
+        self.overlay_slot().is_some_and(|slot| self.types_in(slot))
+    }
+
+    /// Text pasted into the overlay, while it takes text.
+    pub(in crate::ui::orchestrator) fn paste_into_overlay(&mut self, text: &str) {
+        let space = self.overlay_space();
+        if let Some(id) = self.open_overlay
+            && let Some((surface, engine)) = self.remembered.declared.slot_engine_mut(id)
+        {
+            engine.paste(&surface, text, space);
+        }
+        self.dirty = true;
     }
 
     /// Hands the overlay's engine a command.
@@ -93,6 +112,18 @@ impl WorkspaceModel {
             .map(|(surface, engine)| engine.command(&surface, command, space))
             .unwrap_or(Outcome::Stay);
         self.follow_overlay(outcome);
+    }
+
+    /// Scrolls the overlay's content a step.
+    pub(in crate::ui::orchestrator) fn scroll_overlay(&mut self, direction: ScrollDirection) {
+        let Some(id) = self.open_overlay else {
+            return;
+        };
+        let space = self.overlay_space();
+        if let Some((surface, engine)) = self.remembered.declared.slot_engine_mut(id) {
+            engine.scroll(&surface, ScrollTarget::Content, direction, space);
+        }
+        self.dirty = true;
     }
 
     /// What the overlay's engine answered, followed. Leaving for a view
@@ -115,12 +146,13 @@ impl WorkspaceModel {
             Outcome::Close => self.close_overlay(),
             Outcome::Notice(span) => self.overlay_notice = Some(span),
             Outcome::OpenPath {
+                label,
                 project,
                 target,
                 line,
             } => {
                 self.close_overlay();
-                open_code_at(self, &project, &target, line);
+                self.open_path_for(id, label, &project, &target, line);
             }
             Outcome::Copy(text) => self.copy_answered_by(text, id),
             Outcome::Toast(text) => {

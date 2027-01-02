@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui::extension_view::{SECTION_AIR, SECTION_CHROME, SectionState};
+use crate::ui::widget::avatar;
 
 /// Whether `cwd` is outside any slot: no repository, no commit to branch
 /// from — or an agent that simply has not been isolated, standing in
@@ -217,7 +218,7 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
         );
     }
 
-    // A plugin's status rows stand under the rule rather than above it,
+    // An extension's status rows stand under the rule rather than above it,
     // so the rule keeps meeting the tab strip's own along one line.
     metrics.marquee |= super::declared::render_status_rows(frame, &mut rows, model, hits);
 
@@ -286,7 +287,7 @@ pub(in crate::ui::orchestrator) fn render_sidebar(
                 .saturating_sub(reserved),
         )
     });
-    // A plugin's sections sit over the spec section, each reserved the
+    // An extension's sections sit over the spec section, each reserved the
     // same way and each within what the ones below it left.
     let declared_sections = model.declared_sections();
     let mut declared_heights = Vec::with_capacity(declared_sections.len());
@@ -604,7 +605,7 @@ pub(super) fn render_spec_summary(
 ) -> bool {
     let mut section_hits = Vec::new();
     // Drawn flat, as the sidebar's own sections are: whose it is is the
-    // Extensions screen's and the inspector's to say, not a strip that
+    // Marketplace's and the inspector's to say, not a strip that
     // breaks the sidebar's rhythm (`extension-bar` D8).
     let area = Rect::new(rows.x, rows.y, rows.width, rows.remaining());
     let mut column = Rows::over(area);
@@ -643,7 +644,7 @@ pub(super) fn render_spec_summary(
     slid
 }
 
-/// One section a plugin declared. Its fold is the host's, kept on the
+/// One section an extension declared. Its fold is the host's, kept on the
 /// slot; its hits go back to the slot's engine.
 fn render_declared_section(
     frame: &mut ratatui::Frame<'_>,
@@ -655,7 +656,7 @@ fn render_declared_section(
 ) -> bool {
     let mut section_hits = Vec::new();
     // Drawn flat, as the sidebar's own sections are: whose it is is the
-    // Extensions screen's and the inspector's to say, not a strip that
+    // Marketplace's and the inspector's to say, not a strip that
     // breaks the sidebar's rhythm (`extension-bar` D8).
     let area = Rect::new(rows.x, rows.y, rows.width, rows.remaining());
     let mut column = Rows::over(area);
@@ -822,11 +823,25 @@ impl AgentGroup {
     }
 }
 
+/// What a creature does for each thing its agent can be doing: the four
+/// states are the whole vocabulary, said by the eyes and the colour.
+pub(super) fn mood_of(status: AgentTabStatus) -> avatar::Mood {
+    match status {
+        AgentTabStatus::Working => avatar::Mood::Working,
+        AgentTabStatus::Completed => avatar::Mood::Glad,
+        AgentTabStatus::Selected => avatar::Mood::Resting,
+        AgentTabStatus::Idle => avatar::Mood::Asleep,
+    }
+}
+
+/// Columns a creature takes, and the space after it.
+const FACE_WIDTH: u16 = avatar::COLUMNS + 1;
+
 /// The rows a space's agents take under its caption — the header, the
-/// caption and the blank row after the space are the caller's. Every kind draws the same
-/// two-row item, so one measure serves them all, and the scroll bound,
-/// taken before the first row is drawn, can never disagree with the rows
-/// that follow.
+/// caption and the blank row after the space are the caller's. Every kind
+/// draws the same two-row item, so one measure serves them all, and the
+/// scroll bound, taken before the first row is drawn, can never disagree
+/// with the rows that follow.
 pub(super) fn agent_rows(agents: u16) -> u16 {
     (agents * 3).saturating_sub(1)
 }
@@ -853,6 +868,11 @@ pub(super) struct SidebarAgent<'a> {
     pub(super) pointed_at: bool,
     pub(super) harness: Option<&'a str>,
     pub(super) tick: usize,
+    /// Ticks since this agent became the selected one, while its creature
+    /// is still greeting.
+    pub(super) greeted: Option<avatar::Greeted>,
+    /// Whether the row draws its creature: the `bits` extension is on.
+    pub(super) creature: bool,
 }
 
 /// The project `tab`'s agent works in, once it is known. Every row names
@@ -919,7 +939,7 @@ impl TreeCaption {
         // The project too, leading the row: a space is no directory, so
         // the row is the one place that says where its agent works.
         let detail = if lost {
-            "checkout removed".to_owned()
+            "checkout gone".to_owned()
         } else {
             agent
                 .harness
@@ -994,6 +1014,41 @@ impl<'a> SidebarAgent<'a> {
             harness: agent_identity_for_tab(identities, tab),
             in_active_space: is_active_space,
             tick: model.tick,
+            greeted: model.greeting_of(tab.id),
+            creature: model.draws_creatures(),
+        }
+    }
+
+    /// The agent's creature, as the two rows it stands in beside the name
+    /// and the caption, each followed by the space before the text: its
+    /// id is who it is, and what it is doing is how it moves. Empty rows
+    /// while the creatures are off, which leaves the row as it was before
+    /// them.
+    pub(super) fn face(&self, ground: Color) -> [Vec<Span<'static>>; 2] {
+        if !self.creature {
+            return [Vec::new(), Vec::new()];
+        }
+        avatar::Avatar::of(self.tab.id.0, mood_of(self.status), self.tick, self.greeted)
+            .rows(ground)
+            .map(|mut cells| {
+                cells.push(Span::styled(" ", Style::default().bg(ground)));
+                cells
+            })
+    }
+
+    /// Columns [`Self::face`] takes.
+    fn face_width(&self) -> u16 {
+        if self.creature { FACE_WIDTH } else { 0 }
+    }
+
+    /// Pads a row of this agent to `width` on `ground`. A creature's cells
+    /// carry their own ground, which the row must keep (`row::pad_under`);
+    /// without one the row is padded as it always was.
+    fn pad(&self, spans: &mut Vec<Span<'_>>, width: u16, ground: Color) {
+        if self.creature {
+            row::pad_under(spans, width, ground);
+        } else {
+            row::pad_to(spans, width, ground);
         }
     }
 
@@ -1239,9 +1294,11 @@ pub(super) fn draw_tree(
                 agent.status.glyph(agent.tick),
                 Style::default().fg(agent.status.color()),
             );
+            let [face_top, _] = agent.face(surface.unwrap_or(Color::Reset));
             // Elided rather than run under the mark pinned to the right
             // edge, the way the branch beneath it is.
             let taken = (gutter_span.width() + indent_span.width() + indicator_span.width()) as u16
+                + agent.face_width()
                 + caption
                     .task_mark
                     .as_ref()
@@ -1262,12 +1319,13 @@ pub(super) fn draw_tree(
             // first rect it lands in — a 1-column target inside a row-wide
             // one only ever wins by being found first.
             let mut spans = vec![gutter_span, indent_span, indicator_span];
+            spans.extend(face_top);
             spans.extend(label);
             if let Some((mark, hue)) = &caption.task_mark {
                 push_trailing_mark(&mut spans, hits, label_rect, mark, *hue);
             }
             if let Some(surface) = surface {
-                row::pad_to(&mut spans, label_rect.width, surface);
+                agent.pad(&mut spans, label_rect.width, surface);
             }
             frame.render_widget(Paragraph::new(Line::from(spans)), label_rect);
             hits.push((label_rect, WorkspaceHit::SelectTab(tab.id)));
@@ -1276,11 +1334,13 @@ pub(super) fn draw_tree(
         if let Some(detail_rect) = rows.slot(1).visible() {
             // Under the agent's name, past the indent and the status
             // column, in either kind.
+            let [_, face_bottom] = agent.face(surface.unwrap_or(Color::Reset));
             let mut spans = vec![
                 space_gutter(is_active_space, lit),
                 branch.stem(),
                 Span::raw("  "),
             ];
+            spans.extend(face_bottom);
             // Right-aligned under the task mark, with the same trailing
             // pad off the divider. The way back in, on the row itself:
             // "resume" puts the task this pane was running into a slot of
@@ -1353,6 +1413,7 @@ pub(super) fn draw_tree(
                     .chain(&trailing)
                     .map(|span| span.width() as u16)
                     .sum::<u16>()
+                    + u16::from(!trailing.is_empty())
                     + TRAILING_PAD;
                 let room = detail_rect.width.saturating_sub(taken).max(1);
                 spans.push(Span::styled(
@@ -1380,7 +1441,7 @@ pub(super) fn draw_tree(
                 spans.push(Span::raw(" ".repeat(TRAILING_PAD as usize)));
             }
             if let Some(surface) = surface {
-                row::pad_to(&mut spans, detail_rect.width, surface);
+                agent.pad(&mut spans, detail_rect.width, surface);
             }
             frame.render_widget(Paragraph::new(Line::from(spans)), detail_rect);
             // The label and its dim branch/cwd caption read as one tree
@@ -1820,6 +1881,22 @@ pub(in crate::ui::orchestrator) fn task_mark(state: &WorkStateView) -> Option<(S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_sidebar_state_gives_its_creature_its_own_mood() {
+        use crate::ui::widget::avatar::Mood;
+        let moods = [
+            AgentTabStatus::Idle,
+            AgentTabStatus::Selected,
+            AgentTabStatus::Working,
+            AgentTabStatus::Completed,
+        ]
+        .map(mood_of);
+        assert_eq!(
+            moods,
+            [Mood::Asleep, Mood::Resting, Mood::Working, Mood::Glad]
+        );
+    }
 
     /// The spec button stands first of the three and is the surface's
     /// switch like the others: a click puts it where the pane is, lit, and

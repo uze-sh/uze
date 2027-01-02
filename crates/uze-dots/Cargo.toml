@@ -1,0 +1,25 @@
+[package]
+name = "uze-dots"
+version.workspace = true
+edition = "2024"
+rust-version = "1.97"
+description = "What a team shares: the dots' repository, its dots.yaml, and the record of where this machine has its projects"
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+# Names, sources, the editor that keeps a file's comments, locks and atomic
+# writes. Never the workspace: a dots is made and brought without it.
+uze-core = { path = "../uze-core" }
+uze-document = { path = "../uze-document" }
+uze-git = { path = "../uze-git" }
+# Reading `dots.yaml` with the place each value is at; the same crate and
+# features `uze-core` reads `agents.yaml` with.
+noyalib = { version = "0.0.64", features = ["compat-serde-yaml"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "2"
+
+[dev-dependencies]
+uze-testkit = { path = "../uze-testkit" }

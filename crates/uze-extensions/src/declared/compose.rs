@@ -26,12 +26,30 @@ pub(crate) fn compose(
 ) -> Result<CompiledView, String> {
     let mut count = 0;
     let root = node(tree, manifest, "tree", &mut count)?;
-    Ok(CompiledView {
+    let view = CompiledView {
         file: file.to_owned(),
         items: vec![Item::Node(root)],
+        regions: BTreeMap::new(),
         templates: BTreeMap::new(),
         lookups: Vec::new(),
-    })
+    };
+    match view.misplaced_sticky().first() {
+        Some(misplaced) => Err(format!(
+            "{} is `sticky`: {}",
+            place(&misplaced.path),
+            misplaced.fault.said()
+        )),
+        None => Ok(view),
+    }
+}
+
+/// Where a node of the composed view stands, as [`node`] names places: the
+/// first index is the tree itself, the view's one item.
+fn place(path: &[usize]) -> String {
+    let below = path.iter().skip(1);
+    std::iter::once("tree".to_owned())
+        .chain(below.map(|index| format!(".children[{index}]")))
+        .collect()
 }
 
 fn node(value: &Value, manifest: &Manifest, at: &str, count: &mut usize) -> Result<Node, String> {
@@ -230,6 +248,7 @@ mod tests {
             id: "board".into(),
             name: "Board".into(),
             description: String::new(),
+            needs: Vec::new(),
             wants: Vec::new(),
             surfaces: Vec::new(),
             sources: Vec::new(),
@@ -284,6 +303,26 @@ mod tests {
         assert_eq!(
             button.props["item"],
             Binding::Literal(json!({"name": "auth"}))
+        );
+    }
+
+    #[test]
+    fn a_composed_answer_keeps_its_head_or_is_refused_whole() {
+        let tabs = json!({"type": "Tabs", "props": {"sticky": true}});
+        let list = json!({"type": "List"});
+        let kept = json!({"type": "Stack", "children": [tabs, list]});
+        assert!(compose(&kept, &manifest(), "board.uze").is_ok());
+        assert_eq!(
+            refused(json!({"type": "Stack", "children": [list, tabs]})),
+            "tree.children[1] is `sticky`: a sticky node goes before everything that scrolls"
+        );
+        assert_eq!(
+            refused(json!({"type": "Stack", "children": [{"type": "List", "children": [tabs]}]})),
+            "tree.children[0].children[0] is `sticky`: only what opens the view can stay in sight"
+        );
+        assert!(
+            refused(json!({"type": "Tabs", "props": {"sticky": "yes"}}))
+                .contains("is not true or false")
         );
     }
 

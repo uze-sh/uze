@@ -94,29 +94,15 @@ fn chord(driven: &mut Driven<'_>, spelled: &str) {
     driven.press_key(key_event(uze_keys::Chord::parse(spelled).unwrap()));
 }
 
-/// Waits for the thread writing a name to answer, then for the read that
-/// answer asks for, and absorbs each as the attach loop does.
-fn written_and_read_back(driven: &mut Driven<'_>) {
-    let channels = driven.attach.channels;
-    let written = channels
-        .project_label_writes
-        .receiver
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the write answered");
-    channels.project_label_writes.sender.send(written).unwrap();
-    driven.pump();
-    let latest = driven.attach.model.remembered.project_labels_asked;
-    let read = std::iter::from_fn(|| {
-        channels
-            .project_labels
-            .receiver
-            .recv_timeout(Duration::from_secs(10))
-            .ok()
-    })
-    .find(|read| read.asked == latest)
-    .expect("the read after the write answered");
-    channels.project_labels.sender.send(read).unwrap();
-    driven.pump();
+/// Pumps until the client reads `root` named `label`. What a pump absorbs
+/// is not counted in writes and reads: one that answers fast is absorbed by
+/// the very pump that asked for it.
+fn written_and_read_back(driven: &mut Driven<'_>, root: &Path, label: &str) {
+    assert!(
+        driven.pumped_until(|model| model.project_named(root) == label),
+        "the project never read as {label:?}: {:?}",
+        driven.attach.model.toast_stack()
+    );
 }
 
 #[test]
@@ -165,6 +151,20 @@ fn a_double_click_on_the_name_still_renames_the_agent() {
             .map(|(target, _)| target.clone()),
         Some(RenameTarget::Tab(tab))
     );
+}
+
+#[test]
+fn two_clicks_a_window_apart_rename_nothing() {
+    let (home, model, tab, _) = agent_in_a_project("labels-slow-clicks");
+    let mut driven = driven(model, &home);
+    driven.frame();
+    let project = project_on_row(&driven, tab);
+
+    driven.press(project.x, project.y);
+    driven.now += DOUBLE_CLICK_WINDOW;
+    driven.press(project.x, project.y);
+
+    assert!(driven.attach.model.renaming.is_none());
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn confirming_a_name_keeps_it_and_every_row_reads_it() {
     typed(&mut driven, " core");
     chord(&mut driven, "enter");
 
-    written_and_read_back(&mut driven);
+    written_and_read_back(&mut driven, &root, "uze core");
 
     assert_eq!(
         application(&home).project_labels().all().unwrap().of(&root),
@@ -433,7 +433,7 @@ fn the_name_lands_on_the_project_the_edit_began_on() {
     driven.attach.model.projects.clear();
 
     chord(&mut driven, "enter");
-    written_and_read_back(&mut driven);
+    written_and_read_back(&mut driven, &root, "uze core");
 
     assert_eq!(
         application(&home).project_labels().all().unwrap().of(&root),
@@ -467,10 +467,13 @@ fn a_second_name_waits_for_the_first_and_is_the_one_kept() {
         .expect("the first write answered");
     assert_eq!(first.label, "uze first");
     channels.project_label_writes.sender.send(first).unwrap();
-    driven.pump();
-    written_and_read_back(&mut driven);
 
-    assert_eq!(driven.attach.model.project_named(&root), "uze second");
+    written_and_read_back(&mut driven, &root, "uze second");
+
+    assert_eq!(
+        application(&home).project_labels().all().unwrap().of(&root),
+        Some("uze second")
+    );
 }
 
 #[test]

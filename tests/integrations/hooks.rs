@@ -998,6 +998,7 @@ fn ingest_package(home: &UzeHome, pkg_root: &std::path::Path) {
                     resolved: ResolvedSource::Local {
                         path: pkg_root.to_path_buf(),
                     },
+                    declared_ref: None,
                 },
             ),
             "local",
@@ -1436,10 +1437,10 @@ fn removing_a_package_attached_before_setup_takes_its_earlier_bridge_out() {
 /// The hooks section rides UZE's plugin: under an operator's file at its
 /// path, a receipt would read Matched while no group of it ever runs.
 #[test]
-fn an_operators_uze_ts_refuses_the_hooks_it_would_never_run() {
+fn an_operators_uze_plugin_refuses_the_hooks_it_would_never_run() {
     let (root, home, resources) = two_observing_groups("opencode-foreign-plugin-hooks");
     let integration = opencode(&root);
-    let plugin = root.join("config/plugins/uze.ts");
+    let plugin = root.join("config/plugins/uze/index.ts");
     fs::create_dir_all(plugin.parent().unwrap()).unwrap();
     fs::write(&plugin, "// the operator's own plugin\n").unwrap();
 

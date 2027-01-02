@@ -93,7 +93,11 @@ fn affordances() -> BTreeMap<Action, Affordance> {
     put(Action::RemovePlugin, Control("the drawer's buttons"));
     put(
         Action::AddMarketplace,
-        Control("the marketplace rail's add row"),
+        Control("the offer on the Marketplace's header"),
+    );
+    put(
+        Action::FetchMarketplace,
+        Control("a marketplace drawer's buttons"),
     );
     put(
         Action::RemoveMarketplace,
@@ -106,14 +110,6 @@ fn affordances() -> BTreeMap<Action, Affordance> {
     put(
         Action::EditPreferences,
         Control("the Preferences button in a declared extension's drawer, and a click on a row"),
-    );
-    put(
-        Action::ShowExtension,
-        Control("the open link in the Marketplace panel of an extension a plugin declares"),
-    );
-    put(
-        Action::ShowPlugin,
-        Control("the plugin line in a declared extension's drawer"),
     );
     put(
         Action::ResolvePrograms,
@@ -283,7 +279,7 @@ fn affordances() -> BTreeMap<Action, Affordance> {
     );
     put(
         Action::ToggleInspector,
-        Control("the inspector key in a plugin's view footer"),
+        Control("the inspector key in an extension's view footer"),
     );
     put(
         Action::ToggleDrawer,

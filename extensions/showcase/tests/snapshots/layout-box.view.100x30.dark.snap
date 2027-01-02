@@ -1,0 +1,68 @@
+# uze snapshot · protocol 1 · view 100x30 · dark
+ Layout
+
+   stack  row  box  grid
+
+   gateway                      billing                      search
+   healthy                      degraded                     down
+
+
+   mailer                      ╭──────────────────────────╮
+   healthy                     │ framed                   │
+                               ╰──────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+esc close  ·  i inspector
+---
+ aaaaaa
+
+   aaaaa  aaa  bbb  aaaa
+
+   bbbbbbb                      bbbbbbb                      bbbbbb
+   bbbbbbb                      bbbbbbbb                     bbbb
+
+
+   bbbbbb                      cccccccccccccccccccccccccccc
+   bbbbbbb                     c bbbbbb                   c
+                               cccccccccccccccccccccccccccc
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ddd aaaaa  e  d aaaaaaaaa
+---
+a text.muted
+b text.bright
+c state.info
+d accent
+e text.faint

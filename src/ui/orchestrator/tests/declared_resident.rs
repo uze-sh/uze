@@ -19,7 +19,6 @@ const ROOT: &str = "/repo";
 fn identity() -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "arcade".to_owned(),
-        plugin: "games".to_owned(),
         id: "snake".to_owned(),
     }
 }
@@ -34,6 +33,7 @@ fn compiled_as(slot: uze_contract::Slot, resident: bool) -> CompiledExtension {
     let view = uze_contract::CompiledView {
         file: "game.uze".to_owned(),
         items: Vec::new(),
+        regions: BTreeMap::new(),
         templates: BTreeMap::new(),
         lookups: Vec::new(),
     };
@@ -55,6 +55,7 @@ fn compiled_as(slot: uze_contract::Slot, resident: bool) -> CompiledExtension {
                 title: None,
                 applies_when: None,
             }],
+            needs: Vec::new(),
             wants: vec![uze_contract::Grant::Resident],
             sources: vec![uze_contract::SourceDecl::new(
                 "board",
@@ -293,6 +294,51 @@ fn a_press_on_a_resident_view_is_its_relative_to_it_and_takes_it_back() {
     assert!(
         driven.attach.model.raw_input_slot().is_some(),
         "a press takes it back"
+    );
+}
+
+/// A click in a drawer beside the view leaves it unheard only until a key
+/// the drawer does not answer.
+#[test]
+fn a_key_typed_after_a_click_in_a_drawer_reaches_the_resident_view() {
+    let home = UzeHome::at(uze_testkit::temp::scratch("resident-beside-a-drawer"));
+    let mut compiled = compiled();
+    let manifest = &mut compiled.manifest;
+    manifest.sources.push(uze_contract::SourceDecl::new(
+        "scores",
+        uze_contract::SourceKind::Fixture("scores.json".to_owned()),
+    ));
+    let mut drawer = manifest.surfaces[0].clone();
+    drawer.id = "scores".to_owned();
+    drawer.slot = uze_contract::Slot::Drawer;
+    drawer.source = "scores".to_owned();
+    manifest.surfaces.push(drawer);
+    let mut driven = hosting(&home, compiled);
+    let host = Session::default();
+    run(&mut driven, &host);
+    let slot = driven.attach.model.declared_drawers().next().unwrap().id;
+    driven
+        .attach
+        .model
+        .toggle_drawer(slot, ratatui::layout::Rect::new(0, 0, 200, 60));
+    driven.frame();
+    let card = driven.attach.model.dock_drawn.get().expect("the drawer");
+    driven.press(card.x + card.width / 2, card.bottom() - 2);
+    assert!(driven.attach.model.drawer_focused(), "lent the keys");
+    driven.press_key(key("down"));
+    run(&mut driven, &host);
+    assert!(inputs(&host).is_empty(), "an arrow is the drawer's");
+
+    driven.press_key(key("w"));
+    driven.press_key(key("enter"));
+    run(&mut driven, &host);
+    run(&mut driven, &host);
+    assert_eq!(
+        inputs(&host),
+        [
+            serde_json::json!({ "key": "w", "mods": [] }),
+            serde_json::json!({ "key": "enter", "mods": [] })
+        ]
     );
 }
 

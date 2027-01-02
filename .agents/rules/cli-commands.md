@@ -12,13 +12,15 @@ globs: "**/src/cli/**, **/src/main.rs, **/src/command_performance.rs"
   act on the machine (`~/.uze`). `add` (and `uze <plugin>@<market>`,
   which is `add` without its verb), `install` (`i`), `update`, `remove`,
   `status` and `inspect` act where they run: in
-  a project on the machine plus `agents.yaml`, `agents.lock` and
-  `AGENTS.md`, outside one on the machine only; `-m`/`--machine` states
-  machine scope on every verb that has two. Neither scope is inferred from
+  a project on the machine plus `agents.yaml` and the copies of its
+  plugins' rules, outside one on the machine only; `-m`/`--machine` states
+  machine scope on every verb that has two. In a dots' own directory the same
+  verbs act on its `dots.yaml` and on no project (ADR-063). Neither scope is inferred from
   the other's state.
 - **One meaning per verb.** `add` declares and installs one plugin and
-  pairs with `remove`; `install` reproduces what the project declares and
-  takes no plugin; `update` moves pins. A flag that shapes one plugin's
+  pairs with `remove`; `install` adds what the project declares and
+  this machine lacks, moves nothing and takes no plugin; `update` moves
+  plugins to where their declared `ref:` points. A flag that shapes one plugin's
   add (`-m`, `--alias`, `--replace`) belongs to `add` alone.
 - **`uze agent …` is an audience, not a category.** Its reader is an agent
   UZE launched, so it is hidden from `uze --help` and documented in the

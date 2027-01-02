@@ -13,7 +13,8 @@ use std::time::Instant;
 
 use crate::Host;
 use crate::view::{
-    Command, Layout, ScrollDirection, ScrollTarget, Section, Size, Span, View, ViewHit,
+    Command, ContentRows, ControlDrawn, Layout, ScrollDirection, ScrollTarget, Section, Size, Span,
+    View, ViewHit,
 };
 
 /// Where a surface is drawn.
@@ -60,6 +61,9 @@ pub enum Outcome {
     /// ends and the checkout begins. `project` is what the path was
     /// written relative to.
     OpenPath {
+        /// The action that asked, as its button says it; `None` for a
+        /// bundled surface's own gesture.
+        label: Option<String>,
         project: PathBuf,
         target: PathBuf,
         /// The line to show, counted from one, when the path was written
@@ -129,8 +133,8 @@ pub struct AgentRequest {
     /// What a bundled extension asks, in the operator's words, for the
     /// confirmation to say instead of the text it types: that text is
     /// UZE's own, written for the agent, and the operator is not who runs
-    /// it. A plugin's is ignored, and what it types is shown whole, since
-    /// nothing a plugin types goes unread (D182).
+    /// it. A declared extension's is ignored, and what it types is shown whole, since
+    /// nothing it types goes unread (D182).
     pub summary: Option<String>,
 }
 
@@ -308,6 +312,52 @@ pub trait Extension: Send {
         space: Size,
     );
 
+    /// The rows the frame just drew `surface`'s content in, told as it is
+    /// drawn: what a scroll counted in rows stops at, what a page is, and
+    /// where the chosen row brought into sight left it.
+    fn measured(&self, _surface: &str, _rows: ContentRows) {}
+
+    /// The controls the frame just drew on `surface`, in the order drawn:
+    /// each one a press reaches, or would once scrolled to. One a row had no
+    /// columns for is not among them. Answers whether that frame showed the
+    /// keys, or the way to them, otherwise than they now are.
+    fn controls_drawn(&self, _surface: &str, _drawn: &[ControlDrawn]) -> bool {
+        false
+    }
+
+    /// Whether the keys on `surface` are no longer where its last frame drew
+    /// them, so a key pressed next is read against what is not yet drawn.
+    fn keys_moved(&self, _surface: &str) -> bool {
+        false
+    }
+
+    /// Whether `surface` has no more use for the keys it was lent: the person
+    /// scrolled what took them out of sight.
+    fn done_with_the_keys(&self, _surface: &str) -> bool {
+        false
+    }
+
+    /// A key other than Enter was pressed while `surface` had the keys,
+    /// whoever it was for.
+    fn another_key(&mut self, _surface: &str) {}
+
+    /// The keys are somewhere else: whatever had them on `surface` has them
+    /// no more, and not again until the person gives them. Answers whether
+    /// anything had.
+    fn leave_the_keys(&mut self, _surface: &str) -> bool {
+        false
+    }
+
+    /// The rows `surface`'s header takes now: none for one its author left
+    /// without, which a fitted card asks before it knows its size.
+    fn header_rows(&self, _surface: &str) -> u16 {
+        1
+    }
+
+    /// The nodes of `surface`'s header the frame just drawn had no room
+    /// for, by node id.
+    fn header_left_out(&self, _surface: &str, _nodes: &[usize]) {}
+
     /// `surface` is opening full-frame on `checkout`, before any place is
     /// handed back to it.
     fn open(&mut self, _surface: &str, _checkout: &Checkout) {}
@@ -360,6 +410,12 @@ pub trait Extension: Send {
     /// Whether a letter pressed on `surface` is text rather than a
     /// shortcut: everything behind it is sealed while it is.
     fn typing(&self, _surface: &str) -> bool {
+        false
+    }
+
+    /// Whether `surface` asks a question (its view's `confirm`): until it
+    /// is answered, nothing else on screen answers a gesture.
+    fn asks(&self, _surface: &str) -> bool {
         false
     }
 

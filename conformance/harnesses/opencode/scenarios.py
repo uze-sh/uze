@@ -36,6 +36,7 @@ from shared.common import (
     materialize_marketplace,
     provider_struct,
 )
+from shared.markers import INSTRUCTIONS
 
 
 def opencode_setup(cfg, prov_ip, final_cmd, plugins="flow mcp-plugin"):
@@ -312,6 +313,60 @@ def phase_mcp_toolcall(cfg, prov_ip):
     child.close(force=True)
 
 
+def phase_broken_terminal_part(cfg):
+    """The plugin's terminal part rests on more of OpenCode than its server
+    part does: one that cannot load must cost only what it adds. Launched by
+    UZE, the conversation still has its instructions, which the server part
+    gives; the one after `/clear`, which only the terminal part points at
+    them, has none, and that says the break was real."""
+    from contract import continuity, instructions
+    from harnesses.opencode.bindings import OpenCodeBindings
+
+    bindings = OpenCodeBindings()
+    bindings.final_markers = (instructions.STATIC_ANSWER,)
+    # Broken between UZE's launcher and OpenCode: UZE checks the plugin at
+    # the launch, and hands the context over another way when it is not its.
+    bindings.STANDALONE_WRAPPER = bindings.STANDALONE_WRAPPER.replace(
+        "#!/bin/sh\n",
+        "#!/bin/sh\necho 'throw new Error(\"broken by the lab\")' "
+        "> /work/home/.config/opencode/plugins/uze/tui.ts\n",
+    )
+    prov_ip = common.start_provider(cfg, "static")
+    with bindings.relaunch_in(
+        cfg, prov_ip, continuity.PROJECT, instructions.primary_prelude(bindings)
+    ) as tui:
+        plain, ready = bindings.prepare(tui)
+        check(
+            "broken-terminal-part-opens",
+            bool(ready),
+            "the terminal opened" if ready else plain[-160:].replace("\n", " "),
+        )
+        if not ready:
+            return
+        bindings.hook_turn(tui, f"{INSTRUCTIONS['turn']} carry on")
+        bindings.clear(tui)
+        bindings.hook_turn(tui, instructions.CLEARED_PROMPT)
+    summaries = [r.get("summary", {}) for r in provider_struct(cfg)]
+
+    def given(key):
+        return [
+            r["instruction_count"]
+            for r in summaries
+            if r.get("offers_tools") and r["instruction_markers"][INSTRUCTIONS[key]]
+        ]
+
+    check(
+        "broken-terminal-part-leaves-the-server-part",
+        given("turn")[:1] == [1],
+        f"the launch's conversation carries the instructions {given('turn')} times",
+    )
+    check(
+        "broken-terminal-part-was-broken",
+        given("cleared_turn")[:1] == [0],
+        f"the cleared one carries them {given('cleared_turn')} times",
+    )
+
+
 def run(cfg, prov_ip):
     with describe("tui"):
         phase_tui(cfg, prov_ip)
@@ -332,3 +387,4 @@ def run(cfg, prov_ip):
 
     with describe("runtime-plugin"):
         hooks_cross_package.run(cfg, prov_ip)
+        phase_broken_terminal_part(cfg)

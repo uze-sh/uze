@@ -37,7 +37,7 @@ pub fn branch_of(host: &dyn Host, root: &Path) -> String {
 ///
 /// `surface` is the extension's own
 /// [`BuiltinExtension::name`](crate::registry::BuiltinExtension::name),
-/// never a string typed here: the Extensions screen, the tab strip's
+/// never a string typed here: the Marketplace, the tab strip's
 /// chip and this frame are three places one extension is named, and an
 /// extension named twice is an extension named two ways.
 pub fn name(surface: &str) -> Vec<Span> {

@@ -36,6 +36,9 @@ impl Extension for Keyed {
             content: Content::Tree {
                 heading: "Keyed".to_owned(),
                 scroll: 0,
+                head: 0,
+                sight: None,
+                header: Some(Default::default()),
                 root: Node::new(
                     0,
                     NodeKind::Text {
@@ -91,19 +94,14 @@ fn keyed(_compiled: CompiledExtension, _locale: &str) -> Box<dyn Hosted> {
     Box::new(Keyed)
 }
 
-/// Each test hosts the extension under a plugin of its own: the keyboard
+/// Each test hosts the extension under an identity of its own: the keyboard
 /// is process-wide, and one test switching its extension off must not
 /// take another's keys.
-fn identity(plugin: &str) -> ExtensionIdentity {
+fn identity(id: &str) -> ExtensionIdentity {
     ExtensionIdentity {
         marketplace: "market".to_owned(),
-        plugin: plugin.to_owned(),
-        id: "keyed-band".to_owned(),
+        id: id.to_owned(),
     }
-}
-
-fn owner(plugin: &str) -> String {
-    format!("{plugin}@market/keyed-band")
 }
 
 fn action(id: &str, key: Option<&str>) -> uze_contract::ActionDecl {
@@ -119,12 +117,12 @@ fn action(id: &str, key: Option<&str>) -> uze_contract::ActionDecl {
     }
 }
 
-fn compiled(plugin: &str) -> CompiledExtension {
+fn compiled(id: &str) -> CompiledExtension {
     CompiledExtension {
-        identity: identity(plugin),
+        identity: identity(id),
         manifest: uze_contract::Manifest {
             protocol: 1,
-            id: "keyed-band".to_owned(),
+            id: id.to_owned(),
             name: "Keyed".to_owned(),
             description: String::new(),
             surfaces: vec![uze_contract::SurfaceDecl {
@@ -138,6 +136,7 @@ fn compiled(plugin: &str) -> CompiledExtension {
                 title: Some("Keyed".to_owned()),
                 applies_when: None,
             }],
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: vec![uze_contract::SourceDecl::new(
                 "board",
@@ -159,16 +158,16 @@ fn compiled(plugin: &str) -> CompiledExtension {
     }
 }
 
-fn installed(plugin: &str) -> InstalledExtension {
+fn installed(id: &str) -> InstalledExtension {
     InstalledExtension {
-        identity: identity(plugin),
-        dir: PathBuf::from("/market/plugins/keys/extensions/keyed-band"),
+        identity: identity(id),
+        dir: PathBuf::from("/market/extensions/keyed-band"),
         linked: false,
     }
 }
 
 /// The keyed extension hosted, and its view open in front of an agent.
-fn keyed_view_open<'a>(home: &'a UzeHome, plugin: &str) -> Driven<'a> {
+fn keyed_view_open<'a>(home: &'a UzeHome, id: &str) -> Driven<'a> {
     let (mut model, first, _second) = two_agents_with_shells();
     select_tab(&mut model, first);
     model.remembered.declared = HostedExtensions {
@@ -179,13 +178,13 @@ fn keyed_view_open<'a>(home: &'a UzeHome, plugin: &str) -> Driven<'a> {
     assert!(model.absorb_extension_answer(ExtensionAnswer {
         preferences: BTreeMap::new(),
         discovery: true,
-        discovered: Some(vec![installed(plugin)]),
+        discovered: Some(vec![installed(id)]),
         recompiled: Vec::new(),
         records: Default::default(),
         loaded: vec![LoadedExtension {
-            installed: installed(plugin),
+            installed: installed(id),
             stamp: 1,
-            compiled: Ok(compiled(plugin)),
+            compiled: Ok(compiled(id)),
             data: BTreeMap::new(),
         }],
     }));
@@ -200,9 +199,12 @@ fn keyed_view_open<'a>(home: &'a UzeHome, plugin: &str) -> Driven<'a> {
     driven
 }
 
-fn named(plugin: &str, action: &str) -> Action {
-    Action::parse(&uze_keys::extension::action_name(&owner(plugin), action))
-        .expect("an extension action")
+fn named(id: &str, action: &str) -> Action {
+    Action::parse(&uze_keys::extension::action_name(
+        &identity(id).to_string(),
+        action,
+    ))
+    .expect("an extension action")
 }
 
 fn noticed(driven: &Driven<'_>) -> Option<String> {
@@ -293,14 +295,14 @@ fn the_index_offers_every_declared_action_with_its_key_or_by_pointer() {
 fn switching_the_extension_off_takes_its_keys_away() {
     let home = UzeHome::at(uze_testkit::temp::scratch("extension-keys-off"));
     let mut driven = keyed_view_open(&home, "keys-off");
-    let owner = owner("keys-off");
+    let owner = identity("keys-off").to_string();
     let front = uze_keys::Front {
         owner: &owner,
         surface: "board",
     };
     assert_eq!(uze_keys::active().extension_actions(front).len(), 3);
 
-    let switch = crate::ui::extension_switch::declared_id(&identity("keys-off"));
+    let switch = identity("keys-off").to_string();
     driven
         .attach
         .model

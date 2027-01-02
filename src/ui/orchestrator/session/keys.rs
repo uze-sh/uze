@@ -1,6 +1,7 @@
 //! Keys: which scopes are live, what a chord means in them, and performing the action it names.
 
 use super::*;
+use crate::ui::orchestrator::front::{Asked, Front, Typed};
 
 impl Attach<'_> {
     /// What is open, outermost first.
@@ -12,85 +13,42 @@ impl Attach<'_> {
     /// surface answers for everything, and a test can ask.
     pub(super) fn scopes(&self) -> Vec<Scope> {
         let mut scopes = vec![Scope::Global, Scope::Workspace];
-        if self.model.action_index.is_some() {
-            // Innermost of all: it is what the operator opened last, and
-            // it takes typing, so nothing behind it may answer a letter.
-            scopes.push(Scope::ActionIndex);
-            return scopes;
-        }
-        if self.model.release_notes.is_some() {
-            scopes.push(Scope::ReleaseNotes);
-            return scopes;
-        }
-        if self.model.extension_offer_chooses() {
-            scopes.push(Scope::Choose);
-            return scopes;
-        }
-        if self.model.approval.is_some()
-            || self.model.extension_offer.is_some()
-            || self.model.agent_write.is_some()
-            || self.model.interrupt.is_some()
-            || self.model.proposal.is_some()
-            || self.model.asks_overview_question()
-            || self.model.shows_space_issues()
-        {
-            scopes.push(Scope::Confirm);
-            return scopes;
-        }
-        // A plugin's overlay is modal: what it declares and the moves every
-        // declared surface answers, and nothing behind it.
-        if self.model.open_overlay.is_some() {
-            scopes.push(Scope::Declared);
-            return scopes;
-        }
-        let surface = if let Some(step) = &self.model.directory_step {
-            if step.overrides.is_some() {
-                Scope::LaunchOverrides
-            } else {
-                Scope::RootPicker
+        // Innermost of all is what the operator opened last. Whatever takes
+        // typing seals everything behind it: nothing else may answer a
+        // letter.
+        let surface = match self.model.front() {
+            Front::ActionIndex => Scope::ActionIndex,
+            Front::ReleaseNotes => Scope::ReleaseNotes,
+            Front::OfferChoice => Scope::Choose,
+            Front::Question(_) => Scope::Confirm,
+            // An extension's overlay is modal: what it declares and the moves
+            // every declared surface answers, and nothing behind it.
+            Front::Overlay(_) if self.model.overlay_typing() => Scope::CodeEditing,
+            Front::Overlay(_) => {
+                scopes.push(Scope::Declared);
+                return scopes;
             }
-        } else if self.model.renaming.is_some() {
-            Scope::Rename
-        } else if self.model.agent_picker.is_some() {
-            Scope::AgentPicker
-        } else if self.model.context_menu.is_some() {
-            Scope::ContextMenu
-        } else if self.model.recent.has_keys() && self.model.recent.filtering {
-            Scope::RecentFilter
-        } else if self.model.recent.has_keys() {
-            Scope::Recent
-        } else if self.model.inspector.edit.is_some() {
+            Front::Directory { overrides: true } => Scope::LaunchOverrides,
+            Front::Directory { overrides: false } => Scope::RootPicker,
             // A source's input being edited takes text as a name does.
-            Scope::Rename
-        } else if self.model.showing(review::CATALOG.id) && self.model.open_typing() {
-            Scope::ReviewComposing
-        } else if self.model.showing(review::CATALOG.id) {
-            Scope::Review
-        } else if self.model.open_typing() {
-            // A file or a new name taking text seals everything behind
-            // it, the same way the action index does: nothing else may
-            // answer a letter.
-            Scope::CodeEditing
-        } else if self.model.showing(architect::CATALOG.id) {
-            Scope::Architect
-        } else if self.model.showing(spec::CATALOG.id) {
-            Scope::Spec
-        } else if self.model.showing(code::CATALOG.id) {
-            Scope::Code
-        } else if self.model.open_slot.is_some() {
-            Scope::Declared
-        } else if let Some(overview) = &self.model.space_overview {
-            if overview.filtering {
-                Scope::SpaceOverviewFilter
-            } else if overview.edit.field.is_some() || overview.edit.text.is_some() {
-                Scope::SpaceOverviewEditing
-            } else {
-                Scope::SpaceOverview
-            }
-        } else {
+            Front::Rename | Front::InspectorInput => Scope::Rename,
+            Front::AgentPicker => Scope::AgentPicker,
+            Front::ContextMenu => Scope::ContextMenu,
+            Front::Recent if self.model.recent.filtering => Scope::RecentFilter,
+            Front::Recent => Scope::Recent,
+            Front::View(_) | Front::ViewQuestion(_) => self.scope_of_the_view(),
+            Front::Overview => match &self.model.space_overview {
+                Some(overview) if overview.filtering => Scope::SpaceOverviewFilter,
+                Some(overview) if overview.edit.field.is_some() || overview.edit.text.is_some() => {
+                    Scope::SpaceOverviewEditing
+                }
+                _ => Scope::SpaceOverview,
+            },
             // Last, and total: anything uze does not claim is the
             // program's in the pane.
-            Scope::Pane
+            Front::Pane => Scope::Pane,
+            // Each answers its keys before any scope is asked for.
+            Front::Manage | Front::StatusCatalog | Front::CommitDetail => return scopes,
         };
         scopes.push(surface);
         // The doors to the surfaces stand over the pane and over each
@@ -109,6 +67,19 @@ impl Attach<'_> {
             scopes.push(Scope::Surfaces);
         }
         scopes
+    }
+
+    fn scope_of_the_view(&self) -> Scope {
+        let model = &self.model;
+        match (model.showing(review::CATALOG.id), model.open_typing()) {
+            (true, true) => Scope::ReviewComposing,
+            (true, false) => Scope::Review,
+            (false, true) => Scope::CodeEditing,
+            _ if model.showing(architect::CATALOG.id) => Scope::Architect,
+            _ if model.showing(spec::CATALOG.id) => Scope::Spec,
+            _ if model.showing(code::CATALOG.id) => Scope::Code,
+            _ => Scope::Declared,
+        }
     }
 
     /// What is on offer where the index is opened beyond the host's own
@@ -156,14 +127,17 @@ impl Attach<'_> {
         // gone — so any keystroke dismisses one. That is a property of a
         // surface with nothing to answer, not a binding, and so not the
         // keymap's to hold.
-        if self.model.commit_detail_open() {
-            self.model.dismiss_commit_detail();
-            return Flow::Continue;
-        }
-        if self.model.status_catalog.is_some() {
-            self.model.status_catalog = None;
-            self.model.dirty = true;
-            return Flow::Continue;
+        match self.model.front() {
+            Front::CommitDetail => {
+                self.model.dismiss_commit_detail();
+                return Flow::Continue;
+            }
+            Front::StatusCatalog => {
+                self.model.status_catalog = None;
+                self.model.dirty = true;
+                return Flow::Continue;
+            }
+            _ => {}
         }
 
         let Some(chord) = crate::ui::keys::chord_of(key) else {
@@ -175,7 +149,7 @@ impl Attach<'_> {
         if let Some(flow) = self.resident_key(chord) {
             return flow;
         }
-        if let Some(flow) = self.drawer_key(chord) {
+        if let Some(flow) = self.drawer_key(key, chord) {
             return flow;
         }
         let scopes = self.scopes();
@@ -206,82 +180,28 @@ impl Attach<'_> {
     /// pane's; with a picker or a menu open it dismisses, which is that
     /// surface's own "anything else means no".
     pub(super) fn unclaimed(&mut self, key: KeyEvent, chord: Chord) {
-        if self.model.approval.is_some()
-            || self.model.extension_offer.is_some()
-            || self.model.agent_write.is_some()
-            || self.model.interrupt.is_some()
-            || self.model.proposal.is_some()
-            || self.model.asks_overview_question()
-            || self.model.shows_space_issues()
-        {
-            // Nothing the question did not ask for reaches anything: not
-            // the pane behind it, and not an answer.
-        } else if self.model.action_index.is_some() {
-            self.model.action_index = None;
-            self.model.dirty = true;
-        } else if self.model.agent_picker.is_some() {
-            self.model.agent_picker = None;
-            self.model.dirty = true;
-        } else if self.model.context_menu.is_some() {
-            self.model.context_menu = None;
-            self.model.dirty = true;
-        } else if self.model.recent.has_keys() {
+        match self.model.front() {
+            Front::ActionIndex => self.model.action_index = None,
+            Front::AgentPicker => self.model.agent_picker = None,
+            Front::ContextMenu => self.model.context_menu = None,
             // A key that is not the confirmation withdraws the question.
-            self.model.recent.asking = false;
-            self.model.dirty = true;
-        } else if self.model.space_overview.is_some() {
-            // Standing where the pane is, it is what a stray key would
-            // have reached: nothing behind it may answer one.
-        } else if self.model.no_modal_open() {
-            self.pane_key(key, chord);
+            Front::Recent => self.model.recent.asking = false,
+            Front::Pane => {
+                self.pane_key(key, chord);
+                return;
+            }
+            // Nothing it did not ask for reaches anything: not the pane
+            // behind it, and not an answer. What stands where the pane is
+            // is what a stray key would have reached.
+            _ => return,
         }
+        self.model.dirty = true;
     }
 
     /// Types one character into whichever surface is taking text.
     pub(super) fn type_character(&mut self, character: char) {
-        if let Some(index) = self.model.action_index.as_mut() {
-            index.filter.push(character);
-            index.selected = 0;
-        } else if let Some(step) = self.model.directory_step.as_mut() {
-            if step.overrides.is_some() {
-                step.type_override(character);
-            } else {
-                step.picker.typed(character);
-            }
-        } else if let Some((_, buffer)) = self.model.renaming.as_mut() {
-            buffer.insert(character);
-        } else if let Some((_, buffer)) = self.model.inspector.edit.as_mut() {
-            buffer.insert(character);
-        } else if self.model.recent.has_keys() && self.model.recent.filtering {
-            self.model.recent.filter.push(character);
-        } else if let Some(overview) = self
-            .model
-            .space_overview
-            .as_mut()
-            .filter(|overview| overview.filtering)
-        {
-            overview.type_into_search(character);
-        } else if let Some((_, buffer)) = self
-            .model
-            .space_overview
-            .as_mut()
-            .and_then(|overview| overview.edit.text.as_mut())
-        {
-            buffer.insert(character);
-        } else if let Some(field) = self
-            .model
-            .space_overview
-            .as_mut()
-            .and_then(|overview| overview.edit.field.as_mut())
-        {
-            field.buffer.insert(character);
-            field.picked = 0;
-        } else if self.model.open_typing() {
-            let space = self.surface_space();
-            self.model.tell_surface(Command::Type(character), space);
-            return;
-        }
-        self.model.dirty = true;
+        let space = self.surface_space();
+        self.model.type_text(Typed::Character(character), space);
     }
 
     /// One action, performed, and noted if it was a first step that landed.
@@ -328,8 +248,12 @@ impl Attach<'_> {
     /// wherever they were asked from — which is what makes sealing a
     /// surface safe.
     pub(super) fn perform(&mut self, action: Action, viewport: &Viewport) -> Flow {
-        let Viewport { columns, rows, .. } = *viewport;
         match action {
+            // A question in front is answered before anything else is
+            // opened.
+            Action::SwitchMode | Action::OpenActionIndex if self.model.a_question_stands() => {
+                return Flow::Continue;
+            }
             Action::SwitchMode => {
                 self.open_manage();
                 return Flow::Continue;
@@ -365,73 +289,84 @@ impl Attach<'_> {
             }
             _ => {}
         }
-        if self.model.action_index.is_some() {
-            return self.action_index_action(action, viewport);
-        }
-        if let Some(modal) = &mut self.model.release_notes {
-            use crate::ui::release_notes::Outcome;
-            match modal.act(action) {
-                Outcome::None => {}
-                Outcome::Close => self.model.release_notes = None,
-                Outcome::OpenLink(url) => crate::ui::worker::open_link(url, |_, _| {}),
+        match self.model.front() {
+            Front::ActionIndex => return self.action_index_action(action, viewport),
+            Front::ReleaseNotes => self.release_notes_action(action),
+            Front::OfferChoice => self.extension_offer_action(action),
+            Front::Question(asked) => self.question_action(asked, action),
+            Front::Overlay(_) => self.overlay_action(action),
+            Front::Directory { .. } => self.directory_step_action(action),
+            Front::Rename => self.rename_action(action),
+            Front::AgentPicker => self.agent_picker_action(action),
+            Front::ContextMenu => self.context_menu_action(action),
+            Front::Recent => self.recent_action(action),
+            Front::InspectorInput => self.inspector_edit_action(action),
+            Front::ViewQuestion(_) => return self.view_question_action(action, viewport),
+            Front::Manage | Front::StatusCatalog | Front::CommitDetail => {}
+            Front::View(_) | Front::Overview | Front::Pane => {
+                return self.perform_in_the_workspace(action, viewport);
             }
+        }
+        Flow::Continue
+    }
+
+    fn release_notes_action(&mut self, action: Action) {
+        use crate::ui::release_notes::Outcome;
+        let Some(modal) = &mut self.model.release_notes else {
+            return;
+        };
+        match modal.act(action) {
+            Outcome::None => {}
+            Outcome::Close => self.model.release_notes = None,
+            Outcome::OpenLink(url) => crate::ui::worker::open_link(url, |_, _| {}),
+        }
+        self.model.dirty = true;
+    }
+
+    fn question_action(&mut self, asked: Asked, action: Action) {
+        match asked {
+            Asked::Approval => self.approval_action(action),
+            Asked::Offer => self.extension_offer_action(action),
+            Asked::AgentWrite => self.agent_write_action(action),
+            Asked::Proposal => self.proposal_action(action),
+            Asked::Interrupt => self.interrupt_action(action),
+            Asked::Overview => self.overview_question_action(action),
+            Asked::SpaceIssues => self.space_issues_action(action),
+        }
+    }
+
+    /// The question's keys are the view's own; a door to another surface
+    /// leaves the view and its question. Nothing opens beside or under it.
+    fn view_question_action(&mut self, action: Action, viewport: &Viewport) -> Flow {
+        if let Some(command) = crate::ui::extension_view::command_for(action) {
+            let space = self.surface_space();
+            self.model.tell_surface(command, space);
             self.model.dirty = true;
             return Flow::Continue;
         }
-        if self.model.approval.is_some() {
-            self.approval_action(action);
-            return Flow::Continue;
+        match action {
+            Action::ToggleChanges
+            | Action::ToggleFiles
+            | Action::ToggleArchitect
+            | Action::ToggleSpec
+            | Action::OpenSpaceOverview => self.perform_in_the_workspace(action, viewport),
+            _ => Flow::Continue,
         }
-        if self.model.extension_offer.is_some() {
-            self.extension_offer_action(action);
-            return Flow::Continue;
-        }
-        if self.model.agent_write.is_some() {
-            self.agent_write_action(action);
-            return Flow::Continue;
-        }
-        if self.model.proposal.is_some() {
-            self.proposal_action(action);
-            return Flow::Continue;
-        }
-        if self.model.interrupt.is_some() {
-            self.interrupt_action(action);
-            return Flow::Continue;
-        }
-        if self.model.asks_overview_question() {
-            self.overview_question_action(action);
-            return Flow::Continue;
-        }
-        if self.model.shows_space_issues() {
-            self.space_issues_action(action);
-            return Flow::Continue;
-        }
-        if self.model.open_overlay.is_some() {
-            self.overlay_action(action);
-            return Flow::Continue;
-        }
-        if self.model.directory_step.is_some() {
-            self.directory_step_action(action);
-            return Flow::Continue;
-        }
-        if self.model.renaming.is_some() {
-            self.rename_action(action);
-            return Flow::Continue;
-        }
-        if self.model.inspector.edit.is_some() {
-            self.inspector_edit_action(action);
-            return Flow::Continue;
-        }
-        if self.model.agent_picker.is_some() {
-            self.agent_picker_action(action);
-            return Flow::Continue;
-        }
-        if self.model.context_menu.is_some() {
-            self.context_menu_action(action);
-            return Flow::Continue;
-        }
-        if self.model.recent.has_keys() {
-            self.recent_action(action);
+    }
+
+    /// [`Self::perform`], with nothing in front but what stands in the pane.
+    fn perform_in_the_workspace(&mut self, action: Action, viewport: &Viewport) -> Flow {
+        let Viewport { columns, rows, .. } = *viewport;
+        // Asked for from the index over the drawer, or by its own key.
+        if let Action::Extension(_) = action
+            && self.model.drawer_in_keys().is_some()
+            && self
+                .model
+                .declared_actions()
+                .iter()
+                .any(|(own, _)| *own == action)
+        {
+            self.dock_action(action);
             return Flow::Continue;
         }
         // The drawer's door stands over every surface: the drawer is laid
@@ -467,6 +402,7 @@ impl Attach<'_> {
         match action {
             Action::NewShellTab => {
                 self.model.put_away_space_overview();
+                self.model.leaves_the_tab();
                 let _ = send_request(
                     &mut self.stream,
                     &ClientRequest::CreateTab {
@@ -483,6 +419,7 @@ impl Attach<'_> {
             }
             Action::CloseTab => {
                 if let Some(tab) = self.model.selected_tab() {
+                    self.model.leaves_the_tab();
                     close_tab_keeping_a_shell(&mut self.stream, &self.model, &self.identities, tab);
                 }
             }
@@ -554,6 +491,7 @@ impl Attach<'_> {
     pub(in crate::ui::orchestrator) fn land_on_tab(&mut self, tab: TabId, columns: u16, rows: u16) {
         self.model.put_away_space_overview();
         self.asked_for_a_tab = true;
+        self.model.leaves_the_tab();
         self.model.acknowledge_completed_tab(tab);
         let _ = send_request(&mut self.stream, &ClientRequest::SelectTab { tab });
         if let Some(pane) = self.model.pane_for_tab(tab) {
@@ -596,6 +534,7 @@ impl Attach<'_> {
             self.model
                 .acknowledge_completed_tab(own.unwrap_or(selected));
         }
+        self.model.leaves_the_tab();
         let _ = match landing.and_then(|(_, own)| own) {
             Some(tab) => send_request(&mut self.stream, &ClientRequest::SelectTab { tab }),
             None => send_request(&mut self.stream, &ClientRequest::SelectSpace { space }),
@@ -668,6 +607,14 @@ fn is_the_pause(chord: Chord) -> bool {
     )
 }
 
+/// What `chord` means to an open drawer.
+fn drawer_meaning(chord: Chord) -> Option<Action> {
+    match uze_keys::active().resolve(chord, &[Scope::Global, Scope::Workspace, Scope::Declared]) {
+        Resolution::Act(action) => Some(action),
+        _ => None,
+    }
+}
+
 impl Attach<'_> {
     /// A key a focused resident surface reads raw, before anything else
     /// hears it: every key but Esc, which lets go of the surface, and F1
@@ -682,28 +629,79 @@ impl Attach<'_> {
         Some(Flow::Continue)
     }
 
-    /// A key the open drawer answers before anything else: Esc, which
-    /// closes a floating drawer wherever the keys are, and a docked one
-    /// that holds them; and the navigation keys while a click in it lent it
-    /// them. `None` hands the key on as if no drawer were open: Esc beside
-    /// a docked drawer the pane holds the keys of is the agent's, which
-    /// interrupts its turn with it.
-    fn drawer_key(&mut self, chord: Chord) -> Option<Flow> {
-        if !self.model.chrome_answers() || self.model.open_drawer().is_none() {
-            return None;
+    /// Whose the navigation keys are, settled before each event is routed:
+    /// the docked drawer's while the operator's last gesture was in it and
+    /// they stand where they made it. A key it does not answer, a paste, a
+    /// press outside it and anything else coming to the front give them
+    /// back, by whatever path, so nothing that moves the focus has to.
+    ///
+    /// Its own actions' keys are its to answer too, and so is every key of a
+    /// field while one of its is typed into. The index opened from it lists
+    /// the drawer's actions, so until the index closes the keys are neither
+    /// the drawer's nor given back.
+    pub(super) fn settle_drawer_keys(&mut self, event: &Event) {
+        self.model.settle_the_keys();
+        if self.model.action_index.is_some() {
+            return;
         }
-        let meaning = match uze_keys::active()
-            .resolve(chord, &[Scope::Global, Scope::Workspace, Scope::Declared])
-        {
-            Resolution::Act(action) => action,
-            _ => return None,
+        let held = match event {
+            Event::Mouse(mouse) if mouse.kind == MouseEventKind::Down(MouseButton::Left) => {
+                match self.model.hit_at(mouse.column, mouse.row) {
+                    // Sizing the drawer is not using it.
+                    Some(WorkspaceHit::ResizeDock) => self.model.drawer_focused(),
+                    over => self.on_drawer(over),
+                }
+            }
+            Event::Key(key) if crate::ui::keys::is_keystroke(key) => {
+                self.model.drawer_focused()
+                    && crate::ui::keys::chord_of(*key).is_none_or(|chord| {
+                        self.model.drawer_action(chord).is_some()
+                            || (self.model.drawer_typing() && field_answers(chord).is_some())
+                            || drawer_meaning(chord).is_some_and(|action| {
+                                action == Action::OpenActionIndex || self.model.drawer_takes(action)
+                            })
+                    })
+            }
+            // Into the field typed into; else the agent's, as what is typed.
+            Event::Paste(_) => self.model.drawer_typing(),
+            _ => self.model.drawer_focused(),
         };
+        let lent = self.model.drawer_stand().filter(|_| held);
+        // The drawer's hairline says who holds them.
+        self.model.dirty |= lent != self.model.dock_lent;
+        self.model.dock_lent = lent;
+        self.model.settle_the_keys();
+    }
+
+    /// A key the open drawer answers before anything else: Esc, which
+    /// closes a floating drawer wherever the keys are, and a docked one that
+    /// holds them; and the navigation keys while it holds them. `None` hands
+    /// the key on as if no drawer were open: Esc beside a docked drawer the
+    /// pane holds the keys of is the agent's, which interrupts its turn with
+    /// it.
+    fn drawer_key(&mut self, key: KeyEvent, chord: Chord) -> Option<Flow> {
+        self.model.drawer_stand()?;
+        if let Some(action) = self.model.drawer_action(chord) {
+            self.dock_action(action);
+            return Some(Flow::Continue);
+        }
+        if self.model.drawer_typing() {
+            let command = match field_answers(chord)? {
+                FieldKey::Edit(command) => Some(command),
+                FieldKey::Text => crate::ui::keys::text_of(key).map(Command::Type),
+            };
+            if let Some(command) = command {
+                self.model.tell_drawer(command);
+            }
+            return Some(Flow::Continue);
+        }
+        let meaning = drawer_meaning(chord)?;
         if meaning == Action::Dismiss && (self.model.drawer_floats() || self.model.drawer_focused())
         {
             self.model.close_drawer();
             return Some(Flow::Continue);
         }
-        if !self.model.drawer_focused() || !drawer_answers(meaning) {
+        if !self.model.drawer_takes(meaning) {
             return None;
         }
         self.dock_action(meaning);
@@ -715,6 +713,7 @@ impl Attach<'_> {
     pub(super) fn dock_action(&mut self, action: Action) {
         match action {
             Action::Dismiss => self.model.close_drawer(),
+            Action::Extension(id) => self.model.press_declared_action(id),
             _ => {
                 if let Some(command) = crate::ui::extension_view::command_for(action) {
                     self.model.tell_drawer(command);

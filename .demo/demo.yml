@@ -242,8 +242,6 @@ beats:
     with: {say: 'the management side, unhurried', pause: 1.2}
   - use: manage-marketplace
     with: {pause: 2.1}
-  - use: manage-extensions
-    with: {pause: 2.1}
   - use: manage-integrations
     with: {pause: 2.1}
   # Back where it opened, with both agents still there.

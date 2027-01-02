@@ -4,11 +4,11 @@ about: |
   The operator's side of `plan-review`, from the agent bridge's gallery:
   a section in the sidebar reads the checkout's `PLAN.md` with a script
   and shows its title and the steps still open, with "Ask for a review",
-  which asks to type a fixed request naming the file into the agent.
-  Installed without a terminal it is disabled; the workspace offers it,
-  the operator allows `read:checkout` and `agent:prompt` and enables it,
-  and the request is shown before it is typed into the agent, which is
-  ready.
+  which asks to type a fixed request naming the file into the agent. The
+  project recommends it: the workspace installs it disabled, then asks,
+  and the operator allows `read:checkout` and `agent:prompt` and enables
+  it, and the request is shown before it is typed into the agent, which
+  is ready.
 
   What reached the agent is read from the conversation the stand-in
   records; that the script only read the checkout is read from the
@@ -29,25 +29,24 @@ world:
           - [x] Draft the events
           - [ ] Write the fixtures
           - [ ] Prove the journey
+  manifest: |
+    marketplaces:
+      studio:
+        path: ../../market
+    workspace:
+      recommends: [plan-review@studio]
   # `tests/_fixtures/canonical/bridge`'s `plan-review`, staged as a
-  # marketplace's plugin: a container mounts only `journeys/`.
+  # marketplace's extension: a container mounts only `journeys/`.
   files:
     market/marketplace.json: |
       {
         "name": "studio",
         "description": "A marketplace this journey stages and installs from its clone.",
-        "plugins": [
-          { "name": "bridge", "source": "./plugins/bridge", "description": "The agent bridge's plan review." }
+        "extensions": [
+          { "name": "plan-review", "source": "./extensions/plan-review" }
         ]
       }
-    market/plugins/bridge/plugin.json: |
-      {
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-        "name": "bridge",
-        "version": "1.0.0",
-        "description": "The agent bridge's reference extension: the plan, reviewed by the agent."
-      }
-    market/plugins/bridge/extensions/plan-review/extension.kdl: |
+    market/extensions/plan-review/extension.kdl: |
       protocol 1
       id "plan-review"
       name "Plan review"
@@ -66,7 +65,7 @@ world:
       action "review" label="Ask for a review" on="plan" {
           agent-prompt "Review {file} and say what you would change before going on" target="self"
       }
-    market/plugins/bridge/extensions/plan-review/plan.uze: |
+    market/extensions/plan-review/plan.uze: |
       <view>
       Stack gap=1 {
           Stack when="title" {
@@ -100,21 +99,7 @@ world:
       </script>
 
 scenes:
-  - scene: a plugin installed from a marketplace's clone leaves its section disabled
-    when:
-      - shell: "{uze} market add {world}/market"
-        say: register the marketplace, linked to nothing
-      - shell: "cd {project} && {uze} add bridge@studio > {world}/install.log 2>&1"
-        say: add the plugin to the project, with nobody at a terminal to answer
-    then:
-      - file: "{uze_home}/sources/plugins/studio/bridge/extensions/plan-review/plan.uze"
-        contains: "read_checkout"
-        about: the extension's script was installed from the clone, into UZE's sources
-      - file: "{uze_home}/state/extensions/consent.json"
-        exists: false
-        about: nobody consented to anything, and nothing was enabled
-
-  - scene: and then the operator allows and enables it, and its section shows the plan's open steps
+  - scene: the workspace offers the extension the project recommends, and installing it leaves it disabled
     when:
       - open: ["{uze}", "workspace"]
         expect: demo-app
@@ -126,10 +111,28 @@ scenes:
         expect: 'overrides .*Claude Code'
       - type: "{project}"
         say: place an agent on the project
-        expect: "Plan review runs nothing"
+        expect: "recommended extension"
         expect_timeout: 90
       - click: "Review"
-        say: review the extension the project offers
+        say: review what the project recommends
+        expect: "Install 1"
+        expect_timeout: 10
+      - click: "Install 1"
+        say: install it, which runs nothing
+        expect: "extension installed"
+        expect_timeout: 30
+    then:
+      - file: "{uze_home}/sources/extensions/studio/plan-review/plan.uze"
+        contains: "read_checkout"
+        about: the extension's script was installed from the clone, into UZE's sources
+      - file: "{uze_home}/state/extensions/consent.json"
+        exists: false
+        about: nobody consented to anything, and nothing was enabled
+
+  - scene: and then the operator allows and enables it, and its section shows the plan's open steps
+    when:
+      - click: "Review"
+        say: review what installing it offers, which is enabling it
         expect: "Enable Plan review in demo-app"
         expect_timeout: 10
       - wait: screen
@@ -157,12 +160,12 @@ scenes:
         say: every one of them
     then:
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.bridge@studio/plan-review.accepted_grants.*
+        at: extensions.plan-review@studio.accepted_grants.*
         count: 2
         includes: ["read:checkout", "agent:prompt"]
         about: the consent holds exactly the grants its question showed
       - json: "{uze_home}/state/extensions/consent.json"
-        at: extensions.bridge@studio/plan-review.enabled_in.*
+        at: extensions.plan-review@studio.enabled_in.*
         equals: "{project}"
         count: 1
         about: and it is enabled in this project

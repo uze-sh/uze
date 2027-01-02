@@ -1,6 +1,6 @@
-# The package manager, as a spec: add a marketplace, add one plugin
+# Packages, as a spec: add a marketplace, add one plugin
 # into a project, and ask how each agent received it. Shown at the top of
-# the Package manager overview.
+# the Packages overview.
 #
 #   tui-record seed   .demo/packages
 #   tui-record run    .demo/packages
@@ -85,7 +85,6 @@ sandbox:
     - '{home}/.config/opencode'
     - '{home}/.gemini'
     - '{fixtures}/my-app/agents.yaml'
-    - '{fixtures}/my-app/agents.lock'
   write:
     - path: '{home}/demoshell'
       executable: true

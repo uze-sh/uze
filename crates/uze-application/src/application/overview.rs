@@ -3,15 +3,15 @@
 //! composed entirely from existing core/application primitives:
 //!
 //! - workspace detection (`uze_core::anchor`) for root + kind
-//! - `agents.lock` parsing (`uze_core::project_lock`) for the consumer side
+//! - the plugins `agents.yaml` declares (`Project::declared_plugins`) for the consumer side
 //! - `marketplace.json` parsing (`acquisition::marketplace`) for the marketplace side
 //! - Store package ids (`installed_packages`) for installed vs required
 //! - `Context::inspect` for the context/portability half
 //!
-//! This is deliberately a *projection*: files (agents.lock, marketplace.json,
+//! This is deliberately a *projection*: files (agents.yaml, marketplace.json,
 //! `.agents/`, paths, counts-by-inspection) are evidence used *here* to
 //! compute states, but the states are the product. The TUI renders these
-//! enums verbatim; it never re-derives a `Ready` from lock bytes.
+//! enums verbatim; it never re-derives a `Ready` from a file.
 //!
 //! No Store writes, no acquisition, no network, no vendor CLI: every
 //! field is computable from the cwd + the current Store index in
@@ -24,9 +24,8 @@ use serde::Serialize;
 
 use uze_core::{
     Result,
-    acquisition::marketplace,
+    acquisition::marketplace::{self, Kind},
     anchor::{self, AnchorKind},
-    project_lock,
 };
 
 use super::{services::Project, *};
@@ -95,7 +94,7 @@ impl UzeApplication {
 impl Project<'_> {
     /// What kind of UZE workspace `cwd` is inside, and the semantic state
     /// of its project/marketplace halves. Total for workspace-shaped
-    /// inputs: a malformed `agents.lock` or `marketplace.json` is reported as a
+    /// inputs: a malformed `agents.yaml` or `marketplace.json` is reported as a
     /// state (`Invalid`/`InvalidManifest`), never an error — the Overview
     /// exists to show exactly that, not to refuse to run because of it.
     /// The only `Err` is an unresolvable cwd.
@@ -141,35 +140,38 @@ impl Project<'_> {
         declares_project: bool,
         portability: Option<&Portability>,
     ) -> ProjectOverview {
-        let loaded = declares_project.then(|| project_lock::load_lock(root));
-        let (environment, declared, installed, missing) = match loaded {
-            Some(Ok(Some(lock))) => {
-                let declared = lock.plugins.len();
-                let missing: Vec<String> = self
-                    .0
-                    .locked_plugins_missing(&lock)
+        let plugins = if declares_project {
+            self.declared_plugins(root)
+        } else {
+            DeclaredPlugins::Absent
+        };
+        let (environment, declared, missing) = match plugins {
+            DeclaredPlugins::Present { plugins } if !plugins.is_empty() => {
+                let declared = plugins.len();
+                let missing: Vec<String> = plugins
                     .into_iter()
-                    .map(|(name, _)| name.to_owned())
+                    .filter(DeclaredPluginHealth::is_missing)
+                    .map(|plugin| plugin.plugin)
                     .collect();
                 let environment = if missing.is_empty() {
-                    // Nothing declared, nothing required — or everything
-                    // declared is installed. Either way there is no known
-                    // unsatisfied requirement.
                     ProjectEnvironmentState::Ready
                 } else {
                     ProjectEnvironmentState::InstallRequired
                 };
-                (environment, declared, declared - missing.len(), missing)
+                (environment, declared, missing)
             }
-            // A malformed/unreadable `agents.lock` is a real, reported
-            // state — never silently "ready" or "not configured".
-            Some(Err(_)) | Some(Ok(None)) => (ProjectEnvironmentState::Invalid, 0, 0, Vec::new()),
-            None => (ProjectEnvironmentState::NotConfigured, 0, 0, Vec::new()),
+            // A manifest may declare the workspace's half alone.
+            DeclaredPlugins::Present { .. } | DeclaredPlugins::Absent => {
+                (ProjectEnvironmentState::NotConfigured, 0, Vec::new())
+            }
+            // A manifest that does not parse is a real, reported state —
+            // never silently "ready" or "not configured".
+            DeclaredPlugins::Malformed { .. } => (ProjectEnvironmentState::Invalid, 0, Vec::new()),
         };
         let agents_md = root
             .join(uze_core::project_context::AGENTS_MD_FILE_NAME)
             .is_file();
-        // What `agents.yaml` asks for that the rest has not caught up to.
+        // What `agents.yaml` asks for that this machine has not caught up to.
         // The client shows it and offers the action; it never applies it —
         // opening the client must write nothing into a repository somebody
         // is only looking at, and a helpful write is still a write.
@@ -189,7 +191,7 @@ impl Project<'_> {
             drift,
             context: derive_context(agents_md, portability),
             declared_plugins: declared,
-            installed_plugins: installed,
+            installed_plugins: declared - missing.len(),
             missing_plugins: missing,
         }
     }
@@ -202,7 +204,13 @@ impl Project<'_> {
                     .plugins
                     .iter()
                     .filter(|entry| {
-                        marketplace::resolve_plugin_source(&manifest, &entry.name, root).is_err()
+                        marketplace::resolve_entry_source(
+                            &manifest,
+                            Kind::Plugin,
+                            &entry.name,
+                            root,
+                        )
+                        .is_err()
                     })
                     .count();
                 OverviewMarketplace {
@@ -235,7 +243,7 @@ pub struct OverviewWorkspaceSummary {
     /// observation for contextual clients; the Application owns the file
     /// inspection so presentation never probes project files directly.
     pub agents_directory_present: bool,
-    /// Always present — a directory without `agents.lock` is a legitimate
+    /// Always present — a directory without `agents.yaml` is a legitimate
     /// "not configured" project, not an absence of information.
     pub project: ProjectOverview,
     /// Present for `Marketplace`/`Hybrid` kinds.
@@ -243,18 +251,17 @@ pub struct OverviewWorkspaceSummary {
 }
 
 /// The user-facing state of the project half — derived here, rendered
-/// verbatim by the TUI. `Ready` means: `agents.lock` exists and parses,
-/// and every plugin it declares is installed in the Store. It deliberately
+/// verbatim by the TUI. `Ready` means: `agents.yaml` declares plugins,
+/// and every one of them is installed in the Store. It deliberately
 /// does NOT claim attachment/reconciliation state — that is only provable
 /// through per-receipt vendor inspection (the Doctor screen's job).
 #[derive(Clone, Debug, Serialize)]
 pub struct ProjectOverview {
     pub environment: ProjectEnvironmentState,
-    /// What the manifest asks for that the lock, the Store or the
-    /// projection has not caught up to.
+    /// Where this machine differs from what the manifest declares.
     pub drift: EnvironmentDrift,
     pub context: ContextState,
-    /// Plugins declared by `agents.lock` (0 when there is no valid lock).
+    /// Plugins declared by `agents.yaml` (0 when it does not parse).
     pub declared_plugins: usize,
     /// Declared plugins present in the Store.
     pub installed_plugins: usize,
@@ -265,14 +272,13 @@ pub struct ProjectOverview {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ProjectEnvironmentState {
-    /// No `agents.lock` — the project has no UZE environment declared.
+    /// The project declares no plugin.
     NotConfigured,
-    /// `agents.lock` exists but cannot be parsed (malformed, unsupported
-    /// version, unreadable).
+    /// `agents.yaml` exists but cannot be read.
     Invalid,
-    /// The lock is valid but declares plugins not yet installed.
+    /// Declared plugins are not all installed.
     InstallRequired,
-    /// Valid lock, every declared plugin installed.
+    /// Every declared plugin is installed.
     Ready,
 }
 
@@ -365,54 +371,21 @@ mod tests {
         .unwrap();
     }
 
-    fn write_lock(root: &Path, plugin_names: &[&str], marketplace: &str) {
-        let mut lock = project_lock::ProjectLock::default();
-        for name in plugin_names {
-            lock.plugins.insert(
-                name.to_string(),
-                project_lock::LockedPlugin {
-                    marketplace: marketplace.to_owned(),
-                    integrity: None,
-                },
-            );
-        }
-        project_lock::save_lock(root, &lock).unwrap();
-        // The manifest is what anchors a consumer workspace, so a fixture
-        // that wants one must declare, not only resolve.
-        declare(root, &lock);
-    }
-
-    /// Writes the `agents.yaml` the lock's entries were resolved from — the
-    /// declaration side of the same fixture.
-    fn declare(root: &Path, lock: &uze_core::project_lock::ProjectLock) {
-        // Deliberately no `workspace:` block: declaring one asks for the
-        // policy to be projected into `AGENTS.md`, and these fixtures are
-        // about the plugin half. A project that declares a policy and has
-        // not projected it is drifted, which is a different fixture.
-        let mut text = String::new();
-        let declarable: Vec<&String> = lock
-            .marketplaces
-            .keys()
-            .filter(|name| name.as_str() != uze_core::manifest::BUILT_IN_MARKETPLACE)
+    /// Declares `plugins` of `marketplace` in `root`'s `agents.yaml`, with no
+    /// `workspace:` block: these fixtures are about the plugin half.
+    fn declare(root: &Path, plugins: &[&str], marketplace: &str) {
+        let taken: String = plugins
+            .iter()
+            .map(|plugin| format!("      - {plugin}\n"))
             .collect();
-        if !declarable.is_empty() {
-            text.push_str("marketplaces:\n");
-            for name in declarable {
-                text.push_str(&format!("  {name}:\n    path: ../{name}\n"));
-                let taken: Vec<&String> = lock
-                    .plugins
-                    .iter()
-                    .filter_map(|(plugin, locked)| (locked.marketplace == **name).then_some(plugin))
-                    .collect();
-                if !taken.is_empty() {
-                    text.push_str("    plugins:\n");
-                    for plugin in taken {
-                        text.push_str(&format!("      - {plugin}\n"));
-                    }
-                }
-            }
-        }
-        std::fs::write(root.join(uze_core::manifest::MANIFEST_FILE_NAME), text).unwrap();
+        let text = if taken.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "marketplaces:\n  {marketplace}:\n    path: ../{marketplace}\n    plugins:\n{taken}"
+            )
+        };
+        fs::write(root.join(uze_core::manifest::MANIFEST_FILE_NAME), text).unwrap();
     }
 
     struct Fixture {
@@ -433,7 +406,7 @@ mod tests {
 
         /// Installs as though acquired through marketplace `marketplace` —
         /// what a real `Project::add` install does — so the Store's
-        /// package id agrees with what `write_lock` declared, matching
+        /// package id agrees with what `declare` declared, matching
         /// production behavior instead of the always-`local` shortcut
         /// `Plugins::add` takes for a bare `uze add <path>`.
         fn install_from(&self, source: &Path, marketplace: &str) {
@@ -495,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn valid_lock_with_everything_installed_is_ready() {
+    fn everything_declared_and_installed_is_ready() {
         let fx = Fixture::new("ready");
         let root = fx._drop_root.join("project");
         let market = fx._drop_root.join("market");
@@ -503,12 +476,9 @@ mod tests {
         write_manifest(&market, "test", &["flow", "std"]);
         write_plugin(&market, "flow");
         write_plugin(&market, "std");
-        write_lock(&root, &["flow", "std"], "test");
+        declare(&root, &["flow", "std"], "test");
         fx.install_from(&market.join("flow"), "test");
         fx.install_from(&market.join("std"), "test");
-        // What `install` leaves behind: the package manager's own region in
-        // `AGENTS.md`, which a project with an `agents.yaml` is owed.
-        fx.app.context().reconcile(&root).unwrap();
 
         let project = fx.project(&root);
         assert_eq!(project.environment, ProjectEnvironmentState::Ready);
@@ -520,7 +490,7 @@ mod tests {
     }
 
     #[test]
-    fn valid_lock_with_nothing_installed_requires_install() {
+    fn nothing_installed_requires_install() {
         let fx = Fixture::new("nothing-installed");
         let root = fx._drop_root.join("project");
         let market = fx._drop_root.join("market");
@@ -528,7 +498,7 @@ mod tests {
         write_manifest(&market, "test", &["flow", "std"]);
         write_plugin(&market, "flow");
         write_plugin(&market, "std");
-        write_lock(&root, &["flow", "std"], "test");
+        declare(&root, &["flow", "std"], "test");
 
         let project = fx.project(&root);
         assert_eq!(
@@ -540,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn partially_installed_lock_requires_install_and_reports_which() {
+    fn a_partial_install_requires_install_and_reports_which() {
         let fx = Fixture::new("partial");
         let root = fx._drop_root.join("project");
         let market = fx._drop_root.join("market");
@@ -548,7 +518,7 @@ mod tests {
         write_manifest(&market, "test", &["flow", "std"]);
         write_plugin(&market, "flow");
         write_plugin(&market, "std");
-        write_lock(&root, &["flow", "std"], "test");
+        declare(&root, &["flow", "std"], "test");
         fx.install_from(&market.join("flow"), "test");
 
         let project = fx.project(&root);
@@ -564,16 +534,15 @@ mod tests {
     }
 
     #[test]
-    fn malformed_lock_is_invalid_never_ready() {
+    fn a_malformed_declaration_is_invalid_never_ready() {
         let fx = Fixture::new("malformed");
         let root = fx._drop_root.join("project");
         fs::create_dir_all(&root).unwrap();
         fs::write(
             root.join(uze_core::manifest::MANIFEST_FILE_NAME),
-            "workspace: {}\n",
+            "marketplaces: [broken",
         )
         .unwrap();
-        fs::write(root.join("agents.lock"), "version: 1\nplugins: [broken").unwrap();
 
         let project = fx.project(&root);
         assert_eq!(project.environment, ProjectEnvironmentState::Invalid);
@@ -581,31 +550,14 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_lock_version_is_invalid() {
-        let fx = Fixture::new("unsupported");
+    fn a_manifest_that_declares_no_plugin_is_not_configured() {
+        let fx = Fixture::new("declares-nothing");
         let root = fx._drop_root.join("project");
         fs::create_dir_all(&root).unwrap();
-        fs::write(
-            root.join(uze_core::manifest::MANIFEST_FILE_NAME),
-            "workspace: {}\n",
-        )
-        .unwrap();
-        fs::write(root.join("agents.lock"), "version: 99\n").unwrap();
+        declare(&root, &[], "test");
 
         let project = fx.project(&root);
-        assert_eq!(project.environment, ProjectEnvironmentState::Invalid);
-    }
-
-    #[test]
-    fn empty_lock_is_ready_with_nothing_declared() {
-        let fx = Fixture::new("empty-lock");
-        let root = fx._drop_root.join("project");
-        fs::create_dir_all(&root).unwrap();
-        write_lock(&root, &[], "test");
-        fx.app.context().reconcile(&root).unwrap();
-
-        let project = fx.project(&root);
-        assert_eq!(project.environment, ProjectEnvironmentState::Ready);
+        assert_eq!(project.environment, ProjectEnvironmentState::NotConfigured);
         assert_eq!(project.declared_plugins, 0);
     }
 
@@ -623,7 +575,7 @@ mod tests {
             // Rebuild a fresh fixture per scenario: the Store accumulates.
             let root = fx._drop_root.join(format!("project-{installed}"));
             fs::create_dir_all(&root).unwrap();
-            write_lock(&root, &["flow", "std"], "test");
+            declare(&root, &["flow", "std"], "test");
             if installed > 0 {
                 fx.install_from(&market.join("flow"), "test");
             }
@@ -662,7 +614,7 @@ mod tests {
         let fx = Fixture::new("context-presence");
         let root = fx._drop_root.join("project");
         fs::create_dir_all(&root).unwrap();
-        write_lock(&root, &[], "test");
+        declare(&root, &[], "test");
 
         assert_eq!(fx.project(&root).context, ContextState::None);
         fs::write(root.join("AGENTS.md"), "# hi\n").unwrap();
@@ -731,7 +683,7 @@ mod tests {
         let fx = Fixture::new("hybrid");
         let root = fx._drop_root.join("hybrid");
         fs::create_dir_all(&root).unwrap();
-        write_lock(&root, &["flow", "std"], "test");
+        declare(&root, &["flow", "std"], "test");
         write_manifest(&root, "acme", &["flow", "std"]);
         write_plugin(&root, "flow");
         write_plugin(&root, "std");
@@ -753,7 +705,7 @@ mod tests {
         let inner = outer.join("plugins/consumer");
         fs::create_dir_all(inner.join("src")).unwrap();
         write_manifest(&outer, "acme", &[]);
-        write_lock(&inner, &["flow"], "test");
+        declare(&inner, &["flow"], "test");
 
         let summary = fx.app.project().summary(&inner.join("src")).unwrap();
         assert_eq!(summary.kind, AnchorKind::Consumer);

@@ -366,13 +366,20 @@ impl Health<'_> {
         let report = self.status(project_root)?;
         let workspace = self.0.workspace();
         Ok(ProjectStatus {
+            dots: self.0.dots().of_project(project_root),
             steps_not_spelled_here: workspace.steps_not_spelled_here(project_root),
             steps_only_in_sh: workspace.steps_only_in_sh(project_root),
             commands_awaiting_approval: workspace.commands_awaiting_approval(&report.root),
-            extensions: self
-                .0
-                .extensions()
-                .reports(Some(&crate::project_root_of(&report.root))),
+            extensions: {
+                let extensions = self.0.extensions();
+                let here = extensions.place_here(project_root).unwrap_or_else(|| {
+                    super::ExtensionPlace::without_checkout(
+                        crate::project_root_of(&report.root),
+                        super::NotACheckout::Gone(project_root.to_path_buf()),
+                    )
+                });
+                extensions.reports(Some(&here))
+            },
             report,
         })
     }
@@ -444,10 +451,10 @@ impl Health<'_> {
                     exists: source.exists,
                 },
             );
-        let project_lock = self.0.project().lock_status(project_root);
-        // The plan is where the whole chain is compared; status shows what
-        // it found rather than asking the same questions a second way. A
-        // project with no manifest and no lock answers `clear`.
+        let declared_plugins = self.0.project().declared_plugins(project_root);
+        // The plan is where the declaration is compared with the machine;
+        // status shows what it found rather than asking the same questions a
+        // second way. A project with no manifest answers `clear`.
         let drift = self
             .0
             .project()
@@ -470,7 +477,7 @@ impl Health<'_> {
             portability: context.portability,
             harnesses,
             packages_installed: installed,
-            project_lock,
+            declared_plugins,
             issues,
             held_back: held_back_notes(self.0, None),
             memory: self.0.memory().report_at(&context.canonical),

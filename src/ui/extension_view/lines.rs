@@ -38,7 +38,7 @@ pub(super) fn render_lines(
     area: Rect,
     content_lines: Lines<'_>,
     hits: &mut Vec<(Rect, ViewHit)>,
-) -> (Option<Scrollbar>, bool, Vec<TextRow>) {
+) -> (Option<(Scrollbar, usize)>, bool, Vec<TextRow>) {
     let Lines {
         heading,
         scroll,
@@ -400,7 +400,7 @@ pub(super) fn mode_width(mode: &Mode) -> u16 {
         true => icon.saturating_sub(1),
         false => icon,
     };
-    TextSpan::raw(&mode.label).width() as u16 + icon + 2 * MODE_PAD
+    text::laid_out(&mode.label) as u16 + icon + 2 * MODE_PAD
 }
 
 /// How many cells a mark takes, counted from what would be drawn rather
@@ -779,11 +779,11 @@ pub(super) fn render_scrollbar(
     first: usize,
     hits: &mut Vec<(Rect, ViewHit)>,
     hit: ViewHit,
-) -> Option<Scrollbar> {
+) -> Option<(Scrollbar, usize)> {
     let bar = bar?;
     bar.render(frame, first);
     hits.push((bar.track, hit));
-    Some(bar)
+    Some((bar, first))
 }
 
 pub(super) fn line_height(line: &ContentLine, width: u16, gutter: u16) -> u16 {

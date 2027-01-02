@@ -175,7 +175,7 @@ pub(super) fn answer(asked: &Asked<'_>) -> Answer {
 /// both streams, or why it did not run.
 pub(super) fn reply(asked: &Asked<'_>) -> Result<uze_script::ProgramReply, uze_script::ReachError> {
     let name = asked.program.program();
-    let refused = |reason: String| uze_script::ReachError(format!("`{name}`: {reason}"));
+    let refused = |reason: String| uze_script::ReachError::new(format!("`{name}`: {reason}"));
     let ended = ran(asked).map_err(|not_run| match not_run {
         NotRun::Withheld(reason) | NotRun::Failed(reason) => refused(reason),
     })?;
@@ -245,14 +245,8 @@ impl crate::application::Collectable for ExtensionPictures {
     fn collect(&self, home: &UzeHome) -> crate::application::Collected {
         let pictures = home.extension_pictures_root();
         let mut removed = Vec::new();
-        for plugin in std::fs::read_dir(&pictures).into_iter().flatten().flatten() {
-            for extension in std::fs::read_dir(plugin.path())
-                .into_iter()
-                .flatten()
-                .flatten()
-            {
-                removed.extend(bound_pictures(&extension.path(), KEPT_PICTURES));
-            }
+        for extension in std::fs::read_dir(&pictures).into_iter().flatten().flatten() {
+            removed.extend(bound_pictures(&extension.path(), KEPT_PICTURES));
         }
         crate::application::Collected::removed(self.name(), removed)
     }
@@ -373,7 +367,7 @@ fn prepare(asked: &Asked<'_>, dir: &Path) -> Result<ProgramRun, NotRun> {
             .cloned()
             .ok_or_else(|| {
                 withheld(format!(
-                    "`{name}` not found; resolve it again on the Extensions screen"
+                    "`{name}` not found; resolve it again in the Marketplace"
                 ))
             })?;
         if path.starts_with(&asked.checkout.root) {
@@ -438,7 +432,7 @@ fn prepare(asked: &Asked<'_>, dir: &Path) -> Result<ProgramRun, NotRun> {
         {
             return Err(withheld(
                 "it was allowed to run confined, and this machine does not confine programs now; \
-                 nothing ran — allow it again on the Extensions screen",
+                 nothing ran — allow it again in the Marketplace",
             ));
         }
         None => None,
@@ -1017,8 +1011,8 @@ mod tests {
         let mut asked = question.asked(Asking::Source, Some(&unpinned));
         asked.literal = true;
         let refused = reply(&asked).unwrap_err();
-        assert!(refused.0.starts_with("`tool`: "), "{refused:?}");
-        assert!(refused.0.contains("not found"), "{refused:?}");
+        assert!(refused.to_string().starts_with("`tool`: "), "{refused:?}");
+        assert!(refused.to_string().contains("not found"), "{refused:?}");
     }
 
     /// A scratch whose process cannot be told is kept for far longer than
@@ -1061,7 +1055,8 @@ mod tests {
         use crate::application::Collectable as _;
         let root = uze_testkit::temp::scratch("program-pictures-collect");
         let home = UzeHome::at(root.clone());
-        let dir = home.extension_pictures_dir("media@studio", "screen");
+        let dir =
+            home.extension_pictures_dir(&uze_contract::Identity::parse("screen@studio").unwrap());
         std::fs::create_dir_all(&dir).unwrap();
         let start = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
         for index in 0..KEPT_PICTURES + 1 {

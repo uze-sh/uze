@@ -1,5 +1,5 @@
-//! Extensions a plugin declares: finding them in a plugin and compiling
-//! their KDL manifest and views into the contract's types.
+//! Extensions: reading one's files, and compiling its KDL manifest and
+//! views into the contract's types.
 //!
 //! The only place UZE reads an extension's documents. A manifest or a view
 //! is a third party's KDL, and the parser recurses without a limit, so it is
@@ -8,27 +8,36 @@
 //!
 //! - [`bounded`]: the size cap, the nesting scan and the timed parse.
 //! - [`document`]: places in a file, and the checks every node gets.
+//! - [`icons`]: every icon a view names is one there is.
 //! - [`manifest`]: `extension.kdl` into a [`uze_contract::Manifest`].
 //! - [`view`]: a view file into a [`uze_contract::CompiledView`].
 //! - [`test_file`]: a `tests/*.test.kdl` into a [`uze_contract::TestFile`].
+//! - [`listing`]: what a catalogue says of one from its manifest alone.
+//! - [`scaffold`](mod@scaffold): the files of a new one.
 //! - [`locate`]: what is at a place in a file, for an editor.
 
 mod bounded;
 mod document;
+mod icons;
+mod listing;
 mod loaded;
 pub mod locate;
 mod manifest;
 pub mod program;
+mod scaffold;
 mod test_file;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use uze_contract::{CompiledExtension, Identity};
+use uze_contract::CompiledExtension;
+pub use uze_contract::Identity;
 
 pub use bounded::{DEPTH_MAX, FILE_MAX, PARSE_LIMIT};
+pub use listing::{ListedSurface, Listing};
 pub use loaded::{LOAD_BYTES, LOAD_DEPTH, LOAD_FILES, Loaded};
+pub use scaffold::{describe_components, scaffold};
 pub use test_file::{TEST_SUFFIX, TESTS_DIR};
 pub use view::EACH_MAX;
 
@@ -38,7 +47,7 @@ use document::Report;
 /// directory, read in place of what is on disk.
 pub type Overlay = BTreeMap<String, String>;
 
-/// Where an extension's manifest sits inside its plugin.
+/// The directory a package keeps its extensions in, one each.
 pub const EXTENSIONS_DIR: &str = "extensions";
 pub const MANIFEST_FILE: &str = "extension.kdl";
 
@@ -86,7 +95,7 @@ impl std::fmt::Display for Diagnostic {
     }
 }
 
-/// An extension found in a plugin: the directory name it is declared under
+/// An extension found in a package: the directory name it is declared under
 /// and the directory itself.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FoundExtension {
@@ -125,7 +134,7 @@ pub fn compile_overlaid(
     dir: &Path,
     overlay: &Overlay,
 ) -> Result<CompiledExtension, Vec<Diagnostic>> {
-    compile_from(identity, &OnDisk { dir, overlay })
+    compile_from(identity, &OnDisk { dir, overlay }, Judged::AsWritten)
 }
 
 /// [`compile`] from files already read into memory, reaching nothing on
@@ -134,7 +143,17 @@ pub fn compile_loaded(
     identity: Identity,
     loaded: &Loaded,
 ) -> Result<CompiledExtension, Vec<Diagnostic>> {
-    compile_from(identity, loaded)
+    compile_from(identity, loaded, Judged::AsInstalled)
+}
+
+/// How much of an extension is held against its author.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Judged {
+    /// By the check and the editor, where its author reads what is wrong.
+    AsWritten,
+    /// On a machine it was installed on, whose operator can fix nothing in
+    /// it: what an earlier check let through still loads.
+    AsInstalled,
 }
 
 /// Where a compile reads an extension's files from.
@@ -214,6 +233,7 @@ impl Files for Loaded {
 fn compile_from(
     identity: Identity,
     files: &impl Files,
+    judged: Judged,
 ) -> Result<CompiledExtension, Vec<Diagnostic>> {
     let source = files.text(MANIFEST_FILE).map_err(|refusal| vec![refusal])?;
     let mut report = Report::new(MANIFEST_FILE, &source);
@@ -224,12 +244,6 @@ fn compile_from(
     };
     let mut views = BTreeMap::new();
     let mut view_diagnostics = Vec::new();
-    let declared_icons: Vec<&str> = decoded
-        .manifest
-        .icons
-        .iter()
-        .map(|icon| icon.name.as_str())
-        .collect();
     let mut read = BTreeSet::new();
     for (surface, (view_at, _)) in decoded
         .manifest
@@ -241,7 +255,7 @@ fn compile_from(
             continue;
         }
         match files.holds(&surface.view) {
-            Ok(()) => match compile_view(files, &surface.view, &declared_icons) {
+            Ok(()) => match compile_view(files, &surface.view, &decoded.manifest, judged) {
                 Ok(view) => {
                     views.insert(surface.view.clone(), view);
                 }
@@ -365,16 +379,23 @@ fn interpreter_is_granted(
 fn compile_view(
     files: &impl Files,
     file: &str,
-    icons: &[&str],
+    manifest: &uze_contract::Manifest,
+    judged: Judged,
 ) -> Result<uze_contract::CompiledView, Vec<Diagnostic>> {
     let source = files.text(file).map_err(|refusal| vec![refusal])?;
     let source = view_text(file, source)?;
+    let icons: Vec<&str> = manifest
+        .icons
+        .iter()
+        .map(|icon| icon.name.as_str())
+        .collect();
     let mut report = Report::new(file, &source);
-    let compiled =
-        bounded::parse(&mut report).map(|document| view::compile(&document, file, &mut report));
-    if let Some(view) = &compiled {
-        icons_are_named(view, icons, &mut report);
-    }
+    let compiled = bounded::parse(&mut report).map(|document| {
+        let view = view::compile(&document, file, manifest, &mut report);
+        let tables = (judged == Judged::AsWritten).then_some(&document);
+        icons::are_named(&view, tables, &icons, &mut report);
+        view
+    });
     match compiled {
         Some(view) if report.diagnostics().is_empty() => Ok(view),
         _ => Err(report.into_diagnostics()),
@@ -418,40 +439,6 @@ fn view_text(file: &str, source: String) -> Result<String, Vec<Diagnostic>> {
         return Err(report.into_diagnostics());
     }
     Ok(blanked(&source, view))
-}
-
-/// Every `Icon` a view names by a literal is one of the host's or one the
-/// manifest declares. A name the data gives is checked as it is drawn.
-fn icons_are_named(view: &uze_contract::CompiledView, declared: &[&str], report: &mut Report<'_>) {
-    fn walk(items: &[uze_contract::Item], declared: &[&str], report: &mut Report<'_>) {
-        for item in items {
-            let uze_contract::Item::Node(node) = item else {
-                continue;
-            };
-            if node.name == uze_contract::NodeName::Icon
-                && let Some(uze_contract::binding::Binding::Literal(serde_json::Value::String(
-                    name,
-                ))) = node.args.first()
-                && !uze_contract::icons::is_vocabulary(name)
-                && !declared.contains(&name.as_str())
-            {
-                report.at(
-                    node.span.offset,
-                    format!("there is no icon `{name}`"),
-                    Some(
-                        "name one of the host's icons, or declare it in the manifest with \
-                         `icon \"…\" nerd=… unicode=… ascii=…`"
-                            .to_owned(),
-                    ),
-                );
-            }
-            walk(&node.children, declared, report);
-        }
-    }
-    walk(&view.items, declared, report);
-    for items in view.templates.values() {
-        walk(items, declared, report);
-    }
 }
 
 /// The test files of the extension in `dir`, by name relative to it

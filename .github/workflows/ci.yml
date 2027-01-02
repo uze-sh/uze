@@ -144,11 +144,11 @@ jobs:
           # journeys on both platforms whatever changed.
           journey_platform_surface='^(crates/uze-core/src/machine/|crates/uze-terminal/|crates/uze-git/|journeys/|src/ui/|src/ui\.rs$|src/shim\.rs$|\.github/(workflows/(ci|journeys)\.yml$|actions/journeys/))'
           # What is baked into the Lab image, or read by a vertical.
-          lab_surface='^(src/|crates/|tests/_fixtures/|plugins/|conformance/|marketplace\.json$|Cargo\.lock$|\.github/(workflows/(ci|conformance)\.yml$|scripts/))|(^|/)Cargo\.toml$'
+          lab_surface='^(src/|crates/|tests/_fixtures/|plugins/|extensions/|conformance/|marketplace\.json$|Cargo\.lock$|\.github/(workflows/(ci|conformance)\.yml$|scripts/))|(^|/)Cargo\.toml$'
           # The Windows installer and what holds it to account.
           installer_windows_surface='^(install\.ps1|tests/scripts/(installer\.Tests\.ps1|PSScriptAnalyzerSettings\.psd1)|\.github/workflows/ci\.yml)$'
           # What a journey drives, or what it drives it with.
-          journeys_surface='^(src/|crates/|journeys/|Cargo\.lock$|\.github/(workflows/(ci|journeys)\.yml$|actions/journeys/|scripts/))|(^|/)Cargo\.toml$'
+          journeys_surface='^(src/|crates/|plugins/|extensions/|journeys/|marketplace\.json$|tests/_fixtures/|Cargo\.lock$|\.github/(workflows/(ci|journeys)\.yml$|actions/journeys/|scripts/))|(^|/)Cargo\.toml$'
 
           platforms="${linux}"
           if reaches "${platform_surface}"; then platforms="${platforms},${macos}"; fi

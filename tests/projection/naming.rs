@@ -591,7 +591,7 @@ fn no_source_special_cases_the_official_uze_package_or_skill_name() {
 /// marketplace/bootstrap primitive exists — matching the same rule the M1/M2
 /// invariants already hold acquisition and vendor identity to. Checks the
 /// specific type/module paths (`acquisition::marketplace`,
-/// `MarketplaceManifest`, `MarketplacePluginEntry`), not the bare English
+/// `MarketplaceManifest`, `MarketplaceEntry`), not the bare English
 /// word "marketplace" — Codex's own, unrelated, pre-existing local plugin
 /// catalogue (`codex.rs`'s `MARKETPLACE_NAME`, `plugin marketplace add`)
 /// legitimately uses that word for a different concept and must not trip
@@ -609,7 +609,7 @@ fn store_engine_router_and_integrations_stay_marketplace_neutral() {
     let forbidden = [
         "acquisition::marketplace",
         "MarketplaceManifest",
-        "MarketplacePluginEntry",
+        "MarketplaceEntry",
     ];
     let mut offenders = Vec::new();
     for root in scan_roots {

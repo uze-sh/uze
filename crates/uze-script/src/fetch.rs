@@ -255,7 +255,7 @@ fn is_header_name(name: &str) -> bool {
 }
 
 fn refused(reason: String) -> ReachError {
-    ReachError(format!("fetch: {reason}"))
+    ReachError::new(format!("fetch: {reason}"))
 }
 
 /// The reply as the script reads it: `#{status, body, json?}`, `json` only
@@ -331,7 +331,7 @@ mod tests {
             ("file:///etc/passwd", "not an `https://` URL"),
         ] {
             let refused = read(url, Map::new()).unwrap_err();
-            assert!(refused.0.contains(says), "{url}: {refused}");
+            assert!(refused.to_string().contains(says), "{url}: {refused}");
         }
         assert!(read("https://api.github.com:443/x", Map::new()).is_ok());
     }
@@ -361,7 +361,7 @@ mod tests {
             ]),
         )
         .unwrap_err();
-        assert!(twice.0.contains("carries the secret"), "{twice}");
+        assert!(twice.to_string().contains("carries the secret"), "{twice}");
         assert!(
             read(
                 "https://api.github.com/",

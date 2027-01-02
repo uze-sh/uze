@@ -38,35 +38,19 @@ impl Plugins<'_> {
         self.inspect_on(id, None)
     }
 
-    /// [`inspect_on`](Self::inspect_on), with the declared extensions the
-    /// plugin carries judged for the project rooted at `project`, or for
-    /// the machine with `None`.
-    #[tracing::instrument(name = "plugins.inspect_in", skip_all, fields(id = %id), err)]
-    pub fn inspect_in(
-        &self,
-        id: &str,
-        harness: Option<&str>,
-        project: Option<&std::path::Path>,
-    ) -> Result<PluginInspection> {
-        let mut inspection = self.inspect_on(id, harness)?;
-        inspection.extensions = self
-            .0
-            .extensions()
-            .reports(project)
-            .into_iter()
-            .filter(|report| report.plugin_id() == inspection.plugin.id)
-            .collect();
-        inspection.extensions_project = project.map(std::path::Path::to_path_buf);
-        Ok(inspection)
-    }
-
     /// [`inspect`](Self::inspect) narrowed to one harness, named any way
     /// [`UzeApplication::integration_named`] accepts. Attaches nothing and
     /// starts no harness: the plans are computed from the Store and the
     /// ledger alone.
     #[tracing::instrument(name = "plugins.inspect_on", skip_all, fields(id = %id), err)]
     pub fn inspect_on(&self, id: &str, harness: Option<&str>) -> Result<PluginInspection> {
-        let package = self.0.package_by_name(id)?;
+        let package = match self.0.package_by_name(id) {
+            Ok(package) => package,
+            Err(error) => {
+                self.0.marketplace().refuse_an_extension(id)?;
+                return Err(error);
+            }
+        };
         let only = harness
             .map(|name| {
                 self.0
@@ -114,16 +98,10 @@ impl Plugins<'_> {
                 .iter()
                 .map(|resource| plugin_capability(resource))
                 .collect(),
-            declared_extensions: self
-                .0
-                .extensions()
-                .declared_by(package.id.marketplace(), package.id.plugin_name()),
             deliveries,
             managed_state: managed_state(&reconciliation),
             reconciliation,
             held_back: super::doctor::held_back_notes(self.0, Some(package.id.as_str())),
-            extensions: Vec::new(),
-            extensions_project: None,
         })
     }
 }
@@ -131,9 +109,6 @@ impl Plugins<'_> {
 #[derive(Clone, Debug, Serialize)]
 pub struct PluginSummary {
     pub id: String,
-    /// What a person reads it as: a plugin, or an extension when it carries
-    /// only workspace extensions and reaches no harness.
-    pub kind: PackageKind,
     /// The local name this plugin currently invokes under (ADR-036) — its
     /// own bare plugin name unless an install-time `alias` resolution gave
     /// it a different one to coexist with another marketplace's same-named
@@ -161,30 +136,6 @@ pub struct PluginSummary {
     /// What the package needs from the machine and the machine lacks, each
     /// with the command that installs it. Empty when nothing is missing.
     pub requirement_gaps: Vec<super::RequirementLine>,
-}
-
-/// What a package is to the person reading about it.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PackageKind {
-    /// It carries something a harness reads.
-    #[default]
-    Plugin,
-    /// It carries only workspace extensions: UZE's own, delivered to no
-    /// harness.
-    Extension,
-}
-
-impl PackageKind {
-    /// The kind of `package`, whose harness capabilities are `resources`.
-    pub(crate) fn of(package: &StoredPackage, resources: &[&uze_core::Resource]) -> Self {
-        let extensions_only = !super::lifecycle::attach::reaches_a_harness(package, resources);
-        if extensions_only {
-            Self::Extension
-        } else {
-            Self::Plugin
-        }
-    }
 }
 
 /// One harness a package stayed installed without reaching, and the error
@@ -334,12 +285,13 @@ impl MarketplaceRegistration {
 #[derive(Clone, Debug, Serialize)]
 pub struct MarketplaceRemovalReport {
     pub marketplace: String,
+    /// The plugins and the extensions taken off, each by its identity.
     pub removed: Vec<String>,
     pub blocked: Vec<BlockedPackageRemoval>,
     pub record_removed: bool,
 }
 
-/// One package the teardown could not take off the machine, and why.
+/// One plugin or extension the teardown could not take off the machine, and why.
 #[derive(Clone, Debug, Serialize)]
 pub struct BlockedPackageRemoval {
     pub package: String,
@@ -356,12 +308,16 @@ pub struct MarketplaceSummary {
     /// open, and inventing a link is worse than admitting there is none.
     pub homepage: Option<String>,
     pub plugin_count: usize,
+    pub extension_count: usize,
     /// The checkout this machine reads it from, when its operator
     /// develops it. Said out loud because it changes what every answer
     /// about this marketplace means: its plugins follow a working tree,
     /// and nothing pins from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked_to: Option<PathBuf>,
+    /// Registered from a directory of this machine, which is read where it
+    /// is: nothing compares what came from it with what it holds now.
+    pub read_in_place: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -374,6 +330,8 @@ pub struct MarketplacePluginSummary {
     pub name: String,
     pub description: Option<String>,
     pub keywords: Vec<String>,
+    /// How many resources of each kind it brings.
+    pub brings: uze_core::engine::Brings,
     /// The marketplace entry's `category`, as written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
@@ -394,9 +352,6 @@ pub struct MarketplacePluginSummary {
 pub struct MarketplacePluginDetail {
     pub summary: MarketplacePluginSummary,
     pub capabilities: Vec<PluginCapability>,
-    /// See [`PluginInspection::declared_extensions`].
-    #[serde(skip)]
-    pub declared_extensions: Vec<crate::ExtensionIdentity>,
     /// When this plugin was last written in the marketplace that offers
     /// it — what you would be installing, and how old it is.
     pub revision: Option<Revision>,
@@ -488,26 +443,11 @@ pub struct PluginInspection {
     pub revision: Option<Revision>,
     pub plugin: PluginSummary,
     pub capabilities: Vec<PluginCapability>,
-    /// The extensions the package declares under `extensions/`: what it
-    /// brings to the workspace, as `capabilities` is what it brings to the
-    /// harnesses. Read from its contents, whatever their standing; where
-    /// each stands is [`Self::extensions`]'s to say.
-    #[serde(skip)]
-    pub declared_extensions: Vec<crate::ExtensionIdentity>,
     pub deliveries: Vec<HarnessDelivery>,
     pub managed_state: ManagedStateSummary,
     pub reconciliation: ReconciliationReport,
     /// See [`StatusReport::held_back`]; this package's alone.
     pub held_back: Vec<HeldBackNote>,
-    /// The declared extensions this plugin carries, and where each stands:
-    /// on the machine, or in the project [`Plugins::inspect_in`] was asked
-    /// about.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub extensions: Vec<super::ExtensionReport>,
-    /// The project those extensions were judged for; absent when they
-    /// were judged for the machine.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub extensions_project: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -614,6 +554,9 @@ pub struct AddPluginReport {
     /// project, or from the marketplace built into UZE, installs on the
     /// machine alone — and the scope it reports has to say so.
     pub declared: bool,
+    /// The dots that declared it, when it was not a project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dots: Option<String>,
     /// One entry per detected harness, in the registry's order.
     pub deliveries: Vec<HarnessDeliveryReport>,
     /// What a harness holds back of this delivery until the person acts in
@@ -700,14 +643,8 @@ pub enum RemovePluginReport {
     AlreadyAbsent { plugin: String },
     Removed {
         plugin: String,
-        kind: PackageKind,
         detached_receipts: Vec<String>,
         already_missing_receipts: Vec<String>,
-        /// Why what its extensions were given or kept (consents, stores,
-        /// secrets, preferences) was not all forgotten, when it was not:
-        /// the plugin is gone either way.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        unforgotten: Option<String>,
     },
     Blocked {
         report: ReconciliationReport,
@@ -1113,10 +1050,9 @@ pub struct StatusReport {
     pub portability: Portability,
     pub harnesses: Vec<StatusHarness>,
     pub packages_installed: usize,
-    pub project_lock: ProjectLockStatus,
-    /// What `agents.yaml` asks for that the rest of the chain has not
-    /// caught up to. Empty when the declaration, the lock, the Store and
-    /// the projection all agree.
+    pub declared_plugins: DeclaredPlugins,
+    /// Where this machine and the project's files differ from what
+    /// `agents.yaml` declares.
     pub drift: EnvironmentDrift,
     /// Human-readable, one-line-each context problems the project itself
     /// has, such as rules that do not validate.
@@ -1138,7 +1074,7 @@ pub struct StatusReport {
     /// which is then one of [`Self::issues`].
     pub rules: Option<crate::application::RulesReport>,
     /// The rules each declared plugin gives this project, judged against
-    /// the revision `agents.lock` pins.
+    /// the plugin installed here.
     pub plugin_rules: crate::application::PluginRulesReport,
 }
 
@@ -1181,6 +1117,8 @@ pub struct StatusRulesRoute {
 pub struct ProjectStatus {
     #[serde(flatten)]
     pub report: StatusReport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dots: Option<super::ProjectDots>,
     pub steps_not_spelled_here: Vec<super::services::StepNotSpelledHere>,
     /// The plain commands that run here only because `sh` does.
     pub steps_only_in_sh: Vec<super::services::StepOnlyInSh>,
@@ -1220,8 +1158,8 @@ pub struct MachineStatusReport {
     pub extensions: Vec<super::ExtensionReport>,
 }
 
-/// Drift along the chain a project's environment passes through:
-/// declared -> locked -> installed -> delivered.
+/// Where this machine and the project's files differ from what the project
+/// declares.
 ///
 /// Every field is a normal state, never an error: a project mid-edit is a
 /// project someone is working on. What makes drift worth reporting is that
@@ -1229,12 +1167,14 @@ pub struct MachineStatusReport {
 /// that anything is owed.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct EnvironmentDrift {
-    /// Declared in the manifest, and the lock does not answer for it.
-    pub unresolved: Vec<String>,
-    /// In the lock, and the manifest no longer declares it.
-    pub surplus: Vec<String>,
-    /// Recorded in the lock and absent from this machine's Store.
+    /// Declared in the manifest and absent from this machine's Store.
     pub missing: Vec<String>,
+    /// Declared one way and held here another.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_differently: Vec<HeldDifferently>,
+    /// See [`ProjectEnvironmentPlan::unread_files`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_files: Vec<String>,
     /// `AGENTS.md`, or a harness's file bridged to it, still carries a
     /// region an earlier release wrote, which `uze install` removes.
     pub stale_projection: bool,
@@ -1250,9 +1190,9 @@ pub struct EnvironmentDrift {
 impl From<&ProjectEnvironmentPlan> for EnvironmentDrift {
     fn from(plan: &ProjectEnvironmentPlan) -> Self {
         Self {
-            unresolved: plan.unresolved.clone(),
-            surplus: plan.surplus.clone(),
             missing: plan.missing.clone(),
+            held_differently: plan.held_differently.clone(),
+            unread_files: plan.unread_files.clone(),
             unreproducible_marketplaces: plan.unreproducible_marketplaces.clone(),
             stale_projection: plan.stale_projection.is_some(),
         }
@@ -1260,11 +1200,10 @@ impl From<&ProjectEnvironmentPlan> for EnvironmentDrift {
 }
 
 impl EnvironmentDrift {
+    /// Whether `uze install` would change nothing. What is held
+    /// differently, and files nothing reads, are the person's to settle.
     pub fn is_clear(&self) -> bool {
-        self.unresolved.is_empty()
-            && self.surplus.is_empty()
-            && self.missing.is_empty()
-            && !self.stale_projection
+        self.missing.is_empty() && !self.stale_projection
     }
 }
 
@@ -1686,11 +1625,10 @@ pub(crate) mod tests {
     fn environment() -> crate::application::project_environment::ProjectEnvironmentPlan {
         crate::application::project_environment::ProjectEnvironmentPlan {
             missing: Vec::new(),
-            unresolved: Vec::new(),
-            surplus: Vec::new(),
+            held_differently: Vec::new(),
+            unread_files: Vec::new(),
             stale_projection: None,
             unreproducible_marketplaces: Vec::new(),
-            has_changes: false,
         }
     }
 
@@ -1706,17 +1644,20 @@ pub(crate) mod tests {
         assert_eq!(drift.missing, ["flow@market"]);
         assert!(!drift.is_clear());
 
-        let mut unresolved = environment();
-        unresolved.unresolved = vec!["review".to_owned()];
-        let drift = EnvironmentDrift::from(&unresolved);
-        assert_eq!(drift.unresolved, ["review"]);
-        assert!(!drift.is_clear());
-
-        let mut surplus = environment();
-        surplus.surplus = vec!["old@market".to_owned()];
-        let drift = EnvironmentDrift::from(&surplus);
-        assert_eq!(drift.surplus, ["old@market"]);
-        assert!(!drift.is_clear());
+        let mut left = environment();
+        left.held_differently = vec![HeldDifferently {
+            plugin: "review".to_owned(),
+            marketplace: "market".to_owned(),
+            difference: Difference::Ref {
+                held: Some("v1".to_owned()),
+                declared: Some("v2".to_owned()),
+            },
+        }];
+        left.unread_files = vec!["generated.before".to_owned()];
+        let drift = EnvironmentDrift::from(&left);
+        assert_eq!(drift.held_differently, left.held_differently);
+        assert_eq!(drift.unread_files, ["generated.before"]);
+        assert!(drift.is_clear(), "an install settles neither");
 
         let mut stale = environment();
         stale.stale_projection = Some(crate::application::project_environment::StaleProjection {

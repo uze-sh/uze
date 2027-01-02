@@ -125,12 +125,9 @@ pub struct ManagementLayout {
     /// point of the screen, so the drawer is a column of it rather than
     /// something to be opened and closed.
     pub drawer_width: Option<u16>,
-    /// The marketplace the plugin catalog was narrowed to, by name;
-    /// `None` shows every marketplace's plugins.
-    pub plugin_market: Option<String>,
     /// The order the operator gave the extensions whose rows stand in the
     /// workspace sidebar's header, by the key each is switched by. Set on
-    /// the Extensions screen; one it does not name stands after those it
+    /// the Marketplace; one it does not name stands after those it
     /// does, in the order the extensions were found.
     pub status_order: Vec<String>,
 }
@@ -211,7 +208,6 @@ mod tests {
             management: ManagementLayout {
                 route: Some("plugins".to_owned()),
                 drawer_width: Some(52),
-                plugin_market: Some("uze".to_owned()),
                 ..ManagementLayout::default()
             },
             first_steps: FirstStepsLayout {

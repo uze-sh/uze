@@ -145,12 +145,14 @@ pub const COMMON_PROPS: &[(&str, PropKind)] = &[
     ("show-any", PropKind::Identity),
     ("grow", PropKind::Flag),
     ("min-width", PropKind::Count),
+    ("sticky", PropKind::Flag),
 ];
 
-/// The common properties a composed node may carry: how it shares a row.
+/// The common properties a composed node may carry: how it shares a row, and
+/// whether it stays while the rest scrolls.
 /// What decides whether a bound node is drawn (`each`, `when`, …) has no
 /// meaning where every value is already there.
-pub const COMPOSED_PROPS: &[&str] = &["grow", "min-width"];
+pub const COMPOSED_PROPS: &[&str] = &["grow", "min-width", "sticky"];
 
 const ALIGN: PropKind = PropKind::Word(&["start", "center", "end"]);
 const DIRECTION: PropKind = PropKind::Word(&["column", "row"]);
@@ -312,6 +314,7 @@ pub const CATALOG: &[NodeSpec] = &[
             ("empty", PropKind::Text),
             ("filter", PropKind::Identity),
             ("action", PropKind::Identity),
+            ("gap", PropKind::Count),
         ],
         children: Some(ANY),
     },
@@ -328,7 +331,11 @@ pub const CATALOG: &[NodeSpec] = &[
             PropKind::Text,
         ],
         required_args: 0,
-        props: &[("empty", PropKind::Text)],
+        props: &[
+            ("id", PropKind::Identity),
+            ("empty", PropKind::Text),
+            ("action", PropKind::Identity),
+        ],
         children: Some(&[NodeName::Row]),
     },
     NodeSpec {
@@ -610,6 +617,11 @@ impl NodeName {
 }
 
 impl NodeName {
+    /// Whether `each` on this node repeats its rows rather than the node.
+    pub fn repeats_rows(self) -> bool {
+        matches!(self, Self::List | Self::Table)
+    }
+
     /// What the node draws, in one line: what hover shows and completion
     /// describes, so an editor and the reference say the same thing.
     pub fn doc(self) -> &'static str {
@@ -632,10 +644,13 @@ impl NodeName {
             Self::List => {
                 "Rows repeated over `each`; with an `id`, the host holds which one is selected; \
                  `filter=\"ui.<id>\"` keeps the rows whose fields hold what a `Field` has typed; \
-                 `action` runs on a click on a row, handed that row's item."
+                 `action` runs on a click on a row, or Enter on the selected one, handed that \
+                 row's item; `gap` parts the rows, and belongs to none of them."
             }
             Self::Table => {
-                "Named columns, one argument per heading; each child `Row` is a line whose children are its cells."
+                "Named columns, one argument per heading; each child `Row` is a line whose children \
+                 are its cells. With an `action` or an `id` its lines are chosen and pressed as a \
+                 `List`'s rows are; without either it answers nothing."
             }
             Self::Tabs => {
                 "A choice the host holds as `ui.<id>`; `show=\"ui.<id>=<value>\"` picks what is drawn under it."
@@ -701,7 +716,9 @@ impl NodeName {
             }
             Self::Form => {
                 "Its `Field`s and `Select`s, and a button (`submit`) running `action` with \
-                 them as `form.<id>`, cleaned like any item."
+                 them as `form.<id>`, cleaned like any item. Give its `item` an `id`: what is \
+                 typed is kept while the item is the same one, and without an `id` any change to \
+                 the item ends it."
             }
             Self::Icon => {
                 "An icon by name, drawn in the glyph set the operator chose: one of the host's \
@@ -830,8 +847,11 @@ pub fn prop_doc(prop: &str) -> Option<&'static str> {
         "show-any" => "Draw while any of several `ui.<id>=<value>` pairs, comma-separated, holds.",
         "grow" => "Take a share of what is left of the row.",
         "min-width" => "Never draw narrower than this many columns.",
+        "sticky" => {
+            "Keep this node in sight while what follows it scrolls: `#true` on the nodes that open the view."
+        }
         "gap" => {
-            "Rows (in a `Stack`) or columns (in a `Row`) between children, and in a `Box` both."
+            "Rows (in a `Stack` or between a `List`'s items) or columns (in a `Row`) between children, and in a `Box` both."
         }
         "align" => "Where a row with nothing that grows sits: `start`, `center` or `end`.",
         "role" => "The semantic colour, or `{table:field}` to look one up.",
@@ -964,6 +984,16 @@ mod tests {
         assert_eq!(NodeName::Tabs.prop("id"), Some(PropKind::Identity));
         assert_eq!(NodeName::Text.prop("each"), Some(PropKind::Identity));
         assert_eq!(NodeName::Text.prop("colour"), None);
+    }
+
+    #[test]
+    fn a_list_takes_a_gap_and_a_table_rows_to_choose() {
+        assert_eq!(NodeName::List.prop("gap"), Some(PropKind::Count));
+        assert_eq!(NodeName::Table.prop("id"), Some(PropKind::Identity));
+        assert_eq!(NodeName::Table.prop("action"), Some(PropKind::Identity));
+        assert_eq!(NodeName::Table.prop("gap"), None);
+        assert_eq!(NodeName::Tabs.prop("sticky"), Some(PropKind::Flag));
+        assert!(COMPOSED_PROPS.contains(&"sticky"));
     }
 
     #[test]

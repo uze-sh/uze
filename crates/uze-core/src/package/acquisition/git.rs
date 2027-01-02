@@ -127,7 +127,7 @@ pub fn reject_inline_credentials(url: &str) -> Result<()> {
 /// reference it is meant to be.
 ///
 /// The input is not only operator-typed: `git:` comes out of a project's
-/// checked-in `agents.yaml` and out of `agents.lock`, so cloning a repository
+/// checked-in `agents.yaml`, so cloning a repository
 /// and running `uze install` is a delivery path. A leading `-` turns the URL
 /// into `--upload-pack=<cmd>` (a command Git spawns), `--template=<dir>` (a
 /// directory Git copies into the new repository) or `--separate-git-dir=<p>`
@@ -915,7 +915,7 @@ fn multiplexing_directory() -> Option<PathBuf> {
 fn pushed_config(reach: Reach) -> Vec<(String, String)> {
     let mut config = vec![("core.sshCommand".to_owned(), ssh_command())];
     // A package's bytes are what its commit holds on every machine, or the
-    // digest a lock records on one is never reproduced on another.
+    // digest recorded on one is never reproduced on another.
     config.extend(
         uze_platform::git::FAITHFUL_CHECKOUT
             .iter()

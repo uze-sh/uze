@@ -60,13 +60,13 @@ scenes:
       - shell: "{uze} market link demo {world}/market"
         say: link it from another process
       - wait: screen
-        until: 'linked'
+        until: 'demo +linked'
         timeout: 10
         say: the screen says it is linked
       - shell: "{uze} market unlink demo"
         say: unlink it from another process
       - wait: screen
-        until: '(?s)\A(?!.*linked)'
+        until: '(?s)\A(?!.*demo +linked)'
         timeout: 10
         say: and the screen no longer does
       - key: ["Escape", "Escape"]
@@ -83,7 +83,7 @@ scenes:
         expect: "flow"
         expect_timeout: 30
       - wait: screen
-        until: 'linked'
+        until: 'demo +linked'
         timeout: 10
         say: the first look already says so
     then:

@@ -7,10 +7,11 @@
 //! measured 0.03 ms for a prototype binder in a release build; these run
 //! unoptimized on whatever machine, so each surface's cost is the fastest
 //! of many builds, which a loaded machine cannot raise. Unoptimized, the
-//! gallery's heaviest view (`snake`) binds in about 0.4 ms on Linux and
-//! 1.1 ms on CI's Windows runners, whose slower cores a fastest-of-many
-//! cannot hide; so an optimized build is held to the target itself and an
-//! unoptimized one to twice it, which still fails a binder that doubles.
+//! gallery's heaviest view (the showcase's `runs`, forty rows) binds in
+//! about 0.6 ms on Linux. CI's Windows runners have slower cores, which a
+//! fastest-of-many cannot hide: `snake`, 0.4 ms on Linux, took 1.1 ms
+//! there. So an optimized build is held to the target itself and an
+//! unoptimized one to twice it.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -27,16 +28,16 @@ const MEMORY_TARGET: usize = 1024 * 1024;
 /// Builds measured per surface.
 const BUILDS: usize = 41;
 
-/// Every extension the gallery ships, by its directory.
+/// Every extension the gallery ships, by its directory: the canonical
+/// fixtures, and the official ones, whose showcase draws every component
+/// there is.
 fn gallery() -> Vec<PathBuf> {
-    let canonical = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/_fixtures/canonical");
-    let mut found = Vec::new();
-    for plugin in std::fs::read_dir(&canonical).unwrap().flatten() {
-        let Ok(extensions) = std::fs::read_dir(plugin.path().join("extensions")) else {
-            continue;
-        };
-        found.extend(extensions.flatten().map(|entry| entry.path()));
-    }
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut found: Vec<PathBuf> = ["tests/_fixtures/canonical/extensions", "extensions"]
+        .into_iter()
+        .flat_map(|held| std::fs::read_dir(repository.join(held)).unwrap().flatten())
+        .map(|entry| entry.path())
+        .collect();
     found.sort();
     assert!(found.len() >= 10, "the gallery is found: {found:?}");
     found
@@ -48,7 +49,6 @@ fn loaded(dir: &Path) -> DeclaredExtension {
     let id = dir.file_name().unwrap().to_string_lossy().into_owned();
     let identity = Identity {
         marketplace: "gallery".to_owned(),
-        plugin: id.clone(),
         id,
     };
     let compiled = uze_core::capability::extension::compile(identity, dir)
@@ -138,6 +138,82 @@ fn binding_a_gallery_view_costs_under_a_millisecond_per_surface() {
         .filter(|(_, best)| *best > BINDING_TARGET)
         .collect();
     assert!(over.is_empty(), "over {BINDING_TARGET:?}: {over:?}");
+}
+
+/// A head over as many items as fit a view, each bound from the data.
+#[test]
+fn binding_a_head_over_a_full_view_costs_what_the_same_view_does_without_one() {
+    let root = uze_testkit::temp::scratch("budget-head");
+    let bind = |name: &str, sticky: &str| {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("extension.kdl"),
+            "protocol 1\nid \"full\"\nname \"Full\"\ndescription \"Full\"\nsurface \"full\" slot=\"drawer\" view=\"full.uze\" source=\"rows\"\nsource \"rows\" { fixture \"rows.json\"; }\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("rows.json"), "[]").unwrap();
+        std::fs::write(
+            dir.join("full.uze"),
+            format!("<view>\nText \"head\"{sticky}\nList each=\".\" gap=65535 {{ Text \"{{n}}\"; }}\n</view>\n"),
+        )
+        .unwrap();
+        let identity = Identity {
+            marketplace: "gallery".to_owned(),
+            id: "full".to_owned(),
+        };
+        let compiled = uze_core::capability::extension::compile(identity, &dir)
+            .unwrap_or_else(|diagnostics| panic!("{diagnostics:?}"));
+        let mut engine = DeclaredExtension::new(compiled, "en");
+        let rows = (0..1_990).map(|n| serde_json::json!({ "n": n })).collect();
+        engine.set_data("rows".to_owned(), Ok(serde_json::Value::Array(rows)));
+        best_build(&engine, "full")
+    };
+    let (kept, loose) = (bind("kept", " sticky=#true"), bind("loose", ""));
+    assert!(kept > Duration::ZERO, "it was built");
+    assert!(kept < loose * 2 + BINDING_TARGET, "{kept:?} over {loose:?}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A header with as many tabs as an author's data may hold, over a body
+/// that fills what is left of the view.
+#[test]
+fn binding_a_header_of_many_tabs_keeps_to_the_budget_and_the_cap() {
+    let root = uze_testkit::temp::scratch("budget-header");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("extension.kdl"),
+        "protocol 1\nid \"full\"\nname \"Full\"\ndescription \"Full\"\nsurface \"full\" slot=\"drawer\" view=\"full.uze\" source=\"rows\"\nsource \"rows\" { fixture \"rows.json\"; }\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("rows.json"), "{}").unwrap();
+    std::fs::write(
+        root.join("full.uze"),
+        "<view>\nheader { trailing { Tabs id=\"t\" { Tab each=\"tabs\" \"{.}\"; } } }\nText each=\"rows\" \"{.}\"\n</view>\n",
+    )
+    .unwrap();
+    let identity = Identity {
+        marketplace: "gallery".to_owned(),
+        id: "full".to_owned(),
+    };
+    let compiled = uze_core::capability::extension::compile(identity, &root)
+        .unwrap_or_else(|diagnostics| panic!("{diagnostics:?}"));
+    let mut engine = DeclaredExtension::new(compiled, "en");
+    let many = |count: usize| (0..count).map(|n| format!("n{n}")).collect::<Vec<_>>();
+    let mut over = |rows: usize| {
+        let data = serde_json::json!({ "tabs": many(500), "rows": many(rows) });
+        engine.set_data("rows".to_owned(), Ok(data));
+        let size = Size {
+            width: 46,
+            height: 30,
+        };
+        format!("{:?}", engine.view("full", size)).contains("Folded")
+    };
+    assert!(over(1_800), "its tabs count towards the view's nodes");
+    assert!(!over(10));
+    let best = best_build(&engine, "full");
+    assert!(best > Duration::ZERO && best < BINDING_TARGET, "{best:?}");
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]

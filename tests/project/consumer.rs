@@ -1,6 +1,7 @@
-//! Integration tests for the Project Agent Environment (`agents.lock`).
+//! Integration tests for what a project declares in `agents.yaml`, and what
+//! installing it brings to a machine.
 //!
-//! See openspec/changes/project-agent-environment/tasks.md §6 for the
+//! See openspec/changes/archive/2027-01-01-project-agent-environment/tasks.md §6 for the
 //! scenario list this addresses; it does not attempt every item there
 //! (offline-availability and executable-trust-denial scenarios need
 //! fixtures/mechanisms this pass does not add — see that file for what
@@ -10,9 +11,9 @@ use std::{fs, path::PathBuf};
 
 use uze_application::{
     UzeApplication,
-    application::{InstallReport, ProjectLockStatus, RemoveProjectPluginReport},
+    application::{DeclaredPlugins, InstallReport, InstalledProject, RemoveProjectPluginReport},
 };
-use uze_core::{UzeHome, project_lock, project_root, trust::AlwaysTrust};
+use uze_core::{UzeHome, manifest, project_root, trust::AlwaysTrust};
 
 fn temp(label: &str) -> PathBuf {
     uze_testkit::temp::scratch(label)
@@ -43,8 +44,8 @@ fn write_marketplace(root: &PathBuf, marketplace_name: &str, plugin_name: &str) 
         "# Conformance skill\n",
     )
     .unwrap();
-    // A marketplace is a Git repository: its commits are what a lock pins
-    // and what an update is measured against.
+    // A marketplace is a Git repository: its commits are what an update is
+    // measured against.
     uze_testkit::git::commit_everything_in(root);
 }
 
@@ -83,6 +84,44 @@ impl Fixture {
     }
 }
 
+/// What the project's root holds, beside its `.git`.
+fn files_of(root: &std::path::Path) -> Vec<String> {
+    let mut found: Vec<String> = fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name != ".git")
+        .collect();
+    found.sort();
+    found
+}
+
+/// The plugins `agents.yaml` declares, each with its marketplace.
+fn declared_in(root: &std::path::Path) -> Vec<(String, String)> {
+    manifest::load(root)
+        .unwrap()
+        .unwrap_or_default()
+        .declared_plugins()
+        .map(|(plugin, marketplace)| (plugin.to_owned(), marketplace.to_owned()))
+        .collect()
+}
+
+/// A project declaring `flow` of `repository`, at `reference` when given.
+fn declare_git_market(
+    project: &std::path::Path,
+    repository: &uze_testkit::git::Repository,
+    reference: Option<&str>,
+) {
+    let held = reference.map_or_else(String::new, |reference| format!("    ref: {reference}\n"));
+    fs::write(
+        project.join("agents.yaml"),
+        format!(
+            "marketplaces:\n  git-market:\n    git: file://{}\n{held}    plugins:\n      - flow\n",
+            repository.root().display()
+        ),
+    )
+    .unwrap();
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(self.uze_home.parent().unwrap());
@@ -90,79 +129,39 @@ impl Drop for Fixture {
 }
 
 #[test]
-fn add_project_plugin_creates_a_deterministic_lock() {
-    let fx = Fixture::new("add-deterministic");
+fn adding_a_plugin_declares_it_once_and_writes_no_other_project_file() {
+    let fx = Fixture::new("add-declares");
     fx.add_marketplace_to_global_registry();
     let app = fx.app();
+    let add = || {
+        app.project()
+            .add(
+                "flow",
+                "test-market",
+                &fx.project_root,
+                &AlwaysTrust,
+                &uze_application::NoNameCollisionAuthority,
+            )
+            .unwrap();
+        fs::read(fx.project_root.join("agents.yaml")).unwrap()
+    };
 
-    app.project()
-        .add(
-            "flow",
-            "test-market",
-            &fx.project_root,
-            &AlwaysTrust,
-            &uze_application::NoNameCollisionAuthority,
-        )
-        .unwrap();
-
-    let lock_path = project_lock::lock_path_for(&fx.project_root);
-    assert!(lock_path.is_file(), "agents.lock must exist after add");
-    let first_bytes = fs::read(&lock_path).unwrap();
-
-    let lock = project_lock::load_lock(&fx.project_root).unwrap().unwrap();
-    assert!(lock.plugins.contains_key("flow"));
-    assert!(lock.marketplaces.contains_key("test-market"));
-
-    // Re-adding the same plugin from the same marketplace must succeed
-    // (install_materialized's own same-origin idempotency) and produce a
-    // byte-identical lock — determinism, not just "doesn't crash".
-    app.project()
-        .add(
-            "flow",
-            "test-market",
-            &fx.project_root,
-            &AlwaysTrust,
-            &uze_application::NoNameCollisionAuthority,
-        )
-        .unwrap();
-    let second_bytes = fs::read(&lock_path).unwrap();
+    let first = add();
     assert_eq!(
-        first_bytes, second_bytes,
-        "repeated add must not change the lock"
+        declared_in(&fx.project_root),
+        [("flow".to_owned(), "test-market".to_owned())]
     );
-}
+    assert_eq!(add(), first, "repeated add must not change the manifest");
 
-/// A marketplace on this machine is a clone of a repository, not a loose
-/// directory, so it pins exactly as well as a remote one.
-#[test]
-fn a_marketplace_on_this_machine_pins_like_any_other() {
-    let fx = Fixture::new("local-no-pin");
-    fx.add_marketplace_to_global_registry();
-    let app = fx.app();
-    app.project()
-        .add(
-            "flow",
-            "test-market",
-            &fx.project_root,
-            &AlwaysTrust,
-            &uze_application::NoNameCollisionAuthority,
-        )
-        .unwrap();
-    let lock = project_lock::load_lock(&fx.project_root).unwrap().unwrap();
-    assert!(
-        !lock.marketplaces["test-market"].revision.is_empty(),
-        "a marketplace on this machine is a clone at a commit, and pins like any other"
-    );
-    assert!(lock.plugins["flow"].integrity.is_some());
-    assert_eq!(lock.plugins["flow"].marketplace, "test-market");
+    assert_eq!(files_of(&fx.project_root), ["agents.yaml"]);
 }
 
 #[test]
-fn install_project_environment_reproduces_a_lock_on_a_fresh_machine() {
+fn install_brings_what_the_project_declares_to_a_fresh_machine() {
     let fx = Fixture::new("fresh-machine");
     fx.add_marketplace_to_global_registry();
 
-    // "Machine A": adds the plugin, produces agents.lock.
+    // "Machine A": adds the plugin, which declares it.
     fx.app()
         .project()
         .add(
@@ -177,13 +176,9 @@ fn install_project_environment_reproduces_a_lock_on_a_fresh_machine() {
     // "Machine B": same UZE_HOME layout path but a fresh Store directory,
     // simulating `git clone` + `uze install` with no prior `uze add`. This
     // machine deliberately never calls `add_marketplace_to_global_registry`
-    // — that is the whole point: `resolve_locked_plugin_source` reads the
-    // marketplace source straight from the lock to *acquire* the plugin,
-    // regardless of the global registry's state, but `market list` must
-    // still end up knowing about it afterward (see the assertion below) —
-    // a fresh machine that only ever ran `uze install` must be able to
-    // `uze market inspect test-market` same as one that ran `market add`
-    // by hand first.
+    // — that is the whole point: the manifest says where the marketplace is,
+    // and `market list` must still end up knowing about it afterward (see
+    // the assertion below).
     let fresh_home = fx.uze_home.parent().unwrap().join("home-fresh-machine");
     let fresh_app = UzeApplication::new(UzeHome::at(&fresh_home), Vec::new());
     assert!(
@@ -200,7 +195,8 @@ fn install_project_environment_reproduces_a_lock_on_a_fresh_machine() {
         .install(&fx.project_root, &AlwaysTrust)
         .unwrap();
     match report {
-        InstallReport::Installed { plugins, .. } => {
+        InstallReport::Installed(done) => {
+            let InstalledProject { plugins, .. } = *done;
             assert_eq!(plugins, vec!["flow".to_owned()]);
         }
         other => panic!("expected Installed, got {other:?}"),
@@ -221,21 +217,17 @@ fn install_project_environment_reproduces_a_lock_on_a_fresh_machine() {
             .unwrap()
             .iter()
             .any(|m| m.name == "test-market"),
-        "install_project_environment must register the locked marketplace globally too — \
+        "install_project_environment must register the declared marketplace globally too — \
          otherwise the plugin is installed but orphaned from `market list`/`market inspect`, \
          and every UI that cross-references the marketplace catalog (Marketplace tab, Plugins \
          tab badges/descriptions) shows it as unrecognized"
     );
 
-    // `project_lock_status` must recognize the plugin as installed by its
-    // marketplace-qualified id ("flow@test-market"), the same id
-    // `installed_plugin_ids`/`missing_locked_plugins` compare against —
-    // never by the lock's bare plugin-name key ("flow"), which never
-    // matches a real Store id and would make `uze status` report a
-    // marketplace-sourced plugin as permanently missing even right after a
-    // successful install.
-    match fresh_app.project().lock_status(&fx.project_root) {
-        ProjectLockStatus::Present { plugins } => {
+    // Recognized by its marketplace-qualified id ("flow@test-market"), never
+    // by the bare name the manifest lists it under, which matches no Store
+    // id and would report a plugin as missing right after installing it.
+    match fresh_app.project().declared_plugins(&fx.project_root) {
+        DeclaredPlugins::Present { plugins } => {
             assert!(
                 plugins.iter().any(|p| p.plugin == "flow" && p.installed),
                 "expected `flow` to be reported installed, got {plugins:?}"
@@ -326,8 +318,8 @@ fn install_reports_a_cleanup_it_could_not_write_instead_of_no_changes() {
 }
 
 #[test]
-fn install_project_environment_with_no_lock_installs_nothing_and_settles() {
-    let fx = Fixture::new("no-lock");
+fn install_with_nothing_declared_installs_nothing_and_settles() {
+    let fx = Fixture::new("nothing-declared");
     let app = fx.app();
     // The first run is not nothing: `install` creates the manifest a person
     // edits, and a manifest that declares a policy is owed a projection.
@@ -336,7 +328,7 @@ fn install_project_environment_with_no_lock_installs_nothing_and_settles() {
         .install(&fx.project_root, &AlwaysTrust)
         .unwrap();
     match report {
-        InstallReport::Installed { plugins, .. } => assert!(plugins.is_empty()),
+        InstallReport::Installed(done) => assert!(done.plugins.is_empty()),
         InstallReport::NoChanges => {}
         InstallReport::NoProject => panic!("the fixture is a project"),
     }
@@ -353,11 +345,9 @@ fn install_project_environment_with_no_lock_installs_nothing_and_settles() {
 }
 
 /// The path a person actually takes: write `agents.yaml` by hand (or clone
-/// a repository carrying one), then `uze install`. There is no lock yet —
-/// the lock is what installing *produces*, so a declaration nothing has
-/// resolved must be resolved here rather than reported as up to date.
+/// a repository carrying one), then `uze install`.
 #[test]
-fn install_resolves_a_declaration_the_lock_has_never_seen() {
+fn install_brings_a_declaration_written_by_hand() {
     let fx = Fixture::new("install-from-manifest");
     fs::write(
         fx.project_root.join("agents.yaml"),
@@ -375,7 +365,7 @@ fn install_resolves_a_declaration_the_lock_has_never_seen() {
         .unwrap();
 
     match report {
-        InstallReport::Installed { plugins, .. } => assert_eq!(plugins, vec!["flow".to_owned()]),
+        InstallReport::Installed(done) => assert_eq!(done.plugins, vec!["flow".to_owned()]),
         other => panic!("expected Installed, got {other:?}"),
     }
     assert!(
@@ -384,13 +374,13 @@ fn install_resolves_a_declaration_the_lock_has_never_seen() {
             .unwrap()
             .iter()
             .any(|p| p.id == "flow@test-market"),
-        "the declared plugin must reach the Store, not only the lock"
+        "the declared plugin must reach the Store"
     );
-    let lock = project_lock::load_lock(&fx.project_root)
-        .unwrap()
-        .expect("install must write the lock its resolution produced");
-    assert!(lock.plugins.contains_key("flow"));
-    assert!(lock.marketplaces.contains_key("test-market"));
+    assert_eq!(
+        files_of(&fx.project_root),
+        ["agents.yaml"],
+        "and nothing but the manifest records it"
+    );
     assert!(
         app.marketplace()
             .list()
@@ -400,8 +390,8 @@ fn install_resolves_a_declaration_the_lock_has_never_seen() {
         "a marketplace the manifest declares must be registered globally too"
     );
 
-    // Second run: the lock now answers the declaration, so there is
-    // nothing left to resolve and nothing left to install.
+    // Second run: the Store answers the declaration, so there is nothing
+    // left to install.
     let report = app
         .project()
         .install(&fx.project_root, &AlwaysTrust)
@@ -413,14 +403,13 @@ fn install_resolves_a_declaration_the_lock_has_never_seen() {
 }
 
 /// Moving a plugin to another marketplace in `agents.yaml` is heard —
-/// `install` re-resolves it rather than treating the lock's older answer
-/// as current — and stops on the machine-level name collision two
+/// the one this machine holds is not taken for it — and `install` stops on the machine-level name collision two
 /// same-named plugins are, naming both. Silence is what this pins
 /// against: the old entry must not be left standing as if the edit never
 /// happened. Which of the two wins is a decision no command makes today
 /// (`uze remove flow` first is the way through).
 #[test]
-fn install_re_resolves_a_plugin_the_manifest_moved_and_names_the_collision() {
+fn install_hears_a_plugin_the_manifest_moved_and_names_the_collision() {
     let fx = Fixture::new("install-moved-marketplace");
     let mirror_root = fx.uze_home.parent().unwrap().join("mirror");
     write_marketplace(&mirror_root, "mirror-market", "flow");
@@ -473,16 +462,6 @@ fn write_git_marketplace(repository: &uze_testkit::git::Repository, body: &str) 
     repository.git(&["rev-parse", "HEAD"]).trim().to_owned()
 }
 
-fn git_marketplace_source(repository: &uze_testkit::git::Repository) -> uze_core::PackageSource {
-    uze_core::PackageSource::Git {
-        // `file://` because a bare path is a local clone, and this must
-        // exercise the same code path a real remote takes.
-        url: format!("file://{}", repository.root().display()),
-        reference: None,
-        subdirectory: None,
-    }
-}
-
 /// Every skill body under a Store, so a test can say which revision's
 /// bytes actually landed.
 fn installed_skill_bodies(home: &std::path::Path) -> Vec<String> {
@@ -504,312 +483,116 @@ fn installed_skill_bodies(home: &std::path::Path) -> Vec<String> {
     found
 }
 
-/// What a lock is *for*. A local path pins nothing by design — a directory
-/// is mutable — but a Git marketplace resolves to an immutable commit, and
-/// the entry must carry it along with a digest of the bytes that landed.
-#[test]
-fn a_plugin_from_a_git_marketplace_is_pinned_to_a_commit_and_a_digest() {
-    let market = uze_testkit::git::Repository::new("git-market-pin");
-    let commit = write_git_marketplace(&market, "# first\n");
-
-    let base = uze_testkit::temp::scratch("git-market-pin-base");
-    let (home, project) = (base.join("home"), base.join("project"));
-    uze_testkit::git::mark_repository(&project);
-    uze_core::state::marketplace_add(
-        &UzeHome::at(&home),
-        "git-market",
-        git_marketplace_source(&market),
-    )
-    .unwrap();
-
-    UzeApplication::new(UzeHome::at(&home), Vec::new())
-        .project()
-        .add(
-            "flow",
-            "git-market",
-            &project,
-            &AlwaysTrust,
-            &uze_application::NoNameCollisionAuthority,
-        )
-        .unwrap();
-
-    let lock = project_lock::load_lock(&project).unwrap().unwrap();
-    assert_eq!(
-        lock.marketplaces["git-market"].revision, commit,
-        "the marketplace entry must record the commit it was read at"
-    );
-    let integrity = lock.plugins["flow"]
-        .integrity
-        .as_deref()
-        .expect("immutable bytes must record a digest");
-    assert!(integrity.starts_with("sha256:"), "{integrity}");
-}
-
-/// The property the file exists to hold: a second machine installs what
-/// the lock recorded, not what the branch points at by then.
-#[test]
-fn reproduction_reads_the_locked_commit_after_the_marketplace_moved() {
-    let market = uze_testkit::git::Repository::new("git-market-moved");
-    let locked_commit = write_git_marketplace(&market, "# first\n");
-
-    let base = uze_testkit::temp::scratch("git-market-moved-base");
-    let (home, project) = (base.join("home"), base.join("project"));
-    uze_testkit::git::mark_repository(&project);
-    uze_core::state::marketplace_add(
-        &UzeHome::at(&home),
-        "git-market",
-        git_marketplace_source(&market),
-    )
-    .unwrap();
-    UzeApplication::new(UzeHome::at(&home), Vec::new())
-        .project()
-        .add(
-            "flow",
-            "git-market",
-            &project,
-            &AlwaysTrust,
-            &uze_application::NoNameCollisionAuthority,
-        )
-        .unwrap();
-
-    // The marketplace moves on, exactly as a shared repository does.
-    let moved_commit = write_git_marketplace(&market, "# second\n");
-    assert_ne!(locked_commit, moved_commit);
-
-    let fresh_home = base.join("home-fresh");
-    UzeApplication::new(UzeHome::at(&fresh_home), Vec::new())
-        .project()
-        .install(&project, &AlwaysTrust)
-        .unwrap();
-
-    assert_eq!(
-        installed_skill_bodies(&fresh_home),
-        vec!["# first\n".to_owned()],
-        "reproduction must read the commit the lock pinned, not the branch tip"
-    );
-}
-
-/// The integrity field is checked, not decorative: bytes that do not match
-/// what the lock pinned stop before anything is ingested.
-#[test]
-fn reproduction_refuses_bytes_that_are_not_the_bytes_the_lock_pinned() {
-    let market = uze_testkit::git::Repository::new("git-market-tampered");
-    write_git_marketplace(&market, "# first\n");
-
-    let base = uze_testkit::temp::scratch("git-market-tampered-base");
-    let (home, project) = (base.join("home"), base.join("project"));
-    uze_testkit::git::mark_repository(&project);
-    uze_core::state::marketplace_add(
-        &UzeHome::at(&home),
-        "git-market",
-        git_marketplace_source(&market),
-    )
-    .unwrap();
-    UzeApplication::new(UzeHome::at(&home), Vec::new())
-        .project()
-        .add(
-            "flow",
-            "git-market",
-            &project,
-            &AlwaysTrust,
-            &uze_application::NoNameCollisionAuthority,
-        )
-        .unwrap();
-
-    // A lock claiming a digest the marketplace's bytes do not have is the
-    // same shape as a substituted remote or a rewritten history.
-    let mut lock = project_lock::load_lock(&project).unwrap().unwrap();
-    lock.plugins.get_mut("flow").unwrap().integrity =
-        Some("sha256:0000000000000000000000000000000000000000000000000000000000000000".to_owned());
-    project_lock::save_lock(&project, &lock).unwrap();
-
-    let fresh_home = base.join("home-fresh");
-    let error = UzeApplication::new(UzeHome::at(&fresh_home), Vec::new())
-        .project()
-        .install(&project, &AlwaysTrust)
-        .expect_err("a digest that does not match must stop the install");
-    assert!(
-        matches!(error, uze_core::UzeError::IntegrityMismatch { .. }),
-        "{error:?}"
-    );
-    assert!(
-        installed_skill_bodies(&fresh_home).is_empty(),
-        "nothing may be ingested once the pin failed"
-    );
-}
-
-/// A project locked at the first revision of `git-market`, on a machine
-/// that added it there, after which the marketplace moved to a second.
+/// A project declaring `flow` of a marketplace that moved on from `# first`
+/// to `# second` after this machine installed it.
 struct MovedMarket {
     market: uze_testkit::git::Repository,
     base: PathBuf,
     home: PathBuf,
     project: PathBuf,
-    locked_commit: String,
+    first_commit: String,
 }
 
 impl MovedMarket {
     fn new(label: &str) -> Self {
         let market = uze_testkit::git::Repository::new(label);
-        let locked_commit = write_git_marketplace(&market, "# first\n");
+        let first_commit = write_git_marketplace(&market, "# first\n");
         let base = uze_testkit::temp::scratch(&format!("{label}-base"));
         let (home, project) = (base.join("home"), base.join("project"));
         uze_testkit::git::mark_repository(&project);
-        uze_core::state::marketplace_add(
-            &UzeHome::at(&home),
-            "git-market",
-            git_marketplace_source(&market),
-        )
-        .unwrap();
-        UzeApplication::new(UzeHome::at(&home), Vec::new())
-            .project()
-            .add(
-                "flow",
-                "git-market",
-                &project,
-                &AlwaysTrust,
-                &uze_application::NoNameCollisionAuthority,
-            )
-            .unwrap();
-        write_git_marketplace(&market, "# second\n");
-        Self {
+        declare_git_market(&project, &market, None);
+        let fixture = Self {
             market,
             base,
             home,
             project,
-            locked_commit,
-        }
+            first_commit,
+        };
+        let report = fixture.install(&fixture.home);
+        assert!(
+            matches!(&report, InstallReport::Installed(done)
+            if done.plugins == ["flow"]),
+            "{report:?}"
+        );
+        write_git_marketplace(&fixture.market, "# second\n");
+        fixture
     }
 
     fn app(&self, home: &std::path::Path) -> UzeApplication {
         UzeApplication::new(UzeHome::at(home), Vec::new())
     }
 
-    fn locked_revision(&self) -> String {
-        project_lock::load_lock(&self.project)
+    fn install(&self, home: &std::path::Path) -> InstallReport {
+        self.app(home)
+            .project()
+            .install(&self.project, &AlwaysTrust)
             .unwrap()
-            .unwrap()
-            .marketplaces["git-market"]
-            .revision
-            .clone()
+    }
+
+    fn update(&self, home: &std::path::Path, machine: bool) {
+        self.app(home)
+            .project()
+            .update(&self.project, None, machine, &AlwaysTrust)
+            .unwrap();
     }
 }
 
 impl Drop for MovedMarket {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.base);
-        let _ = &self.market;
     }
 }
 
-/// The lock is a floor: a collaborator moved the pin, this machine pulled
-/// it, and installing raises the machine to it.
+/// Installing adds what is missing and moves nothing: the machine holds one
+/// revision of a plugin for every project, and moving it is asked for.
 #[test]
-fn install_raises_the_machine_to_a_lock_that_moved_past_it() {
-    let fx = MovedMarket::new("lock-ahead");
-    // The collaborator's machine moves the project's pin.
-    let collaborator = fx.base.join("home-collaborator");
-    fx.app(&collaborator)
-        .project()
-        .install(&fx.project, &AlwaysTrust)
-        .unwrap();
-    fx.app(&collaborator)
-        .project()
-        .update(&fx.project, None, false, &AlwaysTrust)
-        .unwrap();
-    assert_ne!(fx.locked_revision(), fx.locked_commit, "the pin moved");
+fn install_leaves_an_older_revision_where_it_is_and_update_moves_it() {
+    let fx = MovedMarket::new("install-never-moves");
+    let declared = fs::read(fx.project.join("agents.yaml")).unwrap();
 
-    let report = fx
-        .app(&fx.home)
-        .project()
-        .install(&fx.project, &AlwaysTrust)
-        .unwrap();
+    assert!(matches!(fx.install(&fx.home), InstallReport::NoChanges));
+    assert_eq!(installed_skill_bodies(&fx.home), ["# first\n"]);
 
-    assert!(
-        matches!(&report, InstallReport::Installed { plugins, .. } if plugins == &["flow".to_owned()]),
-        "{report:?}"
-    );
+    fx.update(&fx.home, false);
+    assert_eq!(installed_skill_bodies(&fx.home), ["# second\n"]);
     assert_eq!(
-        installed_skill_bodies(&fx.home),
-        vec!["# second\n".to_owned()]
+        fs::read(fx.project.join("agents.yaml")).unwrap(),
+        declared,
+        "an update writes nothing into the project"
     );
+    assert_eq!(files_of(&fx.project), ["agents.yaml"]);
 }
 
-/// Never a ceiling: a machine that updated past the lock keeps what it
-/// has, the lock is left as the project recorded it, and `status` says the
-/// two differ without calling it a fault.
+/// What a machine without the plugin gets is where the declared ref points
+/// that day, whatever a colleague installed before it.
 #[test]
-fn install_leaves_a_machine_that_moved_past_the_lock_where_it_is() {
-    let fx = MovedMarket::new("machine-ahead");
-    fx.app(&fx.home)
-        .project()
-        .update(&fx.project, None, true, &AlwaysTrust)
-        .unwrap();
-    assert_eq!(
-        installed_skill_bodies(&fx.home),
-        vec!["# second\n".to_owned()]
-    );
-    let lock_before = fs::read(project_lock::lock_path_for(&fx.project)).unwrap();
-
-    fx.app(&fx.home)
-        .project()
-        .install(&fx.project, &AlwaysTrust)
-        .unwrap();
-
-    assert_eq!(
-        installed_skill_bodies(&fx.home),
-        vec!["# second\n".to_owned()],
-        "never a downgrade"
-    );
-    assert_eq!(
-        fs::read(project_lock::lock_path_for(&fx.project)).unwrap(),
-        lock_before,
-        "install moves no pin"
-    );
-    match fx.app(&fx.home).project().lock_status(&fx.project) {
-        ProjectLockStatus::Present { plugins } => assert!(
-            plugins
-                .iter()
-                .any(|p| p.plugin == "flow" && p.installed && p.differs_from_lock),
-            "{plugins:?}"
-        ),
-        other => panic!("expected Present, got {other:?}"),
-    }
-}
-
-/// A plugin a machine first got by reproducing a lock is not pinned to
-/// that lock forever: the machine's own update moves it with everything
-/// else.
-#[test]
-fn a_machine_update_moves_a_plugin_that_was_reproduced_from_a_lock() {
-    let fx = MovedMarket::new("reproduced-moves");
+fn a_machine_that_lacks_a_plugin_installs_what_the_declared_ref_names_now() {
+    let fx = MovedMarket::new("fresh-installs-now");
     let fresh = fx.base.join("home-fresh");
-    fx.app(&fresh)
-        .project()
-        .install(&fx.project, &AlwaysTrust)
-        .unwrap();
-    assert_eq!(installed_skill_bodies(&fresh), vec!["# first\n".to_owned()]);
+    fx.install(&fresh);
+    assert_eq!(installed_skill_bodies(&fresh), ["# second\n"]);
 
-    fx.app(&fresh)
-        .project()
-        .update(&fx.project, None, true, &AlwaysTrust)
-        .unwrap();
+    declare_git_market(&fx.project, &fx.market, Some(&fx.first_commit));
+    let pinned = fx.base.join("home-pinned");
+    fx.install(&pinned);
+    assert_eq!(
+        installed_skill_bodies(&pinned),
+        ["# first\n"],
+        "a commit as `ref:` is the same revision on every machine"
+    );
+}
 
-    assert_eq!(
-        installed_skill_bodies(&fresh),
-        vec!["# second\n".to_owned()]
-    );
-    assert_eq!(
-        fx.locked_revision(),
-        fx.locked_commit,
-        "and no project file moved"
-    );
+#[test]
+fn a_machine_update_moves_a_plugin_a_project_brought() {
+    let fx = MovedMarket::new("machine-update-moves");
+    fx.update(&fx.home, true);
+    assert_eq!(installed_skill_bodies(&fx.home), ["# second\n"]);
 }
 
 /// The marketplace built into UZE is not a project's to declare: its
 /// plugins are installed for every project by the machine's own bootstrap.
-/// Neither `agents.yaml` nor the lock records one — an entry recording
-/// something nobody declared is a line nobody can act on.
+/// `agents.yaml` records none — an entry nobody declared is a line nobody can
+/// act on.
 #[test]
 fn adding_a_built_in_plugin_installs_it_without_writing_the_project_files() {
     let fx = Fixture::new("built-in-not-declared");
@@ -839,18 +622,14 @@ fn adding_a_built_in_plugin_installs_it_without_writing_the_project_files() {
         "the plugin is installed on the machine"
     );
     assert!(
-        !project_lock::lock_path_for(&fx.project_root).exists(),
-        "nothing the project declares changed, so it has nothing to lock"
-    );
-    assert!(
         !fx.project_root.join("agents.yaml").exists(),
-        "and nothing to declare"
+        "and the project has nothing to declare"
     );
 }
 
 #[test]
-fn remove_project_plugin_removes_from_lock_but_not_from_the_store() {
-    let fx = Fixture::new("remove-lock-only");
+fn remove_project_plugin_undeclares_it_and_leaves_the_store() {
+    let fx = Fixture::new("remove-undeclares");
     fx.add_marketplace_to_global_registry();
     let app = fx.app();
     app.project()
@@ -866,18 +645,14 @@ fn remove_project_plugin_removes_from_lock_but_not_from_the_store() {
     let report = app.project().remove("flow", &fx.project_root).unwrap();
     assert!(matches!(report, RemoveProjectPluginReport::Removed { .. }));
 
-    let lock = project_lock::load_lock(&fx.project_root).unwrap().unwrap();
-    assert!(
-        !lock.plugins.contains_key("flow"),
-        "removed plugin must be gone from the lock"
-    );
+    assert!(declared_in(&fx.project_root).is_empty());
     assert!(
         app.plugins()
             .list()
             .unwrap()
             .iter()
             .any(|p| p.id == "flow@test-market"),
-        "remove_project_plugin must NOT touch the Store -- only the lock"
+        "remove_project_plugin must NOT touch the Store -- only the declaration"
     );
 }
 
@@ -905,7 +680,7 @@ fn remove_project_plugin_accepts_the_spelling_it_was_added_with() {
         .unwrap();
     assert!(matches!(
         elsewhere,
-        RemoveProjectPluginReport::NotInLock { .. }
+        RemoveProjectPluginReport::NotDeclared { .. }
     ));
 
     let report = app
@@ -913,17 +688,19 @@ fn remove_project_plugin_accepts_the_spelling_it_was_added_with() {
         .remove("flow@test-market", &fx.project_root)
         .unwrap();
     assert!(matches!(report, RemoveProjectPluginReport::Removed { .. }));
-    let lock = project_lock::load_lock(&fx.project_root).unwrap();
-    assert!(lock.is_none_or(|lock| !lock.plugins.contains_key("flow")));
+    assert!(declared_in(&fx.project_root).is_empty());
 }
 
 #[test]
-fn remove_project_plugin_reports_no_lock_and_not_in_lock_distinctly() {
+fn remove_tells_a_project_declaring_nothing_from_one_not_declaring_the_plugin() {
     let fx = Fixture::new("remove-reports");
     let app = fx.app();
 
-    let no_lock = app.project().remove("flow", &fx.project_root).unwrap();
-    assert!(matches!(no_lock, RemoveProjectPluginReport::NoLock));
+    let nothing_declared = app.project().remove("flow", &fx.project_root).unwrap();
+    assert!(matches!(
+        nothing_declared,
+        RemoveProjectPluginReport::NothingDeclared
+    ));
 
     fx.add_marketplace_to_global_registry();
     app.project()
@@ -935,13 +712,13 @@ fn remove_project_plugin_reports_no_lock_and_not_in_lock_distinctly() {
             &uze_application::NoNameCollisionAuthority,
         )
         .unwrap();
-    let not_in_lock = app
+    let not_declared = app
         .project()
         .remove("does-not-exist", &fx.project_root)
         .unwrap();
     assert!(matches!(
-        not_in_lock,
-        RemoveProjectPluginReport::NotInLock { .. }
+        not_declared,
+        RemoveProjectPluginReport::NotDeclared { .. }
     ));
 }
 
@@ -1087,11 +864,11 @@ fn a_project_add_resolves_a_name_collision_the_way_it_was_asked() {
 }
 
 #[test]
-fn malformed_lock_is_reported_not_panicked_on() {
-    let fx = Fixture::new("malformed-lock");
+fn a_malformed_manifest_is_reported_not_panicked_on() {
+    let fx = Fixture::new("malformed-manifest");
     fs::write(
-        project_lock::lock_path_for(&fx.project_root),
-        "version: 1\nplugins: [not, valid, plugin, shape",
+        fx.project_root.join("agents.yaml"),
+        "marketplaces: [not, a, mapping",
     )
     .unwrap();
 
@@ -1103,29 +880,17 @@ fn malformed_lock_is_reported_not_panicked_on() {
             .is_err()
     );
 
-    // `uze status`'s view degrades to a reported Malformed state instead
-    // of propagating the error -- status must never refuse to run because
-    // of the exact problem it exists to diagnose.
-    match app.project().lock_status(&fx.project_root) {
-        ProjectLockStatus::Malformed { .. } => {}
+    // `uze status` degrades to a reported Malformed state instead of
+    // propagating the error: it must never refuse to run because of the
+    // exact problem it exists to diagnose.
+    match app.project().declared_plugins(&fx.project_root) {
+        DeclaredPlugins::Malformed { .. } => {}
         other => panic!("expected Malformed, got {other:?}"),
     }
 }
 
 #[test]
-fn unsupported_lock_version_is_reported_not_panicked_on() {
-    let fx = Fixture::new("unsupported-version");
-    fs::write(
-        project_lock::lock_path_for(&fx.project_root),
-        "version: 99\n",
-    )
-    .unwrap();
-    let app = fx.app();
-    assert!(app.project().plan(&fx.project_root).is_err());
-}
-
-#[test]
-fn global_add_plugin_never_touches_the_project_lock() {
+fn a_machine_add_never_touches_the_project() {
     let fx = Fixture::new("global-add-neutral");
     let app = fx.app();
     let source = uze_core::PackageSource::Local {
@@ -1133,10 +898,7 @@ fn global_add_plugin_never_touches_the_project_lock() {
     };
     app.plugins().add(source, &AlwaysTrust).unwrap();
 
-    assert!(
-        !project_lock::lock_path_for(&fx.project_root).is_file(),
-        "a global `uze add` must never create agents.lock"
-    );
+    assert!(!fx.project_root.join("agents.yaml").exists());
 }
 
 #[test]
@@ -1163,9 +925,8 @@ fn project_root_resolution_is_deterministic_from_a_subdirectory() {
     );
 }
 
-/// Drift along the chain a project's environment passes through, and what
-/// converging it does. Every assertion reads the two documents, the Store
-/// and the projected file — never UZE's own summary of them.
+/// Where a machine differs from what its project declares, and what an
+/// install does about it.
 mod drift {
     use super::*;
 
@@ -1183,27 +944,26 @@ mod drift {
         fs::write(fx.project_root.join("agents.yaml"), text).unwrap();
     }
 
-    /// The edit a person just made is the one thing a plan founded on the
-    /// lock could never see.
     #[test]
     fn a_manifest_edit_is_visible_to_the_plan_before_anything_is_installed() {
-        let fx = Fixture::new("drift-unresolved");
+        let fx = Fixture::new("drift-missing");
         declaring(&fx, &["flow"]);
         let app = fx.app();
 
         let plan = app.project().plan(&fx.project_root).unwrap();
 
-        assert_eq!(plan.unresolved, vec!["flow".to_owned()]);
-        assert!(plan.has_changes);
+        assert_eq!(plan.missing, vec!["flow".to_owned()]);
         assert!(
-            project_lock::load_lock(&fx.project_root).unwrap().is_none(),
-            "planning resolves nothing and writes nothing"
+            app.plugins().list().unwrap().is_empty(),
+            "planning installs nothing"
         );
     }
 
+    /// Other projects share the Store, so what one of them stops declaring
+    /// stays on the machine: taking it off is `uze remove <plugin> -m`.
     #[test]
-    fn a_plugin_the_manifest_no_longer_declares_reads_as_surplus() {
-        let fx = Fixture::new("drift-surplus");
+    fn a_plugin_the_manifest_no_longer_declares_owes_nothing_and_stays_installed() {
+        let fx = Fixture::new("drift-undeclared");
         declaring(&fx, &["flow"]);
         let app = fx.app();
         app.project()
@@ -1211,65 +971,21 @@ mod drift {
             .unwrap();
 
         declaring(&fx, &[]);
+
         let plan = app.project().plan(&fx.project_root).unwrap();
-
-        assert_eq!(plan.surplus, vec!["flow".to_owned()]);
-        assert!(
-            project_lock::load_lock(&fx.project_root)
-                .unwrap()
-                .is_some_and(|lock| lock.plugins.contains_key("flow")),
-            "the plan reports; it does not remove"
-        );
-    }
-
-    /// Converging the lock is the least destructive thing an install does,
-    /// not the most: the lock is derived, and what it loses is what the
-    /// person just deleted from the file they author.
-    ///
-    /// What is *not* touched is the machine. The Store keeps the package
-    /// and every harness keeps reading it, because other projects share
-    /// both — taking it off this machine is `uze remove <plugin> -m`, which is
-    /// a different scope by ADR-019.
-    #[test]
-    fn install_converges_the_lock_and_leaves_the_machine_alone() {
-        let fx = Fixture::new("drift-converge");
-        declaring(&fx, &["flow"]);
-        let app = fx.app();
-        app.project()
-            .install(&fx.project_root, &AlwaysTrust)
-            .unwrap();
-        let installed_before = app.plugins().list().unwrap().len();
-
-        declaring(&fx, &[]);
-        let report = app
-            .project()
-            .install(&fx.project_root, &AlwaysTrust)
-            .unwrap();
-
-        match report {
-            InstallReport::Installed { removed, .. } => {
-                assert_eq!(removed, vec!["flow".to_owned()])
-            }
-            other => panic!("expected the removal to be reported, got {other:?}"),
-        }
-        assert!(
-            project_lock::load_lock(&fx.project_root)
-                .unwrap()
-                .is_none_or(|lock| !lock.plugins.contains_key("flow")),
-            "the lock no longer answers for a plugin nobody declares"
-        );
-        assert_eq!(
-            app.plugins().list().unwrap().len(),
-            installed_before,
-            "and the machine's Store is untouched — other projects share it"
-        );
-        assert!(
+        assert!(plan.missing.is_empty(), "{plan:?}");
+        assert!(matches!(
             app.project()
-                .plan(&fx.project_root)
+                .install(&fx.project_root, &AlwaysTrust)
+                .unwrap(),
+            InstallReport::NoChanges
+        ));
+        assert!(
+            app.plugins()
+                .list()
                 .unwrap()
-                .surplus
-                .is_empty(),
-            "with the drift cleared"
+                .iter()
+                .any(|plugin| plugin.id == "flow@test-market")
         );
     }
 

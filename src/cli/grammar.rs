@@ -5,7 +5,7 @@ use crate::*;
 #[derive(Debug, Parser)]
 #[command(
     name = "uze",
-    version,
+    version = uze::version::displayed(),
     about = env!("CARGO_PKG_DESCRIPTION"),
     after_help = "Scope: a project is the nearest agents.yaml, repository root or AGENTS.md. \
                   Project verbs maintain this project's agents.yaml when one is here, and \
@@ -40,9 +40,10 @@ pub(crate) enum Command {
     Add(AddArgs),
     /// Install what this project declares
     ///
-    /// The project's environment converged: agents.yaml resolved into
-    /// agents.lock, then installed — the project here, or the one whose
-    /// root directory is given. Adding a plugin is `uze add`.
+    /// Every plugin agents.yaml declares and this machine lacks is
+    /// installed, at the `ref:` declared — for the project here, or the one
+    /// whose root directory is given. A plugin already here is left at the
+    /// revision it is: `uze update` moves it, and `uze add` adds one.
     #[command(visible_alias = "i")]
     Install {
         /// A project's root directory; omitted, the project here
@@ -54,11 +55,10 @@ pub(crate) enum Command {
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
     },
-    /// Move this project's pins to where its declared refs point now
+    /// Move this project's plugins to where its declared refs point now
     ///
-    /// `install` reproduces what `agents.lock` records, which is what lets
-    /// a clone reach the bytes the project was locked at. Moving a pin is
-    /// this command. Outside a project — or with `-m` — every package
+    /// The plugins agents.yaml declares move to what their `ref:` names: the
+    /// end of a branch, or the tag or commit it holds them at. Outside a project — or with `-m` — every package
     /// installed on this machine is re-resolved from its own source.
     Update {
         /// One package. Omit to update what the manifest declares.
@@ -119,10 +119,20 @@ pub(crate) enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
-    /// Manage marketplace sources
+    /// Manage where plugins and extensions come from
     Market {
         #[command(subcommand)]
         action: MarketAction,
+    },
+    /// Share a team's plugins and projects, and have them here
+    ///
+    /// A dots is a Git repository in ~/.uze/dots that declares the plugins
+    /// and the projects a team has in common, in dots.yaml. Committing,
+    /// pulling and pushing it is Git's. In its directory `uze add`,
+    /// `remove`, `install`, `update` and `status` act on it.
+    Dots {
+        #[command(subcommand)]
+        action: DotsAction,
     },
     /// Run diagnostics
     ///
@@ -172,7 +182,8 @@ pub(crate) enum Command {
     /// what uze generated, while every plugin it delivered keeps working
     /// and a reinstall picks up where it stopped. `--purge` also uninstalls
     /// every plugin it delivered and removes ~/.uze. The plan is shown
-    /// first, and nothing changes until it is confirmed.
+    /// first, and nothing changes until it is confirmed. A purge stops when
+    /// a dots holds work that was not committed or not pushed.
     Uninstall {
         /// Act without asking
         #[arg(long)]
@@ -180,6 +191,9 @@ pub(crate) enum Command {
         /// Remove every trace, the delivered plugins included
         #[arg(long)]
         purge: bool,
+        /// Lose what your dots hold and nobody else has
+        #[arg(long, requires = "purge")]
+        force: bool,
     },
     /// Provision harness integrations, or inspect their readiness
     Setup {
@@ -297,6 +311,12 @@ pub(crate) enum AgentAction {
     Plugin {
         #[command(subcommand)]
         action: AgentPluginAction,
+    },
+    /// Authoring: an extension inside a marketplace, its offline check and
+    /// its language server
+    Extension {
+        #[command(subcommand)]
+        action: AgentExtensionAction,
     },
     /// Say what this agent is doing, for the workspace to draw: a turn
     /// started or finished, a tool called, an approval asked. Only for an
@@ -416,24 +436,45 @@ pub(crate) enum AgentPluginAction {
         /// checkout of every project that declares the plugin
         #[arg(long)]
         rules: bool,
-        /// Also scaffold extensions/<id>/: a manifest declaring a view and
-        /// a sidebar section, the view they draw and its fixture
-        #[arg(long, value_name = "ID")]
+        /// Retired: refused with the verb that scaffolds one
+        #[arg(long, hide = true, value_name = "ID")]
         extension: Option<String>,
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
     },
     /// Validate an authored plugin offline — the same parsers the install
-    /// would run, and every extension it carries bound to its fixtures and
-    /// put through its tests
+    /// would run
     Check {
         path: PathBuf,
-        /// Write each extension snapshot that is missing or differs,
-        /// instead of failing on it
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum AgentExtensionAction {
+    /// Create one extension inside a linked marketplace: a manifest
+    /// declaring a view and a sidebar section, the view they draw, its
+    /// fixture and a test
+    Create {
+        id: String,
+        /// The marketplace the extension is authored into; linked, or
+        /// registered from a local path
+        #[arg(long, value_parser = typed_name)]
+        market: String,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+    /// Validate an authored extension offline — compiled as the install
+    /// would, bound to its fixtures and put through its tests
+    Check {
+        path: PathBuf,
+        /// Write each snapshot that is missing or differs, instead of
+        /// failing on it
         #[arg(long)]
         update_snapshots: bool,
-        /// Run each extension's scripts in the engine against a checkout,
-        /// and draw its tests from what they answer
+        /// Run its scripts in the engine against a checkout, and draw its
+        /// tests from what they answer
         #[arg(long)]
         run: bool,
         /// The checkout `--run` reads; the one this is run in by default
@@ -625,6 +666,65 @@ pub(crate) enum ContextAction {
 }
 
 #[derive(Debug, Subcommand)]
+pub(crate) enum DotsAction {
+    /// Make a dots, declaring the project here if there is one
+    ///
+    /// Nothing is committed, and the project is left as it is.
+    Init {
+        name: String,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+    /// Bring a dots somebody shared
+    ///
+    /// Clones it into ~/.uze/dots, installs the plugins it declares and
+    /// clones its projects into FOLDER. A clone you have already is used
+    /// where it is.
+    Add {
+        /// Its Git address
+        git: String,
+        /// Where its projects are cloned; omitted, a folder named after it
+        folder: Option<PathBuf>,
+        /// Call it something else on this machine
+        #[arg(long)]
+        name: Option<String>,
+        /// Authorize executable capabilities
+        #[arg(long)]
+        trust: bool,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+    /// List the dots of this machine and where their projects are
+    List {
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+    /// Declare the projects of a dots
+    Project {
+        #[command(subcommand)]
+        action: DotsProjectAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum DotsProjectAction {
+    /// Declare one more project
+    ///
+    /// A directory is a clone you have, used where it is. An address is
+    /// cloned beside the other projects.
+    Add {
+        /// A clone's directory, or a Git address
+        #[arg(value_name = "GIT|DIRECTORY")]
+        what: String,
+        /// The dots; omitted, the one this directory belongs to
+        #[arg(long, value_name = "NAME")]
+        dots: Option<String>,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub(crate) enum MarketAction {
     /// Add a marketplace discovery source (local path or https://...).
     Add { source: String },
@@ -650,8 +750,8 @@ pub(crate) enum MarketAction {
     /// Machine scope: nothing is written into any project's files, and the
     /// project keeps declaring the remote. While a marketplace is linked
     /// its plugins follow your working tree — ignored files excluded — and
-    /// `agents.lock` is not pinned from it, because a revision taken from
-    /// unpublished work is one a collaborator cannot reach.
+    /// only this machine reads it there: a project goes on naming the
+    /// marketplace's source, which is what a collaborator can reach.
     Link {
         #[arg(value_parser = typed_name)]
         name: String,
@@ -676,7 +776,7 @@ pub(crate) enum MarketAction {
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
     },
-    /// Inspect one marketplace's own source and plugin count.
+    /// Inspect one marketplace's own source, and how much it offers.
     ///
     /// Distinct from inspecting one plugin within a marketplace
     /// (`uze inspect <plugin>`).
@@ -707,7 +807,8 @@ pub(crate) enum ConfigAction {
     /// Workspace: its built-in extensions and whether each is offered, or
     /// `<id> on|off` to switch one
     Extension {
-        /// `code`, `architect` or `spec`; omitted, every extension
+        /// `review`, `code`, `architect`, `spec` or `bits`; omitted,
+        /// every extension
         id: Option<String>,
         /// `on` or `off`; omitted, the choice in force
         state: Option<String>,

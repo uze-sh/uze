@@ -1,5 +1,6 @@
-//! Writes the extension schema and reference into `docs/extensions/`, from
-//! the repository root wherever it is run:
+//! Writes the extension schema and reference into `docs/extensions/`, and
+//! the reference into the author Skill, from the repository root wherever it
+//! is run:
 //! `cargo run -p uze-contract --features schema --example extension-docs`.
 
 use std::path::Path;
@@ -11,6 +12,7 @@ fn main() -> std::io::Result<()> {
     for (path, contents) in [
         (docs::SCHEMA_PATH, docs::schema()),
         (docs::REFERENCE_PATH, docs::reference()),
+        (docs::SKILL_REFERENCE_PATH, docs::reference()),
     ] {
         let path = root.join(path);
         if let Some(parent) = path.parent() {

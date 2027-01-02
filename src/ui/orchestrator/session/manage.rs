@@ -1,6 +1,8 @@
 //! The management modal inside the workspace: opening it, and passing it the keys, the pointer and the intents it answers.
 
 use super::*;
+use crate::ui::marketplace::{Kind, MenuRow, Shown};
+use crate::ui::model::Focus;
 
 impl Attach<'_> {
     /// Opens a space, from the pointer or the keyboard alike, and puts it
@@ -19,6 +21,7 @@ impl Attach<'_> {
         }) else {
             return;
         };
+        self.model.leaves_the_tab();
         let _ = send_request(
             &mut self.stream,
             &ClientRequest::CreateSpace {
@@ -36,7 +39,7 @@ impl Attach<'_> {
     /// the one surface put away first: it is how the modal is most often
     /// reached, and a list of everything you can do has no business
     /// staying open under a surface that seals it.
-    pub(super) fn open_manage(&mut self) {
+    pub(in crate::ui::orchestrator) fn open_manage(&mut self) {
         if self.model.manage.is_some() {
             return;
         }
@@ -53,13 +56,16 @@ impl Attach<'_> {
         // home; the work is in a repository), and the Overview read its
         // prompt history, its context status and its project's plugins
         // against the wrong one of them.
-        let root = self
-            .model
-            .directory_to_offer()
-            .unwrap_or_else(home_directory);
+        let context = crate::ui::worker::Context {
+            root: self
+                .model
+                .directory_to_offer()
+                .unwrap_or_else(home_directory),
+            agent_at: self.model.agent_directory_to_offer().map(Path::to_path_buf),
+        };
         self.model.manage = Some(self.manage_memory.open(
             self.home,
-            &root,
+            context,
             &self.model.management_layout,
             &first_steps,
             self.keyboard,
@@ -76,15 +82,26 @@ impl Attach<'_> {
         }
     }
 
-    /// Opens the Extensions screen on the extension a click on why it is
-    /// withheld asked to review, when one did.
+    /// Opens the Marketplace on the extension a click on why it is withheld
+    /// asked to review, when one did.
     pub(in crate::ui::orchestrator) fn follow_review(&mut self) {
         let Some(identity) = self.model.review_extension.take() else {
             return;
         };
-        self.open_manage_at(Route::Extensions);
+        self.open_manage();
         if let Some(manage) = self.model.manage.as_mut() {
-            manage.reveal_extension(identity);
+            manage.reveal(Kind::Extensions, &identity.to_string());
+        }
+    }
+
+    /// Opens the Marketplace on the plugins with something to update.
+    pub(in crate::ui::orchestrator) fn review_plugin_updates(&mut self) {
+        self.open_manage_at(Route::Marketplace);
+        if let Some(manage) = self.model.manage.as_mut() {
+            manage.choose_menu_row(MenuRow::Kind(Kind::Plugins));
+            manage.show(Shown::Updates);
+            manage.select_card(0);
+            manage.focus = Focus::Content;
         }
     }
 

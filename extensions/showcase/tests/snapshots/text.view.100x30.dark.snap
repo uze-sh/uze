@@ -1,0 +1,70 @@
+# uze snapshot · protocol 1 · view 100x30 · dark
+ Text
+
+   text  icon  badge  kbd
+
+  What the eye lands on first
+
+  A paragraph wraps to the width it is given, and a line marked truncate is cut there with an
+  ellipsis instead, so a row of a list keeps to one line however long its text is.
+
+  A paragraph wraps to the width it is given, and a line marked truncate is cut there with an ell…
+
+  passed  waiting  failed
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+esc close  ·  i inspector
+---
+ aaaa
+
+   bbbb  aaaa  aaaaa  aaa
+
+  bbbb bbb bbb bbbbb bb bbbbb
+
+  b bbbbbbbbb bbbbb bb bbb bbbbb bb bb bbbbbb bbb b bbbb bbbbbb bbbbbbbb bb bbb bbbbb bbbb bb
+  bbbbbbbb bbbbbbbb bb b bbb bb b bbbb bbbbb bb bbb bbbb bbbbbbb bbbb bbb bbbb bbb
+
+  a aaaaaaaaa aaaaa aa aaa aaaaa aa aa aaaaaa aaa a aaaa aaaaaa aaaaaaaa aa aaa aaaaa aaaa aa aaaa
+
+  cccccc  ddddddd  eeeeee
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fff aaaaa  g  f aaaaaaaaa
+---
+a text.muted
+b text.bright
+c state.success
+d state.warning
+e state.danger
+f accent
+g text.faint

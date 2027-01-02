@@ -7,8 +7,9 @@
 //! - [`reference`]: the exhaustive list, in Markdown: every slot, source
 //!   kind, grant, event, action, envelope member and catalog node.
 //!
-//! Both are written to `docs/extensions/` by [`REGENERATE`], and the root
-//! suite fails when the committed files differ from what this returns.
+//! Both are written to `docs/extensions/`, and the reference again beside
+//! the author Skill, by [`REGENERATE`]; the root suite fails when a
+//! committed file differs from what this returns.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -20,16 +21,20 @@ use serde_json::{Map, Value, json};
 use crate::catalog::{CATALOG, COMMON_PROPS, COMPOSED_PROPS, NodeSpec, PropKind, RoleName};
 use crate::{
     ActionDecl, AgentEvent, AgentTarget, BandDecl, BandPlace, Deliver, Does, Envelope, EventName,
-    ExecDecl, Grant, KeySuggestion, Manifest, Output, PROTOCOL, PreferenceDecl, PreferenceKind,
-    Program, PromptText, RESERVED_IDS, Slot, SourceDecl, SourceKind, SpriteDecl, SpriteState,
-    SurfaceDecl,
+    ExecDecl, Grant, HEADER, HEADER_NODE_MAX, HEADER_REFUSED_PROPS, HEADER_TRAILING_MAX,
+    KeySuggestion, Manifest, Output, PROTOCOL, PreferenceDecl, PreferenceKind, Program, PromptText,
+    REGIONS, RESERVED_IDS, Slot, SourceDecl, SourceKind, SpriteDecl, SpriteState, SurfaceDecl,
 };
 
 /// Where the schema is committed, from the repository root.
 pub const SCHEMA_PATH: &str = "docs/extensions/schema.json";
 /// Where the reference is committed, from the repository root.
 pub const REFERENCE_PATH: &str = "docs/extensions/reference.md";
-/// The command that writes both.
+
+/// The reference again, inside the Skill that teaches authoring: what an
+/// agent reads in a project that is not UZE's repository.
+pub const SKILL_REFERENCE_PATH: &str = "plugins/uze/skills/author/references/reference.md";
+/// The command that writes all three.
 pub const REGENERATE: &str =
     "cargo run --quiet -p uze-contract --features schema --example extension-docs";
 
@@ -252,6 +257,7 @@ fn composed_examples() -> Value {
 fn examples() -> Vec<Manifest> {
     vec![
         Manifest {
+            needs: Vec::new(),
             wants: vec![Grant::ReadCheckout, Grant::Clipboard],
             surfaces: vec![surface("board", Slot::View, "items")],
             sources: vec![SourceDecl {
@@ -282,6 +288,7 @@ fn examples() -> Vec<Manifest> {
             )
         },
         Manifest {
+            needs: Vec::new(),
             wants: vec![Grant::AgentObserve],
             surfaces: vec![surface("crew", Slot::Drawer, "agents")],
             sources: vec![SourceDecl {
@@ -302,6 +309,7 @@ fn examples() -> Vec<Manifest> {
             ..manifest("crew", "Crew", "A `drawer` slot fed by the `agents` source")
         },
         Manifest {
+            needs: Vec::new(),
             wants: vec![Grant::Exec("git".into())],
             surfaces: vec![surface("last", Slot::Status, "log")],
             sources: vec![SourceDecl {
@@ -331,6 +339,7 @@ fn examples() -> Vec<Manifest> {
             )
         },
         Manifest {
+            needs: Vec::new(),
             wants: vec![Grant::AgentPrompt],
             surfaces: vec![SurfaceDecl {
                 band: Some(BandDecl {
@@ -362,6 +371,7 @@ fn examples() -> Vec<Manifest> {
             ..manifest("trail", "Trail", "A `band` slot fed by an `events` source")
         },
         Manifest {
+            needs: Vec::new(),
             wants: vec![Grant::Resident, Grant::Store],
             surfaces: vec![
                 surface("game", Slot::Overlay, "board"),
@@ -412,6 +422,7 @@ fn manifest(id: &str, name: &str, description: &str) -> Manifest {
         id: id.into(),
         name: name.into(),
         description: description.into(),
+        needs: Vec::new(),
         wants: Vec::new(),
         surfaces: Vec::new(),
         sources: Vec::new(),
@@ -459,7 +470,9 @@ fn slot_doc(slot: Slot) -> &'static str {
             "A panel on the `side=\"right\"` (the default), `\"left\"`, `\"bottom\"` or \
              `\"top\"` of the agent area, opened by a gesture: beside the pane, which gives up \
              that room, or with `float=#true` over it, the agent's terminal keeping its size; \
-             a floating one with `size=\"fit\"` is a card as big as what it holds."
+             a floating one with `size=\"fit\"` is a card as big as what it holds. \
+             Its title takes one row, or what the view's `header` makes of it, and the view \
+             starts on the next."
         }
         Slot::Status => "One row of the sidebar's header.",
         Slot::Band => {
@@ -469,7 +482,9 @@ fn slot_doc(slot: Slot) -> &'static str {
         Slot::Overlay => "A card over the frame, opened by an `open` action and closed by Esc.",
         Slot::Bar => {
             "One item of the bar under the agent's pane, `align=\"left\"` (the default) or \
-             `\"right\"`, a line drawn from its view; a click opens the surface `opens=` names."
+             `\"right\"`, a line drawn from its view; a click opens the surface `opens=` names. \
+             An item that is not drawn (no consent yet, nothing to say, no room) leaves that \
+             surface a door by its title."
         }
     }
 }
@@ -550,11 +565,12 @@ const DELIVERIES: &[(&str, &str)] = &[
 fn grant_doc(grant: &Grant) -> &'static str {
     match grant {
         Grant::ReadCheckout => {
-            "`read_checkout(path)` and `list_checkout(path)`, beneath the checkout root."
+            "`read_checkout(path)` and `list_checkout(path)`, beneath the checkout root; \
+             needs a checkout."
         }
         Grant::Clipboard => "A `clipboard` action.",
-        Grant::OpenPath => "An `open-path` action.",
-        Grant::Store => "The extension's store, one per project.",
+        Grant::OpenPath => "An `open-path` action; needs a checkout.",
+        Grant::Store => "The extension's store, one per place: a project, or a folder in none.",
         Grant::StoreGlobal => {
             "The extension's store, one for the machine, consented to on its own."
         }
@@ -570,14 +586,15 @@ fn grant_doc(grant: &Grant) -> &'static str {
              and pointer while focused."
         }
         Grant::Exec(_) => {
-            "Running that program, resolved once on the search path, pinned and confined."
+            "Running that program, resolved once on the search path, pinned and confined; \
+             needs a checkout."
         }
         Grant::Net(_) => {
             "`fetch` to that one host, over HTTPS, and `secret` preferences sent to it."
         }
         Grant::Mcp { .. } => {
-            "`mcp(server, tool, args)` for that one tool of the MCP server the plugin delivers, \
-             or the one an `mcp` node names; the server runs as a harness runs it."
+            "`mcp(server, tool, args)` for that one tool of the MCP server an `mcp` node \
+             names the plugin of; the server runs as a harness runs it."
         }
     }
 }
@@ -729,6 +746,11 @@ pub fn reference() -> String {
         crate::ID_MAX,
         code_list(RESERVED_IDS.iter().copied())
     ));
+    line(
+        "- `needs \"<plugin>@<marketplace>\"`, once per plugin: one the extension relies on. \
+         The Marketplace says which is missing and never installs it. An `mcp` node's \
+         `plugin` is needed without a line of its own.",
+    );
     line("");
     table(
         &mut line,
@@ -738,6 +760,7 @@ pub fn reference() -> String {
             .iter()
             .map(|slot| vec![code(slot.name()), slot_doc(*slot).to_owned()]),
     );
+    regions(&mut line);
     expect_names(
         "source kind",
         SourceKind::NAMES,
@@ -757,6 +780,15 @@ pub fn reference() -> String {
          `preferences` and `applies-when \"<path>\"`: a source whose path the checkout \
          lacks is never asked. A surface takes the same as a property, \
          `applies-when=\"<path>\"`, and is then offered only in a checkout that has it.",
+    );
+    line("");
+    line(
+        "An extension runs wherever an agent stands, a checkout or not. A script's \
+         `context` carries `directory`, where the agent stands, and `checkout`, the \
+         checkout's root or `\"\"` where there is none. Reading the checkout, running a \
+         program, `open-path`, `applies-when` and the two checkout events need one: a \
+         source that needs it is absent where there is none, and an action fails saying \
+         so.",
     );
     line("");
     expect_names("output", Output::NAMES, OUTPUTS.iter().map(|row| row.0));
@@ -795,6 +827,23 @@ pub fn reference() -> String {
         &["grant", "reaches"],
         grants.map(|grant| vec![code(&grant.name()), grant_doc(&grant).to_owned()]),
     );
+    line(
+        "An MCP server an extension calls is started on its first call, unconfined, with the \
+         environment the workspace was opened with, whole, and no terminal to ask on. That \
+         environment is fixed when the workspace opens. Each project, and each checkout of it, has a \
+         server of its own, kept between calls and \
+         ended after five idle minutes, when a call times out, when the plugin it comes from \
+         changes or is removed, when the extension is disabled or loses the grant, and when \
+         the workspace closes. The next allowed call starts another, which reads its files \
+         anew and sees the same environment: a variable changed since reaches it once the \
+         workspace is closed and opened from a shell that has it.",
+    );
+    line("");
+    line(
+        "To use a CLI that is signed in (`gh`, `glab`), call it from a tool of the plugin's \
+         MCP server: a confined program has no network and is handed no token.",
+    );
+    line("");
     let events = EVENTS
         .iter()
         .map(|(name, doc)| vec![code(name), (*doc).to_owned()])
@@ -864,6 +913,46 @@ pub fn reference() -> String {
     icons(&mut line);
     catalog(&mut line);
     out
+}
+
+fn regions(line: &mut impl FnMut(&str)) {
+    table(
+        line,
+        "## Regions",
+        &["region", "on", "holds", "left out", "where"],
+        REGIONS.iter().map(|spec| {
+            let mut holds = Vec::new();
+            if spec.text {
+                holds.push("a literal text".to_owned());
+            }
+            if spec.hides {
+                holds.push("`#false` for nothing".to_owned());
+            }
+            if !spec.nodes.is_empty() {
+                holds.push(code_list(spec.nodes.iter().map(|node| node.as_str())));
+            }
+            vec![
+                code(&spec.region.label()),
+                code(spec.slot.name()),
+                holds.join("; "),
+                spec.region.default_doc().to_owned(),
+                spec.region.doc().to_owned(),
+            ]
+        }),
+    );
+    line(&format!(
+        "A surface is its body, the nodes at the top level of its view, and these regions, \
+         which a view writes at its top: `{HEADER} {{ title \"…\"; trailing {{ … }} }}`. The host \
+         lays them out: a node there takes none of {}, a `Text` or a `Badge` is at most \
+         {HEADER_NODE_MAX} cells, a header has one `Tabs` and at most \
+         {HEADER_TRAILING_MAX} nodes at its end, and a `Button` names an action with a \
+         `key` a drawer answers (a function key, or a character with ctrl or alt and no symbol \
+         with both, that UZE does \
+         not bind) and takes no `item`, since it is handed the row chosen in the surface. With \
+         `title #false` and no `trailing` there is no row.",
+        code_list(HEADER_REFUSED_PROPS.iter().copied())
+    ));
+    line("");
 }
 
 fn icons(line: &mut impl FnMut(&str)) {

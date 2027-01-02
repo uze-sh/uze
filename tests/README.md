@@ -48,7 +48,7 @@ tests/
 ├── cli/             CLI layer: grammar (ADR-019), machine-scoped commands, budget (what a warm command leaves behind)
 ├── memory/          what UZE sees: context inspection, reconciliation, projections
 ├── packages/        acquisition, containment, Store/Engine, canonical model
-├── project/         agents.lock consumer, marketplace (incl. malformed), root resolution
+├── project/         agents.yaml consumer, marketplace (incl. malformed), root resolution
 ├── lifecycle/       install (application layer), future: update/remove/receipts/drift
 ├── projection/      exposure naming, invocation labels/policy, shared skill roots
 ├── integrations/    contract, capability+lifecycle conformance, runtime-shim boundary,
@@ -206,11 +206,11 @@ the real binaries) — the honest place for vendor-semantics verdicts.
 | Id | Scenario | Test |
 |---|---|---|
 | A1 | fresh machine + canonical plugin | `fresh_project::fresh_machine_installs_canonical_plugin_and_inspects_healthy` |
-| A2 | fresh clone + agents.lock | `fresh_project::fresh_clone_with_lock_install_marks_environment_ready` |
+| A2 | fresh clone + agents.yaml | `fresh_project::fresh_clone_with_a_declaration_install_marks_environment_ready` |
 | A3 | marketplace + consumer | `fresh_project::marketplace_resolution_installs_plugin_by_shorthand` |
 | A4 | multi-harness projection, no duplicate delivery | `multi_harness::one_plugin_reaches_every_harness_with_no_duplicate_delivery` |
 | A5 | invocation policy projection | `multi_harness::invocation_policy_projects_per_harness_classification` |
-| A6 | remove lifecycle | `lifecycle::remove_lifecycle_cleans_artifacts_and_keeps_project_lock_untouched` |
+| A6 | remove lifecycle | `lifecycle::remove_lifecycle_cleans_artifacts_and_keeps_the_declaration_untouched` |
 | A7 | drift blocks destructive remove | `lifecycle::drift_blocks_destructive_remove_and_preserves_the_artifact` |
 | A8 | runtime shim never recurses | `runtime_shim::runtime_shim_active_internal_calls_resolve_real_executable_without_recursion` |
 | A9 | nested cwd → workspace root | `workspace_health::nested_cwd_resolves_workspace_root_and_installs` |

@@ -1,4 +1,4 @@
-//! A declared extension: one a plugin wrote in KDL, hosted through the
+//! A declared extension: one written in KDL, hosted through the
 //! [`Extension`] contract.
 //!
 //! The engine holds what it was handed (the compiled extension and its
@@ -34,7 +34,7 @@ mod compose;
 
 /// Whether `tree`, a composed source's answer, is one the workspace would
 /// draw for `manifest`, or the first reason it is not: what `uze agent
-/// plugin check --run` says of a composed source.
+/// extension check --run` says of a composed source.
 pub fn validate_composed(
     tree: &serde_json::Value,
     manifest: &uze_contract::Manifest,
@@ -55,7 +55,7 @@ mod value;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use uze_contract::{Answer, Asking, Clean, CompiledExtension, CompiledView, Question, SurfaceDecl};
@@ -64,22 +64,22 @@ use crate::contract::{
     Checkout, CheckoutEvent, Extension, Job, Opaque, Outcome, Pass, SurfaceInfo, SurfaceSlot,
 };
 use crate::view::{
-    Command, Content, Layout, NodeAct, Role, ScrollDirection, ScrollTarget, Section, Size, Span,
-    View, ViewHit,
+    Command, Content, ContentRows, Layout, NodeAct, Role, ScrollDirection, ScrollTarget, Section,
+    Sight, Size, Sought, Span, View, ViewHit,
 };
 use action::{ActionAnswer, Pending, Queued};
 pub use action::{COPY_UNASKED_MAX, RECORDED_MAX};
 pub use applies::RECHECK as APPLIES_RECHECK;
 pub use authoring::fake_agents;
 pub use bind::NODE_CAP;
-use bind::{Act, Built};
+use bind::{Act, Built, LAST_LIST};
 pub use events::COALESCE;
-pub use fixture_check::{MissingField, TAB_COMBINATIONS_MAX, missing_fields};
+pub use fixture_check::{FixtureGap, Gap, TAB_COMBINATIONS_MAX, fixture_gaps};
 pub use input::FIELD_MAX;
 pub use media::{IMAGE_FILE_MAX, MEDIA_BYTES_MAX};
 pub use notify::{INTERVAL as NOTIFY_INTERVAL, PER_HOUR as NOTIFY_PER_HOUR};
 pub use resident::{INPUT_QUEUED, RENDERS_PER_SECOND};
-pub use trace::{Absence, DataState, Trace, TraceEntry, TraceNode};
+pub use trace::{Absence, DataState, NO_ROOM, Trace, TraceEntry, TraceNode};
 
 /// What a source answered: its data, or why there is none.
 pub type SourceData = Result<serde_json::Value, String>;
@@ -117,15 +117,19 @@ pub struct DeclaredExtension {
     /// consent or enabling, or its checkout is not one it may read. By
     /// source id, and said on the surface in place of the data.
     withheld: BTreeMap<String, String>,
+    /// The sources that do not apply where they were asked, by source and
+    /// directory.
+    not_here: applies::Absent,
     /// A digest of each source's data, taken once when it arrives rather
     /// than on every frame that asks whether it changed.
     digests: BTreeMap<String, u64>,
-    /// The checkout each source's data was answered about, by source id;
-    /// none for data no checkout answered (a fixture, events, agents).
+    /// The directory each source's data was answered for, by source id;
+    /// none for data asked of no source there (a fixture, events, agents).
     answered_for: BTreeMap<String, PathBuf>,
-    /// The checkout in front, which a section and a drawer are about.
+    /// The directory of the agent in front, which a section and a drawer are
+    /// about.
     in_front: Option<PathBuf>,
-    /// The checkout each open view is about, by surface.
+    /// The directory each open view is about, by surface.
     opened: BTreeMap<String, PathBuf>,
     /// The latest question asked of each source, by source id.
     asked: BTreeMap<String, Asked>,
@@ -177,8 +181,20 @@ pub struct DeclaredExtension {
     chosen: BTreeMap<String, Chosen>,
     /// `ui.<id>` values, by surface then id.
     ui: BTreeMap<String, BTreeMap<String, String>>,
-    /// The first row shown, by surface.
-    scroll: BTreeMap<String, usize>,
+    /// Where the keys are on each surface. Behind a cell because a build and
+    /// a frame each say what of it still stands, through `&self`.
+    keys: RefCell<BTreeMap<String, input::Keys>>,
+    /// The first row shown, by surface. Behind a cell because bringing the
+    /// chosen row into sight is settled while drawing, through `&self`.
+    scroll: RefCell<BTreeMap<String, usize>>,
+    /// The surfaces whose chosen row an arrow just moved, which their next
+    /// frame brings into sight.
+    seeking: RefCell<BTreeSet<String>>,
+    /// The rows each surface's content was last drawn in. Behind a cell
+    /// because the host tells it while drawing, through `&self`.
+    rows: RefCell<BTreeMap<String, ContentRows>>,
+    /// The nodes of each surface's header its last frame had no room for.
+    left_out: RefCell<BTreeMap<String, Vec<usize>>>,
     locale: String,
     /// The operator's preferences, each admitted against its declaration:
     /// what `{pref.<name>}` reads.
@@ -209,11 +225,11 @@ pub struct DeclaredExtension {
     authoring: authoring::Authoring,
 }
 
-/// A question asked of a source: about which checkout, with which input,
+/// A question asked of a source: for an agent in which directory, with which input,
 /// and its number, which the answer carries back.
 #[derive(Clone, Debug, PartialEq)]
 struct Asked {
-    checkout: PathBuf,
+    directory: PathBuf,
     input: serde_json::Value,
     number: u64,
     /// When it was asked, on the host's clock: what `every` counts from.
@@ -230,9 +246,13 @@ struct SourceAnswer {
     answer: Answer,
 }
 
-/// How long after a composed answer changed a click on its surface is
-/// ignored.
-const RELAYOUT_GUARD: std::time::Duration = std::time::Duration::from_millis(300);
+/// What a surface says until its source first answers.
+const WAITING: &str = "Waiting for data";
+
+/// How long what has just come under the pointer or the keys is not yet what
+/// they were aimed at: after a composed answer changed, a click on its
+/// surface is ignored.
+pub const RELAYOUT_GUARD: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// What a source's job answers when its thread stopped before answering.
 const STOPPED: &str = "the question stopped before it was answered";
@@ -245,6 +265,8 @@ struct MemoKey {
     /// The shelf's, so a picture read since is drawn.
     media: u64,
     digest: Option<u64>,
+    /// Why its source does not apply where the surface stands.
+    not_here: Option<String>,
     space: Size,
     ui: BTreeMap<String, String>,
 }
@@ -273,11 +295,15 @@ impl DeclaredExtension {
     }
 
     fn unanswered(compiled: CompiledExtension, locale: impl Into<String>) -> Self {
+        // The host hands the operator's over once it has read them; until
+        // then, and in a check, which has none, a view reads the defaults.
+        let preferences = admitted(&compiled.manifest, &serde_json::Value::Null);
         Self {
             compiled,
             generation: 0,
             data: BTreeMap::new(),
             withheld: BTreeMap::new(),
+            not_here: applies::Absent::default(),
             digests: BTreeMap::new(),
             answered_for: BTreeMap::new(),
             in_front: None,
@@ -305,9 +331,13 @@ impl DeclaredExtension {
             questions: 0,
             chosen: BTreeMap::new(),
             ui: BTreeMap::new(),
-            scroll: BTreeMap::new(),
+            keys: RefCell::default(),
+            scroll: RefCell::default(),
+            seeking: RefCell::default(),
+            rows: RefCell::default(),
+            left_out: RefCell::default(),
             locale: locale.into(),
-            preferences: serde_json::Value::Object(serde_json::Map::new()),
+            preferences,
             recorded: Vec::new(),
             residents: BTreeMap::new(),
             closing: Vec::new(),
@@ -337,7 +367,9 @@ impl DeclaredExtension {
         self.memo.get_mut().clear();
         self.media.clear();
         self.asked.clear();
+        self.not_here.clear();
         self.chosen.clear();
+        self.keys.get_mut().clear();
         let surfaces: Vec<String> = self.ui.keys().cloned().collect();
         for surface in surfaces {
             let ids = self
@@ -357,6 +389,7 @@ impl DeclaredExtension {
     /// new answer instead of saying the old one.
     pub fn reconsider(&mut self) {
         self.asked.clear();
+        self.not_here.clear();
         self.close_residents();
         for source in std::mem::take(&mut self.withheld).into_keys() {
             self.digests.remove(&source);
@@ -383,7 +416,7 @@ impl DeclaredExtension {
         self.data.insert(source, data);
     }
 
-    /// Whether a click on `surface` lands within [`RELAYOUT_GUARD`] of its
+    /// Whether a click, or Enter on a row, on `surface` lands within [`RELAYOUT_GUARD`] of its
     /// composed source answering a new tree: what was under the pointer
     /// may not be what the operator aimed at (D15).
     fn just_laid_out(&self, surface: &str) -> bool {
@@ -417,9 +450,18 @@ impl DeclaredExtension {
         self.withheld.get(source).map(String::as_str)
     }
 
-    /// Each source a surface shows now, with the checkout it is about:
-    /// an open view's first, then the sections' and drawers' on the
-    /// checkout in front. A source shown on two checkouts at once is asked
+    /// Every directory a surface of it is about now: what each open one was
+    /// opened on, and the one in front.
+    pub fn directories(&self) -> impl Iterator<Item = &Path> {
+        self.opened
+            .values()
+            .chain(self.in_front.as_ref())
+            .map(PathBuf::as_path)
+    }
+
+    /// Each source a surface shows now, with the directory it is about: an
+    /// open view's first, then the sections' and drawers' for the agent in
+    /// front. A source shown for two directories at once is asked
     /// about the first, so the two never take turns asking.
     fn shown_sources(&self) -> Vec<(String, PathBuf, String)> {
         let surfaces = &self.compiled.manifest.surfaces;
@@ -431,9 +473,9 @@ impl DeclaredExtension {
             .filter(|surface| surface.slot != uze_contract::Slot::View)
             .filter_map(|surface| Some((surface, self.in_front.clone()?)));
         let mut shown: Vec<(String, PathBuf, String)> = Vec::new();
-        for (surface, checkout) in opened.chain(in_front) {
+        for (surface, directory) in opened.chain(in_front) {
             if !shown.iter().any(|(source, ..)| *source == surface.source) {
-                shown.push((surface.source.clone(), checkout, surface.id.clone()));
+                shown.push((surface.source.clone(), directory, surface.id.clone()));
             }
         }
         shown
@@ -482,7 +524,9 @@ impl DeclaredExtension {
             .map(|view| bind::effective_ui(view, self.ui.get(surface)))
             .unwrap_or_default();
         let context = serde_json::json!({
-            "checkout": self.checkout_text(surface),
+            "checkout": self
+                .directory_of(surface)
+                .map(|directory| directory.display().to_string()),
             "slot": self
                 .compiled
                 .manifest
@@ -508,36 +552,31 @@ impl DeclaredExtension {
         value::scalar_text(&self.bind_template(surface, template, scope))
     }
 
-    fn checkout_text(&self, surface: &str) -> Option<String> {
-        self.opened
-            .get(surface)
-            .or(self.in_front.as_ref())
-            .map(|root| root.display().to_string())
-    }
-
-    /// The item of the row selected in `surface`'s first list, at its
-    /// last build; `null` when nothing is selected.
-    fn selected_item(&self, surface: &str) -> serde_json::Value {
+    /// The item of the row selected in `surface`'s first list or table that
+    /// chooses, at its last build; `None` when nothing is selected, and
+    /// `null` for a row drawn from no item.
+    fn selected_item(&self, surface: &str) -> Option<serde_json::Value> {
         let space = self.last_space(surface);
-        let first = self.first_act(surface, space, |act| matches!(act, Act::List { .. }));
+        let first = self.first_act(surface, space, |act| matches!(act, Act::Rows { .. }));
         match first {
-            Some(Act::List {
+            Some(Act::Rows {
                 selected: Some(row),
                 items,
                 ..
-            }) => items.get(row).cloned().unwrap_or_default(),
-            _ => serde_json::Value::Null,
+            }) => Some(items.get(row).cloned().unwrap_or_default()),
+            _ => None,
         }
     }
 
-    /// Takes the item of the row selected in `surface`'s first list when
-    /// the selection moved to another row, or a gesture (a filter typed, a
-    /// choice) may have put another item under it, since it was last taken;
-    /// never because an answer redrew the row under it: a source reading the
-    /// selection of its own list would otherwise ask again on each of its
-    /// answers. Rows still answered about another checkout give none.
+    /// Takes the item of the row selected in `surface`'s first list or table
+    /// that chooses, when the selection moved to another row, or a gesture (a
+    /// filter typed, a choice) may have put another item under it, since it
+    /// was last taken; never because an answer redrew the row under it: a
+    /// source reading the selection of its own list would otherwise ask again
+    /// on each of its answers. Rows still answered for another directory give
+    /// none.
     fn capture_selection(&mut self, surface: &str) {
-        if self.rows_of_another_checkout(surface) {
+        if self.rows_of_another_directory(surface) {
             self.chosen.remove(surface);
             return;
         }
@@ -548,9 +587,9 @@ impl DeclaredExtension {
                 match built
                     .acts
                     .values()
-                    .find(|act| matches!(act, Act::List { .. }))
+                    .find(|act| matches!(act, Act::Rows { .. }))
                 {
-                    Some(Act::List {
+                    Some(Act::Rows {
                         selected: Some(row),
                         items,
                         ..
@@ -600,12 +639,12 @@ impl DeclaredExtension {
         }
     }
 
-    /// The job asking `source` about `checkout`, numbered so its answer is
+    /// The job asking `source` for `directory`, numbered so its answer is
     /// taken only while it is the latest.
     fn ask(
         &mut self,
         source: String,
-        checkout: PathBuf,
+        directory: PathBuf,
         input: serde_json::Value,
         asking: Asking,
         by_answer: bool,
@@ -615,7 +654,7 @@ impl DeclaredExtension {
         self.asked.insert(
             source.clone(),
             Asked {
-                checkout: checkout.clone(),
+                directory: directory.clone(),
                 input: input.clone(),
                 number,
                 at: self.now,
@@ -637,7 +676,7 @@ impl DeclaredExtension {
             declaration: source.clone(),
             asking,
             input,
-            checkout: Some(checkout),
+            directory: Some(directory),
         };
         let stopped = source.clone();
         Job {
@@ -683,8 +722,8 @@ impl DeclaredExtension {
         matches!((every, asked), (Some(every), Some(at)) if now.saturating_duration_since(at) >= every)
     }
 
-    /// Gathers each shown source that `happened` is a reason for, on the
-    /// checkout it is shown on.
+    /// Gathers each shown source that `happened` is a reason for, where it
+    /// is shown.
     fn gather(&mut self, happened: &CheckoutEvent, now: Instant) {
         self.gather_value(happened, events::event_value(happened), now);
     }
@@ -693,11 +732,11 @@ impl DeclaredExtension {
     fn gather_value(&mut self, happened: &CheckoutEvent, event: serde_json::Value, now: Instant) {
         self.log.push_front(event.clone());
         self.log.truncate(usize::from(uze_contract::EVENTS_MAX));
-        for (source, checkout, _) in self.shown_sources() {
+        for (source, directory, _) in self.shown_sources() {
             let Some(declared) = self.compiled.manifest.source(&source) else {
                 continue;
             };
-            let reason = checkout == happened.checkout
+            let reason = directory == happened.checkout
                 && declared
                     .refresh_on
                     .iter()
@@ -842,7 +881,7 @@ impl DeclaredExtension {
     /// opened in, since one engine answers for every space.
     pub fn forget(&mut self, surface: &str) {
         self.ui.remove(surface);
-        self.scroll.remove(surface);
+        self.scroll_from(surface, 0);
     }
 
     pub fn locale(&self) -> &str {
@@ -853,20 +892,60 @@ impl DeclaredExtension {
         &self.recorded
     }
 
-    /// The declared `action` asked for by a key or the index while
-    /// `surface` is in front, on the item selected there. One the manifest
-    /// does not offer on `surface` is nothing, and nothing runs while a
-    /// question stands.
-    pub fn press(&mut self, surface: &str, action: &str) -> Outcome {
-        let offered = self
-            .compiled
-            .manifest
+    /// Whether `action` answers its key and the index on `surface` now. The
+    /// manifest offers it there, and on a drawer a control for it stands in
+    /// what the drawer draws: on a surface beside the agent's prompt, a key
+    /// does nothing the screen does not show. A control the row had no room
+    /// for still stands. An action on a row that the view names nowhere has
+    /// the chosen row for its control.
+    pub fn answers(&self, surface: &str, action: &str) -> bool {
+        let manifest = &self.compiled.manifest;
+        let offered = manifest
             .action(action)
             .is_some_and(|declared| declared.on == surface);
-        if !offered || self.pending.is_some() {
+        offered
+            && (!self.stands_beside_a_prompt(surface)
+                || self.shows_a_control_of(surface, action)
+                || self.acts_on_the_chosen_row(surface, action))
+    }
+
+    /// Whether `surface` is a drawer, drawn beside the agent's prompt and
+    /// what is typed there.
+    fn stands_beside_a_prompt(&self, surface: &str) -> bool {
+        let declared = self.compiled.manifest.surface(surface);
+        declared.is_some_and(|surface| surface.slot == uze_contract::Slot::Drawer)
+    }
+
+    fn acts_on_the_chosen_row(&self, surface: &str, action: &str) -> bool {
+        let declared = self.compiled.manifest.action(action);
+        declared.is_some_and(action::acts_on_a_row)
+            && self
+                .selected_item(surface)
+                .is_some_and(|item| !item.is_null())
+            && self
+                .with_built(surface, self.last_space(surface), |built| {
+                    !built.named_actions.contains(action)
+                })
+                .unwrap_or_default()
+    }
+
+    fn shows_a_control_of(&self, surface: &str, action: &str) -> bool {
+        let chosen = self.selected_item(surface);
+        self.with_built(surface, self.last_space(surface), |built| {
+            let controls = |act: &Act| act.is_the_control_of(action, chosen.as_ref());
+            built.acts.values().any(controls)
+        })
+        .unwrap_or_default()
+    }
+
+    /// The declared `action` asked for by a key or the index while
+    /// `surface` is in front, on the item selected there. One that does not
+    /// answer there is nothing, and nothing runs while a question stands.
+    pub fn press(&mut self, surface: &str, action: &str) -> Outcome {
+        if !self.answers(surface, action) || self.pending.is_some() {
             return Outcome::Stay;
         }
-        let item = self.selected_item(surface);
+        let item = self.selected_item(surface).unwrap_or_default();
         self.act_on(surface, action, item)
     }
 
@@ -889,10 +968,12 @@ impl DeclaredExtension {
     pub fn trace(&self, surface: &str) -> Option<Trace> {
         let space = self.last_space(surface);
         let (decl, _) = self.declaration(surface)?;
+        let said = |reason: &str| Clean::label(reason).into_string();
         let data = match (self.withheld.get(&decl.source), self.data.get(&decl.source)) {
-            (Some(reason), _) => DataState::Withheld(Clean::label(reason).into_string()),
+            _ if let Some(reason) = self.not_here_on(surface) => DataState::NotHere(said(&reason)),
+            (Some(reason), _) => DataState::Withheld(said(reason)),
             (None, None) => DataState::Waiting,
-            (None, Some(Err(reason))) => DataState::Failed(Clean::label(reason).into_string()),
+            (None, Some(Err(reason))) => DataState::Failed(said(reason)),
             (None, Some(Ok(_))) => DataState::Bound,
         };
         let recorded = self
@@ -901,13 +982,24 @@ impl DeclaredExtension {
             .filter(|action| action.surface == surface)
             .cloned()
             .collect();
-        self.with_built(surface, space, |built| Trace {
+        let mut trace = self.with_built(surface, space, |built| Trace {
             data,
+            regions: built.regions.clone(),
             items: built.items.clone(),
             templates: built.templates.clone(),
             folded: built.folded,
             recorded,
-        })
+        })?;
+        if let Some(left) = self.left_out.borrow().get(surface) {
+            for nodes in trace
+                .regions
+                .values_mut()
+                .chain(trace.templates.values_mut())
+            {
+                TraceNode::left_out(nodes, left);
+            }
+        }
+        Some(trace)
     }
 
     fn declaration(&self, surface: &str) -> Option<(&SurfaceDecl, &CompiledView)> {
@@ -944,12 +1036,46 @@ impl DeclaredExtension {
         }
     }
 
-    /// The furthest `surface` scrolls: the tree takes no more rows than it
-    /// has nodes, which bounds a scroll the host would clamp anyway.
-    fn scroll_bound(&self, surface: &str) -> usize {
-        let space = self.last_space(surface);
-        self.with_built(surface, space, |built| built.count)
-            .unwrap_or(0)
+    /// The rows the last frame drew `surface` in; none, so nowhere to
+    /// scroll, before it was drawn.
+    fn rows_drawn(&self, surface: &str) -> ContentRows {
+        self.rows.borrow().get(surface).copied().unwrap_or_default()
+    }
+
+    /// The first row `surface` is asked to show.
+    fn first_row(&self, surface: &str) -> usize {
+        self.scroll.borrow().get(surface).copied().unwrap_or(0)
+    }
+
+    /// Shows `surface` from row `first`, wherever its chosen row stands.
+    fn scroll_from(&mut self, surface: &str, first: usize) {
+        self.seeking.get_mut().remove(surface);
+        self.scroll.get_mut().insert(surface.to_owned(), first);
+    }
+
+    /// Moves what `surface` shows by `rows`, from where the last frame
+    /// showed it: content that got shorter since was drawn at its end,
+    /// whatever row is still held.
+    fn scroll_by(&mut self, surface: &str, rows: isize) {
+        let furthest = self.rows_drawn(surface).furthest();
+        let first = self
+            .first_row(surface)
+            .min(furthest)
+            .saturating_add_signed(rows)
+            .min(furthest);
+        self.scroll_from(surface, first);
+    }
+
+    /// Moves what `surface` shows by a page.
+    fn scroll_page(&mut self, surface: &str, direction: ScrollDirection) {
+        let page = isize::try_from(self.rows_drawn(surface).page()).unwrap_or(isize::MAX);
+        self.scroll_by(
+            surface,
+            match direction {
+                ScrollDirection::Up => -page,
+                ScrollDirection::Down => page,
+            },
+        );
     }
 
     fn last_space(&self, surface: &str) -> Size {
@@ -974,6 +1100,7 @@ impl DeclaredExtension {
             generation: self.generation,
             media: self.media.generation,
             digest: self.digests.get(&decl.source).copied(),
+            not_here: self.not_here_on(surface),
             space,
             ui: held.cloned().unwrap_or_default(),
         };
@@ -982,6 +1109,7 @@ impl DeclaredExtension {
             let before = memo.get(surface).map(|last| last.built.playing.clone());
             let built = self.build(decl, view, held, space, before.as_ref());
             self.builds.set(self.builds.get() + 1);
+            self.bound(surface, &built.controls);
             memo.insert(surface.to_owned(), Memo { key, built });
         }
         memo.get(surface).map(|last| answer(&last.built))
@@ -995,13 +1123,18 @@ impl DeclaredExtension {
         space: Size,
         before: Option<&BTreeMap<String, media::Playing>>,
     ) -> Built {
+        // Only an open view asks for it: no other slot is drawn where it
+        // does not apply.
+        if let Some(reason) = self.not_here_on(&decl.id) {
+            return Built::notice(view, &reason, Role::Muted);
+        }
         if let Some(reason) = self.withheld.get(&decl.source) {
             return Built::withheld(view, reason);
         }
         let data = match self.data.get(&decl.source) {
-            None => return Built::notice(view, "Waiting for data", Role::Muted),
+            None => None,
             Some(Err(reason)) => return Built::notice(view, reason, Role::Danger),
-            Some(Ok(data)) => data,
+            Some(Ok(data)) => Some(data),
         };
         let ui = bind::effective_ui(view, held);
         let context = serde_json::json!({
@@ -1023,14 +1156,13 @@ impl DeclaredExtension {
             before,
             now: self.now,
         };
-        // A composed source answered the tree itself: its view file is
-        // what draws while it has not, and the tree replaces it once it has.
-        let composed = self
-            .compiled
-            .manifest
-            .source(&decl.source)
-            .is_some_and(|source| source.output == uze_contract::Output::View)
-            || self.is_resident(&decl.source);
+        let composed = self.answers_its_view(&decl.source);
+        let Some(data) = data else {
+            return match composed {
+                true => Built::notice(view, WAITING, Role::Muted),
+                false => bind::waiting(view, env, lookup, WAITING),
+            };
+        };
         if composed {
             return match compose::compose(data, &self.compiled.manifest, &view.file) {
                 Ok(tree) => bind::build(&tree, &serde_json::Value::Null, env, lookup),
@@ -1038,6 +1170,17 @@ impl DeclaredExtension {
             };
         }
         bind::build(view, data, env, lookup)
+    }
+
+    /// Whether `source` answers the tree itself: the view file is what draws
+    /// while it has not, and the tree replaces it once it has.
+    fn answers_its_view(&self, source: &str) -> bool {
+        let composed = self
+            .compiled
+            .manifest
+            .source(source)
+            .is_some_and(|source| source.output == uze_contract::Output::View);
+        composed || self.is_resident(source)
     }
 
     /// What a gesture on node `node` means at the last build.
@@ -1074,12 +1217,16 @@ impl DeclaredExtension {
                 Outcome::Stay
             }
             (Act::Button { action, item }, NodeAct::Press) => self.act_on(surface, &action, item),
+            (Act::OnChosen { action }, NodeAct::Press) => {
+                let item = self.selected_item(surface).unwrap_or_default();
+                self.act_on(surface, &action, item)
+            }
             (Act::Cells { regions }, NodeAct::Region(index)) => match regions.get(index).cloned() {
                 Some((action, item)) => self.act_on(surface, &action, item),
                 None => Outcome::Stay,
             },
             (
-                Act::List {
+                Act::Rows {
                     key,
                     rows,
                     action,
@@ -1088,7 +1235,7 @@ impl DeclaredExtension {
                 },
                 NodeAct::Row(row),
             ) if row < rows => {
-                self.set_ui(surface, key, row.to_string());
+                self.choose_row(surface, key, row);
                 match action {
                     Some(action) => {
                         let item = items.get(row).cloned().unwrap_or(serde_json::Value::Null);
@@ -1105,8 +1252,8 @@ impl DeclaredExtension {
                 self.choose(surface, act, index);
                 Outcome::Stay
             }
-            (act @ Act::Field { .. }, NodeAct::Edit) => {
-                self.press_field(surface, act);
+            (Act::Field { .. }, NodeAct::Edit) => {
+                self.type_here(surface);
                 Outcome::Stay
             }
             (act @ Act::Form { .. }, NodeAct::Press) => self.submit(surface, act),
@@ -1114,8 +1261,9 @@ impl DeclaredExtension {
         }
     }
 
-    /// The next (or previous) tab of the surface's first `Tabs`.
-    fn cycle_tab(&mut self, surface: &str, space: Size, forward: bool) {
+    /// The next (or previous) tab of the surface's first `Tabs`, or, where
+    /// it draws none, the next (or previous) control.
+    fn step_tab(&mut self, surface: &str, space: Size, forward: bool) {
         let first = self.first_act(surface, space, |act| matches!(act, Act::Tabs { .. }));
         let Some(Act::Tabs {
             key,
@@ -1123,6 +1271,7 @@ impl DeclaredExtension {
             active,
         }) = first
         else {
+            self.step_focus(surface, space, forward);
             return;
         };
         if values.is_empty() {
@@ -1136,15 +1285,14 @@ impl DeclaredExtension {
         self.set_ui(surface, key, values[next].clone());
     }
 
-    /// The next (or previous) row of the surface's first `List`.
+    /// The next (or previous) row of the list the keys act on.
     fn move_selection(&mut self, surface: &str, space: Size, forward: bool) {
-        let first = self.first_act(surface, space, |act| matches!(act, Act::List { .. }));
-        let Some(Act::List {
+        let Some(Act::Rows {
             key,
             rows,
             selected,
             ..
-        }) = first
+        }) = self.list_of_the_keys(surface, space)
         else {
             return;
         };
@@ -1156,6 +1304,74 @@ impl DeclaredExtension {
             (Some(row), true) => (row + 1).min(rows - 1),
             (Some(row), false) => row.saturating_sub(1),
         };
+        self.choose_row(surface, key, row);
+        self.bring_into_sight(surface);
+    }
+
+    /// Has the next frame show what the keys act on.
+    fn bring_into_sight(&mut self, surface: &str) {
+        self.seeking.get_mut().insert(surface.to_owned());
+    }
+
+    /// Whatever the last frame hid is no longer what the keys act on.
+    fn forget_hidden(&mut self, surface: &str) {
+        if let Some(drawn) = self.rows.get_mut().get_mut(surface) {
+            drawn.chosen_hidden = false;
+        }
+    }
+
+    fn last_list(&self, surface: &str) -> Option<&String> {
+        self.ui.get(surface)?.get(LAST_LIST)
+    }
+
+    fn list_of_the_keys(&self, surface: &str, space: Size) -> Option<Act> {
+        self.with_built(surface, space, |built| {
+            built
+                .list_of_the_keys(self.last_list(surface))
+                .map(|(_, list)| list.clone())
+        })
+        .flatten()
+    }
+
+    fn sight(&self, surface: &str, built: &Built) -> Option<Sight> {
+        let of = match self.focused_node(surface, built) {
+            Some(control) => Sought::Control(control),
+            None => Sought::ChosenRow(built.list_of_the_keys(self.last_list(surface))?.0),
+        };
+        Some(Sight {
+            of,
+            bring: self.seeking.borrow().contains(surface),
+        })
+    }
+
+    /// What its keys do: over its controls, and on the one with focus.
+    /// None of them moves focus while a field takes what is typed.
+    fn footer(&self, surface: &str, space: Size) -> Vec<Command> {
+        let mut footer = vec![Command::Close];
+        if self.has_a_ring(surface, space) && self.editing(surface, space).is_none() {
+            footer.extend([Command::FocusPrevious, Command::FocusNext]);
+            if self.focused(surface, space).is_some() {
+                footer.push(Command::Activate);
+            }
+        }
+        footer
+    }
+
+    /// Selects `row` of the list keeping its selection under `key`, and
+    /// takes the focus from any control and the keys from any other list:
+    /// they act on what was chosen last. What the last frame hid is the
+    /// row chosen before, so another one is not out of sight for it.
+    fn choose_row(&mut self, surface: &str, key: String, row: usize) {
+        let before = self.list_of_the_keys(surface, self.last_space(surface));
+        let unmoved = matches!(
+            before,
+            Some(Act::Rows { key: held, selected, .. }) if held == key && selected == Some(row)
+        );
+        if !unmoved {
+            self.forget_hidden(surface);
+        }
+        self.leave_controls(surface);
+        self.set_ui(surface, LAST_LIST.to_owned(), key.clone());
         self.set_ui(surface, key, row.to_string());
     }
 }
@@ -1210,8 +1426,12 @@ impl Extension for DeclaredExtension {
             return None;
         }
         let title = self.clean_title(decl);
-        let scroll = self.scroll.get(surface).copied().unwrap_or(0);
-        let root = self.with_built(surface, space, |built| built.root.clone())?;
+        let (header, root, sight) = self.with_built(surface, space, |built| {
+            let header = built.header.clone();
+            let mut root = built.root.clone();
+            self.draw_the_keys(surface, built, &mut root);
+            (header, root, self.sight(surface, built))
+        })?;
         self.frames.set(self.frames.get() + 1);
         Some(View {
             tabs: Vec::new(),
@@ -1220,10 +1440,13 @@ impl Extension for DeclaredExtension {
             navigator: None,
             content: Content::Tree {
                 heading: String::new(),
-                scroll,
+                scroll: self.first_row(surface),
+                head: self.rows_drawn(surface).head,
+                sight,
+                header,
                 root,
             },
-            footer: vec![Command::Close],
+            footer: self.footer(surface, space),
             notice: self.notices.get(surface).cloned(),
             confirm: self.asking(surface).cloned(),
             modes: Vec::new(),
@@ -1262,12 +1485,15 @@ impl Extension for DeclaredExtension {
         }
         match command {
             Command::Close => return Outcome::Close,
-            Command::FocusNext => self.focus_next(surface, space),
+            Command::FocusNext => self.step_focus(surface, space, true),
+            Command::FocusPrevious => self.step_focus(surface, space, false),
             Command::Activate => return self.activate(surface, space),
-            Command::NextView => self.cycle_tab(surface, space, true),
-            Command::PreviousView => self.cycle_tab(surface, space, false),
+            Command::NextView => self.step_tab(surface, space, true),
+            Command::PreviousView => self.step_tab(surface, space, false),
             Command::SelectNext => self.move_selection(surface, space, true),
             Command::SelectPrevious => self.move_selection(surface, space, false),
+            Command::ScrollPageDown => self.scroll_page(surface, ScrollDirection::Down),
+            Command::ScrollPageUp => self.scroll_page(surface, ScrollDirection::Up),
             _ => {}
         }
         Outcome::Stay
@@ -1281,27 +1507,32 @@ impl Extension for DeclaredExtension {
             return Outcome::Stay;
         }
         let space = self.space_for(surface, space);
-        // A press anywhere but the field typed into ends the typing, as a
-        // click away from any input does.
-        if !matches!(
-            hit,
-            ViewHit::Node {
-                act: NodeAct::Edit,
-                ..
-            }
-        ) {
-            self.stop_editing(surface);
-        }
+        // A press takes the keys from whatever had them, as a click away from
+        // any input does.
+        self.leave_controls(surface);
         match hit {
             ViewHit::Close => Outcome::Close,
             ViewHit::Node {
                 act: NodeAct::Review,
                 ..
             } => Outcome::Consent,
-            ViewHit::Node { node, act } => match self.act(surface, space, node) {
-                Some(meaning) => self.perform(surface, meaning, act),
-                None => Outcome::Stay,
-            },
+            ViewHit::Node { node, act } => {
+                let Some(meaning) = self.act(surface, space, node) else {
+                    return Outcome::Stay;
+                };
+                // A click takes the keys to the input it is on, never to a
+                // button, a form's included: it has run, and an Enter meant
+                // for something else would run it again.
+                if !matches!(meaning, Act::Button { .. } | Act::Form { .. }) {
+                    self.focus_on(surface, node, space);
+                }
+                // One cut at an edge answers a press on what shows of it,
+                // and is typed into where its caret shows.
+                if matches!(meaning, Act::Field { .. }) {
+                    self.bring_into_sight(surface);
+                }
+                self.perform(surface, meaning, act)
+            }
             _ => Outcome::Stay,
         }
     }
@@ -1316,17 +1547,69 @@ impl Extension for DeclaredExtension {
         if target != ScrollTarget::Content {
             return;
         }
-        let bound = self.scroll_bound(surface);
-        let scroll = self.scroll.entry(surface.to_owned()).or_default();
-        *scroll = match direction {
-            ScrollDirection::Down => (*scroll + 1).min(bound),
-            ScrollDirection::Up => scroll.saturating_sub(1),
-        };
+        self.scrolled_by_hand(surface);
+        self.scroll_by(
+            surface,
+            match direction {
+                ScrollDirection::Up => -1,
+                ScrollDirection::Down => 1,
+            },
+        );
     }
 
     fn scroll_to(&mut self, surface: &str, first: usize, _space: Size) {
-        let bound = self.scroll_bound(surface);
-        self.scroll.insert(surface.to_owned(), first.min(bound));
+        self.scrolled_by_hand(surface);
+        let furthest = self.rows_drawn(surface).furthest();
+        self.scroll_from(surface, first.min(furthest));
+    }
+
+    fn measured(&self, surface: &str, rows: ContentRows) {
+        self.rows.borrow_mut().insert(surface.to_owned(), rows);
+        if self.seeking.borrow_mut().remove(surface) || rows.from_top {
+            self.scroll
+                .borrow_mut()
+                .insert(surface.to_owned(), rows.first);
+        }
+    }
+
+    fn controls_drawn(&self, surface: &str, drawn: &[crate::view::ControlDrawn]) -> bool {
+        self.drew(surface, drawn)
+    }
+
+    fn keys_moved(&self, surface: &str) -> bool {
+        DeclaredExtension::keys_moved(self, surface)
+    }
+
+    fn done_with_the_keys(&self, surface: &str) -> bool {
+        DeclaredExtension::done_with_the_keys(self, surface)
+    }
+
+    fn another_key(&mut self, surface: &str) {
+        DeclaredExtension::another_key(self, surface);
+    }
+
+    fn leave_the_keys(&mut self, surface: &str) -> bool {
+        DeclaredExtension::leave_the_keys(self, surface)
+    }
+
+    fn header_rows(&self, surface: &str) -> u16 {
+        let Some((decl, view)) = self.declaration(surface) else {
+            return 1;
+        };
+        let as_written = self.not_here_on(surface).is_none()
+            && !self.withheld.contains_key(&decl.source)
+            && !matches!(self.data.get(&decl.source), Some(Err(_)))
+            && !self.answers_its_view(&decl.source);
+        u16::from(!as_written || view.has_header_row())
+    }
+
+    fn header_left_out(&self, surface: &str, nodes: &[usize]) {
+        let mut left = self.left_out.borrow_mut();
+        if nodes.is_empty() {
+            left.remove(surface);
+        } else {
+            left.insert(surface.to_owned(), nodes.to_vec());
+        }
     }
 
     /// Its source is asked again: what the operator allowed may have
@@ -1384,14 +1667,7 @@ impl Extension for DeclaredExtension {
     }
 
     fn configure(&mut self, preferences: &serde_json::Value) {
-        let admitted: serde_json::Map<String, serde_json::Value> = self
-            .compiled
-            .manifest
-            .preferences
-            .iter()
-            .map(|decl| (decl.name.clone(), decl.admit(preferences.get(&decl.name))))
-            .collect();
-        let admitted = serde_json::Value::Object(admitted);
+        let admitted = admitted(&self.compiled.manifest, preferences);
         if admitted != self.preferences {
             self.preferences = admitted;
             // What a build read is no longer what it would read.
@@ -1413,6 +1689,7 @@ impl Extension for DeclaredExtension {
         };
         self.asked.remove(&decl.source);
         self.chosen.remove(surface);
+        self.keys.get_mut().remove(surface);
         self.opened
             .insert(surface.to_owned(), checkout.root.clone());
     }
@@ -1440,17 +1717,29 @@ impl Extension for DeclaredExtension {
         self.editing(surface, self.last_space(surface)).is_some()
     }
 
+    fn asks(&self, surface: &str) -> bool {
+        self.asking(surface).is_some()
+    }
+
     fn paste(&mut self, surface: &str, text: &str, space: Size) {
         let space = self.space_for(surface, space);
         self.paste_into(surface, text, space);
     }
 
     fn missed(&mut self, surface: &str, _space: Size) {
-        self.stop_editing(surface);
+        self.leave_controls(surface);
     }
 
+    /// A band applies wherever the paths it and its source name are, which
+    /// is known without asking the source: its rows are taken from the
+    /// agent's pane, and nothing the source answers gives them back.
     fn applies(&self, surface: &str) -> bool {
-        self.surface_applies(surface)
+        match self.compiled.manifest.surface(surface) {
+            Some(decl) if decl.slot == uze_contract::Slot::Band => {
+                self.path_there(surface) && self.path_of_its_source_there(surface)
+            }
+            _ => self.surface_applies(surface),
+        }
     }
 
     fn raw_input(&mut self, surface: &str, input: crate::contract::RawInput) {
@@ -1463,12 +1752,12 @@ impl Extension for DeclaredExtension {
         let watched = self
             .shown_sources()
             .into_iter()
-            .flat_map(|(source, checkout, _)| {
+            .flat_map(|(source, directory, _)| {
                 let declared = self.compiled.manifest.source(&source);
                 declared
                     .into_iter()
                     .flat_map(|declared| declared.refresh_on.iter().cloned())
-                    .map(move |event| (checkout.clone(), event))
+                    .map(move |event| (directory.clone(), event))
                     .collect::<Vec<_>>()
             });
         events::merged(watched)
@@ -1523,14 +1812,14 @@ impl Extension for DeclaredExtension {
     }
 
     /// The actions' scripts pressed since, then a question for each source
-    /// a surface shows whose latest question was about another checkout or
+    /// a surface shows whose latest question was for another directory or
     /// input, that a refresh asked again, or that was never asked.
     fn jobs(&mut self) -> Vec<Job> {
         let mut jobs = self.action_jobs();
         jobs.extend(self.resident_jobs());
         jobs.extend(self.marker_jobs());
-        for (source, checkout, surface) in self.shown_sources() {
-            if !self.source_applies(&source, &checkout) {
+        for (source, directory, surface) in self.shown_sources() {
+            if !self.source_applies(&source, &directory) {
                 continue;
             }
             let local = self
@@ -1553,15 +1842,18 @@ impl Extension for DeclaredExtension {
             let current = self
                 .asked
                 .get(&source)
-                .is_some_and(|asked| asked.checkout == checkout && asked.input == input);
-            if current {
+                .is_some_and(|asked| asked.directory == directory && asked.input == input);
+            if current
+                || (!self.stale.contains(&source)
+                    && self.not_here.stands(&source, &directory, &input, self.now))
+            {
                 continue;
             }
             let (asking, by_answer) = match self.stale.take(&source) {
                 Some(_) => (Asking::Refresh, self.refreshed_by_answer.remove(&source)),
                 None => (Asking::Source, false),
             };
-            jobs.push(self.ask(source, checkout, input, asking, by_answer));
+            jobs.push(self.ask(source, directory, input, asking, by_answer));
         }
         let wanted = self.pictures_in_view();
         jobs.extend(self.media.next(
@@ -1608,9 +1900,13 @@ impl Extension for DeclaredExtension {
             return Outcome::Stay;
         }
         let by_answer = asked.by_answer;
-        let about = asked.checkout.clone();
+        let about = asked.directory.clone();
         let source = answered.source;
+        let input = asked.input.clone();
         self.answered.insert(source.clone(), answered.number);
+        if !matches!(answered.answer, Answer::NotHere { .. }) {
+            self.not_here.remove(&source, &about);
+        }
         match answered.answer {
             Answer::Answered { envelope, .. } => {
                 self.set_data(source.clone(), Ok(envelope.data.clone()));
@@ -1639,6 +1935,10 @@ impl Extension for DeclaredExtension {
                 self.withhold(source, reason);
                 Outcome::Stay
             }
+            Answer::NotHere { reason } => {
+                self.absent_here(source, about, input, reason);
+                Outcome::Stay
+            }
         }
     }
 
@@ -1646,7 +1946,7 @@ impl Extension for DeclaredExtension {
         self.declaration(surface)?;
         Some(Opaque::new(Place {
             ui: self.ui.get(surface).cloned().unwrap_or_default(),
-            scroll: self.scroll.get(surface).copied().unwrap_or(0),
+            scroll: self.first_row(surface),
         }))
     }
 
@@ -1655,7 +1955,7 @@ impl Extension for DeclaredExtension {
             return;
         };
         self.ui.insert(surface.to_owned(), place.ui);
-        self.scroll.insert(surface.to_owned(), place.scroll);
+        self.scroll_from(surface, place.scroll);
     }
 
     fn memory(&self) -> Option<Opaque> {
@@ -1671,6 +1971,16 @@ impl Extension for DeclaredExtension {
             self.recorded.drain(..over);
         }
     }
+}
+
+/// Each preference `manifest` declares, as `set` holds it or its default.
+fn admitted(manifest: &uze_contract::Manifest, set: &serde_json::Value) -> serde_json::Value {
+    manifest
+        .preferences
+        .iter()
+        .map(|decl| (decl.name.clone(), decl.admit(set.get(&decl.name))))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
 }
 
 /// A digest of a source's answer. Only ever compared within one process,

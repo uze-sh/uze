@@ -1,5 +1,5 @@
-//! The media reference scripts (`tests/_fixtures/canonical/media`) do
-//! what their extensions promise: a plugin check runs no script and keeps
+//! The media reference scripts (`tests/_fixtures/canonical/extensions`) do
+//! what their extensions promise: a check runs no script and keeps
 //! no resident session, so `snake`'s game and `pets`' kennel are played
 //! here, through the same session and engine the workspace runs them in.
 
@@ -13,7 +13,7 @@ use uze_script::{
 
 fn file(extension: &str, name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/_fixtures/canonical/media/extensions")
+        .join("../../tests/_fixtures/canonical/extensions")
         .join(extension)
         .join(name)
 }
@@ -29,7 +29,7 @@ impl Kept {
 
 impl Reach for Kept {
     fn read_checkout(&self, _: &CheckoutPath) -> Result<String, ReachError> {
-        Err(ReachError("no checkout".to_owned()))
+        Err(ReachError::new("no checkout"))
     }
 
     fn list_checkout(&self, _: &CheckoutPath) -> Result<Vec<Entry>, ReachError> {

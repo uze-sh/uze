@@ -53,7 +53,7 @@ mod chime;
 pub mod extension_host;
 mod extension_switch;
 /// An extension's tests, drawn and driven the way the workspace draws and
-/// drives its surfaces; run by `uze agent plugin check`.
+/// drives its surfaces; run by `uze agent extension check`.
 pub mod extension_test;
 mod extension_view;
 mod graphics;
@@ -62,6 +62,7 @@ mod input;
 mod keys;
 mod machine;
 mod management;
+mod marketplace;
 mod model;
 mod orchestrator;
 mod overlay;
@@ -193,6 +194,7 @@ pub fn run(home: UzeHome, resumed: bool) -> Result<Ended> {
             Err(error) => break Err(error),
         }
     };
+    workspace_memory.close();
     // The attach writes its shape as it changes, on a thread it has
     // joined by now, and hands back the last one; one synchronous write
     // on the way out is what makes the last drag or fold survive the

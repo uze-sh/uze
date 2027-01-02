@@ -4,14 +4,15 @@ title: Install pipeline
 flowchart LR
   install([uze install]) --> manifest[agents.yaml]
   add([uze add]) -->|declares one plugin, in a project| manifest
-  update([uze update]) -->|the declared ref, not the locked revision| resolve
-  manifest --> resolve[Resolve marketplaces]
+  update([uze update]) -->|moves what is installed| resolve
+  manifest --> lacking{In the Store?}
+  lacking -->|yes, at any revision| kept[Left as it is]
+  lacking -->|no| resolve[Resolve marketplaces<br/>at the declared ref]
   resolve -->|unreachable by declaration| skip[Skip it, and name it]
+  resolve -->|listed as an extension| workspace[Left to the workspace's<br/>Marketplace, and named]
   resolve --> mirror[(Marketplace mirror<br/>bare, no blobs, fetched not re-cloned)]
-  mirror -->|commit + digest| lock[agents.lock]
   mirror --> acquire[Acquire the plugin's subdirectory]
   linked[/Linked to a checkout<br/>this machine develops/] -->|tracked and new, minus ignored| acquire
-  linked -.->|pins nothing| lock
   acquire --> trust{Trusted?}
   trust -- no --> refuse[Refuse]
   trust -- yes --> sources[(sources/<br/>package bytes)]

@@ -1,4 +1,4 @@
-//! Opening and closing the extension surfaces over the workspace, every one hosted in a slot: code, architect, spec and the views plugins declare.
+//! Opening and closing the extension surfaces over the workspace, every one hosted in a slot: code, architect, spec and the views extensions declare.
 
 use super::*;
 use uze_extensions::contract::{Entry, Outcome};
@@ -33,6 +33,9 @@ impl WorkspaceModel {
             return;
         }
         self.disabled_extensions = disabled;
+        if !self.draws_creatures() {
+            self.end_greeting();
+        }
         if !self.offers_extension(code::CATALOG.id) {
             self.commit_detail = None;
             self.commit_detail_pending = None;

@@ -19,12 +19,11 @@
 //! match a key, and every mouse arm tested exactly one `MouseEventKind`.
 //! Splitting by event kind is therefore exact rather than a judgement
 //! call, and it leaves the thing the guards *do* encode legible — modal
-//! precedence. In [`Attach::key`] and [`Attach::press`] the order of the
-//! guards is the order overlays stack in, and each overlay's own keys
-//! live in a method named after it, so those two lists are the precedence
-//! and nothing else. `WorkspaceModel::no_modal_open` names the same set
-//! from one place.
+//! precedence. Which overlay is in front of which is `WorkspaceModel::front`'s
+//! to say, for a key and for a press alike; each overlay's own keys and
+//! clicks live in a method named after it.
 
+use super::front::Front;
 use super::*;
 
 use crate::ui::model::Route;
@@ -121,8 +120,9 @@ impl Attach<'_> {
         self.model.dirty = true;
     }
 
-    /// Routes one event to the half of the client that owns it.
-    pub(super) fn handle(&mut self, event: Event, viewport: &Viewport) -> Flow {
+    /// Routes one event, handled at `now`, to the half of the client that
+    /// owns it.
+    pub(super) fn handle(&mut self, event: Event, viewport: &Viewport, now: Instant) -> Flow {
         let _span = tracing::debug_span!(
             "tui.event",
             kind = match &event {
@@ -132,17 +132,39 @@ impl Attach<'_> {
             }
         )
         .entered();
+        self.model.notice_arrivals();
+        self.model.notice_typing_cut_short();
+        if self.model.is_for_nothing(&event) {
+            return Flow::Continue;
+        }
+        self.model.tell_another_key(&event);
+        let flow = self.route(event.clone(), viewport, now);
+        self.model.follow_the_typing(&event);
+        self.model.notice_arrivals();
+        flow
+    }
+
+    fn route(&mut self, event: Event, viewport: &Viewport, now: Instant) -> Flow {
+        self.settle_drawer_keys(&event);
         if let Event::Mouse(mouse) = event
             && let Some(flow) = self.toast_gesture(mouse, viewport)
         {
             return flow;
         }
-        // The modal seals the client: while it is open every key and every
-        // click is its own, resolved against its own scopes and its own
-        // hit list, and the workspace behind it answers nothing. One
+        if self.model.is_too_soon(&event) {
+            return Flow::Continue;
+        }
+        if let Event::Mouse(mouse) = event
+            && self.holds_something_covered(mouse)
+        {
+            return Flow::Continue;
+        }
+        // The modal seals the client: while it is in front every key and
+        // every click is its own, resolved against its own scopes and its
+        // own hit list, and the workspace behind it answers nothing. One
         // guard here rather than one at the head of each handler, so
         // nothing below can be reached around it.
-        if self.model.manage.is_some() {
+        if self.model.front() == Front::Manage {
             return match event {
                 Event::Key(key) => self.manage_key(key),
                 Event::Mouse(mouse) => self.manage_mouse(mouse, viewport),
@@ -152,7 +174,7 @@ impl Attach<'_> {
         match event {
             Event::Key(key) => self.key(key, viewport),
             Event::Paste(text) => self.paste(text),
-            Event::Mouse(mouse) => self.mouse(mouse, viewport),
+            Event::Mouse(mouse) => self.mouse(mouse, viewport, now),
             _ => Flow::Continue,
         }
     }
@@ -335,6 +357,7 @@ impl Attach<'_> {
         self.absorb_surface_answers();
         self.absorb_leftover_regions();
         self.absorb_target_syncs();
+        self.absorb_extension_places();
         self.absorb_unspelled_gates();
         self.absorb_command_approvals();
         self.absorb_launchers();

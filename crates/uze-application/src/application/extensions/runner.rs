@@ -2,19 +2,23 @@
 //! (`extension-platform` D3, D4).
 //!
 //! An extension's engine asks a question (its identity, a source id, the
-//! input and the checkout) and never says what runs. The runner reads the
-//! extension's directory once, finds the source in that compile, and only
-//! then knows whether a fixture or a script answers it: a fixture from the
-//! bytes it read, a script only while the operator consented to those
-//! bytes and enabled the extension in the checkout's project, run over the
-//! checkout and nothing else.
+//! input and the directory its agent stands in) and never says what runs.
+//! The runner reads the extension's directory once, finds the source in
+//! that compile, and only then knows whether a fixture or a script answers
+//! it: a fixture from the bytes it read, a script only while the operator
+//! consented to those bytes and enabled the extension in the place that
+//! directory belongs to: its project, or the directory itself where it
+//! belongs to none (`extension-anywhere` D1). A script reads the checkout
+//! the directory lies in and nothing else; where there is none it still
+//! runs, and only what needs a checkout fails.
 //!
 //! What a source's script answered is remembered for the session, in
-//! memory, by (identity, source, checkout, input digest) and the digest of
-//! the files it ran from: two surfaces asking the same question share one
-//! run, and a save of the extension is a new question. A refresh runs the
-//! script and replaces what was remembered; an action's script runs on
-//! every gesture, under the same consent, and is never remembered.
+//! memory, by (identity, source, directory and its checkout, input digest)
+//! and the digest of the files it ran from: two surfaces asking the same
+//! question share one run, and a save of the extension is a new question.
+//! A refresh runs the script and replaces what was remembered; an action's
+//! script runs on every gesture, under the same consent, and is never
+//! remembered.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -26,10 +30,12 @@ use uze_contract::{
     StoreScope,
 };
 use uze_core::capability::extension::Loaded;
-use uze_script::{Grants, Resident, ResidentScript, ScriptCache};
+use uze_script::{Grants, Resident, ResidentScript, ScriptCache, ScriptError};
 use uze_workspace::extensions::store::{self, StoreOf};
 
+use super::place::{JudgedIn, resolved};
 use super::runs::{self, ExtensionCost, ExtensionRun, RunBook};
+use super::warrant::{read, warrant};
 use super::{CheckoutReach, ExtensionCheckout, ExtensionState, NotACheckout};
 use crate::application::services::Extensions;
 
@@ -46,7 +52,16 @@ struct Asked {
     /// never is, and a refresh runs whatever is remembered.
     asking: Asking,
     declaration: String,
-    checkout: PathBuf,
+    /// The directory the agent stands in, canonical. A script is told it,
+    /// and it says the place; the place alone would not do, since two
+    /// worktrees of one project are one place and answer apart.
+    directory: PathBuf,
+    /// The root of the checkout `directory` lies in, when it lies in one:
+    /// a repository made, moved or refused there is a new question.
+    checkout: Option<PathBuf>,
+    /// The place it was judged in, whose store it was handed; none for a
+    /// rehearsal, which keeps nothing.
+    place: Option<PathBuf>,
     /// `sha256:` of the input as JSON.
     input: String,
     /// The digest of the extension's files the script ran from.
@@ -80,6 +95,8 @@ pub struct ExtensionRunner {
     /// where this machine confines. `None` runs them unconfined, which
     /// only an extension accepted to run as the operator may.
     helper: Option<PathBuf>,
+    /// The `curl` that makes the requests a script asks for.
+    curl: PathBuf,
     /// The MCP servers extensions call, live between their calls.
     mcp: Arc<super::mcp::McpSessions>,
 }
@@ -87,8 +104,31 @@ pub struct ExtensionRunner {
 /// A resident session, and what applies its answers' store patches.
 struct Running {
     session: Resident,
+    stands: Stands,
     file: String,
-    keep: Box<dyn Fn(Envelope) -> Envelope + Send + Sync>,
+    /// Why it was handed no checkout, when it was not.
+    refused: Option<NotACheckout>,
+    keep: KeepsStore,
+}
+
+/// Applies an answer's store patch.
+type KeepsStore = Box<dyn Fn(Envelope) -> Envelope + Send + Sync>;
+
+/// Where a resident session was started, which it is held to for as long as
+/// it runs.
+struct Stands {
+    /// The directory it was asked for, its links followed.
+    directory: PathBuf,
+    judged_in: JudgedIn,
+}
+
+/// What a resident session starts with, beside its question.
+struct Opening<'a> {
+    stands: Stands,
+    file: &'a str,
+    grants: &'a Grants,
+    reach: Arc<CheckoutReach>,
+    keep: KeepsStore,
 }
 
 impl std::fmt::Debug for Running {
@@ -139,6 +179,7 @@ impl ExtensionRunner {
             listing: Mutex::default(),
             residents: Mutex::default(),
             helper,
+            curl: super::fetch::system_curl(),
             mcp: Arc::default(),
         }
     }
@@ -158,6 +199,32 @@ impl ExtensionRunner {
         lock(&self.residents).retain(|(running, _), _| running != identity);
     }
 
+    /// Ends the MCP servers the extensions among `installed` may no longer
+    /// call where they were started for, and those started from other bytes
+    /// than their plugin holds now. Waits on processes to end, so never
+    /// while drawing.
+    #[tracing::instrument(name = "extensions.review_servers", skip_all)]
+    pub fn review_servers(
+        &self,
+        extensions: &Extensions<'_>,
+        installed: &[super::InstalledExtension],
+    ) {
+        if !self.mcp.any_running() {
+            return;
+        }
+        self.mcp.review(|identity, server, judged_in| {
+            let found = installed.iter().find(|one| one.identity == *identity);
+            let load = || read(extensions, identity, found);
+            warrant(extensions, load, identity, server, None, judged_in)
+        });
+    }
+
+    /// Ends every MCP server, whatever it is doing, and starts none after:
+    /// the workspace is closing.
+    pub fn close(&self) {
+        self.mcp.close();
+    }
+
     /// The bytes of the picture `name` an `Image` or a sprite of
     /// `identity` names: a file of the extension as installed, or
     /// `scratch:<file>`, one its programs left in their scratch and the
@@ -174,16 +241,13 @@ impl ExtensionRunner {
             .into_iter()
             .find(|installed| installed.identity == *identity)
         else {
-            return Err(format!("no installed plugin carries {identity}"));
+            return Err(super::install::not_installed(identity).to_string());
         };
         if let Some(file) = name.strip_prefix(uze_contract::SCRATCH_PREFIX) {
             if !super::program::is_picture_name(file) {
                 return Err(format!("`{name}` names no picture of its scratch"));
             }
-            let kept = extensions
-                .0
-                .home
-                .extension_pictures_dir(&super::consent::plugin_key(identity), &identity.id);
+            let kept = extensions.0.home.extension_pictures_dir(identity);
             return read_bounded(&kept.join(file))
                 .map_err(|_| format!("its program has not written `{file}`"));
         }
@@ -208,7 +272,7 @@ impl ExtensionRunner {
         &self,
         extensions: &Extensions<'_>,
         question: &Question,
-        checkout: impl FnOnce(&Path) -> Result<ExtensionCheckout, NotACheckout>,
+        checkout: impl Fn(&Path) -> Result<ExtensionCheckout, NotACheckout>,
     ) -> Answer {
         if matches!(question.asking, Asking::Resident(call) if call != ResidentCall::Start) {
             return self.answer_unnoted(extensions, question, checkout);
@@ -298,19 +362,18 @@ impl ExtensionRunner {
         &self,
         extensions: &Extensions<'_>,
         question: &Question,
-        checkout: impl FnOnce(&Path) -> Result<ExtensionCheckout, NotACheckout>,
+        checkout: impl Fn(&Path) -> Result<ExtensionCheckout, NotACheckout>,
     ) -> Answer {
-        // A running session was consented to when it started, and is
-        // closed when what the operator allowed changes: its calls, up to
-        // thirty a second, read nothing again.
+        // A running session was judged by its files when it started: its
+        // calls, up to thirty a second, read none of them again.
         if let Asking::Resident(call) = question.asking
             && call != ResidentCall::Start
         {
-            return self.call_resident(question, call);
+            return self.call_resident(extensions, question, call);
         }
         let identity = &question.identity;
         let Some(installed) = self.installed(extensions, identity) else {
-            return Answer::withheld(format!("no installed plugin carries {identity}"));
+            return Answer::withheld(super::install::not_installed(identity).to_string());
         };
         let (load, files) = match extensions.load_with_files(&installed) {
             Ok(read) => read,
@@ -397,19 +460,32 @@ impl ExtensionRunner {
                 }
             }
         };
-        let Some(asked) = &question.checkout else {
-            return Answer::withheld("no checkout is in front to read");
+        let Some(directory) = &question.directory else {
+            return Answer::withheld("no agent's directory is in front to answer for");
         };
-        let checkout = match checkout(asked) {
-            Ok(checkout) => checkout,
-            Err(refused) => return Answer::withheld(refused.reason()),
+        let Some(here) = extensions.place_here_over(directory, &checkout) else {
+            // Nobody's to answer, save an action's, which someone chose.
+            let gone = NotACheckout::Gone(directory.clone());
+            return match question.asking {
+                Asking::Action => failed(gone.in_short().to_owned()),
+                _ => Answer::not_here(gone.reason()),
+            };
         };
-        let project = crate::project_root_of(&checkout.root);
-        match extensions.judged(&load, &project) {
+        let directory = resolved(directory);
+        let place = here.root.clone();
+        match extensions.judged(&load, &place) {
             Ok(ExtensionState::Enabled) => {}
             Ok(state) => return Answer::withheld(withheld_because(&state)),
             Err(error) => return Answer::withheld(error.to_string()),
         }
+        let checkout = here
+            .checkout_for(|owner| extensions.runs_in(&load, owner))
+            .cloned();
+        let lender = checkout.is_ok().then(|| here.lender()).flatten();
+        let judged_in = JudgedIn {
+            place: place.clone(),
+            lender: lender.map(Path::to_path_buf),
+        };
         // A source that names its preferences is asked with them, as they
         // are set now: a different setting is a different question.
         let with_preferences = matches!(question.asking, Asking::Source | Asking::Refresh)
@@ -425,6 +501,7 @@ impl ExtensionRunner {
         }
         let question = &Question {
             input,
+            directory: Some(directory.clone()),
             ..question.clone()
         };
         let grants: Grants = manifest.wants.iter().cloned().collect();
@@ -432,18 +509,18 @@ impl ExtensionRunner {
             identity: identity.clone(),
             asking: question.asking,
             declaration: question.declaration.clone(),
-            checkout: checkout.root.clone(),
+            directory: directory.clone(),
+            checkout: root_of(&checkout),
+            place: Some(place.clone()),
             input: input_digest(&question.input),
             files: load.digest.clone(),
         };
-        let plugin = super::consent::plugin_key(identity);
         let store_of = manifest.store().map(|scope| StoreOf {
-            plugin: &plugin,
-            id: &identity.id,
-            project: (scope == StoreScope::Project).then_some(project.as_path()),
+            extension: identity,
+            project: (scope == StoreScope::Project).then_some(place.as_path()),
         });
         let home = &extensions.0.home;
-        let pictures = home.extension_pictures_dir(&plugin, &identity.id);
+        let pictures = home.extension_pictures_dir(identity);
         let read_store = || {
             store_of
                 .as_ref()
@@ -453,6 +530,7 @@ impl ExtensionRunner {
         let consent = extensions.consent_record(identity);
         let ask_program = |program: &Program,
                            output: &Output,
+                           checkout: &ExtensionCheckout,
                            store: Option<&serde_json::Value>,
                            literal: bool| {
             let reads: Vec<String> = if program.is_packaged() {
@@ -470,7 +548,7 @@ impl ExtensionRunner {
                 asking: question.asking,
                 declaration: &question.declaration,
                 extension: &identity.id,
-                checkout: &checkout,
+                checkout,
                 input: &question.input,
                 store,
                 consent: consent.as_ref(),
@@ -488,47 +566,41 @@ impl ExtensionRunner {
         // whole session when it is resident.
         let tainted = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let reach = || {
-            let mut reach = CheckoutReach::new(checkout.root.clone());
+            let mut reach = reach_over(&checkout);
             if let Some(store) = read_store() {
                 reach = reach.with_store(store);
             }
-            if let Some(mut fetcher) =
+            if let Some(fetcher) =
                 super::fetch::Fetcher::of(home, identity, manifest, self.helper.as_deref())
             {
-                fetcher.tainted = Arc::clone(&tainted);
-                reach = reach.with_fetcher(fetcher);
+                reach = reach.with_fetcher(super::fetch::Fetcher {
+                    curl: self.curl.clone(),
+                    tainted: Arc::clone(&tainted),
+                    ..fetcher
+                });
             }
             if manifest
                 .wants
                 .iter()
                 .any(|grant| grant.mcp_tool().is_some())
             {
-                let sessions = Arc::clone(&self.mcp);
-                let (home, identity, manifest, root) = (
-                    home.clone(),
-                    identity.clone(),
-                    manifest.clone(),
-                    checkout.root.clone(),
-                );
-                reach = reach.with_mcp(Arc::new(
-                    move |server: &str, tool: &str, arguments: &serde_json::Value| {
-                        let call = super::mcp::Call {
-                            home: &home,
-                            identity: &identity,
-                            manifest: &manifest,
-                            checkout: &root,
-                        };
-                        sessions.call(&call, server, tool, arguments)
-                    },
+                reach = reach.with_mcp(self.mcp_calls(
+                    home,
+                    identity,
+                    manifest,
+                    &judged_in,
+                    root_of(&checkout),
                 ));
             }
-            if manifest.programs().next().is_some() {
+            if manifest.programs().next().is_some()
+                && let Ok(checkout) = &checkout
+            {
                 reach = reach.with_programs(self.programs_for(
                     home,
                     &installed.dir,
                     manifest,
                     identity,
-                    &checkout,
+                    checkout,
                     consent.clone(),
                 ));
             }
@@ -536,28 +608,32 @@ impl ExtensionRunner {
         };
         match answerer {
             Answerer::Resident(file) => {
-                let plugin = plugin.clone();
-                let id = identity.id.clone();
+                let extension = identity.clone();
                 let owned_home = home.clone();
                 let scope = manifest.store();
-                let project = project.clone();
+                let stored_in = place.clone();
                 let tainted = Arc::clone(&tainted);
                 let keep = move |envelope: Envelope| {
                     let envelope = super::fetch::untainted(&tainted, envelope);
                     let of = scope.map(|scope| StoreOf {
-                        plugin: &plugin,
-                        id: &id,
-                        project: (scope == StoreScope::Project).then_some(project.as_path()),
+                        extension: &extension,
+                        project: (scope == StoreScope::Project).then_some(stored_in.as_path()),
                     });
                     keep_store(&owned_home, of.as_ref(), envelope)
                 };
                 self.start_resident(
                     question,
                     &files,
-                    file,
-                    &grants,
-                    Arc::new(reach()),
-                    Box::new(keep),
+                    Opening {
+                        stands: Stands {
+                            directory: directory.clone(),
+                            judged_in: judged_in.clone(),
+                        },
+                        file,
+                        grants: &grants,
+                        reach: Arc::new(reach()),
+                        keep: Box::new(keep),
+                    },
                 )
             }
             Answerer::Script(script, function) => self.run_script(
@@ -574,32 +650,40 @@ impl ExtensionRunner {
                 program,
                 output,
                 with_store,
-            } => self.remembered_or(asked, || {
-                let store = with_store.then(read_store).flatten();
-                match ask_program(program, output, store.as_ref(), false) {
-                    Ok(Answer::Answered { envelope, trace }) => Answer::Answered {
-                        envelope: keep(envelope),
-                        trace,
-                    },
-                    Ok(other) => other,
-                    Err(_) => unreachable!("a declaration's program answers"),
-                }
-            }),
+            } => {
+                let checkout = match &checkout {
+                    Ok(checkout) => checkout,
+                    Err(refused) if question.asking == Asking::Action => {
+                        return failed(refused.in_short());
+                    }
+                    Err(refused) => return Answer::not_here(refused.reason()),
+                };
+                self.remembered_or(asked, || {
+                    let store = with_store.then(read_store).flatten();
+                    match ask_program(program, output, checkout, store.as_ref(), false) {
+                        Ok(Answer::Answered { envelope, trace }) => Answer::Answered {
+                            envelope: keep(envelope),
+                            trace,
+                        },
+                        Ok(other) => other,
+                        Err(_) => unreachable!("a declaration's program answers"),
+                    }
+                })
+            }
         }
     }
 
     /// Opens the session of a resident source, closing any it had: its
     /// script compiled from the consented bytes, started with the
     /// engine's context and what the runner knows of where it runs.
-    fn start_resident(
-        &self,
-        question: &Question,
-        files: &Loaded,
-        file: &str,
-        grants: &Grants,
-        reach: Arc<dyn uze_script::Reach>,
-        keep: Box<dyn Fn(Envelope) -> Envelope + Send + Sync>,
-    ) -> Answer {
+    fn start_resident(&self, question: &Question, files: &Loaded, opening: Opening<'_>) -> Answer {
+        let Opening {
+            stands,
+            file,
+            grants,
+            reach,
+            keep,
+        } = opening;
         let key = (question.identity.clone(), question.declaration.clone());
         if let Some(running) = lock(&self.residents).remove(&key) {
             running.session.stop();
@@ -619,18 +703,30 @@ impl ExtensionRunner {
         if let serde_json::Value::Object(fields) = &mut context {
             fields.insert("extension".to_owned(), question.identity.id.clone().into());
             fields.insert("source".to_owned(), question.declaration.clone().into());
-            if let Some(checkout) = &question.checkout {
-                fields.insert("checkout".to_owned(), checkout.display().to_string().into());
+            if let Some(directory) = &question.directory {
+                fields.insert("directory".to_owned(), shown(directory).into());
             }
+            fields.insert(
+                "checkout".to_owned(),
+                reach.root().map(shown).unwrap_or_default().into(),
+            );
         }
         self.count_run();
-        let (session, answered) = Resident::start(script, grants, reach, &context);
+        let refused = reach.refusal().cloned();
+        let (session, answered) = Resident::start(
+            script,
+            grants,
+            reach as Arc<dyn uze_script::Reach>,
+            &context,
+        );
         let running = Arc::new(Running {
             session,
+            stands,
             file: file.to_owned(),
+            refused,
             keep,
         });
-        let answer = resident_answer(&running, answered);
+        let answer = resident_answer(&running, ResidentCall::Start, answered);
         if matches!(answer, Answer::Answered { .. }) {
             lock(&self.residents).insert(key, running);
         }
@@ -638,10 +734,31 @@ impl ExtensionRunner {
     }
 
     /// One call into a running resident source's session. Its first
-    /// failure closes it: what it says is the bound it crossed.
-    fn call_resident(&self, question: &Question, call: ResidentCall) -> Answer {
+    /// failure closes it: what it says is the bound it crossed. It answers
+    /// for the directory it was started in alone, and only while it is
+    /// still enabled in that directory's place and in the project whose
+    /// checkout it was handed; closing it is always allowed.
+    fn call_resident(
+        &self,
+        extensions: &Extensions<'_>,
+        question: &Question,
+        call: ResidentCall,
+    ) -> Answer {
         let key = (question.identity.clone(), question.declaration.clone());
-        let running = lock(&self.residents).get(&key).cloned();
+        let directory = question.directory.as_deref().map(resolved);
+        if call != ResidentCall::Stop
+            && let Some(gone) = directory.as_ref().filter(|directory| !directory.is_dir())
+        {
+            let ended = lock(&self.residents).remove(&key);
+            if let Some(running) = ended {
+                running.session.stop();
+            }
+            return Answer::not_here(NotACheckout::Gone(gone.clone()).reason());
+        }
+        let running = lock(&self.residents)
+            .get(&key)
+            .filter(|running| Some(&running.stands.directory) == directory.as_ref())
+            .cloned();
         let Some(running) = running else {
             return match call {
                 ResidentCall::Stop => Answer::Answered {
@@ -655,6 +772,11 @@ impl ExtensionRunner {
             };
         };
         let session = &running.session;
+        if call != ResidentCall::Stop && !running.stands.still(extensions, &question.identity) {
+            lock(&self.residents).remove(&key);
+            session.stop();
+            return Answer::withheld(withheld_because(&ExtensionState::NeedsEnabling));
+        }
         let answered = match call {
             ResidentCall::Start => unreachable!("a start opens a session"),
             ResidentCall::Event => session.event(&question.input),
@@ -675,8 +797,8 @@ impl ExtensionRunner {
                 session.stop()
             }
         };
-        let answer = resident_answer(&running, answered);
-        if matches!(answer, Answer::Failed { .. }) {
+        let answer = resident_answer(&running, call, answered);
+        if !matches!(answer, Answer::Answered { .. }) {
             lock(&self.residents).remove(&key);
         }
         answer
@@ -685,6 +807,57 @@ impl ExtensionRunner {
     /// How many resident sources are running now.
     pub fn residents(&self) -> usize {
         lock(&self.residents).len()
+    }
+
+    /// What calls the MCP tools a script of `identity` asks for, judged in
+    /// `judged_in` and standing in `checkout`.
+    fn mcp_calls(
+        &self,
+        home: &uze_core::UzeHome,
+        identity: &Identity,
+        manifest: &uze_contract::Manifest,
+        judged_in: &JudgedIn,
+        checkout: Option<PathBuf>,
+    ) -> super::reach::CallsMcp {
+        let sessions = Arc::clone(&self.mcp);
+        let (home, identity, judged_in) = (home.clone(), identity.clone(), judged_in.clone());
+        let timeouts: HashMap<String, std::time::Duration> = manifest
+            .mcp
+            .iter()
+            .filter_map(|decl| Some((decl.server.clone(), decl.timeout?)))
+            .collect();
+        Arc::new(
+            move |server: &str, tool: &str, arguments: &serde_json::Value| {
+                let app = crate::UzeApplication::new(home.clone(), Vec::new());
+                let extensions = app.extensions();
+                let read_once = std::cell::OnceCell::new();
+                let load = || {
+                    read_once
+                        .get_or_init(|| {
+                            let found = extensions.installed_as(&identity);
+                            read(&extensions, &identity, found.as_ref())
+                        })
+                        .as_ref()
+                        .map_err(Clone::clone)
+                };
+                let call = super::mcp::Call {
+                    home: &home,
+                    identity: &identity,
+                    server,
+                    tool,
+                    within: timeouts
+                        .get(server)
+                        .copied()
+                        .unwrap_or(uze_contract::MCP_TIMEOUT),
+                    judged_in: &judged_in,
+                    checkout: checkout.as_deref(),
+                    warrant: &|tool| {
+                        warrant(&extensions, load, &identity, server, tool, &judged_in)
+                    },
+                };
+                sessions.call(&call, arguments)
+            },
+        )
     }
 
     /// What runs the programs a script of `identity` calls `run_program`
@@ -706,7 +879,7 @@ impl ExtensionRunner {
             .map(|name| (name.to_owned(), manifest.reads_of(name).to_vec()))
             .collect();
         let id = identity.id.clone();
-        let pictures = home.extension_pictures_dir(&super::consent::plugin_key(identity), &id);
+        let pictures = home.extension_pictures_dir(identity);
         let checkout = checkout.clone();
         let helper = self.helper.clone();
         Arc::new(move |name: &str, args: &[String]| {
@@ -738,7 +911,7 @@ impl ExtensionRunner {
     }
 
     /// Remembers `envelope` as the answer to `asked`. What the same source
-    /// answered about the same checkout from other files is let go, since
+    /// answered for the same directory from other files is let go, since
     /// those files are not asked again; past [`REMEMBERED_PER_EXTENSION`]
     /// of its extension, the oldest goes.
     fn remember(&self, asked: Asked, envelope: &Envelope) {
@@ -748,7 +921,7 @@ impl ExtensionRunner {
         answered.retain(|kept, _| {
             kept.identity != asked.identity
                 || kept.declaration != asked.declaration
-                || kept.checkout != asked.checkout
+                || kept.directory != asked.directory
                 || kept.files == asked.files
         });
         let mine = |kept: &Asked| kept.identity == asked.identity;
@@ -793,12 +966,13 @@ impl ExtensionRunner {
     }
 
     /// Runs the script that answers `source` of the extension in `dir`,
-    /// as `uze agent plugin check --run` does: the author's files as they
+    /// as `uze agent extension check --run` does: the author's files as they
     /// are on disk, asked with the input the source declares, over the
-    /// checkout `checkout` sits in. No consent is asked: a check runs what
-    /// the person running it is writing, and the engine still reaches only
-    /// what the manifest's grants register, beneath that checkout.
-    /// `None` when `source` is not answered by a script.
+    /// checkout `directory` sits in, when it sits in one. No consent is
+    /// asked: a check runs what the person running it is writing, and the
+    /// engine still reaches only what the manifest's grants register,
+    /// beneath that checkout. `None` when `source` is not answered by a
+    /// script.
     #[tracing::instrument(name = "extensions.rehearse", skip_all, fields(source))]
     pub fn rehearse(
         &self,
@@ -806,14 +980,14 @@ impl ExtensionRunner {
         dir: &Path,
         identity: &Identity,
         source: &str,
-        checkout: &Path,
+        directory: &Path,
     ) -> Option<Answer> {
         self.rehearse_over(
             &extensions.0.home,
             dir,
             identity,
             source,
-            checkout,
+            directory,
             |path| extensions.checkout(path),
         )
     }
@@ -825,8 +999,8 @@ impl ExtensionRunner {
         dir: &Path,
         identity: &Identity,
         source: &str,
-        checkout: &Path,
-        resolve: impl FnOnce(&Path) -> Result<ExtensionCheckout, NotACheckout>,
+        directory: &Path,
+        resolve: impl Fn(&Path) -> Result<ExtensionCheckout, NotACheckout>,
     ) -> Option<Answer> {
         let files = match Loaded::read(dir) {
             Ok(files) => files,
@@ -844,10 +1018,8 @@ impl ExtensionRunner {
                 }
             };
         let declared = compiled.manifest.source(source)?;
-        let checkout = match resolve(checkout) {
-            Ok(checkout) => checkout,
-            Err(refused) => return Some(Answer::withheld(refused.reason())),
-        };
+        let directory = resolved(directory);
+        let checkout = resolve(&directory);
         let mut input = serde_json::to_value(&declared.input).unwrap_or_default();
         // A check is asked with the preferences as declared: their defaults.
         if declared.with_preferences
@@ -871,6 +1043,10 @@ impl ExtensionRunner {
             | SourceKind::Agents
             | SourceKind::Resident(_) => return None,
             SourceKind::Run(program) => {
+                let checkout = match &checkout {
+                    Ok(checkout) => checkout,
+                    Err(refused) => return Some(Answer::not_here(refused.reason())),
+                };
                 return Some(self.rehearse_program(
                     home,
                     dir,
@@ -879,7 +1055,7 @@ impl ExtensionRunner {
                     identity,
                     declared,
                     program,
-                    &checkout,
+                    checkout,
                     &input,
                 ));
             }
@@ -889,7 +1065,9 @@ impl ExtensionRunner {
             identity: identity.clone(),
             asking: Asking::Source,
             declaration: declared.id.clone(),
-            checkout: checkout.root.clone(),
+            directory,
+            checkout: root_of(&checkout),
+            place: None,
             input: input_digest(&input),
             files: files.digest().to_owned(),
         };
@@ -897,17 +1075,20 @@ impl ExtensionRunner {
         // starts from an empty store. The programs it calls run only where
         // this machine confines them, resolved now (S12).
         let manifest = &compiled.manifest;
-        let mut reach = CheckoutReach::new(checkout.root.clone());
+        let mut reach = reach_over(&checkout);
         if manifest.store().is_some() {
             reach = reach.with_store(serde_json::json!({}));
         }
-        if manifest.programs().next().is_some() && self.helper.is_some() {
+        if manifest.programs().next().is_some()
+            && self.helper.is_some()
+            && let Ok(checkout) = &checkout
+        {
             reach = reach.with_programs(self.programs_for(
                 home,
                 dir,
                 manifest,
                 identity,
-                &checkout,
+                checkout,
                 Some(rehearsed_consent(manifest, home)),
             ));
         }
@@ -1018,7 +1199,7 @@ impl ExtensionRunner {
         function: &str,
         grants: &Grants,
         input: &serde_json::Value,
-        reach: Arc<dyn uze_script::Reach>,
+        reach: Arc<CheckoutReach>,
         keep: &dyn Fn(Envelope) -> Envelope,
     ) -> Answer {
         let remembered = Asked {
@@ -1051,12 +1232,20 @@ impl ExtensionRunner {
             Asking::Source | Asking::Refresh | Asking::Resident(_) => "source",
         };
         let context = serde_json::json!({
-            "checkout": asked.checkout.display().to_string(),
+            "directory": shown(&asked.directory),
+            "checkout": asked.checkout.as_deref().map(shown).unwrap_or_default(),
             "extension": asked.identity.id,
             declared: asked.declaration,
         });
         self.count_run();
-        let answered = script.call(function, input, &context, grants, reach);
+        let refused = reach.refusal().cloned();
+        let answered = script.call(
+            function,
+            input,
+            &context,
+            grants,
+            reach as Arc<dyn uze_script::Reach>,
+        );
         let trace = answered
             .trace
             .lines
@@ -1071,12 +1260,54 @@ impl ExtensionRunner {
                 }
                 Answer::Answered { envelope, trace }
             }
+            // An action may have done something before it failed, so it
+            // fails where the operator sees it: with the reason first, since
+            // it is no mistake in the script to be found by its place.
+            Err(ScriptError::NeedsCheckout { reason, .. }) if asked.asking == Asking::Action => {
+                Answer::Failed {
+                    reason: in_short(refused.as_ref(), reason),
+                    trace,
+                }
+            }
+            Err(ScriptError::NeedsCheckout { reason, .. }) => Answer::not_here(reason),
             Err(error) => Answer::Failed {
                 reason: format!("{file}: {error}"),
                 trace,
             },
         }
     }
+}
+
+impl Stands {
+    /// Whether `identity` may still run as it was started: enabled in its
+    /// place, and in the project whose checkout it was handed.
+    fn still(&self, extensions: &Extensions<'_>, identity: &Identity) -> bool {
+        self.judged_in
+            .holds(|project| extensions.is_enabled_in(identity, project))
+    }
+}
+
+/// What a toast says of a script that needed a checkout, `why` being what
+/// it was told and `refused` the refusal that said it.
+fn in_short(refused: Option<&NotACheckout>, why: String) -> String {
+    refused.map_or(why, |refused| refused.in_short().to_owned())
+}
+
+fn root_of(checkout: &Result<ExtensionCheckout, NotACheckout>) -> Option<PathBuf> {
+    checkout.as_ref().ok().map(|checkout| checkout.root.clone())
+}
+
+/// What a script reaches of `checkout`, or of a place that is none.
+fn reach_over(checkout: &Result<ExtensionCheckout, NotACheckout>) -> CheckoutReach {
+    match checkout {
+        Ok(checkout) => CheckoutReach::new(checkout.root.clone()),
+        Err(refused) => CheckoutReach::without_checkout(refused.clone()),
+    }
+}
+
+/// `path` as a script's `context` spells it.
+fn shown(path: &Path) -> String {
+    path.display().to_string()
 }
 
 /// What a check runs a program under: its programs resolved now, as
@@ -1133,8 +1364,14 @@ fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
 }
 
 /// A resident call's answer, as the engine takes a source's: its store
-/// patch applied, its trace kept, and a failure naming the script.
-fn resident_answer(running: &Running, answered: uze_script::Answered) -> Answer {
+/// patch applied, its trace kept, and a failure naming the script. Only a
+/// start can find that the source does not apply where it stands: a session
+/// that already runs is on a surface, where what stops it is said.
+fn resident_answer(
+    running: &Running,
+    call: ResidentCall,
+    answered: uze_script::Answered,
+) -> Answer {
     let trace = answered
         .trace
         .lines
@@ -1144,6 +1381,13 @@ fn resident_answer(running: &Running, answered: uze_script::Answered) -> Answer 
     match answered.outcome {
         Ok(envelope) => Answer::Answered {
             envelope: (running.keep)(envelope),
+            trace,
+        },
+        Err(ScriptError::NeedsCheckout { reason, .. }) if call == ResidentCall::Start => {
+            Answer::not_here(reason)
+        }
+        Err(ScriptError::NeedsCheckout { reason, .. }) => Answer::Failed {
+            reason: in_short(running.refused.as_ref(), reason),
             trace,
         },
         Err(error) => Answer::Failed {
@@ -1165,7 +1409,7 @@ fn failed(reason: impl Into<String>) -> Answer {
 fn withheld_because(state: &ExtensionState) -> String {
     match state {
         ExtensionState::NeedsConsent { .. } => "needs consent".to_owned(),
-        ExtensionState::NeedsEnabling => "needs enabling in this project".to_owned(),
+        ExtensionState::NeedsEnabling => "needs enabling here".to_owned(),
         held @ ExtensionState::Held { .. } => format!(
             "held: its update wants {}, which nobody accepted",
             held.wanted_anew().join(", ")
@@ -1206,19 +1450,22 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(super) use tests::World;
+
+#[cfg(test)]
+mod tests {
     use std::fs;
 
     use super::*;
     use crate::application::extensions::checkout::{Surroundings, extension_checkout};
-    use crate::{Asker, UzeApplication};
+    use crate::{Asker, ExtensionPlace, UzeApplication};
 
-    /// The `gsd` fixture plugin installed from a marketplace linked to its
+    /// The `gsd-band` and `gsd-panel` fixtures installed from a marketplace linked to its
     /// working tree, and a checkout of a project whose state file its
     /// `state.uze` counts the lines of, in a world whose temporary
     /// directory is elsewhere.
     pub(crate) struct World {
-        scratch: PathBuf,
+        pub(crate) scratch: PathBuf,
         pub(crate) app: UzeApplication,
         pub(crate) band: PathBuf,
         pub(crate) checkout: PathBuf,
@@ -1230,23 +1477,21 @@ pub(super) mod tests {
             let scratch =
                 uze_platform::path::canonical(&uze_testkit::temp::scratch(label)).unwrap();
             let market = scratch.join("market");
-            let manifest = serde_json::json!({
-                "name": "studio",
-                "plugins": [{ "name": "gsd", "source": "./plugins/gsd", "description": "GSD." }],
-            });
-            uze_testkit::marketplace::stage(
+            uze_testkit::marketplace::stage_extensions(
                 &market,
-                &manifest.to_string(),
-                &[("gsd".to_owned(), uze_testkit::fixtures::canonical("gsd"))],
+                "studio",
+                &["gsd-band", "gsd-panel"],
             );
             let app = UzeApplication::new(uze_core::UzeHome::at(scratch.join("uze")), Vec::new());
             app.marketplace()
                 .add(&market.display().to_string())
                 .unwrap();
             app.marketplace().link("studio", &market).unwrap();
-            app.marketplace()
-                .install_plugin("gsd@studio", &crate::AlwaysTrust)
-                .unwrap();
+            for id in ["gsd-band", "gsd-panel"] {
+                app.extensions()
+                    .install(&Identity::parse(&format!("{id}@studio")).unwrap())
+                    .unwrap();
+            }
             let checkout = scratch.join("project");
             fs::create_dir_all(checkout.join(".planning")).unwrap();
             uze_testkit::git::isolated_git_in(&checkout, &["init", "-q"]);
@@ -1258,7 +1503,7 @@ pub(super) mod tests {
                 volume_roots: Vec::new(),
             };
             Self {
-                band: market.join("plugins/gsd/extensions/gsd-band"),
+                band: market.join("extensions/gsd-band"),
                 scratch,
                 app,
                 checkout,
@@ -1269,7 +1514,6 @@ pub(super) mod tests {
         pub(crate) fn band(&self) -> Identity {
             Identity {
                 marketplace: "studio".to_owned(),
-                plugin: "gsd".to_owned(),
                 id: "gsd-band".to_owned(),
             }
         }
@@ -1280,17 +1524,78 @@ pub(super) mod tests {
                 declaration: source.to_owned(),
                 asking: Asking::Source,
                 input: serde_json::json!({}),
-                checkout: Some(self.checkout.join(".planning")),
+                directory: Some(self.checkout.join(".planning")),
             }
         }
 
-        fn ask(&self, runner: &ExtensionRunner, question: &Question) -> Answer {
-            runner.answer_over(&self.app.extensions(), question, |path| {
-                extension_checkout(path, &self.around)
-            })
+        /// The band wanting `wants` alone, its `state` answered by `script`.
+        fn rewritten(&self, wants: &str, script: &str) {
+            let manifest = self.band.join("extension.kdl");
+            let text = fs::read_to_string(&manifest).unwrap();
+            fs::write(
+                &manifest,
+                text.replace("wants \"read:checkout\"", &format!("wants {wants}")),
+            )
+            .unwrap();
+            fs::write(
+                self.band.join("state.uze"),
+                format!("<script>\n{script}\n</script>\n"),
+            )
+            .unwrap();
         }
 
-        pub(crate) fn enabled(&self) {
+        /// A project nested in the world's checkout, made.
+        pub(crate) fn nested(&self) -> PathBuf {
+            let nested = self.checkout.join("packages/web");
+            fs::create_dir_all(&nested).unwrap();
+            fs::write(nested.join("agents.yaml"), "plugins: {}\n").unwrap();
+            nested
+        }
+
+        /// A runner whose `curl` is a script answering `opened`, status 200.
+        // A `/bin/sh` script, which only a Unix runs.
+        #[cfg(unix)]
+        fn runner_fetching(&self) -> ExtensionRunner {
+            let curl = self.scratch.join("curl");
+            uze_testkit::process::install_executable(
+                &curl,
+                b"#!/bin/sh\ncat > /dev/null\nprintf 'opened\\n200'\n",
+            );
+            ExtensionRunner {
+                curl,
+                ..ExtensionRunner::confining_through(None)
+            }
+        }
+
+        /// `relative` of the world's home directory, made.
+        pub(crate) fn folder(&self, relative: &str) -> PathBuf {
+            let folder = self.scratch.join("home").join(relative);
+            fs::create_dir_all(&folder).unwrap();
+            folder
+        }
+
+        pub(crate) fn state_from(&self, directory: &Path) -> Question {
+            Question {
+                directory: Some(directory.to_path_buf()),
+                ..self.question("state")
+            }
+        }
+
+        /// Where an extension stands for an agent in `directory`.
+        pub(crate) fn stands(&self, directory: &Path) -> ExtensionPlace {
+            self.app
+                .extensions()
+                .place_here_over(directory, |path| extension_checkout(path, &self.around))
+                .unwrap()
+        }
+
+        /// Where the workspace enables an extension for an agent in
+        /// `directory`.
+        fn place_here(&self, directory: &Path) -> PathBuf {
+            self.stands(directory).root
+        }
+
+        pub(crate) fn enabled_in(&self, place: &Path) {
             let extensions = self.app.extensions();
             extensions
                 .consent(
@@ -1300,8 +1605,26 @@ pub(super) mod tests {
                 )
                 .unwrap();
             extensions
-                .enable(&self.band(), &self.checkout, Asker::Operator)
+                .enable(&self.band(), place, Asker::Operator)
                 .unwrap();
+        }
+
+        fn enabled_everywhere(&self) {
+            self.enabled_in(&self.checkout);
+            self.app
+                .extensions()
+                .enable_everywhere(&self.band(), &self.checkout, Asker::Operator)
+                .unwrap();
+        }
+
+        pub(crate) fn ask(&self, runner: &ExtensionRunner, question: &Question) -> Answer {
+            runner.answer_over(&self.app.extensions(), question, |path| {
+                extension_checkout(path, &self.around)
+            })
+        }
+
+        pub(crate) fn enabled(&self) {
+            self.enabled_in(&self.checkout);
         }
     }
 
@@ -1325,6 +1648,13 @@ pub(super) mod tests {
         }
     }
 
+    fn not_here(answer: Answer) -> String {
+        match answer {
+            Answer::NotHere { reason } => reason,
+            other => panic!("not said to be absent here: {other:?}"),
+        }
+    }
+
     /// A script file edited while the session runs compiles again, and the
     /// script it replaced is let go rather than kept for the session; one
     /// another file still compiles from stays.
@@ -1333,7 +1663,6 @@ pub(super) mod tests {
         let runner = ExtensionRunner::new();
         let band = Identity {
             marketplace: "studio".to_owned(),
-            plugin: "gsd".to_owned(),
             id: "gsd-band".to_owned(),
         };
         let compile = |file: &str, bytes: &[u8]| {
@@ -1375,7 +1704,7 @@ pub(super) mod tests {
             .unwrap();
         assert_eq!(
             withheld(world.ask(&runner, &question)),
-            "needs enabling in this project"
+            "needs enabling here"
         );
         assert_eq!(runner.runs(), 0, "nothing ran");
 
@@ -1397,13 +1726,13 @@ pub(super) mod tests {
             .unwrap();
         assert_eq!(
             withheld(world.ask(&runner, &question)),
-            "needs enabling in this project",
+            "needs enabling here",
             "a remembered answer is not served once it may not run"
         );
     }
 
     /// Enabled in every project, an extension answers in a project it was
-    /// never named in, and the Extensions screen's Disable takes it from
+    /// never named in, and the Marketplace's Disable takes it from
     /// all of them while keeping what was accepted.
     #[test]
     fn enabled_everywhere_answers_in_any_project_until_disabled_everywhere() {
@@ -1442,9 +1771,9 @@ pub(super) mod tests {
         }
     }
 
-    /// One that reaches agents is enabled in the project asked from even
-    /// when every project is asked for, and a consent that brings an agent
-    /// grant takes "every project" back (`extension-agent-bridge` D42).
+    /// One that reaches agents is enabled in the place asked from even when
+    /// everywhere is asked for, and a consent that brings an agent grant
+    /// takes "everywhere" back (`extension-agent-bridge` D42).
     #[test]
     fn an_extension_that_reaches_agents_is_never_enabled_everywhere() {
         let world = World::new("runner-everywhere-agents");
@@ -1741,10 +2070,7 @@ pub(super) mod tests {
             .extensions()
             .disable(&world.band(), &world.checkout)
             .unwrap();
-        assert_eq!(
-            withheld(world.ask(&runner, &action)),
-            "needs enabling in this project"
-        );
+        assert_eq!(withheld(world.ask(&runner, &action)), "needs enabling here");
     }
 
     /// The bytes a script runs from are the load the consent was judged
@@ -1861,7 +2187,7 @@ pub(super) mod tests {
         );
         let home = uze_core::UzeHome::at(world.scratch.join("uze"));
         let accepted =
-            uze_workspace::extensions::consent::consent(&home, &crate::consent_key(&world.band()))
+            uze_workspace::extensions::consent::consent(&home, &world.band().to_string())
                 .expect("recorded")
                 .accepted_digest;
         assert_eq!(accepted, Loaded::read(&world.band).unwrap().digest());
@@ -1904,26 +2230,1260 @@ pub(super) mod tests {
         );
     }
 
+    /// Enabled by name in a project, an extension runs neither in a folder
+    /// that is none nor with no agent in front.
     #[test]
-    fn a_refused_checkout_runs_nothing_and_says_why() {
-        let world = World::new("runner-checkout");
+    fn one_enabled_by_name_elsewhere_needs_enabling_where_there_is_no_repository() {
+        let world = World::new("runner-elsewhere");
         world.enabled();
         let runner = ExtensionRunner::new();
 
-        let mut outside = world.question("state");
-        outside.checkout = Some(world.scratch.join("tmp"));
-        fs::create_dir_all(world.scratch.join("tmp")).unwrap();
-        assert!(
-            withheld(world.ask(&runner, &outside)).contains("not inside a Git checkout"),
-            "{outside:?}"
+        let notes = world.folder("notes");
+        assert_eq!(
+            withheld(world.ask(&runner, &world.state_from(&notes))),
+            "needs enabling here"
         );
         let mut nowhere = world.question("state");
-        nowhere.checkout = None;
+        nowhere.directory = None;
         assert_eq!(
             withheld(world.ask(&runner, &nowhere)),
-            "no checkout is in front to read"
+            "no agent's directory is in front to answer for"
         );
         assert_eq!(runner.runs(), 0);
+    }
+
+    const KEEPS_A_COUNT: &str = "fn answer(input, context) {
+        let count = (store().count ?? 0) + 1;
+        #{ data: #{ count: count }, store: #{ count: count } }
+    }";
+
+    /// What reads no file needs no checkout; each folder that is no project
+    /// is a place of its own, with its own answer and its own store.
+    #[test]
+    fn folders_that_are_no_project_answer_apart_from_stores_of_their_own() {
+        let world = World::new("runner-folders");
+        world.rewritten("\"store\"", KEEPS_A_COUNT);
+        world.enabled_everywhere();
+        let runner = ExtensionRunner::new();
+        let count = |question: &Question| data(world.ask(&runner, question))["count"].clone();
+
+        let notes = world.state_from(&world.folder("notes"));
+        let refreshed = Question {
+            asking: Asking::Refresh,
+            ..notes.clone()
+        };
+        assert_eq!(count(&notes), 1);
+        assert_eq!(count(&refreshed), 2, "its store was kept");
+        assert_eq!(count(&notes), 2, "remembered, not run");
+        assert_eq!(runner.runs(), 2);
+
+        let other = world.state_from(&world.folder("other"));
+        assert_eq!(count(&other), 1, "neither the answer nor the store");
+        assert_eq!(count(&notes), 2, "and the first is still remembered");
+        assert_eq!(runner.runs(), 3);
+    }
+
+    /// Two slots are two checkouts of one project: enabled as one, and each
+    /// answered from its own files.
+    #[test]
+    fn two_slots_of_one_project_keep_separate_answers() {
+        let world = World::new("runner-slots");
+        uze_testkit::git::commit_everything_in(&world.checkout);
+        world.enabled();
+        let runner = ExtensionRunner::new();
+        let slot = |name: &str, state: &str| {
+            let slot = world.checkout.join(".worktrees").join(name);
+            uze_testkit::git::isolated_git_in(
+                &world.checkout,
+                &["worktree", "add", "-q", slot.to_str().unwrap()],
+            );
+            fs::write(slot.join(".planning/STATE.md"), state).unwrap();
+            world.state_from(&slot)
+        };
+        let (first, second) = (slot("a1", "one"), slot("b2", "one\ntwo"));
+        for _ in 0..2 {
+            assert_eq!(
+                data(world.ask(&runner, &first)),
+                serde_json::json!({ "lines": 1 })
+            );
+            assert_eq!(
+                data(world.ask(&runner, &second)),
+                serde_json::json!({ "lines": 2 })
+            );
+        }
+        assert_eq!(runner.runs(), 2, "each remembered as its own");
+    }
+
+    /// A read says why there is no checkout, whichever way there is none.
+    #[test]
+    fn a_read_says_why_there_is_no_checkout() {
+        let world = World::new("runner-refusals");
+        world.enabled_everywhere();
+        let notes = world.folder("notes");
+        let runner = ExtensionRunner::new();
+        assert_eq!(
+            not_here(world.ask(&runner, &world.state_from(&notes))),
+            format!("{} is not inside a Git checkout", notes.display())
+        );
+
+        let home = world.folder("");
+        uze_testkit::git::isolated_git_in(&home, &["init", "-q"]);
+        assert_eq!(
+            not_here(world.ask(&runner, &world.state_from(&home))),
+            "your home directory is not a checkout"
+        );
+
+        let uze = world.scratch.join("uze");
+        uze_testkit::git::isolated_git_in(&uze, &["init", "-q"]);
+        assert_eq!(
+            not_here(world.ask(&runner, &world.state_from(&uze))),
+            format!(
+                "{} is UZE's own directory or holds it, and is not a checkout",
+                uze.display()
+            )
+        );
+    }
+
+    const READS_IF_IT_CAN: &str = "fn answer(input, context) {
+        let read = false;
+        try { read_checkout(\"README.md\"); read = true; } catch {}
+        #{ data: #{ read: read } }
+    }";
+
+    /// A script that copes with the refusal answers, and is asked again
+    /// once the folder became a repository.
+    #[test]
+    fn a_folder_that_becomes_a_repository_is_a_new_question() {
+        let world = World::new("runner-becomes");
+        world.rewritten("\"read:checkout\"", READS_IF_IT_CAN);
+        world.enabled_everywhere();
+        let runner = ExtensionRunner::new();
+        let notes = world.folder("notes");
+        fs::write(notes.join("README.md"), "notes").unwrap();
+        let question = world.state_from(&notes);
+        assert_eq!(
+            data(world.ask(&runner, &question)),
+            serde_json::json!({ "read": false })
+        );
+        uze_testkit::git::isolated_git_in(&notes, &["init", "-q"]);
+        assert_eq!(
+            data(world.ask(&runner, &question)),
+            serde_json::json!({ "read": true })
+        );
+    }
+
+    /// An action's script fails where the operator sees it, since it may
+    /// have done something before it asked for a checkout.
+    #[test]
+    fn an_action_wanting_a_checkout_fails_where_there_is_none() {
+        let world = World::new("runner-action-outside");
+        let manifest = world.band.join("extension.kdl");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            &manifest,
+            format!("{text}\naction \"count\" label=\"Count\" on=\"board\" {{\n    call \"count\" in=\"state.uze\"\n}}\n"),
+        )
+        .unwrap();
+        let state = world.band.join("state.uze");
+        let script = fs::read_to_string(&state).unwrap().replace(
+            "</script>",
+            "\nfn count(input, context) { answer(input, context) }\n</script>",
+        );
+        fs::write(&state, script).unwrap();
+        world.enabled_everywhere();
+        let action = Question {
+            declaration: "count".to_owned(),
+            asking: Asking::Action,
+            ..world.state_from(&world.folder("notes"))
+        };
+        assert!(matches!(
+            world.ask(&ExtensionRunner::new(), &action),
+            Answer::Failed { reason, .. }
+                if reason == "this folder is not a Git checkout"
+        ));
+        let gone = Question {
+            directory: Some(world.scratch.join("home/gone")),
+            ..action
+        };
+        assert!(matches!(
+            world.ask(&ExtensionRunner::new(), &gone),
+            Answer::Failed { reason, .. } if reason == "this folder is not there"
+        ));
+    }
+
+    /// Everywhere, asked from a folder that is no project, is that folder
+    /// alone for one that reaches agents (`extension-anywhere` D8).
+    #[test]
+    fn one_that_reaches_agents_is_enabled_in_a_plain_folder_alone() {
+        let world = World::new("runner-agents-folder");
+        let manifest = world.band.join("extension.kdl");
+        let reaching = fs::read_to_string(&manifest).unwrap().replace(
+            "wants \"read:checkout\"",
+            "wants \"read:checkout\" \"agent:observe\"",
+        );
+        fs::write(&manifest, reaching).unwrap();
+        let extensions = world.app.extensions();
+        extensions
+            .consent(
+                &world.band(),
+                &extensions.digest(&world.band()).unwrap(),
+                Asker::Operator,
+            )
+            .unwrap();
+        let notes = world.place_here(&world.folder("notes"));
+        let other = world.place_here(&world.folder("other"));
+        let switched = extensions
+            .enable_everywhere(&world.band(), &notes, Asker::Operator)
+            .unwrap();
+        assert!(!switched.everywhere, "kept to the folder asked from");
+        assert_eq!(switched.project, notes);
+        for (place, state) in [
+            (&notes, ExtensionState::Enabled),
+            (&other, ExtensionState::NeedsEnabling),
+            (&world.checkout, ExtensionState::NeedsEnabling),
+        ] {
+            assert_eq!(extensions.state(&world.band(), place).unwrap(), state);
+        }
+    }
+
+    /// Neither a source's program nor one a script asks for is started
+    /// without a checkout, and nothing is laid out for it.
+    #[test]
+    fn a_program_is_not_started_without_a_checkout() {
+        let world = World::new("runner-program-outside");
+        world.rewritten(
+            "\"exec:git\"",
+            "fn answer(input, context) { #{ data: run_program(\"git\", [\"--version\"]) } }",
+        );
+        let manifest = world.band.join("extension.kdl");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            &manifest,
+            format!("{text}\nsource \"version\" {{\n    run \"git\" \"--version\"\n}}\n"),
+        )
+        .unwrap();
+        world.enabled_everywhere();
+        let runner = ExtensionRunner::new();
+        let notes = world.folder("notes");
+        let why = format!("{} is not inside a Git checkout", notes.display());
+
+        let version = Question {
+            declaration: "version".to_owned(),
+            ..world.state_from(&notes)
+        };
+        assert_eq!(not_here(world.ask(&runner, &version)), why);
+        assert_eq!(runner.runs(), 0, "nothing ran");
+        assert_eq!(not_here(world.ask(&runner, &world.state_from(&notes))), why);
+        let scratch = world.app.home.extension_scratch_dir("any");
+        assert!(
+            !scratch.parent().unwrap().exists(),
+            "nothing was laid out to run"
+        );
+        let rehearsed = runner
+            .rehearse_over(
+                &world.app.home,
+                &world.band,
+                &world.band(),
+                "version",
+                &notes,
+                |path| extension_checkout(path, &world.around),
+            )
+            .unwrap();
+        assert_eq!(not_here(rehearsed), why);
+    }
+
+    /// An action's program fails where the operator sees it.
+    #[test]
+    fn an_action_running_a_program_fails_without_a_checkout() {
+        let world = World::new("runner-action-program-outside");
+        world.rewritten("\"exec:git\"", KEEPS_A_COUNT);
+        let manifest = world.band.join("extension.kdl");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            &manifest,
+            format!("{text}\naction \"log\" label=\"Log\" on=\"board\" {{\n    run \"git\" \"--version\"\n}}\n"),
+        )
+        .unwrap();
+        world.enabled_everywhere();
+        let notes = world.folder("notes");
+        let action = Question {
+            declaration: "log".to_owned(),
+            asking: Asking::Action,
+            ..world.state_from(&notes)
+        };
+        assert_eq!(
+            world.ask(&ExtensionRunner::new(), &action),
+            failed("this folder is not a Git checkout")
+        );
+    }
+
+    /// A script that failed for another reason failed, wherever it runs.
+    #[test]
+    fn a_failure_outside_a_checkout_is_still_a_failure() {
+        let world = World::new("runner-fails-outside");
+        world.rewritten(
+            "\"read:checkout\"",
+            "fn answer(input, context) {
+                try { read_checkout(\"README.md\") } catch {}
+                throw \"the tracker said 401\"
+            }",
+        );
+        world.enabled_everywhere();
+        assert!(matches!(
+            world.ask(&ExtensionRunner::new(), &world.state_from(&world.folder("notes"))),
+            Answer::Failed { reason, .. } if reason.contains("the tracker said 401")
+        ));
+    }
+
+    /// A running session answers for the directory it started in, and only
+    /// while it is enabled there.
+    #[test]
+    fn a_running_resident_is_held_to_the_place_it_started_in() {
+        let world = World::new("runner-resident-place");
+        with_resident(
+            &world,
+            "fn start(context) { true }
+             fn render(size) { #{ type: \"text\", args: [\"on\"] } }",
+        );
+        let notes = world.folder("notes");
+        world.enabled_in(&notes);
+        let runner = ExtensionRunner::new();
+        let from = |directory: &Path, call: ResidentCall| Question {
+            directory: Some(directory.to_path_buf()),
+            ..resident(&world, call, serde_json::json!({}))
+        };
+        data(world.ask(&runner, &from(&notes, ResidentCall::Start)));
+        data(world.ask(&runner, &from(&notes, ResidentCall::Render)));
+
+        let other = world.folder("other");
+        assert!(matches!(
+            world.ask(&runner, &from(&other, ResidentCall::Render)),
+            Answer::Failed { reason, .. } if reason.contains("is not running")
+        ));
+        assert_eq!(runner.residents(), 1, "the one in notes still runs");
+
+        world
+            .app
+            .extensions()
+            .disable(&world.band(), &notes)
+            .unwrap();
+        assert_eq!(
+            withheld(world.ask(&runner, &from(&notes, ResidentCall::Render))),
+            "needs enabling here"
+        );
+        assert_eq!(runner.residents(), 0);
+    }
+
+    /// A session handed the checkout around its nested project runs only
+    /// while the extension is enabled in the project that checkout is of.
+    #[test]
+    fn a_running_resident_is_held_to_the_project_whose_checkout_it_was_handed() {
+        let world = World::new("runner-resident-lender");
+        with_resident(
+            &world,
+            "fn start(context) { true }
+             fn render(size) { #{ type: \"text\", args: [read_checkout(\".planning/STATE.md\")] } }",
+        );
+        let nested = world.nested();
+        world.enabled_in(&nested);
+        world.enabled_in(&world.checkout);
+        let runner = ExtensionRunner::new();
+        let from = |call: ResidentCall| Question {
+            directory: Some(nested.clone()),
+            ..resident(&world, call, serde_json::json!({}))
+        };
+        data(world.ask(&runner, &from(ResidentCall::Start)));
+        data(world.ask(&runner, &from(ResidentCall::Render)));
+
+        world
+            .app
+            .extensions()
+            .disable(&world.band(), &world.checkout)
+            .unwrap();
+        assert_eq!(
+            withheld(world.ask(&runner, &from(ResidentCall::Render))),
+            "needs enabling here"
+        );
+        assert_eq!(runner.residents(), 0);
+    }
+
+    /// Enabled at the root alone, a nested project needs enabling; enabled
+    /// in the nested project alone, the checkout around it is not handed
+    /// over. In the primary checkout and in a slot alike.
+    #[test]
+    fn a_nested_project_is_judged_alike_in_the_primary_checkout_and_a_slot() {
+        for nested_alone in [false, true] {
+            let world = World::new("runner-nested-slot");
+            let nested = world.nested();
+            uze_testkit::git::commit_everything_in(&world.checkout);
+            let slot = world.checkout.join(".worktrees/a1");
+            let made = ["worktree", "add", "-q", slot.to_str().unwrap()];
+            uze_testkit::git::isolated_git_in(&world.checkout, &made);
+            world.enabled_in(if nested_alone {
+                &nested
+            } else {
+                &world.checkout
+            });
+            let runner = ExtensionRunner::new();
+            for directory in [nested.clone(), slot.join("packages/web")] {
+                let answer = world.ask(&runner, &world.state_from(&directory));
+                if nested_alone {
+                    let Answer::NotHere { reason } = answer else {
+                        panic!("{}: {answer:?}", directory.display());
+                    };
+                    assert!(reason.contains("not enabled"), "{reason}");
+                } else {
+                    assert_eq!(withheld(answer), "needs enabling here");
+                }
+            }
+        }
+    }
+
+    /// A directory that is gone is no place: what is asked there does not
+    /// apply, which is nobody's to answer, and a running session ends.
+    #[test]
+    fn a_directory_that_is_gone_is_no_place_to_run_in() {
+        let world = World::new("runner-gone");
+        with_resident(
+            &world,
+            "fn start(context) { true }
+             fn render(size) { #{ type: \"text\", args: [\"on\"] } }",
+        );
+        let folder = world.folder("notes");
+        world.enabled_in(&folder);
+        let runner = ExtensionRunner::new();
+        let from = |call: ResidentCall| Question {
+            directory: Some(folder.clone()),
+            ..resident(&world, call, serde_json::json!({}))
+        };
+        data(world.ask(&runner, &from(ResidentCall::Start)));
+        fs::remove_dir_all(&folder).unwrap();
+        let gone = Answer::not_here(format!("{} is not there", folder.display()));
+        assert_eq!(world.ask(&runner, &world.state_from(&folder)), gone);
+        assert_eq!(world.ask(&runner, &from(ResidentCall::Render)), gone);
+        assert_eq!(runner.residents(), 0);
+        assert_eq!(world.ask(&runner, &from(ResidentCall::Start)), gone);
+    }
+
+    /// Only a start finds that a session does not apply where it stands: a
+    /// call of one already running fails where the operator sees it.
+    #[test]
+    fn a_running_resident_wanting_a_checkout_fails_where_there_is_none() {
+        for (call, function) in [
+            (ResidentCall::Input, "input(input)"),
+            (ResidentCall::Event, "event(event)"),
+            (ResidentCall::Render, "render(size)"),
+        ] {
+            let world = World::new("runner-resident-read-late");
+            let render = if call == ResidentCall::Render {
+                String::new()
+            } else {
+                "fn render(size) { 1 }".to_owned()
+            };
+            with_resident(
+                &world,
+                &format!(
+                    "fn start(context) {{ true }}\n{render}\nfn {function} {{ read_checkout(\"README.md\") }}"
+                ),
+            );
+            world.enabled_everywhere();
+            let notes = world.folder("notes");
+            let runner = ExtensionRunner::new();
+            let from = |call: ResidentCall| Question {
+                directory: Some(notes.clone()),
+                ..resident(&world, call, serde_json::json!({}))
+            };
+            data(world.ask(&runner, &from(ResidentCall::Start)));
+            assert_eq!(
+                world.ask(&runner, &from(call)),
+                failed("this folder is not a Git checkout"),
+                "{call:?}"
+            );
+            assert_eq!(runner.residents(), 0, "it is closed");
+        }
+    }
+
+    /// A folder an `agents.yaml` comes to declare a project above is
+    /// another place, with a store of its own: what the first one's store
+    /// answered is not served in the second.
+    #[test]
+    fn an_answer_is_not_served_in_another_place_over_the_same_directory() {
+        let world = World::new("runner-place-moves");
+        world.rewritten("\"store\"", KEEPS_A_COUNT);
+        world.enabled_everywhere();
+        let notes = world.folder("work/notes");
+        let runner = ExtensionRunner::new();
+        let question = world.state_from(&notes);
+        let again = Question {
+            asking: Asking::Refresh,
+            ..question.clone()
+        };
+        data(world.ask(&runner, &question));
+        assert_eq!(
+            data(world.ask(&runner, &again)),
+            serde_json::json!({ "count": 2 })
+        );
+        fs::write(world.folder("work").join("agents.yaml"), "plugins: {}\n").unwrap();
+        assert_eq!(
+            data(world.ask(&runner, &question)),
+            serde_json::json!({ "count": 1 }),
+            "the project's own store, not the folder's"
+        );
+    }
+
+    /// An extension wanting only hosts answers in a folder that is no
+    /// repository.
+    // The stand-in `curl` is a `/bin/sh` script, which only a Unix runs.
+    #[cfg(unix)]
+    #[test]
+    fn a_source_that_only_fetches_answers_outside_a_checkout() {
+        let world = World::new("runner-fetch-outside");
+        world.rewritten("\"net:gitlab.com\"", FETCHES);
+        world.enabled_everywhere();
+        let runner = world.runner_fetching();
+        for (folder, said) in [("notes", "opened"), ("other", "opened")] {
+            assert_eq!(
+                data(world.ask(&runner, &world.state_from(&world.folder(folder)))),
+                serde_json::json!({ "status": 200, "body": said })
+            );
+        }
+    }
+
+    /// In a home directory that is a Git worktree a fetch answers, and a
+    /// read says the home directory is not a checkout.
+    // The stand-in `curl` is a `/bin/sh` script, which only a Unix runs.
+    #[cfg(unix)]
+    #[test]
+    fn in_a_home_directory_repository_a_fetch_answers_and_a_read_does_not() {
+        let world = World::new("runner-fetch-home");
+        world.rewritten("\"read:checkout\" \"net:gitlab.com\"", FETCHES);
+        let manifest = world.band.join("extension.kdl");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            &manifest,
+            format!("{text}\nsource \"reads\" {{\n    script \"reads.uze\"\n}}\n"),
+        )
+        .unwrap();
+        fs::write(
+            world.band.join("reads.uze"),
+            "<script>\nfn answer(input, context) { #{ data: read_checkout(\"README.md\") } }\n</script>\n",
+        )
+        .unwrap();
+        world.enabled_everywhere();
+        let home = world.folder("");
+        fs::write(home.join("README.md"), "mine").unwrap();
+        uze_testkit::git::isolated_git_in(&home, &["init", "-q"]);
+        let runner = world.runner_fetching();
+        assert_eq!(
+            data(world.ask(&runner, &world.state_from(&home))),
+            serde_json::json!({ "status": 200, "body": "opened" })
+        );
+        let reads = Question {
+            declaration: "reads".to_owned(),
+            ..world.state_from(&home)
+        };
+        assert_eq!(
+            not_here(world.ask(&runner, &reads)),
+            "your home directory is not a checkout"
+        );
+    }
+
+    /// A source calling an MCP tool where there is no checkout starts the
+    /// server in the delivered copy of the plugin it comes from.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_source_calling_an_mcp_tool_outside_a_checkout_starts_it_in_its_package() {
+        let world = World::new("runner-mcp-outside");
+        crate::application::extensions::mcp::tracker_installed(&world.scratch, &world.app.home);
+        world.rewritten(
+            "\"mcp:rtc/where\"",
+            "fn answer(input, context) { #{ data: mcp(\"rtc\", \"where\", #{}) } }",
+        );
+        let manifest = world.band.join("extension.kdl");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            &manifest,
+            format!("{text}\nmcp \"rtc\" plugin=\"tracker@local\"\n"),
+        )
+        .unwrap();
+        world.enabled_everywhere();
+        let package = uze_core::store::PackageId::from_marketplace_plugin(
+            "local",
+            "tracker",
+            &world.app.home.plugins_dir(),
+        )
+        .unwrap();
+        let started_in = |directory: &Path| {
+            data(world.ask(&ExtensionRunner::new(), &world.state_from(directory)))["cwd"]
+                .as_str()
+                .map(PathBuf::from)
+                .unwrap()
+        };
+        assert_eq!(
+            started_in(&world.folder("notes")),
+            world.app.home.delivered_package_dir(&package)
+        );
+        assert_eq!(started_in(&world.checkout), world.checkout);
+    }
+
+    /// A world whose band calls the tool `tool` of the server `rtc` that the
+    /// plugin `tracker` delivers, enabled in its checkout.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn world_calling(label: &str, tool: &str) -> World {
+        let world = World::new(label);
+        crate::application::extensions::mcp::tracker_installed(&world.scratch, &world.app.home);
+        world.rewritten(
+            &format!("\"store\" \"mcp:rtc/{tool}\""),
+            &format!(
+                "fn answer(input, context) {{ #{{ data: mcp(\"rtc\", \"{tool}\", #{{}}) }} }}"
+            ),
+        );
+        let manifest = world.band.join("extension.kdl");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            &manifest,
+            format!("{text}\nmcp \"rtc\" plugin=\"tracker@local\"\n"),
+        )
+        .unwrap();
+        world.enabled();
+        world
+    }
+
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn asked_afresh(world: &World, runner: &ExtensionRunner) -> Answer {
+        world.ask(
+            runner,
+            &Question {
+                asking: Asking::Refresh,
+                ..world.question("state")
+            },
+        )
+    }
+
+    /// The process id a stand-in answered as `key`.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn pid_in(answer: Answer, key: &str) -> u32 {
+        let data = data(answer);
+        data[key]
+            .as_u64()
+            .unwrap_or_else(|| panic!("no `{key}` in {data}")) as u32
+    }
+
+    /// The world's home as another process, a shell's `uze`, opens it.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn another_process(world: &World) -> UzeApplication {
+        UzeApplication::new(world.app.home.clone(), Vec::new())
+    }
+
+    /// `uze update` in a shell, while the workspace holds the server open:
+    /// the next call is answered by the new bytes and the old server ended.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn an_updated_plugins_server_answers_the_next_call_and_the_old_one_is_ended() {
+        use crate::application::extensions::mcp::{ended, tracker_rewritten};
+        let world = world_calling("runner-mcp-updated", "sheet");
+        let runner = ExtensionRunner::new();
+        let old = pid_in(asked_afresh(&world, &runner), "pid");
+        assert_eq!(pid_in(asked_afresh(&world, &runner), "pid"), old, "kept");
+
+        tracker_rewritten(&world.scratch);
+        another_process(&world)
+            .plugins()
+            .update("tracker", &crate::AlwaysTrust)
+            .unwrap();
+
+        let new = pid_in(asked_afresh(&world, &runner), "updated");
+        assert_ne!(new, old);
+        assert!(ended(old), "the server of the old bytes");
+        assert!(!ended(new));
+    }
+
+    /// Nobody has to call it again for the server to go: the workspace's
+    /// look at what is installed ends one whose plugin's bytes changed, and
+    /// one its extension no longer has a reason to hold. One that has it
+    /// stays.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_look_at_what_is_installed_ends_each_server_whose_reason_went() {
+        use crate::application::extensions::mcp::{ended, tracker_rewritten};
+        type Takes = fn(&World, &UzeApplication);
+        /// What the next question is told, once its server went.
+        const ANSWERED: &str = "";
+        let reasons: [(&str, usize, &str, Takes); 8] = [
+            ("disabled", 1, "needs enabling here", |world, app| {
+                app.extensions()
+                    .disable(&world.band(), &world.checkout)
+                    .unwrap();
+            }),
+            ("switched-off", 1, "no longer allowed here", |world, app| {
+                app.extensions()
+                    .set_enabled(&world.band().to_string(), false)
+                    .unwrap();
+            }),
+            ("consent-forgotten", 1, "needs consent", |world, _| {
+                uze_workspace::extensions::forget(&world.app.home, &world.band()).unwrap();
+            }),
+            ("grant-dropped", 1, ANSWERED, |world, _| {
+                fs::write(
+                    world.band.join("state.uze"),
+                    "<script>\nfn answer(input, context) { #{ data: 1 } }\n</script>\n",
+                )
+                .unwrap();
+                let manifest = world.band.join("extension.kdl");
+                let text = fs::read_to_string(&manifest).unwrap();
+                fs::write(
+                    &manifest,
+                    text.replace(" \"mcp:rtc/sheet\"", "")
+                        .replace("mcp \"rtc\" plugin=\"tracker@local\"", ""),
+                )
+                .unwrap();
+            }),
+            ("held", 1, "held", |world, _| {
+                let manifest = world.band.join("extension.kdl");
+                let text = fs::read_to_string(&manifest).unwrap();
+                fs::write(
+                    &manifest,
+                    text.replace("wants \"store\"", "wants \"clipboard\" \"store\""),
+                )
+                .unwrap();
+            }),
+            (
+                "extension-removed",
+                1,
+                "gsd-band@studio is not installed",
+                |world, app| {
+                    app.extensions().remove(&world.band()).unwrap();
+                },
+            ),
+            (
+                "server-removed",
+                2,
+                "tracker@local is not installed",
+                |_, app| {
+                    app.plugins().remove("tracker").unwrap();
+                },
+            ),
+            ("updated", 1, ANSWERED, |world, app| {
+                tracker_rewritten(&world.scratch);
+                app.plugins()
+                    .update("tracker", &crate::AlwaysTrust)
+                    .unwrap();
+            }),
+        ];
+        for (reason, looks, told, take) in reasons {
+            let world = world_calling(&format!("runner-mcp-{reason}"), "sheet");
+            let runner = ExtensionRunner::new();
+            let look = || {
+                let extensions = world.app.extensions();
+                runner.review_servers(&extensions, &extensions.installed());
+            };
+            let pid = pid_in(asked_afresh(&world, &runner), "pid");
+            look();
+            assert!(!ended(pid), "{reason}: ended while it had its reason");
+
+            take(&world, &another_process(&world));
+            for _ in 1..looks {
+                look();
+                assert!(!ended(pid), "{reason}: ended for what one look missed");
+            }
+            look();
+            assert!(ended(pid), "{reason}: still running");
+            runner.forget(&world.band());
+            let said = match asked_afresh(&world, &runner) {
+                Answer::Withheld { reason } | Answer::Failed { reason, .. } => reason,
+                Answer::Answered { .. } => ANSWERED.to_owned(),
+                other => panic!("{reason}: {other:?}"),
+            };
+            assert_eq!(said.is_empty(), told.is_empty(), "{reason}: {said}");
+            assert!(said.contains(told), "{reason}: {said}");
+        }
+    }
+
+    /// Does `meanwhile` while a call of the world's `hang` waits; answers
+    /// the server's process id and what the call answered.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn while_it_hangs(
+        world: &World,
+        runner: &ExtensionRunner,
+        meanwhile: impl FnOnce(),
+    ) -> (u32, Answer) {
+        let hung = world.checkout.join("hung");
+        let answer = std::thread::scope(|scope| {
+            let calling = scope.spawn(|| asked_afresh(world, runner));
+            while !hung.exists() && !calling.is_finished() {
+                std::thread::yield_now();
+            }
+            meanwhile();
+            calling.join().unwrap()
+        });
+        let pid = fs::read_to_string(&hung).unwrap_or_else(|error| panic!("{error}: {answer:?}"));
+        (pid.trim().parse().unwrap(), answer)
+    }
+
+    /// Has the `hang` waiting in the world answer. Opened to read as well,
+    /// which waits for no reader: one that went fails the call instead.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn let_go(world: &World) {
+        use std::io::Write as _;
+        fs::File::options()
+            .read(true)
+            .write(true)
+            .open(world.checkout.join("gate"))
+            .and_then(|mut gate| gate.write_all(b"go\n"))
+            .unwrap();
+    }
+
+    /// Runs updates of `tracker` until `inside` was done while one had it
+    /// uninstalled: between taking the old bytes away and putting the new.
+    // For the tests of the POSIX `sh` stand-in.
+    #[cfg(unix)]
+    fn inside_an_update(world: &World, inside: impl Fn()) {
+        let bulk = world.scratch.join("tracker/bulk");
+        fs::create_dir_all(&bulk).unwrap();
+        for index in 0..2000 {
+            fs::write(bulk.join(index.to_string()), "").unwrap();
+        }
+        let app = another_process(world);
+        let gone = || app.package_by_name("tracker").is_err();
+        for _ in 0..50 {
+            let seen = std::thread::scope(|scope| {
+                let updating = scope.spawn(|| {
+                    another_process(world)
+                        .plugins()
+                        .update("tracker", &crate::AlwaysTrust)
+                        .unwrap();
+                });
+                while !gone() && !updating.is_finished() {
+                    std::thread::yield_now();
+                }
+                if !gone() {
+                    return false;
+                }
+                inside();
+                gone()
+            });
+            if seen {
+                return;
+            }
+        }
+        panic!("no update was ever seen midway");
+    }
+
+    /// An update takes the plugin away before it puts it back. A look in
+    /// between ends nothing: a waiting call is answered, and an idle server
+    /// still answers, then and afterwards when its bytes did not change.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_look_midway_through_an_update_ends_no_server() {
+        let look = |world: &World, runner: &ExtensionRunner| {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let world = world_calling("runner-mcp-midway", "sheet");
+        // The bytes the updates bring are the ones installed.
+        inside_an_update(&world, || {});
+        let runner = ExtensionRunner::new();
+        let pid = pid_in(asked_afresh(&world, &runner), "pid");
+        inside_an_update(&world, || {
+            assert_eq!(pid_in(asked_afresh(&world, &runner), "pid"), pid);
+        });
+        look(&world, &runner);
+        inside_an_update(&world, || look(&world, &runner));
+        look(&world, &runner);
+        assert_eq!(pid_in(asked_afresh(&world, &runner), "pid"), pid);
+
+        let world = world_calling("runner-mcp-midway-call", "hang");
+        let runner = ExtensionRunner::new();
+        let (pid, answer) = while_it_hangs(&world, &runner, || {
+            inside_an_update(&world, || {
+                for _ in 0..3 {
+                    look(&world, &runner);
+                }
+            });
+            let_go(&world);
+        });
+        assert_eq!(pid_in(answer, "pid"), pid);
+    }
+
+    /// An author saves a file half written: the server goes only once two
+    /// looks running found the extension unreadable.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn an_extension_that_does_not_compile_keeps_its_server_for_one_look() {
+        use crate::application::extensions::mcp::ended;
+        let world = world_calling("runner-mcp-halfway", "sheet");
+        let runner = ExtensionRunner::new();
+        let look = || {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let manifest = world.band.join("extension.kdl");
+        let whole = fs::read_to_string(&manifest).unwrap();
+        let pid = pid_in(asked_afresh(&world, &runner), "pid");
+        for _ in 0..2 {
+            fs::write(&manifest, "protocol {").unwrap();
+            look();
+            fs::write(&manifest, &whole).unwrap();
+            look();
+        }
+        assert!(!ended(pid), "never two looks running");
+        fs::write(&manifest, "protocol {").unwrap();
+        look();
+        look();
+        assert!(ended(pid));
+    }
+
+    /// An answer still running holds what it was judged with, so what the
+    /// operator allows is read on every call it makes.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn an_answer_still_running_calls_nothing_once_it_may_not() {
+        use crate::application::extensions::mcp::ended;
+        type Takes = fn(&World);
+        let takes: [(&str, Takes); 3] = [
+            ("disabled", |world| {
+                let extensions = world.app.extensions();
+                extensions.disable(&world.band(), &world.checkout).unwrap();
+            }),
+            ("switched-off", |world| {
+                let key = world.band().to_string();
+                world.app.extensions().set_enabled(&key, false).unwrap();
+            }),
+            ("forgotten", |world| {
+                uze_workspace::extensions::forget(&world.app.home, &world.band()).unwrap();
+            }),
+        ];
+        for (how, take) in takes {
+            let world = world_calling(&format!("runner-mcp-held-{how}"), "sheet");
+            let runner = ExtensionRunner::new();
+            let load = world.app.extensions().load_identity(&world.band()).unwrap();
+            let judged_in = JudgedIn {
+                place: world.checkout.clone(),
+                lender: None,
+            };
+            let mcp = runner.mcp_calls(
+                &world.app.home,
+                &world.band(),
+                &load.compiled.manifest,
+                &judged_in,
+                Some(world.checkout.clone()),
+            );
+            let nothing = serde_json::json!({});
+            let pid = mcp("rtc", "sheet", &nothing).unwrap()["pid"]
+                .as_u64()
+                .unwrap() as u32;
+            let refused = mcp("rtc", "other", &nothing).unwrap_err().to_string();
+            assert!(refused.contains("no longer allowed"), "{how}: {refused}");
+            assert!(!ended(pid), "{how}: another tool's refusal ends nothing");
+
+            take(&world);
+            let refused = mcp("rtc", "sheet", &nothing).unwrap_err().to_string();
+            assert!(refused.contains("no longer allowed"), "{how}: {refused}");
+            assert!(ended(pid), "{how}");
+        }
+    }
+
+    /// The plugin that delivers the server is removed while calls follow one
+    /// another with no pause a look could end it in: the call the second
+    /// look finds is answered, and the next is refused.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_whose_plugin_was_removed_answers_no_call_after_the_one_two_looks_found() {
+        use crate::application::extensions::mcp::ended;
+        let world = world_calling("runner-mcp-removed-midway", "hang");
+        let runner = ExtensionRunner::new();
+        let look = || {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let (pid, answer) = while_it_hangs(&world, &runner, || {
+            another_process(&world).plugins().remove("tracker").unwrap();
+            look();
+            look();
+            let_go(&world);
+        });
+        assert_eq!(pid_in(answer, "pid"), pid);
+        assert!(ended(pid), "with no look after the call");
+        let Answer::Failed { reason, .. } = asked_afresh(&world, &runner) else {
+            panic!("answered with its plugin gone");
+        };
+        assert!(
+            reason.contains("tracker@local is not installed"),
+            "{reason}"
+        );
+    }
+
+    /// A project nested in a repository runs its server in the checkout
+    /// around it: taking the extension from the one leaves the other's.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn disabling_in_a_nested_project_leaves_the_server_of_the_project_around_it() {
+        use crate::application::extensions::mcp::ended;
+        let world = world_calling("runner-mcp-nested", "sheet");
+        let nested = world.nested();
+        world.enabled_in(&nested);
+        let runner = ExtensionRunner::new();
+        let pid_from = |directory: &Path| {
+            let question = Question {
+                asking: Asking::Refresh,
+                directory: Some(directory.to_owned()),
+                ..world.question("state")
+            };
+            pid_in(world.ask(&runner, &question), "pid")
+        };
+        let inside = pid_from(&nested);
+        let around = pid_from(&world.checkout);
+        assert_ne!(inside, around);
+
+        let extensions = world.app.extensions();
+        extensions.disable(&world.band(), &nested).unwrap();
+        runner.review_servers(&extensions, &extensions.installed());
+
+        assert!(ended(inside));
+        assert_eq!(pid_from(&world.checkout), around);
+    }
+
+    /// Which extensions are switched off cannot be read: what runs goes on,
+    /// however often it is looked at, and nothing starts.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_switch_starts_no_server_and_ends_none() {
+        use crate::application::extensions::mcp::ended;
+        let world = world_calling("runner-mcp-switch", "sheet");
+        let runner = ExtensionRunner::new();
+        let look = |runner: &ExtensionRunner| {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let pid = pid_in(asked_afresh(&world, &runner), "pid");
+        let config = world.app.home.config_path();
+        let whole = fs::read_to_string(&config).unwrap_or_default();
+        fs::write(&config, "[extensions").unwrap();
+        assert!(world.app.extensions().disabled().is_err());
+        for _ in 0..3 {
+            look(&runner);
+        }
+        assert_eq!(pid_in(asked_afresh(&world, &runner), "pid"), pid);
+        assert!(matches!(
+            asked_afresh(&world, &ExtensionRunner::new()),
+            Answer::Failed { .. }
+        ));
+
+        let extensions = world.app.extensions();
+        extensions.disable(&world.band(), &world.checkout).unwrap();
+        look(&runner);
+        assert!(ended(pid), "what the operator said is still heard");
+        fs::write(&config, whole).unwrap();
+    }
+
+    /// An update does not cut a call short: the server of the old bytes
+    /// answers what it was asked, and is ended once it has.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_call_waiting_while_its_plugin_is_updated_is_answered_before_its_server_ends() {
+        use crate::application::extensions::mcp::{ended, tracker_rewritten};
+        let world = world_calling("runner-mcp-updated-midway", "hang");
+        let runner = ExtensionRunner::new();
+        let look = || {
+            let extensions = world.app.extensions();
+            runner.review_servers(&extensions, &extensions.installed());
+        };
+        let (pid, answer) = while_it_hangs(&world, &runner, || {
+            tracker_rewritten(&world.scratch);
+            another_process(&world)
+                .plugins()
+                .update("tracker", &crate::AlwaysTrust)
+                .unwrap();
+            look();
+            let_go(&world);
+        });
+        assert_eq!(pid_in(answer, "pid"), pid);
+        look();
+        assert!(ended(pid));
+    }
+
+    /// A call may wait ten minutes: it does not keep a server its extension
+    /// lost, nor one of a workspace that closes, which starts none after.
+    // The server is a POSIX `sh` stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_in_the_middle_of_a_call_is_ended_with_its_reason_and_with_the_workspace() {
+        use crate::application::extensions::mcp::ended;
+        type Ends = fn(&World, &ExtensionRunner);
+        let ends: [(&str, Ends); 2] = [
+            ("disabled", |world, runner| {
+                let extensions = world.app.extensions();
+                extensions.disable(&world.band(), &world.checkout).unwrap();
+                runner.review_servers(&extensions, &extensions.installed());
+            }),
+            ("closed", |world, runner| {
+                runner.close();
+                let pid = fs::read_to_string(world.checkout.join("hung")).unwrap();
+                assert!(ended(pid.trim().parse().unwrap()), "reaped by then");
+            }),
+        ];
+        for (how, end) in ends {
+            let world = world_calling(&format!("runner-mcp-hung-{how}"), "hang");
+            let runner = ExtensionRunner::new();
+            let (pid, answer) = while_it_hangs(&world, &runner, || end(&world, &runner));
+            let Answer::Failed { reason, .. } = answer else {
+                panic!("{how}: {answer:?}");
+            };
+            assert!(reason.contains("the server ended"), "{how}: {reason}");
+            assert!(ended(pid), "{how}");
+        }
+
+        let world = world_calling("runner-mcp-closed", "sheet");
+        let runner = ExtensionRunner::new();
+        let pid = pid_in(asked_afresh(&world, &runner), "pid");
+        runner.close();
+        assert!(ended(pid), "an idle one too");
+        let Answer::Failed { reason, .. } = asked_afresh(&world, &runner) else {
+            panic!("a closing workspace started a server");
+        };
+        assert!(reason.contains("the workspace is closing"), "{reason}");
+    }
+
+    // Used only by the tests of the `/bin/sh` stand-in, which only a Unix runs.
+    #[cfg(unix)]
+    const FETCHES: &str = "fn answer(input, context) {
+        let reply = fetch(\"https://gitlab.com/api/v4/issues\");
+        #{ data: #{ status: reply.status, body: reply.body } }
+    }";
+
+    const TELLS_WHERE: &str = "fn answer(input, context) {
+        #{ data: #{ directory: context.directory, checkout: context.checkout } }
+    }";
+
+    #[test]
+    fn a_script_is_told_the_directory_and_the_checkout_when_there_is_one() {
+        let world = World::new("runner-context");
+        world.rewritten("\"store\"", TELLS_WHERE);
+        world.enabled_everywhere();
+        let runner = ExtensionRunner::new();
+
+        let notes = world.folder("notes");
+        assert_eq!(
+            data(world.ask(&runner, &world.state_from(&notes))),
+            serde_json::json!({ "directory": notes.display().to_string(), "checkout": "" })
+        );
+        let below = world.checkout.join(".planning");
+        assert_eq!(
+            data(world.ask(&runner, &world.state_from(&below))),
+            serde_json::json!({
+                "directory": below.display().to_string(),
+                "checkout": world.checkout.display().to_string(),
+            })
+        );
+    }
+
+    /// A resident is told the same, and its read is refused the same way.
+    #[test]
+    fn a_resident_runs_where_there_is_no_checkout_and_reads_none() {
+        let world = World::new("runner-resident-outside");
+        with_resident(
+            &world,
+            "fn start(context) { this.told = `${context.directory}|${context.checkout}`; true }
+             fn render(size) { #{ type: \"text\", args: [this.told] } }",
+        );
+        world.enabled_everywhere();
+        let notes = world.folder("notes");
+        let runner = ExtensionRunner::new();
+        let from = |call: ResidentCall| Question {
+            directory: Some(notes.clone()),
+            ..resident(&world, call, serde_json::json!({}))
+        };
+        assert_eq!(
+            data(world.ask(&runner, &from(ResidentCall::Start))),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            data(world.ask(&runner, &from(ResidentCall::Render)))["args"],
+            serde_json::json!([format!("{}|", notes.display())])
+        );
+
+        fs::write(
+            world.band.join("game.uze"),
+            "<script>\nfn start(context) { read_checkout(\"README.md\"); true }\nfn render(size) { 1 }\n</script>\n",
+        )
+        .unwrap();
+        assert!(
+            not_here(world.ask(&runner, &from(ResidentCall::Start)))
+                .contains("not inside a Git checkout")
+        );
+        assert_eq!(runner.residents(), 0);
+    }
+
+    /// With a repository in the home directory, a folder under it is its
+    /// own place: enabling there by name covers it alone. An `agents.yaml`
+    /// makes a project of what is below it, as anywhere.
+    #[test]
+    fn a_folder_under_a_home_directory_repository_is_its_own_place() {
+        let world = World::new("runner-home-repository");
+        world.rewritten("\"store\"", KEEPS_A_COUNT);
+        let (notes, other) = (world.folder("notes"), world.folder("other"));
+        uze_testkit::git::isolated_git_in(&world.folder(""), &["init", "-q"]);
+
+        let place = world.place_here(&notes);
+        assert_eq!(place, notes);
+        world.enabled_in(&place);
+        let runner = ExtensionRunner::new();
+        assert_eq!(
+            data(world.ask(&runner, &world.state_from(&notes))),
+            serde_json::json!({ "count": 1 })
+        );
+        assert_eq!(
+            withheld(world.ask(&runner, &world.state_from(&other))),
+            "needs enabling here"
+        );
+        world.enabled_in(&other);
+        assert_eq!(
+            data(world.ask(&runner, &world.state_from(&other))),
+            serde_json::json!({ "count": 1 }),
+            "a store of its own"
+        );
+
+        let below = world.folder("declared/docs");
+        fs::write(
+            world.folder("declared").join("agents.yaml"),
+            "plugins: {}\n",
+        )
+        .unwrap();
+        assert_eq!(world.place_here(&below), world.folder("declared"));
+    }
+
+    /// A project nested in a checkout is a place of its own. Enabled there
+    /// by name, an extension runs, and reads the files around it only once
+    /// enabled in the project they belong to.
+    #[test]
+    fn enabling_in_a_nested_project_does_not_hand_over_the_checkout_around_it() {
+        let world = World::new("runner-nested");
+        let nested = world.nested();
+        world.enabled_in(&nested);
+        let runner = ExtensionRunner::new();
+        let question = world.state_from(&nested);
+        assert!(not_here(world.ask(&runner, &question)).contains("this extension is not enabled"));
+        world.enabled_in(&world.checkout);
+        assert_eq!(
+            data(world.ask(&runner, &question)),
+            serde_json::json!({ "lines": 3 })
+        );
     }
 
     #[test]
@@ -1931,7 +3491,7 @@ pub(super) mod tests {
         let world = World::new("runner-fixture");
         let runner = ExtensionRunner::new();
         let mut question = world.question("milestone");
-        question.checkout = None;
+        question.directory = None;
 
         let milestone = data(world.ask(&runner, &question));
         assert_eq!(milestone["milestone"], "v1.23", "{milestone}");
@@ -1952,8 +3512,8 @@ pub(super) mod tests {
             runner.media(&extensions, &world.band(), "cat.png").unwrap(),
             b"cat"
         );
-        let kept = uze_core::UzeHome::at(world.scratch.join("uze"))
-            .extension_pictures_dir("gsd@studio", "gsd-band");
+        let kept =
+            uze_core::UzeHome::at(world.scratch.join("uze")).extension_pictures_dir(&world.band());
         fs::create_dir_all(&kept).unwrap();
         fs::write(kept.join("shot.png"), b"shot").unwrap();
         assert_eq!(
@@ -2017,7 +3577,7 @@ pub(super) mod tests {
         assert!(rehearse("nothing", &world.checkout).is_none());
         fs::create_dir_all(world.scratch.join("tmp")).unwrap();
         assert!(
-            withheld(rehearse("state", &world.scratch.join("tmp")).unwrap())
+            not_here(rehearse("state", &world.scratch.join("tmp")).unwrap())
                 .contains("not inside a Git checkout")
         );
     }
@@ -2061,10 +3621,7 @@ pub(super) mod tests {
     fn a_kept_picture_is_read_no_further_than_one_past_the_bound() {
         let world = World::new("runner-media-bound");
         let runner = ExtensionRunner::new();
-        let kept = world
-            .app
-            .home
-            .extension_pictures_dir("gsd@studio", "gsd-band");
+        let kept = world.app.home.extension_pictures_dir(&world.band());
         fs::create_dir_all(&kept).unwrap();
         fs::File::create(kept.join("big.png"))
             .unwrap()
@@ -2256,7 +3813,7 @@ pub(super) mod tests {
             data(world.ask(
                 &runner,
                 &Question {
-                    checkout: Some(checkout.to_path_buf()),
+                    directory: Some(checkout.to_path_buf()),
                     ..world.question("state")
                 },
             ))

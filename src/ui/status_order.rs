@@ -1,5 +1,5 @@
 //! The order of the rows declared extensions draw in the workspace
-//! sidebar's header: the operator's, from the Extensions screen, kept in
+//! sidebar's header: the operator's, from the Marketplace, kept in
 //! the client's layout (`ManagementLayout::status_order`).
 //!
 //! The order names extensions by the key each is switched by. One it does

@@ -44,18 +44,24 @@ pub use uze_core::{
 /// A declared extension as the workspace hosts it: who it is, what it
 /// compiled to, and what was wrong with it when it did not.
 pub use application::{
-    Asker, AutoUpdateOutcome, CheckedExtension, Consented, DeclaredExtensionSummary,
-    ExtensionCheckout, ExtensionCondition, ExtensionConsent, ExtensionCost, ExtensionLoad,
-    ExtensionOverlay, ExtensionReport, ExtensionRun, ExtensionRunner, ExtensionStanding,
-    ExtensionState, FIXTURE_LIMIT, InstalledExtension, MEMORY_TARGET, MeasuredCost, MeasuredCosts,
-    NotACheckout, P95_TARGET, PreferenceRow, ProgramPin, RunOutcome, SourceData, Switched,
-    WATCH_DEPTH, WATCH_ENTRIES, bytes_text, confinement, consent_key, enabled_per_project,
-    extension_stamp, grant_meaning, paths_digest, secrets_kept_in,
+    Asker, AutoUpdateOutcome, CheckedExtension, Consented, ExtensionCheckout, ExtensionCondition,
+    ExtensionConsent, ExtensionCost, ExtensionLoad, ExtensionOverlay, ExtensionPlace,
+    ExtensionReport, ExtensionRun, ExtensionRunner, ExtensionStanding, ExtensionState,
+    ExtensionSummary, FIXTURE_LIMIT, InstalledExtension, MEMORY_TARGET, MeasuredCost,
+    MeasuredCosts, NEEDS_A_CHECKOUT, NotACheckout, P95_TARGET, PreferenceRow, ProgramPin,
+    RunOutcome, SourceData, Switched, WATCH_DEPTH, WATCH_ENTRIES, bytes_text, confinement,
+    enabled_per_project, extension_stamp, grant_meaning, needs_a_checkout, paths_digest,
+    secrets_kept_in,
 };
-pub use uze_contract::{CompiledExtension, Identity as ExtensionIdentity};
+pub use uze_contract::{CompiledExtension, Identity as ExtensionIdentity, Slot as ExtensionSlot};
 pub use uze_core::capability::extension::Diagnostic as ExtensionDiagnostic;
 /// Where the cursor is in an extension's file, for an editor.
 pub use uze_core::capability::extension::locate as extension_locate;
+/// An extension as its manifest describes it, and one place it takes.
+pub use uze_core::capability::extension::{ListedSurface, Listing as ExtensionListing};
+pub use uze_core::manifest::BUILT_IN_MARKETPLACE;
+/// The extensions a project recommends.
+pub use uze_workspace::declaration::Recommended as RecommendedExtensions;
 
 /// The shell a project's plain setup and gate lines run in, which
 /// `uze shell -c` is.

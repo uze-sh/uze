@@ -81,7 +81,7 @@ pub(crate) fn item(record: &ReviewRecord) -> Option<View> {
         Node::new(
             QUIET,
             NodeKind::Icon {
-                glyph: IconGlyph::Host("comment".to_owned()),
+                glyph: IconGlyph::Own("review.comments"),
                 role,
             },
         ),
@@ -131,6 +131,7 @@ pub(crate) fn drawer(record: &ReviewRecord, agent: bool, notice: Option<&Span>) 
             NodeKind::List {
                 selected: None,
                 empty: None,
+                gap: 0,
             },
         );
         for comment in comments {
@@ -187,6 +188,7 @@ pub(crate) fn drawer(record: &ReviewRecord, agent: bool, notice: Option<&Span>) 
             true => root.children.push(Node::new(
                 SEND,
                 NodeKind::Button {
+                    focused: false,
                     label: match drafts {
                         1 => "send 1 draft to the agent".to_owned(),
                         many => format!("send {many} drafts to the agent"),
@@ -215,6 +217,9 @@ fn tree(heading: String, root: Node) -> View {
         content: Content::Tree {
             heading,
             scroll: 0,
+            head: 0,
+            sight: None,
+            header: Some(Default::default()),
             root,
         },
         footer: Vec::new(),

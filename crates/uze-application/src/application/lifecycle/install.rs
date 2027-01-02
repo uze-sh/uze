@@ -23,7 +23,7 @@ use crate::application::*;
 impl Plugins<'_> {
     pub(crate) fn acquire(&self, source: &PackageSource) -> Result<uze_core::MaterializedPackage> {
         match source {
-            PackageSource::Embedded { id } => bootstrap::materialize(id),
+            PackageSource::Embedded { id } => bootstrap::materialize(Kind::Plugin, id),
             _ => uze_core::acquisition::acquire(source),
         }
     }
@@ -315,6 +315,7 @@ impl Plugins<'_> {
             publications,
             blocked,
             declared: false,
+            dots: None,
             rules: None,
             deliveries: reports,
             held_back: crate::application::doctor::held_back_notes(

@@ -1,0 +1,6 @@
+<view>
+Row gap=1 {
+    Icon "git-branch" role="info"
+    Text "{ahead} ahead"
+}
+</view>

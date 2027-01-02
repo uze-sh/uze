@@ -40,7 +40,7 @@ pub enum ExtensionState {
     FixturesOnly,
     /// Runs code nobody on this machine accepted; these are what it wants.
     NeedsConsent { grants: BTreeSet<Grant> },
-    /// Consented to, and not switched on in this project.
+    /// Consented to, and not switched on in this place.
     NeedsEnabling,
     /// Consented to and switched on here: its scripts may answer.
     Enabled,
@@ -80,7 +80,7 @@ impl ExtensionState {
     }
 }
 
-/// One declared extension in one project, as the Extensions screen and
+/// One declared extension in one project, as the Marketplace and
 /// the CLI report it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExtensionStanding {
@@ -109,15 +109,15 @@ pub struct Switched {
     pub project: PathBuf,
     /// Whether the record changed: `false` when it already said so.
     pub changed: bool,
-    /// Whether the answer holds for every project rather than `project`
-    /// alone. An extension that reaches agents is enabled in `project`
-    /// even when every project was asked for.
+    /// Whether the answer holds everywhere rather than in `project` alone.
+    /// An extension that reaches agents is enabled in `project` even when
+    /// everywhere was asked for.
     pub everywhere: bool,
 }
 
 /// Whether `manifest` wants a grant that reaches the workspace's agents:
-/// such an extension sees and prompts the agents of the projects it is
-/// enabled in, so it is never enabled in every project
+/// such an extension sees and prompts the agents of the places it is
+/// enabled in, so it is never enabled everywhere
 /// (`extension-agent-bridge` D42).
 pub fn reaches_agents(manifest: &Manifest) -> bool {
     manifest.wants.iter().any(|grant| {
@@ -126,11 +126,6 @@ pub fn reaches_agents(manifest: &Manifest) -> bool {
             Grant::AgentObserve | Grant::AgentPrompt | Grant::AgentPromptAuto | Grant::AgentRestart
         )
     })
-}
-
-/// The key an identity's consent is recorded under.
-pub fn consent_key(identity: &Identity) -> String {
-    consent::identity_key(&identity.plugin, &identity.marketplace, &identity.id)
 }
 
 /// Whether `compiled` is enabled project by project, after consent: it
@@ -154,7 +149,7 @@ fn needs_consent(manifest: &Manifest) -> bool {
 }
 
 /// One program an extension's `exec:` grants name, as the consent step
-/// and the Extensions screen show it.
+/// and the Marketplace show it.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct ProgramPin {
     pub name: String,
@@ -200,11 +195,6 @@ fn packaged_pins(manifest: &Manifest) -> impl Iterator<Item = ProgramPin> + '_ {
         .map(ProgramPin::packaged)
 }
 
-/// `plugin@marketplace`, as the stores and preferences are kept under.
-pub(super) fn plugin_key(identity: &Identity) -> String {
-    format!("{}@{}", identity.plugin, identity.marketplace)
-}
-
 /// Each preference `manifest` declares, at the operator's value where it
 /// may hold it and at its default otherwise. A secret is never among
 /// them: neither a bind template's `{pref.*}` nor a source's
@@ -214,7 +204,7 @@ pub(super) fn admitted_preferences(
     identity: &Identity,
     manifest: &Manifest,
 ) -> serde_json::Value {
-    super::preferences::admitted(home, &consent_key(identity), &manifest.preferences)
+    super::preferences::admitted(home, &identity.to_string(), &manifest.preferences)
 }
 
 /// Keeps what the operator typed as the secret `name` of `identity`, or
@@ -225,13 +215,12 @@ fn set_secret(
     name: &str,
     value: &serde_json::Value,
 ) -> Result<()> {
-    let plugin = plugin_key(identity);
     match value.as_str() {
         Some("") => {
-            uze_workspace::extensions::secrets::delete(home, &plugin, &identity.id, name)?;
+            uze_workspace::extensions::secrets::delete(home, identity, name)?;
         }
         Some(typed) if uze_contract::is_secret_value(typed) => {
-            uze_workspace::extensions::secrets::store(home, &plugin, &identity.id, name, typed)?;
+            uze_workspace::extensions::secrets::store(home, identity, name, typed)?;
         }
         _ => {
             return Err(refusal(format!("the secret `{name}` is one line of text")));
@@ -341,7 +330,7 @@ fn refuse_an_agent(asker: Asker, what: &str) -> Result<()> {
         Asker::Operator => Ok(()),
         Asker::AgentPane => Err(refusal(format!(
             "an agent cannot {what} an extension, nor can anything in a sandbox; the operator \
-             does, on the workspace's Extensions screen or from an unsandboxed terminal of \
+             does, in the workspace's Marketplace or from an unsandboxed terminal of \
              their own"
         ))),
     }
@@ -352,7 +341,7 @@ fn now() -> u64 {
 }
 
 impl Extensions<'_> {
-    /// Every declared extension the installed plugins carry, judged for
+    /// Every extension installed here, judged for
     /// the project rooted at `project`. Applies an update that wants no
     /// new grant as it finds one.
     #[tracing::instrument(name = "extensions.standings", skip_all)]
@@ -369,7 +358,7 @@ impl Extensions<'_> {
                         )]
                     })
                 });
-                let consent = consent::consent(&self.0.home, &consent_key(&installed.identity));
+                let consent = consent::consent(&self.0.home, &installed.identity.to_string());
                 ExtensionStanding {
                     installed,
                     state,
@@ -389,7 +378,23 @@ impl Extensions<'_> {
     /// What is recorded for `identity` now: what was accepted for it and
     /// the projects it is enabled in. `None` before any consent.
     pub fn consent_record(&self, identity: &Identity) -> Option<ExtensionConsent> {
-        consent::consent(&self.0.home, &consent_key(identity))
+        consent::consent(&self.0.home, &identity.to_string())
+    }
+
+    /// Whether the extension `load` read is on in `place`, by what its files
+    /// say now: enabled there, or one that waits for no enabling.
+    pub(super) fn runs_in(&self, load: &super::compiled::ExtensionLoad, place: &Path) -> bool {
+        matches!(
+            self.judged(load, place),
+            Ok(ExtensionState::Enabled | ExtensionState::FixturesOnly)
+        )
+    }
+
+    /// Whether `identity` is consented to and enabled in `place`, whatever
+    /// its files say now: what a session already running is held to.
+    pub(super) fn is_enabled_in(&self, identity: &Identity, place: &Path) -> bool {
+        self.consent_record(identity)
+            .is_some_and(|recorded| recorded.enabled_in(place))
     }
 
     /// Records that the operator accepted what `identity` wants, for the
@@ -420,14 +425,14 @@ impl Extensions<'_> {
         });
         let recorded = consent::accept(
             &self.0.home,
-            &consent_key(identity),
+            &identity.to_string(),
             &wants_of(manifest),
             &load.digest,
             now(),
             pinned,
         )?;
         if reaches_agents(manifest) {
-            consent::keep_to_named_projects(&self.0.home, &consent_key(identity))?;
+            consent::keep_to_named_projects(&self.0.home, &identity.to_string())?;
         }
         Ok(Consented {
             identity: identity.clone(),
@@ -484,7 +489,7 @@ impl Extensions<'_> {
         }
         super::preferences::set(
             &self.0.home,
-            &consent_key(identity),
+            &identity.to_string(),
             &manifest.preferences,
             name,
             &value,
@@ -517,14 +522,14 @@ impl Extensions<'_> {
     }
 
     /// Resolves `identity`'s programs again, as the operator asked on the
-    /// Extensions screen, and records where they are now. Refused from an
+    /// Marketplace, and records where they are now. Refused from an
     /// agent's pane, and before consent.
     #[tracing::instrument(name = "extensions.resolve_again", skip_all, fields(extension = %identity), err)]
     pub fn resolve_again(&self, identity: &Identity, asker: Asker) -> Result<Vec<ProgramPin>> {
         refuse_an_agent(asker, "resolve the programs of")?;
         let load = self.load_identity(identity)?;
         let pins = resolve_programs(&load.compiled.manifest, &self.0.home);
-        consent::repin(&self.0.home, &consent_key(identity), pinned_paths(&pins))?.ok_or_else(|| {
+        consent::repin(&self.0.home, &identity.to_string(), pinned_paths(&pins))?.ok_or_else(|| {
             refusal(format!(
                 "{identity} has not been consented to on this machine; its programs are pinned when it is"
             ))
@@ -539,8 +544,8 @@ impl Extensions<'_> {
         self.enable_where(identity, project, asker, false)
     }
 
-    /// Switches `identity` on in every project, asked from the one rooted
-    /// at `project`: refused as [`Self::enable`] is, and enabled in
+    /// Switches `identity` on everywhere, asked from the place rooted at
+    /// `project`: refused as [`Self::enable`] is, and enabled in
     /// `project` alone when it reaches agents.
     #[tracing::instrument(name = "extensions.enable_everywhere", skip_all, fields(extension = %identity), err)]
     pub fn enable_everywhere(
@@ -563,7 +568,7 @@ impl Extensions<'_> {
         let load = self.load_identity(identity)?;
         match self.judged(&load, project)? {
             ExtensionState::FixturesOnly => Err(refusal(format!(
-                "{identity} runs nothing; it draws wherever its plugin is installed"
+                "{identity} runs nothing; it draws wherever it is installed"
             ))),
             ExtensionState::NeedsConsent { .. } => Err(refusal(format!(
                 "{identity} has not been consented to on this machine; consent comes before \
@@ -574,7 +579,7 @@ impl Extensions<'_> {
                 quoted_list(&held.wanted_anew())
             ))),
             ExtensionState::NeedsEnabling | ExtensionState::Enabled => {
-                let key = consent_key(identity);
+                let key = identity.to_string();
                 let everywhere = everywhere && !reaches_agents(&load.compiled.manifest);
                 let changed = if everywhere {
                     consent::enable_everywhere(&self.0.home, &key)?
@@ -595,7 +600,7 @@ impl Extensions<'_> {
     /// may: taking a reach away is never what an agent's pane is refused.
     #[tracing::instrument(name = "extensions.disable", skip_all, fields(extension = %identity), err)]
     pub fn disable(&self, identity: &Identity, project: &Path) -> Result<Switched> {
-        let changed = consent::disable(&self.0.home, &consent_key(identity), project)?;
+        let changed = consent::disable(&self.0.home, &identity.to_string(), project)?;
         Ok(Switched {
             identity: identity.clone(),
             project: project.to_path_buf(),
@@ -604,11 +609,11 @@ impl Extensions<'_> {
         })
     }
 
-    /// Switches `identity` off in every project, keeping what was accepted:
-    /// the Extensions screen's Disable, which answers for the machine.
+    /// Switches `identity` off everywhere, keeping what was accepted:
+    /// the Marketplace's Disable, which answers for the machine.
     #[tracing::instrument(name = "extensions.disable_everywhere", skip_all, fields(extension = %identity), err)]
     pub fn disable_everywhere(&self, identity: &Identity, project: &Path) -> Result<Switched> {
-        let changed = consent::disable_everywhere(&self.0.home, &consent_key(identity))?;
+        let changed = consent::disable_everywhere(&self.0.home, &identity.to_string())?;
         Ok(Switched {
             identity: identity.clone(),
             project: project.to_path_buf(),
@@ -617,30 +622,10 @@ impl Extensions<'_> {
         })
     }
 
-    /// Forgets what was accepted for every extension of the plugin
-    /// `plugin@marketplace`, and what they kept, as it leaves the machine.
-    /// Their preferences stay: the operator's text in `config.toml`, found
-    /// again when the plugin is. A secret the keychain keeps does not keep
-    /// the consents: it is reported once they are forgotten.
-    pub(crate) fn forget_plugin(&self, plugin: &str, marketplace: &str) -> Result<Vec<String>> {
-        uze_workspace::extensions::store::forget_plugin(
-            &self.0.home,
-            &format!("{plugin}@{marketplace}"),
-        )?;
-        let secrets = uze_workspace::extensions::secrets::forget_plugin(
-            &self.0.home,
-            &format!("{plugin}@{marketplace}"),
-        );
-        let forgotten = consent::forget_plugin(&self.0.home, plugin, marketplace)?;
-        secrets.map(|()| forgotten)
-    }
-
-    fn load_identity(&self, identity: &Identity) -> Result<ExtensionLoad> {
+    pub(super) fn load_identity(&self, identity: &Identity) -> Result<ExtensionLoad> {
         let installed = self
-            .installed()
-            .into_iter()
-            .find(|installed| installed.identity == *identity)
-            .ok_or_else(|| refusal(format!("no installed plugin carries {identity}")))?;
+            .installed_as(identity)
+            .ok_or_else(|| super::install::not_installed(identity))?;
         self.load(&installed).map_err(|diagnostics| {
             let first = diagnostics
                 .first()
@@ -655,7 +640,7 @@ impl Extensions<'_> {
         if !needs_consent(manifest) {
             return Ok(ExtensionState::FixturesOnly);
         }
-        let key = consent_key(&load.compiled.identity);
+        let key = load.compiled.identity.to_string();
         let grants = wanted(manifest);
         let recorded = consent::consent(&self.0.home, &key);
         // Accepted as confined on a machine that no longer confines: what
@@ -715,7 +700,7 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::application::extensions::runner::tests::World;
+    use crate::application::extensions::runner::World;
 
     fn accept(world: &World, identity: &Identity) -> Result<Consented> {
         let extensions = world.app.extensions();
@@ -807,7 +792,7 @@ mod tests {
     fn consent_is_recorded_for_the_extension_accepted_and_no_other() {
         let world = World::new("consent-recorded");
         let extensions = world.app.extensions();
-        assert_ne!(consent_key(&world.band()), consent_key(&panel(&world)));
+        assert_ne!(world.band().to_string(), panel(&world).to_string());
         let states = |extensions: &Extensions| -> Vec<(String, bool, bool)> {
             extensions
                 .standings(&world.checkout)
@@ -1074,13 +1059,7 @@ mod tests {
         .unwrap();
         wants(&world.band, "\"read:checkout\" \"net:api.github.com\"");
         let extensions = world.app.extensions();
-        let set = || {
-            uze_workspace::extensions::secrets::set_names(
-                &world.app.home,
-                &plugin_key(&world.band()),
-                "gsd-band",
-            )
-        };
+        let set = || uze_workspace::extensions::secrets::set_names(&world.app.home, &world.band());
 
         extensions
             .set_preference(&world.band(), "token", "ghp_x".into())
@@ -1103,26 +1082,5 @@ mod tests {
             .set_preference(&world.band(), "token", "".into())
             .unwrap();
         assert!(set().is_empty());
-    }
-
-    /// A plugin leaving the machine forgets what was accepted for each of
-    /// its extensions, and names them.
-    #[test]
-    fn a_plugin_leaving_forgets_its_extensions_consent() {
-        let world = World::new("consent-forget");
-        let extensions = world.app.extensions();
-        accept(&world, &world.band()).unwrap();
-
-        assert_eq!(
-            extensions.forget_plugin("gsd", "studio").unwrap(),
-            [consent_key(&world.band())]
-        );
-        assert_eq!(extensions.consent_record(&world.band()), None);
-        assert!(
-            extensions
-                .forget_plugin("gsd", "studio")
-                .unwrap()
-                .is_empty()
-        );
     }
 }

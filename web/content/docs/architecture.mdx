@@ -84,15 +84,15 @@ drawn only where it explains a boundary.
   chrome glyph inline**: two architecture rules fail the build over it. See
   [Appearance](/docs/workspace/appearance).
 - **`uze-extensions`**: the built-in TUI extensions, and the engine for the
-  extensions a plugin declares. An extension answers with a
+  extensions a marketplace offers. An extension answers with a
   view or a section and **never draws**: the host owns rendering, geometry,
   hit-testing and the palette, and every other capability (running Git, reading a
   file, resolving `$HOME`) arrives through a `Host` it is handed. The crate
   depends on no uze crate but `uze-contract` and names no process, filesystem or
   environment API, since an extension is code uze runs in its own process, a
   different trust class from plugin bytes a harness reads (ADR-041). Three are
-  built in, [Spec](/docs/workspace/spec), [Architect](/docs/workspace/architect) and [Code](/docs/workspace/code), and a plugin
-  can [declare more](/docs/workspace/extensions#writing-an-extension).
+  built in, [Spec](/docs/workspace/spec), [Architect](/docs/workspace/architect) and [Code](/docs/workspace/code), and a marketplace
+  can [offer more](/docs/workspace/extensions#writing-an-extension).
 - **`uze-contract`**: the extension contract, plain data: the manifest and
   compiled-view types, the binding grammar, the catalog and the sanitizer.
   `uze_contract::component` is the one reader of a `.uze` file's blocks.
@@ -132,7 +132,7 @@ part; everything else is where to look.
 | `crates/uze-application` | Orchestration: add, install, remove, update, context |
 | `crates/uze-workspace` | The workspace's domain: tasks, checkouts, landing, conversations |
 | `crates/uze-integrations` | The vendor adapters, one module per harness |
-| `crates/uze-extensions` | Built-in TUI extensions, and the engine for those a plugin declares |
+| `crates/uze-extensions` | Built-in TUI extensions, and the engine for those a marketplace offers |
 | `crates/uze-contract` | The extension contract: manifest, compiled views, catalog, sanitizer |
 | `crates/uze-script` | The engine a declared extension's script runs in |
 | `crates/uze-terminal` | The local terminal runtime |

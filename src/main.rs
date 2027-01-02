@@ -85,15 +85,17 @@ fn main() {
             "`-help` is not supported; use `help`, `--help`, or `-h`",
         ));
     }
-    // The two removed spellings the removal would otherwise leave nameless:
-    // clap's own "unrecognized subcommand" is the right shape, but it
-    // cannot know what replaced them — so the tip is added here, where the
-    // argv is still readable, rather than a deprecated alias kept alive.
-    // One spelling per operation (see the command-grammar spec): no alias.
     // `get`, not an index, here and below: a process `exec`d with an empty
     // argv has no element 1, and asking for one panics before clap runs.
-    if let Some(replacement) = removed_spelling(args.get(1..).unwrap_or_default()) {
-        usage_error(Cli::command().error(ErrorKind::InvalidSubcommand, replacement));
+    if let Some(retired) = uze::earlier::retired(args.get(1..).unwrap_or_default()) {
+        refuse(retired.said, retired.instead);
+    }
+    if asks_git_of_a_dots(args.get(1..).unwrap_or_default()) {
+        refuse(
+            "a dots is a Git repository: pull, push or delete it as one, in the directory \
+             `uze dots list` names",
+            "uze dots list",
+        );
     }
     if let Some(add) = add_meant_by_install(args.get(1..).unwrap_or_default()) {
         progress::error(
@@ -118,7 +120,10 @@ fn main() {
         .unwrap_or_else(|error| usage_error(error.format(&mut Cli::command())));
     if let Err(error) = run(cli, &leaf) {
         progress::error(&error.to_string(), hint_for(&error).as_deref());
-        std::process::exit(1);
+        // The command was asked for something it is not for, like one
+        // clap refuses.
+        let usage = matches!(error, uze_application::UzeError::IsAnExtension { .. });
+        std::process::exit(if usage { 2 } else { 1 });
     }
     std::process::exit(EXIT_CODE.load(std::sync::atomic::Ordering::Relaxed));
 }
@@ -195,7 +200,12 @@ fn hint_for(error: &uze_application::UzeError) -> Option<String> {
     use uze_application::UzeError;
     match error {
         UzeError::UnknownMarketplace(_) => Some("uze market list".to_owned()),
+        UzeError::IsAnExtension { .. } => Some("uze workspace".to_owned()),
+        UzeError::NoProjectEnvironment { plugin } | UzeError::PluginNotUsedByProject { plugin } => {
+            Some(format!("uze remove {plugin} -m"))
+        }
         UzeError::UninstallRefused { next, .. } => Some(next.clone()),
+        UzeError::Dots { next, .. } => next.clone(),
         UzeError::Upgrade(reason) if reason.starts_with("not upgraded") => {
             Some("curl -fsSL https://uze.sh/i | sh".to_owned())
         }
@@ -213,55 +223,17 @@ fn argv_lossy() -> Vec<String> {
         .collect()
 }
 
-/// The removed spellings, each named by the verb that replaced it.
-///
-/// The `plugin` namespace, the `agent task` noun and the root `theme`: an
-/// alias would keep two spellings of one operation alive, which the
-/// command-grammar spec refuses — but a removal that leaves no message
-/// naming its replacement is a removal the next caller repeats wrong.
-/// Matched on the prefix, so whatever followed the removed words is
-/// answered the same way rather than reaching clap's bare error — or, for
-/// a first word clap does not know, the shorthand's "did you mean".
-fn removed_spelling(argv: &[String]) -> Option<String> {
-    const REMOVED: &[(&[&str], &str)] = &[
-        (
-            &["plugin"],
-            "the plugin namespace is gone — add, install, remove, update, inspect and status are \
-             root verbs now, and `-m` states machine scope",
-        ),
-        (
-            &["agent", "task"],
-            "the agent grammar speaks of work: use `uze agent work`",
-        ),
-        (
-            &["theme"],
-            "appearance is this machine's configuration now: use `uze config theme`",
-        ),
-        (
-            &["terminal", "attach"],
-            "the workspace opens with `uze workspace`",
-        ),
-        (
-            &["terminal", "stop"],
-            "the workspace stops with `uze workspace stop`",
-        ),
-    ];
-    let spoken = |words: &[&str]| {
-        argv.len() >= words.len()
-            && words
-                .iter()
-                .zip(argv)
-                .all(|(word, given)| word.eq_ignore_ascii_case(given))
-    };
-    REMOVED
-        .iter()
-        .find(|(words, _)| spoken(words))
-        .map(|(words, replacement)| {
-            format!(
-                "unrecognized subcommand '{}'\n\n  {replacement}",
-                words.last().expect("a removed spelling has words")
-            )
-        })
+/// Whether `argv` asks of a dots what its Git repository already does.
+fn asks_git_of_a_dots(argv: &[String]) -> bool {
+    matches!(argv, [dots, verb, ..]
+        if dots == "dots" && ["pull", "push", "remove"].contains(&verb.as_str()))
+}
+
+/// Answers a spelling this build does not take with what to type instead,
+/// and ends as a usage error does.
+fn refuse(said: &str, instead: &str) -> ! {
+    progress::error(said, Some(instead));
+    std::process::exit(2);
 }
 
 fn run(cli: Cli, leaf: &str) -> Result<()> {
@@ -429,9 +401,11 @@ fn no_client_is_attached() -> bool {
 }
 
 fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
-    if may_carry_the_home(&home, &cli.command) {
-        uze_application::earlier::carry_all(&home);
-    }
+    let uncarried = if may_carry_the_home(&home, &cli.command) {
+        uze_application::earlier::carry_all(&home)
+    } else {
+        Vec::new()
+    };
     // Before anything is drawn or printed, so the CLI's first line and the
     // TUI's first frame are already in the operator's theme. A theme that
     // will not load reports itself here and is otherwise ignored — see
@@ -441,6 +415,9 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
         for problem in problems {
             progress::warn(&problem.to_string());
         }
+    }
+    for said in uncarried {
+        progress::warn(&said);
     }
     // Same moment, same reason: the first keystroke the TUI reads should
     // already mean what the operator said it means.
@@ -515,9 +492,9 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
         return run_upgrade(&home);
     }
     // The same, for the way off the machine: nothing is seeded on it.
-    if let Command::Uninstall { yes, purge } = command {
+    if let Command::Uninstall { yes, purge, force } = command {
         die_quietly_on_a_closed_pipe();
-        return run_uninstall(home, yes, purge);
+        return run_uninstall(home, yes, purge, force);
     }
     // And for the way back: what it repairs may be what a bootstrap trips
     // over.
@@ -537,6 +514,9 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
     // `ensure_default_plugins()` and heals its attachment after a binary update.
     // Best-effort: failures here must not block `doctor`/`list` etc.
     let _ = app.ensure_default_plugins();
+    if let Ok(here) = std::env::current_dir() {
+        uze_application::application::follow(&home, &here);
+    }
     match command {
         Command::Add(add) => add_package(&app, add, verbose)?,
         Command::Install {
@@ -544,7 +524,11 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             trust,
             format,
         } => {
-            let authority = trust_authority(trust);
+            let here = context_path(project.as_ref().map(PathBuf::from));
+            if let Some(dots) = app.dots().here(&here)? {
+                return install_dots(&app, &dots, trust, format);
+            }
+            let authority = trust_authority(trust, DeclaredBy::Project);
             let path = install_target(&app, project);
             let report = with_spinner("Installing project environment...", || {
                 app.project()
@@ -552,24 +536,13 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             })?;
             emit(format, &report, render_install);
             if matches!(format, OutputFormat::Text)
-                && let uze_application::application::InstallReport::Installed { plugins, .. } =
-                    &report
+                && let uze_application::application::InstallReport::Installed(done) = &report
             {
-                print!(
-                    "{}",
-                    progress::for_terminal(&render_requirement_gaps_of(
-                        &app,
-                        plugins.iter().map(String::as_str)
-                    ))
-                );
+                follow_up_on_installed(&app, done);
             }
-            if matches!(format, OutputFormat::Text)
-                && let uze_application::application::InstallReport::Installed { plugins, .. } =
-                    &report
+            if let Some(failure) =
+                undelivered_failure(report.undelivered()).or_else(|| report.not_in_catalogue())
             {
-                ask_about_extensions(&app, plugins);
-            }
-            if let Some(failure) = undelivered_failure(report.undelivered()) {
                 return Err(failure);
             }
         }
@@ -580,14 +553,11 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             machine,
             format,
         } => {
-            let authority = trust_authority(trust);
+            let path = context_path(path);
+            let authority = trust_authority(trust, DeclaredBy::at(&app, &path)?);
             let report = with_spinner("Updating...", || {
-                app.project().update(
-                    &context_path(path),
-                    plugin.as_deref(),
-                    machine,
-                    authority.as_ref(),
-                )
+                app.project()
+                    .update(&path, plugin.as_deref(), machine, authority.as_ref())
             })?;
             emit(format, &report, |report| {
                 if verbose {
@@ -610,7 +580,9 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                 );
                 print!("{}", progress::for_terminal(&gaps));
             }
-            if let Some(failure) = undelivered_failure(report.undelivered()) {
+            if let Some(failure) =
+                undelivered_failure(report.undelivered()).or_else(|| report.not_in_catalogue())
+            {
                 return Err(failure);
             }
             let blocked: Vec<&str> = report.blocked().collect();
@@ -639,7 +611,12 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                 return Ok(());
             }
             let current_dir = cwd()?;
-            let report = with_spinner(&format!("Removing {plugin} from this project..."), || {
+            let dots = app.dots().here(&current_dir)?;
+            let place = match &dots {
+                Some(dots) => format!("the dots {dots}"),
+                None => "this project".to_owned(),
+            };
+            let report = with_spinner(&format!("Removing {plugin} from {place}..."), || {
                 app.project().remove(&plugin, &current_dir)
             })?;
             match report {
@@ -649,9 +626,9 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                         &format!(
                             "{}{}",
                             progress::change(progress::Change::Removed, &plugin, None),
-                            render_rule_copies(rules.as_slice())
+                            render_rule_copies(rules.as_slice(), Declaration::Removed)
                         ),
-                        "1 plugin removed from this project",
+                        &format!("1 plugin removed from {place}"),
                     );
                     emit(
                         format,
@@ -664,10 +641,16 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
                 // `?` below surfaces `uze_application::UzeError::
                 // {NoProjectEnvironment, PluginNotUsedByProject}` through the
                 // same `uze: {error}` path every other failure uses.
-                RemoveProjectPluginReport::NoLock => {
+                RemoveProjectPluginReport::NothingDeclared => {
                     return Err(uze_application::UzeError::NoProjectEnvironment { plugin });
                 }
-                RemoveProjectPluginReport::NotInLock { .. } => {
+                RemoveProjectPluginReport::NotDeclared { .. } if dots.is_some() => {
+                    return Err(uze_application::UzeError::Dots {
+                        reason: format!("`{plugin}` is not declared by {place}"),
+                        next: Some(format!("uze remove {plugin} -m")),
+                    });
+                }
+                RemoveProjectPluginReport::NotDeclared { .. } => {
                     return Err(uze_application::UzeError::PluginNotUsedByProject { plugin });
                 }
             }
@@ -677,10 +660,7 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             harness,
             format,
         } => {
-            let project = app.extensions().project_here(&cwd()?);
-            let report =
-                app.plugins()
-                    .inspect_in(&plugin, harness.as_deref(), project.as_deref())?;
+            let report = app.plugins().inspect_on(&plugin, harness.as_deref())?;
             emit(format, &report, |report| render_inspection(report, verbose));
         }
         Command::Status {
@@ -694,6 +674,10 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
             // instead of the project's own report with the project absent.
             // `-m` states the machine read model even inside a project.
             if !machine {
+                if let Some(dots) = app.dots().here(&root)? {
+                    emit(format, &app.dots().status(&dots)?, render_dots_status);
+                    return Ok(());
+                }
                 match app.health().project_status(&root) {
                     Ok(status) => {
                         emit(format, &status, render_status);
@@ -715,6 +699,7 @@ fn dispatch(cli: Cli, home: UzeHome) -> Result<()> {
         Command::Agent { action } => run_agent(&app, action)?,
         Command::Config { action } => run_config(&app, &home, action, verbose)?,
         Command::Market { action } => run_market(&app, action)?,
+        Command::Dots { action } => run_dots(&app, action)?,
         Command::Doctor { format, .. } => {
             let spinner = progress::spinner("Running diagnostics");
             let mut report = app.health().report();
@@ -1020,7 +1005,7 @@ mod grammar_tests {
 #[cfg(test)]
 mod status_output_tests {
     use uze_application::application::{
-        EnvironmentDrift, HarnessContextDelivery, InstructionsFile, Portability, ProjectLockStatus,
+        DeclaredPlugins, EnvironmentDrift, HarnessContextDelivery, InstructionsFile, Portability,
         ProjectStatus, StatusHarness, StatusReport,
     };
 
@@ -1033,7 +1018,7 @@ mod status_output_tests {
             portability,
             harnesses: Vec::new(),
             packages_installed: 0,
-            project_lock: ProjectLockStatus::Absent,
+            declared_plugins: DeclaredPlugins::Absent,
             drift: EnvironmentDrift::default(),
             issues: Vec::new(),
             held_back: Vec::new(),
@@ -1044,6 +1029,7 @@ mod status_output_tests {
         ProjectStatus {
             report,
             steps_not_spelled_here: Vec::new(),
+            dots: None,
             steps_only_in_sh: Vec::new(),
             commands_awaiting_approval: None,
             extensions: Vec::new(),
@@ -1285,11 +1271,11 @@ mod status_output_tests {
             "{text}"
         );
         assert!(
-            text.contains(".agents/rules/acme-conventions@acme/two.md: edited"),
+            text.contains(".agents/rules/acme-conventions@acme/two.md: differs from the installed acme-conventions@acme; delete it and `uze install` writes it again"),
             "the drifted file is named: {text}"
         );
         assert!(
-            text.contains("1 plugin rule file out of step with the lock"),
+            text.contains("1 plugin rule file out of step with the installed plugin"),
             "the headline says the project needs attention: {text}"
         );
     }

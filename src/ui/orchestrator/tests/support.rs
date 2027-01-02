@@ -207,6 +207,40 @@ pub(super) fn two_agents_with_shells() -> (WorkspaceModel, TabId, TabId) {
     (model, first, second)
 }
 
+/// The extensions in `written`, a directory each, offered by a marketplace
+/// under `root`, linked to its working tree and installed from it; answers
+/// where the marketplace stands.
+pub(super) fn installed_from_a_market(
+    root: &Path,
+    home: &UzeHome,
+    written: &[impl AsRef<Path>],
+) -> PathBuf {
+    let market = root.join("market");
+    uze_testkit::marketplace::stage_written_extensions(&market, "studio", written);
+    let app = uze_application::UzeApplication::new(home.clone(), Vec::new());
+    app.marketplace()
+        .add(&market.display().to_string())
+        .unwrap();
+    app.marketplace().link("studio", &market).unwrap();
+    for extension in written {
+        let id = extension.as_ref().file_name().unwrap().to_string_lossy();
+        let identity = uze_application::ExtensionIdentity::parse(&format!("{id}@studio")).unwrap();
+        app.extensions().install(&identity).unwrap();
+    }
+    market
+}
+
+/// What the real job answers, waited for: the read runs on its own
+/// thread, as the attach loop runs it, and is absorbed once it answers.
+pub(super) fn answered(model: &mut WorkspaceModel, home: &UzeHome, job: super::ExtensionJob) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    super::spawn_extension_job(home, job, &model.remembered.declared.runner, sender);
+    let answer = receiver
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the extension job answers");
+    assert!(model.absorb_extension_answer(answer));
+}
+
 /// Renders the whole frame (sidebar + tab strip + pane) the way the
 /// real workspace loop does each frame, stores the resulting hits on
 /// `model` — mirroring `model.hits = hits;` in `attach_workspace`'s own
@@ -217,6 +251,12 @@ pub(super) fn full_frame(model: &mut WorkspaceModel) -> WorkspaceLayout {
 }
 
 pub(super) fn full_frame_at(model: &mut WorkspaceModel, area: Rect) -> WorkspaceLayout {
+    drawn_frame_at(model, area);
+    compute_layout(area, model.sidebar_width, model.reserved())
+}
+
+/// Draws a frame, keeps what the loop keeps of one, and answers its cells.
+fn drawn_frame_at(model: &mut WorkspaceModel, area: Rect) -> ratatui::buffer::Buffer {
     let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
     let mut hits = Vec::new();
     let mut metrics = render::FrameMetrics::default();
@@ -224,6 +264,7 @@ pub(super) fn full_frame_at(model: &mut WorkspaceModel, area: Rect) -> Workspace
         .draw(|frame| render::render(frame, model, &identities_fixture(), &mut hits, &mut metrics))
         .unwrap();
     model.hits = hits;
+    model.answering = Some(metrics.answering);
     // What the loop itself keeps from a frame — the extension surface
     // reports the geometry a click has to be resolved against, and a
     // test that dropped it would resolve clicks against the default.
@@ -237,7 +278,7 @@ pub(super) fn full_frame_at(model: &mut WorkspaceModel, area: Rect) -> Workspace
     }
     model.absorb_manage_frame(metrics.manage);
     model.absorb_overview_frame(metrics.overview);
-    compute_layout(area, model.sidebar_width, model.reserved())
+    terminal.backend().buffer().clone()
 }
 
 /// The whole frame as text, row by row — for asserting not just that
@@ -260,19 +301,22 @@ pub(super) fn frame_rows_at(model: &mut WorkspaceModel, area: Rect) -> Vec<Strin
 
 /// The frame drawn on a terminal of `area`'s size, colours and all.
 pub(super) fn frame_buffer_at(model: &mut WorkspaceModel, area: Rect) -> ratatui::buffer::Buffer {
+    frame_and_hits_at(model, area).0
+}
+
+/// [`frame_buffer_at`], with what answers the pointer in it and whether
+/// anything in it moves.
+pub(super) fn frame_and_hits_at(
+    model: &mut WorkspaceModel,
+    area: Rect,
+) -> (ratatui::buffer::Buffer, Vec<(Rect, WorkspaceHit)>, bool) {
     let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
+    let mut hits = Vec::new();
+    let mut metrics = render::FrameMetrics::default();
     terminal
-        .draw(|frame| {
-            render::render(
-                frame,
-                model,
-                &identities_fixture(),
-                &mut Vec::new(),
-                &mut render::FrameMetrics::default(),
-            )
-        })
+        .draw(|frame| render::render(frame, model, &identities_fixture(), &mut hits, &mut metrics))
         .unwrap();
-    terminal.backend().buffer().clone()
+    (terminal.backend().buffer().clone(), hits, metrics.marquee)
 }
 
 pub(super) fn label_every_tab(model: &mut WorkspaceModel, label: &str) {
@@ -615,7 +659,15 @@ pub(super) struct Sidebar {
 }
 
 pub(super) fn sidebar(model: &WorkspaceModel, identities: &[AgentIdentity]) -> Sidebar {
-    let mut terminal = Terminal::new(TestBackend::new(40, 24)).unwrap();
+    sidebar_at(model, identities, 40)
+}
+
+pub(super) fn sidebar_at(
+    model: &WorkspaceModel,
+    identities: &[AgentIdentity],
+    width: u16,
+) -> Sidebar {
+    let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
     let mut hits = Vec::new();
     let mut metrics = FrameMetrics::default();
     terminal
@@ -669,6 +721,29 @@ pub(super) fn gutter_column(hits: &[(Rect, WorkspaceHit)]) -> u16 {
         .find(|(_, hit)| matches!(hit, WorkspaceHit::SelectSpace(_)))
         .map(|(rect, _)| rect.x)
         .expect("a space header is drawn")
+}
+
+/// Columns a creature and the space after it take, between the status
+/// dot and the name.
+pub(super) const FACE_COLUMNS: u16 = 6;
+
+/// Whether `c` is one of the block glyphs a creature is composed from: the
+/// half blocks, the quadrants and the full block (U+2580 to U+259F; the
+/// shades in that range are no quadrant and no creature's).
+pub(super) fn is_creature(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2580}' | '\u{2584}' | '\u{2588}' | '\u{258C}' | '\u{2590}' | '\u{2596}'..='\u{259F}'
+    )
+}
+
+/// The column a creature's top row starts in. Every shape fills both ends
+/// of that row (`widget::avatar`'s own tests say so), so its first block
+/// glyph is the creature's first column.
+pub(super) fn creature_column(row: &str) -> usize {
+    row.chars()
+        .position(is_creature)
+        .unwrap_or_else(|| panic!("no creature in {row:?}"))
 }
 
 pub(super) fn buffer_rows(buffer: &ratatui::buffer::Buffer) -> Vec<String> {
@@ -726,6 +801,10 @@ pub(super) fn identities() -> Vec<AgentIdentity> {
 /// the channels a background read answers through.
 pub(super) struct Driven<'a> {
     pub(super) attach: Attach<'a>,
+    burst: super::Burst,
+    /// The last frame [`Self::frame`] drew, as the person sees it until the
+    /// next: what every event since was handled against.
+    pub(super) drawn: ratatui::buffer::Buffer,
     server: uze_terminal::Stream,
     events: std::sync::mpsc::Receiver<ClientEvent>,
     /// The reader thread's end, held so the channel stays connected.
@@ -738,6 +817,13 @@ pub(super) struct Driven<'a> {
     /// does not depend on the room: the ones that do say so with
     /// [`Driven::on_a_roomy_terminal`].
     pub(super) area: Rect,
+    /// Whether what comes to the front is answered as soon as it does. A
+    /// person looks at it first, and so does a test that is of something
+    /// else.
+    pub(super) hurried: bool,
+    /// When every event arrives. It stands still unless a test moves it,
+    /// so two presses are a double click however slow the machine is.
+    pub(super) now: Instant,
 }
 
 impl Driven<'_> {
@@ -753,7 +839,16 @@ impl Driven<'_> {
     /// Draws the frame the next click is tested against, storing its
     /// hits on the model exactly as the attach loop does.
     pub(super) fn frame(&mut self) {
-        full_frame_at(&mut self.attach.model, self.area);
+        // A frame is drawn again when it said the keys are not as it drew
+        // them, and the one after that is as it says.
+        for _ in 0..2 {
+            self.drawn = drawn_frame_at(&mut self.attach.model, self.area);
+            self.attach.model.frame_drawn();
+            self.burst.frame_is_due();
+            if !self.attach.model.dirty {
+                break;
+            }
+        }
     }
 
     pub(super) fn press(&mut self, column: u16, row: u16) {
@@ -783,23 +878,11 @@ impl Driven<'_> {
         kind: MouseEventKind,
         modifiers: crossterm::event::KeyModifiers,
     ) -> Flow {
-        let area = self.area;
-        let layout = compute_layout(
-            area,
-            self.attach.model.sidebar_width,
-            self.attach.model.reserved(),
-        );
-        let viewport = Viewport {
-            size: ratatui::layout::Size::new(area.width, area.height),
-            columns: layout.pane.width,
-            rows: layout.pane.height,
-            layout,
-        };
         let event = crossterm::event::Event::Mouse(crossterm::event::MouseEvent {
             modifiers,
             ..mouse_at(column, row, kind)
         });
-        self.attach.handle(event, &viewport)
+        self.event(event)
     }
 
     /// One key, through the same dispatch the attach loop uses.
@@ -809,26 +892,73 @@ impl Driven<'_> {
 
     /// One key, and where it leaves the loop.
     pub(super) fn press_key_answering(&mut self, key: crossterm::event::KeyEvent) -> Flow {
+        self.event(crossterm::event::Event::Key(key))
+    }
+
+    /// Text the terminal pasted.
+    pub(super) fn paste(&mut self, text: &str) {
+        let _ = self.event(crossterm::event::Event::Paste(text.to_owned()));
+    }
+
+    fn event(&mut self, event: crossterm::event::Event) -> Flow {
+        self.burst(vec![event])
+    }
+
+    /// `events` as the loop takes them, with no frame between two but where
+    /// it draws one.
+    pub(super) fn burst(&mut self, events: Vec<crossterm::event::Event>) -> Flow {
+        let now = self.now;
+        let mut waiting = events.into_iter();
+        if !self.hurried {
+            self.attach.model.look_at_the_front();
+        }
+        loop {
+            let viewport = self.viewport();
+            let flow = self
+                .attach
+                .take_burst(&mut self.burst, &viewport, || now, || Ok(waiting.next()))
+                .expect("nothing is read from a terminal");
+            let over = self.burst.held.is_none() && waiting.len() == 0;
+            if over || matches!(flow, Flow::Exit(_)) {
+                return flow;
+            }
+            self.frame();
+        }
+    }
+
+    fn viewport(&self) -> Viewport {
         let area = self.area;
         let layout = compute_layout(
             area,
             self.attach.model.sidebar_width,
             self.attach.model.reserved(),
         );
-        let viewport = Viewport {
+        Viewport {
             size: ratatui::layout::Size::new(area.width, area.height),
             columns: layout.pane.width,
             rows: layout.pane.height,
             layout,
-        };
-        self.attach
-            .handle(crossterm::event::Event::Key(key), &viewport)
+        }
     }
 
     /// One turn of everything that is not an event — what absorbs a
     /// placement once its thread has answered.
     pub(super) fn pump(&mut self) -> Flow {
         self.attach.pump(&self.events)
+    }
+
+    /// Pumps, as the attach loop does, until `done` or a minute passes, and
+    /// answers whether it was.
+    pub(super) fn pumped_until(&mut self, done: impl Fn(&WorkspaceModel) -> bool) -> bool {
+        let deadline = Instant::now() + std::time::Duration::from_secs(60);
+        while Instant::now() < deadline {
+            let _ = self.pump();
+            if done(&self.attach.model) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        false
     }
 
     /// Waits out the task evaluations still out and the costs write. That
@@ -966,10 +1096,14 @@ pub(super) fn driven(model: WorkspaceModel, home: &UzeHome) -> Driven<'_> {
             // runs inside.
             asker: uze_application::Asker::Operator,
         },
+        burst: super::Burst::default(),
+        drawn: ratatui::buffer::Buffer::default(),
         server,
         events: events_rx,
         events_sender: Some(events),
         area: Rect::new(0, 0, 80, 24),
+        hurried: false,
+        now: Instant::now(),
     }
 }
 
@@ -1304,4 +1438,31 @@ pub(super) fn counted(model: &mut WorkspaceModel, additions: u32, deletions: u32
     {
         engine.review_counted(root, additions, deletions);
     }
+}
+
+/// Tells `model` that `directory` belongs to the place `root`, standing in
+/// a checkout of its own there or in none, as the look off the frame would.
+pub(super) fn place_found(
+    model: &mut WorkspaceModel,
+    directory: &Path,
+    root: &Path,
+    in_a_checkout: Result<(), uze_application::NotACheckout>,
+) {
+    let place = match in_a_checkout {
+        Ok(()) => uze_application::ExtensionPlace::in_checkout(
+            root.to_path_buf(),
+            uze_application::ExtensionCheckout {
+                root: directory.to_path_buf(),
+                common_dir: directory.join(".git"),
+            },
+        ),
+        Err(why) => uze_application::ExtensionPlace::without_checkout(root.to_path_buf(), why),
+    };
+    model.absorb_extension_place(
+        super::ExtensionPlaceRead {
+            directory: directory.to_path_buf(),
+            found: super::PlaceFound::At(place),
+        },
+        Instant::now(),
+    );
 }

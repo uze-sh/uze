@@ -6,12 +6,12 @@ use serde_json::{Value, json};
 use uze_contract::binding::{binding_of, parse_text};
 use uze_contract::compiled::{Lookup, Node, Span as SourceSpan};
 use uze_contract::{
-    Binding, CompiledExtension, CompiledView, Condition, EXPANSION_MAX, Identity, Item, Manifest,
-    NodeName, Path, Slot, SourceDecl, SourceKind, SurfaceDecl,
+    Binding, CompiledExtension, CompiledView, Condition, EXPANSION_MAX, Fill, Identity, Item,
+    Manifest, NodeName, Path, Region, Slot, SourceDecl, SourceKind, SurfaceDecl,
 };
 
 use super::*;
-use crate::view::{self, NodeKind};
+use crate::view::{self, Header, Heading, NodeKind};
 
 pub(super) const VIEW: &str = "board";
 pub(super) const SECTION: &str = "band";
@@ -133,6 +133,7 @@ pub(super) fn compiled_view(
     CompiledView {
         file: "board.uze".to_owned(),
         items,
+        regions: BTreeMap::new(),
         templates: templates
             .into_iter()
             .map(|(name, items)| (name.to_owned(), items))
@@ -157,7 +158,6 @@ pub(super) fn extension(view: CompiledView) -> CompiledExtension {
     CompiledExtension {
         identity: Identity {
             marketplace: "market".to_owned(),
-            plugin: "gsd".to_owned(),
             id: "gsd-band".to_owned(),
         },
         manifest: Manifest {
@@ -166,6 +166,7 @@ pub(super) fn extension(view: CompiledView) -> CompiledExtension {
             name: "GSD band".to_owned(),
             description: String::new(),
             surfaces: vec![surface(VIEW, Slot::View), surface(SECTION, Slot::Section)],
+            needs: Vec::new(),
             wants: Vec::new(),
             sources: vec![SourceDecl::new(
                 SOURCE,
@@ -197,11 +198,44 @@ pub(super) const SPACE: Size = Size {
     height: 30,
 };
 
+/// A frame of the view, drawn by a host with room for all of it.
 pub(super) fn tree(extension: &DeclaredExtension) -> view::Node {
-    match extension.view(VIEW, SPACE).expect("a view surface").content {
+    let drawn = |_: &view::Node| Some(true);
+    frame(extension, drawn)
+}
+
+/// A frame in which each control is in sight, scrolled out of it, or has no
+/// room, as `drawn` says.
+pub(super) fn frame(
+    extension: &DeclaredExtension,
+    drawn: impl Fn(&view::Node) -> Option<bool>,
+) -> view::Node {
+    let root = match extension.view(VIEW, SPACE).expect("a view surface").content {
         Content::Tree { root, .. } => root,
         other => panic!("not a tree: {other:?}"),
-    }
+    };
+    let controls: Vec<view::ControlDrawn> = nodes(&root)
+        .into_iter()
+        .filter(|node| {
+            matches!(
+                node.kind,
+                NodeKind::Button { .. }
+                    | NodeKind::Toggle { .. }
+                    | NodeKind::Select { .. }
+                    | NodeKind::Field { .. }
+                    | NodeKind::Form { .. }
+            )
+        })
+        .filter_map(|node| {
+            let in_sight = drawn(node)?;
+            Some(view::ControlDrawn {
+                node: node.id,
+                in_sight,
+            })
+        })
+        .collect();
+    extension.controls_drawn(VIEW, &controls);
+    root
 }
 
 /// Every node, depth first.
@@ -670,6 +704,7 @@ fn a_pressed_button_records_its_action_with_the_item_and_runs_nothing() {
         NodeKind::Button {
             label: "run 12".into(),
             primary: false,
+            focused: false,
         }
     );
     let outcome = extension.hit(VIEW, act(button.id, NodeAct::Press), SPACE);
@@ -742,6 +777,7 @@ fn a_toggle_flips_its_ui_value_from_the_declared_default() {
     assert_eq!(
         toggle.kind,
         NodeKind::Toggle {
+            focused: false,
             label: "detail".into(),
             on: true
         }
@@ -775,7 +811,8 @@ fn a_list_repeats_its_rows_and_holds_its_selection() {
         list.kind,
         NodeKind::List {
             selected: None,
-            empty: Some("nothing".into())
+            empty: Some("nothing".into()),
+            gap: 0,
         }
     );
     extension.hit(VIEW, act(list.id, NodeAct::Row(1)), SPACE);
@@ -800,6 +837,99 @@ fn a_list_repeats_its_rows_and_holds_its_selection() {
             field: "phases".into()
         }]
     );
+}
+
+#[test]
+fn a_table_with_an_action_hands_it_the_item_of_the_row() {
+    let cells = || n(NodeName::Row).child(n(NodeName::Text).arg("{name}"));
+    let table = |id: Option<&str>, action: Option<&str>| {
+        let mut table = n(NodeName::Table).arg("Name").each("runs").child(cells());
+        for (prop, value) in [("id", id), ("action", action)] {
+            if let Some(value) = value {
+                table = table.prop(prop, value);
+            }
+        }
+        table.item()
+    };
+    let list = n(NodeName::List)
+        .prop("id", "picked")
+        .each("runs")
+        .child(n(NodeName::Text).arg("{name}"))
+        .item();
+    let data = json!({ "runs": [{ "name": "a" }, { "name": "b" }, { "name": "c" }] });
+    let is_table = |kind: &NodeKind| matches!(kind, NodeKind::Table { .. });
+    let chosen = |extension: &DeclaredExtension| match first(&tree(extension), is_table).kind {
+        NodeKind::Table {
+            choosable,
+            selected,
+            ..
+        } => (choosable, selected),
+        other => panic!("{other:?}"),
+    };
+
+    let mut pressed = hosted(vec![table(Some("run"), Some("open"))], data.clone());
+    let drawn = first(&tree(&pressed), is_table);
+    assert_eq!(chosen(&pressed), (true, None));
+    pressed.hit(VIEW, act(drawn.id, NodeAct::Row(2)), SPACE);
+    assert_eq!(chosen(&pressed), (true, Some(2)));
+    pressed.command(VIEW, Command::SelectPrevious, SPACE);
+    pressed.command(VIEW, Command::Activate, SPACE);
+    let recorded: Vec<(&str, &serde_json::Value)> = pressed
+        .recorded()
+        .iter()
+        .map(|recorded| (recorded.action.as_str(), &recorded.item))
+        .collect();
+    assert_eq!(
+        recorded,
+        [
+            ("open", &json!({ "name": "c" })),
+            ("open", &json!({ "name": "b" }))
+        ]
+    );
+    assert_eq!(pressed.ui(VIEW).expect("ui state")["run"], "1");
+
+    // With an `id` alone its rows are chosen and nothing runs.
+    let mut only_named = hosted(vec![table(Some("run"), None)], data.clone());
+    only_named.command(VIEW, Command::SelectNext, SPACE);
+    only_named.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(chosen(&only_named), (true, Some(0)));
+    assert!(only_named.recorded().is_empty());
+
+    // One that names neither takes no key from the list under it.
+    let mut inert = hosted(vec![table(None, None), list], data);
+    inert.command(VIEW, Command::SelectNext, SPACE);
+    assert_eq!(chosen(&inert), (false, None));
+    assert_eq!(inert.ui(VIEW).expect("ui state")["picked"], "0");
+}
+
+#[test]
+fn a_head_is_asked_for_only_where_the_view_scrolls() {
+    let items = vec![
+        n(NodeName::Text)
+            .arg("head")
+            .literal("sticky", json!(true))
+            .item(),
+        n(NodeName::Text).arg("body").item(),
+    ];
+    for (slot, scrolls) in [
+        (Slot::View, true),
+        (Slot::Drawer, true),
+        (Slot::Overlay, true),
+        (Slot::Band, false),
+        (Slot::Bar, false),
+        (Slot::Status, false),
+    ] {
+        let mut compiled = extension(compiled_view(items.clone(), Vec::new(), Vec::new()));
+        compiled.manifest.surfaces[0].slot = slot;
+        let mut engine = DeclaredExtension::new(compiled, "en");
+        engine.set_data(SOURCE, Ok(json!({})));
+        let sticky: Vec<bool> = tree(&engine)
+            .children
+            .iter()
+            .map(|child| child.sticky)
+            .collect();
+        assert_eq!(sticky, [scrolls, false], "{}", slot.name());
+    }
 }
 
 #[test]
@@ -921,7 +1051,9 @@ fn every_node_kind_reads_its_properties() {
         table.kind,
         NodeKind::Table {
             columns: vec!["Fase".into(), "Estado".into()],
-            empty: Some("none".into())
+            empty: Some("none".into()),
+            choosable: false,
+            selected: None,
         }
     );
     assert_eq!(table.children.len(), 2);
@@ -1084,7 +1216,7 @@ fn a_forgotten_surface_starts_over() {
 }
 
 #[test]
-fn a_scrollbar_held_at_a_row_scrolls_there_and_no_further_than_the_tree() {
+fn a_scrollbar_held_at_a_row_scrolls_there_and_no_further_than_the_last_page() {
     let lines = (0..6)
         .map(|line| n(NodeName::Text).arg(&format!("line {line}")).item())
         .collect();
@@ -1098,9 +1230,48 @@ fn a_scrollbar_held_at_a_row_scrolls_there_and_no_further_than_the_tree() {
     };
     assert_eq!(scroll(&extension), 0);
     extension.scroll_to(VIEW, 3, SPACE);
+    assert_eq!(scroll(&extension), 0, "nowhere to go before it is drawn");
+    // Drawn narrow, its six lines wrapped to forty rows.
+    extension.measured(VIEW, rows(10, 40));
+    extension.scroll_to(VIEW, 3, SPACE);
     assert_eq!(scroll(&extension), 3);
     extension.scroll_to(VIEW, 99, SPACE);
-    assert_eq!(scroll(&extension), 6);
+    assert_eq!(scroll(&extension), 30);
+}
+
+fn rows(visible: usize, total: usize) -> crate::view::ContentRows {
+    crate::view::ContentRows {
+        visible,
+        total,
+        ..Default::default()
+    }
+}
+
+/// A page is what was shown less a row, a scroll stops at the last page,
+/// and content redrawn shorter is scrolled from where it was drawn.
+#[test]
+fn the_page_keys_scroll_by_the_rows_drawn_and_stop_at_both_ends() {
+    let mut extension = hosted(vec![n(NodeName::Text).arg("line").item()], json!({}));
+    let mut after = |rows, command| {
+        extension.measured(VIEW, rows);
+        extension.command(VIEW, command, SPACE);
+        match extension.view(VIEW, SPACE).expect("a view").content {
+            Content::Tree { scroll, .. } => scroll,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(after(rows(10, 25), Command::ScrollPageDown), 9);
+    assert_eq!(after(rows(10, 25), Command::ScrollPageDown), 15);
+    assert_eq!(after(rows(10, 25), Command::ScrollPageDown), 15);
+    assert_eq!(after(rows(10, 25), Command::ScrollPageUp), 6);
+    assert_eq!(after(rows(10, 25), Command::ScrollPageDown), 15);
+    assert_eq!(
+        after(rows(10, 13), Command::ScrollPageUp),
+        0,
+        "from the third row, where thirteen rows end"
+    );
+    assert_eq!(after(rows(0, 0), Command::ScrollPageDown), 0, "all fits");
+    assert_eq!(after(rows(1, 9), Command::ScrollPageDown), 1, "never still");
 }
 
 fn tabbed() -> Vec<Item> {
@@ -1221,10 +1392,84 @@ fn a_field_under_a_second_tab_is_found_missing_and_an_answered_when_is_not() {
         SOURCE.to_owned(),
         json!({"phases": 3, "servers": [{"tools": "6 tools"}, {"name": "sentry"}]}),
     )]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
-    let fields: Vec<&str> = missing.iter().map(|field| field.field.as_str()).collect();
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
+    let fields = fields_of(&missing);
     assert_eq!(fields, ["log"], "{missing:#?}");
     assert_eq!(missing[0].fixture, "fixtures/board.json");
+}
+
+fn fields_of(gaps: &[super::FixtureGap]) -> Vec<&str> {
+    gaps.iter()
+        .map(|found| match &found.gap {
+            super::Gap::Field(field) => field.as_str(),
+            icon => panic!("{icon:?}"),
+        })
+        .collect()
+}
+
+/// The author hears of a form whose item has nothing to be known by, which
+/// is the one whose typing any change to it ends.
+#[test]
+fn a_form_for_an_item_with_no_id_is_a_gap_of_the_fixture() {
+    let form = || {
+        n(NodeName::Form)
+            .literal("action", json!("say"))
+            .child(n(NodeName::Field).arg("Text").literal("id", json!("body")))
+    };
+    let gaps = |form: N, item: Value| {
+        let view = compiled_view(vec![form.item()], Vec::new(), Vec::new());
+        let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({ "open": item }))]);
+        let gaps = super::fixture_gaps(&extension(view), &fixtures, "en");
+        gaps.into_iter().map(|found| found.gap).collect::<Vec<_>>()
+    };
+    let about = || form().prop("item", "{open}");
+    assert_eq!(gaps(about(), json!({ "pr": 1 })), [super::Gap::FormItemId]);
+    for known in [json!({ "id": 7, "pr": 1 }), json!("one"), json!(3)] {
+        assert_eq!(gaps(about(), known.clone()), [], "{known}");
+    }
+    assert_eq!(gaps(form(), json!({ "pr": 1 })), [], "about nothing");
+}
+
+#[test]
+fn a_name_no_icon_has_draws_nothing_and_says_so() {
+    let items = vec![
+        n(NodeName::Icon).arg("{state}").item(),
+        n(NodeName::Icon).arg("{quiet}").item(),
+        n(NodeName::Icon).arg("{known}").item(),
+        n(NodeName::Text).arg("{title}").item(),
+    ];
+    let data = json!({"state": "git-merge", "quiet": "", "known": "merge", "title": "On"});
+    let view = compiled_view(items, Vec::new(), Vec::new());
+    let engine = hosted_view(view.clone(), data.clone(), "en");
+    let drawn: Vec<view::NodeKind> = tree(&engine)
+        .children
+        .into_iter()
+        .map(|child| child.kind)
+        .collect();
+    let glyph = |at: usize| match &drawn[at] {
+        view::NodeKind::Icon { glyph, .. } => glyph.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(glyph(0), view::IconGlyph::Unknown);
+    assert_eq!(glyph(1), view::IconGlyph::Unknown);
+    assert_eq!(glyph(2), view::IconGlyph::Host("merge".to_owned()));
+    assert!(matches!(drawn[3], view::NodeKind::Text { .. }));
+
+    let trace = engine.trace(VIEW).expect("a trace");
+    let absent: Vec<&[Absence]> = trace
+        .items
+        .iter()
+        .map(|node| node.absent.as_slice())
+        .collect();
+    let unknown = [Absence::UnknownIcon {
+        name: "git-merge".to_owned(),
+    }];
+    assert_eq!(absent, [&unknown[..], &[], &[], &[]]);
+
+    let fixtures = BTreeMap::from([(SOURCE.to_owned(), data)]);
+    let gaps = super::fixture_gaps(&extension(view), &fixtures, "en");
+    let gaps: Vec<super::Gap> = gaps.into_iter().map(|found| found.gap).collect();
+    assert_eq!(gaps, [super::Gap::Icon("git-merge".to_owned())]);
 }
 
 #[test]
@@ -1240,9 +1485,11 @@ fn too_many_tab_combinations_bind_each_tab_alone() {
     items.push(n(NodeName::Text).arg("{deep}").show("three", "e").item());
     let view = compiled_view(items, Vec::new(), Vec::new());
     let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({}))]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
     assert!(
-        missing.iter().any(|field| field.field == "deep"),
+        missing
+            .iter()
+            .any(|field| field.gap == super::Gap::Field("deep".to_owned())),
         "{missing:#?}"
     );
 }
@@ -1465,8 +1712,8 @@ fn tabs_without_values_are_bound_by_their_labels_and_open_on_the_first() {
         Vec::new(),
     );
     let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({}))]);
-    let missing = super::missing_fields(&extension(view.clone()), &fixtures, "en");
-    let fields: Vec<&str> = missing.iter().map(|field| field.field.as_str()).collect();
+    let missing = super::fixture_gaps(&extension(view.clone()), &fixtures, "en");
+    let fields = fields_of(&missing);
     assert_eq!(fields, ["titel", "other"], "{missing:#?}");
 
     let extension = hosted_view(view, json!({"titel": "first", "other": "second"}), "en");
@@ -1539,9 +1786,11 @@ fn a_template_brought_tab_leaves_the_others_checked() {
         Vec::new(),
     );
     let fixtures = BTreeMap::from([(SOURCE.to_owned(), json!({}))]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
     assert!(
-        missing.iter().any(|field| field.field == "nosuchfield"),
+        missing
+            .iter()
+            .any(|field| field.gap == super::Gap::Field("nosuchfield".to_owned())),
         "{missing:#?}"
     );
 }
@@ -1701,6 +1950,7 @@ fn the_wheel_scrolls_the_content_and_leaves_the_rest() {
         ScrollDirection::Down,
     );
     assert_eq!(scroll(&extension), 0, "a tree has no navigator to scroll");
+    extension.measured(VIEW, rows(3, 6));
     wheel(&mut extension, ScrollTarget::Content, ScrollDirection::Down);
     wheel(&mut extension, ScrollTarget::Content, ScrollDirection::Down);
     assert_eq!(scroll(&extension), 2, "a row a notch");
@@ -1753,6 +2003,7 @@ fn a_view_reading_a_preference_is_drawn_again_when_it_changes() {
     }];
     let mut extension = DeclaredExtension::new(compiled, "en");
     extension.set_data(SOURCE, Ok(json!({})));
+    assert_eq!(texts(&tree(&extension)), ["true"], "before any is read");
     extension.configure(&json!({}));
     assert_eq!(texts(&tree(&extension)), ["true"], "the default");
     extension.configure(&json!({ "detail": false }));
@@ -1762,7 +2013,7 @@ fn a_view_reading_a_preference_is_drawn_again_when_it_changes() {
 #[test]
 fn an_extension_names_itself_as_its_identity_and_speaks_its_locale() {
     let extension = hosted(Vec::new(), json!({}));
-    assert_eq!(extension.identity(), "gsd@market/gsd-band");
+    assert_eq!(extension.identity(), "gsd-band@market");
     assert_eq!(extension.locale(), "pt");
 }
 
@@ -1866,8 +2117,8 @@ fn a_when_no_item_answers_is_found_missing() {
         SOURCE.to_owned(),
         json!({"servers": [{"name": "sentry"}, {"name": "github"}]}),
     )]);
-    let missing = super::missing_fields(&extension(view), &fixtures, "en");
-    let fields: Vec<&str> = missing.iter().map(|field| field.field.as_str()).collect();
+    let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
+    let fields = fields_of(&missing);
     assert_eq!(fields, ["tools"], "{missing:#?}");
 }
 
@@ -1903,9 +2154,11 @@ fn up_to_the_cap_every_combination_of_tab_choices_is_bound() {
     for choices in [2, 8] {
         assert!(choices * choices <= TAB_COMBINATIONS_MAX);
         let view = two_tabs_and_a_field_under_both(choices);
-        let missing = super::missing_fields(&extension(view), &fixtures, "en");
+        let missing = super::fixture_gaps(&extension(view), &fixtures, "en");
         assert!(
-            missing.iter().any(|field| field.field == "deep"),
+            missing
+                .iter()
+                .any(|field| field.gap == super::Gap::Field("deep".to_owned())),
             "{choices} choices: {missing:#?}"
         );
     }
@@ -2181,4 +2434,591 @@ fn a_trace_counts_a_template_drawn_and_an_each_that_could_not_repeat() {
             field: "nope".into()
         }]
     );
+}
+
+/// A list `id` of `rows`, a click on one of which archives it.
+fn archives(id: &str, rows: &str) -> Item {
+    n(NodeName::List)
+        .prop("id", id)
+        .prop("action", "archive")
+        .each(rows)
+        .child(n(NodeName::Text).arg("{name}"))
+        .item()
+}
+
+fn sight(extension: &DeclaredExtension) -> Option<crate::view::Sight> {
+    match extension.view(VIEW, SPACE).expect("a view").content {
+        Content::Tree { sight, .. } => sight,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A wheel turned before the frame that would show the arrow's row is the
+/// later word: the frame shows where it scrolled.
+#[test]
+fn a_scroll_gives_up_the_row_an_arrow_was_bringing_into_sight() {
+    let data = json!({ "phases": [{ "name": "a" }, { "name": "b" }] });
+    let mut extension = hosted(vec![archives("phase", "phases")], data);
+    let bringing =
+        |extension: &DeclaredExtension| sight(extension).is_some_and(|sight| sight.bring);
+    extension.measured(VIEW, rows(1, 2));
+    assert!(!bringing(&extension));
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    assert!(bringing(&extension));
+    extension.scroll(VIEW, ScrollTarget::Content, ScrollDirection::Down, SPACE);
+    assert!(!bringing(&extension), "the wheel");
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.scroll_to(VIEW, 1, SPACE);
+    assert!(!bringing(&extension), "the scrollbar");
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.measured(VIEW, rows(1, 2));
+    assert!(!bringing(&extension), "and the frame that showed it");
+}
+
+/// Enter waits out a composed tree that just landed, as a click does.
+#[test]
+fn enter_as_a_composed_tree_lands_is_held_back() {
+    let mut compiled = extension(compiled_view(
+        vec![n(NodeName::Text).arg("a view").item()],
+        Vec::new(),
+        Vec::new(),
+    ));
+    compiled.manifest.sources[0].output = uze_contract::Output::View;
+    compiled.manifest.actions.push(uze_contract::ActionDecl {
+        id: "archive".to_owned(),
+        label: "Archive".to_owned(),
+        on: VIEW.to_owned(),
+        key: None,
+        confirm: None,
+        does: uze_contract::Does::Clipboard("{name}".to_owned()),
+        with: Vec::new(),
+        then: None,
+    });
+    let mut extension = DeclaredExtension::new(compiled, "en");
+    let start = Instant::now();
+    let pass = |extension: &mut DeclaredExtension, now| {
+        extension.pass(&Pass {
+            now,
+            visible: &[],
+            happened: &[],
+        });
+    };
+    let list = |name: &str| {
+        Ok(json!({
+            "type": "List",
+            "props": { "id": "phase", "action": "archive" },
+            "children": [{ "type": "Text", "args": [name] }],
+        }))
+    };
+    pass(&mut extension, start);
+    extension.set_data(SOURCE, list("old"));
+    pass(&mut extension, start + RELAYOUT_GUARD);
+    assert_eq!(texts(&tree(&extension)), ["old"], "the tree is drawn");
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    extension.measured(VIEW, rows(0, 0));
+    extension.set_data(SOURCE, list("new"));
+    extension.command(VIEW, Command::Activate, SPACE);
+    assert!(extension.recorded().is_empty(), "the row was just replaced");
+    pass(&mut extension, start + RELAYOUT_GUARD * 2);
+    extension.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(extension.recorded().len(), 1, "and then it runs, once");
+}
+
+/// The Enter that sends what is being typed sends the form on screen: one a
+/// tree just landed under waits for the person to have seen it, and what
+/// was typed waits with it.
+#[test]
+fn enter_in_a_form_waits_out_the_guard_of_the_tree_that_landed() {
+    let mut compiled = extension(compiled_view(
+        vec![n(NodeName::Text).arg("a view").item()],
+        Vec::new(),
+        Vec::new(),
+    ));
+    compiled.manifest.sources[0].output = uze_contract::Output::View;
+    let mut say = uze_contract::ActionDecl::new(
+        "say",
+        "Say",
+        VIEW,
+        uze_contract::Does::Clipboard("said".to_owned()),
+    );
+    say.with = vec!["form.said".to_owned()];
+    compiled.manifest.actions.push(say);
+    let mut extension = DeclaredExtension::new(compiled, "en");
+    let start = Instant::now();
+    let pass = |extension: &mut DeclaredExtension, now| {
+        extension.pass(&Pass {
+            now,
+            visible: &[],
+            happened: &[],
+        });
+    };
+    let form = |word: &str| {
+        Ok(json!({
+            "type": "Stack",
+            "children": [
+                { "type": "Text", "args": [word] },
+                {
+                    "type": "Form",
+                    "props": { "action": "say" },
+                    "children": [{ "type": "Field", "props": { "id": "said" } }],
+                },
+            ],
+        }))
+    };
+    pass(&mut extension, start);
+    extension.set_data(SOURCE, form("old"));
+    pass(&mut extension, start + RELAYOUT_GUARD);
+    // The field first, then the form's button.
+    tree(&extension);
+    extension.command(VIEW, Command::FocusNext, SPACE);
+    tree(&extension);
+    extension.command(VIEW, Command::Activate, SPACE);
+    assert!(extension.typing(VIEW));
+    extension.command(VIEW, Command::Type('x'), SPACE);
+
+    extension.set_data(SOURCE, form("new"));
+    tree(&extension);
+    extension.command(VIEW, Command::Activate, SPACE);
+    assert!(
+        extension.recorded().is_empty(),
+        "the form was just replaced"
+    );
+    assert!(extension.typing(VIEW));
+    pass(&mut extension, start + RELAYOUT_GUARD * 2);
+    extension.command(VIEW, Command::Activate, SPACE);
+    assert_eq!(extension.recorded().len(), 1, "and then it is sent, once");
+    assert!(!extension.typing(VIEW));
+}
+
+/// The list the keys act on ran out of rows: they act on the first that has
+/// some, and on it again once it does.
+#[test]
+fn the_keys_leave_a_list_that_ran_out_of_rows() {
+    let list = |each: &str| {
+        n(NodeName::List)
+            .literal("id", json!(each))
+            .literal("action", json!("open"))
+            .each(each)
+            .child(n(NodeName::Text).arg("{name}"))
+            .item()
+    };
+    let mut compiled = extension(compiled_view(
+        vec![list("none"), list("first"), list("second")],
+        Vec::new(),
+        Vec::new(),
+    ));
+    compiled
+        .manifest
+        .actions
+        .push(uze_contract::ActionDecl::new(
+            "open",
+            "Open",
+            VIEW,
+            uze_contract::Does::Clipboard("{name}".to_owned()),
+        ));
+    let mut extension = DeclaredExtension::new(compiled, "en");
+    let data = |second: Value| {
+        Ok(json!({
+            "none": [],
+            "first": [{ "name": "a" }, { "name": "b" }],
+            "second": second,
+        }))
+    };
+    extension.set_data(SOURCE, data(json!([{ "name": "c" }])));
+    let chosen = |extension: &DeclaredExtension| -> Vec<Option<usize>> {
+        nodes(&tree(extension))
+            .into_iter()
+            .filter_map(|node| match node.kind {
+                NodeKind::List { selected, .. } => Some(selected),
+                _ => None,
+            })
+            .collect()
+    };
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    assert_eq!(chosen(&extension), [None, Some(0), None], "past the empty");
+    let second = nodes(&tree(&extension))
+        .into_iter()
+        .filter(|node| matches!(node.kind, NodeKind::List { .. }))
+        .nth(2)
+        .expect("three lists")
+        .id;
+    extension.hit(VIEW, act(second, NodeAct::Row(0)), SPACE);
+
+    extension.set_data(SOURCE, data(json!([])));
+    extension.command(VIEW, Command::SelectNext, SPACE);
+    assert_eq!(chosen(&extension), [None, Some(1), None], "still walked");
+    extension.command(VIEW, Command::Activate, SPACE);
+    let opened: Vec<Value> = extension
+        .recorded()
+        .iter()
+        .map(|recorded| recorded.item["name"].clone())
+        .collect();
+    assert_eq!(opened, [json!("c"), json!("b")]);
+}
+
+/// One extension whose view puts `regions` beside `items`.
+pub(super) fn headed(regions: Vec<(Region, Fill)>, items: Vec<Item>) -> DeclaredExtension {
+    let mut view = compiled_view(items, Vec::new(), Vec::new());
+    view.regions = regions.into_iter().collect();
+    DeclaredExtension::new(extension(view), "en")
+}
+
+pub(super) fn tabs(id: Option<&str>, labels: &[&str]) -> N {
+    let tabs = match id {
+        Some(id) => n(NodeName::Tabs).literal("id", json!(id)),
+        None => n(NodeName::Tabs),
+    };
+    labels
+        .iter()
+        .fold(tabs, |tabs, label| tabs.child(n(NodeName::Tab).arg(label)))
+}
+
+fn trailing(nodes: Vec<N>) -> (Region, Fill) {
+    let items = nodes.into_iter().map(N::item).collect();
+    (Region::HeaderTrailing, Fill::Nodes(items))
+}
+
+fn header_of(extension: &DeclaredExtension) -> Option<Header> {
+    match extension.view(VIEW, SPACE).expect("a view surface").content {
+        Content::Tree { header, .. } => header,
+        other => panic!("not a tree: {other:?}"),
+    }
+}
+
+fn active_tab(node: &view::Node) -> String {
+    let NodeKind::Tabs { tabs } = &node.kind else {
+        panic!("not tabs: {node:?}")
+    };
+    let active = tabs.iter().find(|tab| tab.active).expect("one is active");
+    active.label.clone()
+}
+
+#[test]
+fn a_header_is_bound_before_its_body_in_one_id_space() {
+    let mut extension = headed(
+        vec![trailing(vec![
+            n(NodeName::Badge).arg("{waiting} waiting").when("waiting"),
+            n(NodeName::Text).arg("gone").when("gone"),
+            tabs(Some("tab"), &["phases", "log"]),
+        ])],
+        vec![
+            n(NodeName::Text).arg("phases").show("tab", "phases").item(),
+            n(NodeName::Text).arg("log").show("tab", "log").item(),
+        ],
+    );
+    extension.set_data(SOURCE, Ok(json!({ "waiting": 2 })));
+    let header = header_of(&extension).expect("a row");
+    assert_eq!(header.title, Heading::Surface);
+    let ids: Vec<usize> = header.trailing.iter().map(|node| node.id).collect();
+    assert_eq!(ids, [0, 1], "the header's nodes are numbered first");
+    let body = tree(&extension);
+    assert!(nodes(&body).iter().all(|node| node.id > 1), "{body:#?}");
+    assert_eq!(texts(&body), ["phases"]);
+
+    extension.hit(VIEW, act(1, NodeAct::Tab(1)), SPACE);
+    assert_eq!(texts(&tree(&extension)), ["log"]);
+    assert_eq!(
+        active_tab(&header_of(&extension).unwrap().trailing[1]),
+        "log"
+    );
+
+    let trace = extension.trace(VIEW).expect("a trace");
+    let listed = &trace.regions[&Region::HeaderTrailing];
+    assert_eq!(listed.len(), 3);
+    assert_eq!(
+        listed[1].absent,
+        [Absence::When {
+            field: "gone".into(),
+            missing: true
+        }]
+    );
+    extension.header_left_out(VIEW, &[0]);
+    let trace = extension.trace(VIEW).expect("a trace");
+    let listed = &trace.regions[&Region::HeaderTrailing];
+    assert_eq!(listed[0].absent, [Absence::NoRoom]);
+    assert_eq!(listed[2].absent, []);
+    extension.header_left_out(VIEW, &[]);
+    let trace = extension.trace(VIEW).expect("a trace");
+    assert_eq!(trace.regions[&Region::HeaderTrailing][0].absent, []);
+}
+
+/// The check asks a header's `Tabs` for an `id`; a view it never saw still
+/// keeps the two apart.
+#[test]
+fn an_idless_control_in_a_header_never_shares_state_with_the_bodys_first() {
+    let mut extension = headed(
+        vec![trailing(vec![tabs(None, &["a", "b"])])],
+        vec![tabs(None, &["a", "b"]).item()],
+    );
+    extension.set_data(SOURCE, Ok(json!({})));
+    extension.hit(VIEW, act(0, NodeAct::Tab(1)), SPACE);
+    assert_eq!(active_tab(&header_of(&extension).unwrap().trailing[0]), "b");
+    let body = first(&tree(&extension), |kind| {
+        matches!(kind, NodeKind::Tabs { .. })
+    });
+    assert_eq!(active_tab(&body), "a", "the body's first is its own");
+}
+
+#[test]
+fn a_written_title_never_reaches_the_surfaces_name() {
+    let long = "x".repeat(4_000);
+    for (title, drawn) in [
+        (Fill::Text("Mine".into()), Some("Mine")),
+        (Fill::Text("Mi\u{7}\u{1b}[31mne".into()), None),
+        (Fill::Text(long), None),
+        (Fill::Hidden, None),
+        (Fill::Nodes(vec![tabs(Some("tab"), &["Mine"]).item()]), None),
+    ] {
+        let mut extension = headed(
+            vec![(Region::HeaderTitle, title)],
+            vec![n(NodeName::Text).arg("body").item()],
+        );
+        extension.set_data(SOURCE, Ok(json!({})));
+        for surface in extension.surfaces() {
+            assert_eq!(surface.title, "GSD");
+        }
+        let view = extension.view(VIEW, SPACE).expect("drawn");
+        assert_eq!(view.title[0].text, "GSD");
+        if let Some(Header {
+            title: Heading::Text(text),
+            ..
+        }) = header_of(&extension)
+        {
+            assert!(!text.chars().any(char::is_control), "{text:?}");
+            assert!(text.chars().count() < 1_000, "{} long", text.len());
+            assert!(drawn.is_none_or(|drawn| drawn == text), "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_headers_rows_follow_the_view_and_its_state_and_never_the_data() {
+    let body = || vec![n(NodeName::Text).arg("body").item()];
+    let absent = || trailing(vec![n(NodeName::Badge).arg("{late}").when("late")]);
+    let hidden = || (Region::HeaderTitle, Fill::Hidden);
+    let rows = |extension: &DeclaredExtension| {
+        let builds = extension.builds();
+        let rows = extension.header_rows(VIEW);
+        assert_eq!(extension.builds(), builds, "asking builds nothing");
+        let drawn = header_of(extension);
+        assert_eq!(rows, u16::from(drawn.is_some()), "as it is drawn");
+        (rows, drawn)
+    };
+    for (regions, written) in [
+        (vec![], 1),
+        (vec![(Region::HeaderTitle, Fill::Text("Mine".into()))], 1),
+        (vec![absent()], 1),
+        (vec![hidden(), absent()], 1),
+        (vec![hidden()], 0),
+    ] {
+        let mut extension = headed(regions, body());
+        assert_eq!(rows(&extension).0, written, "waiting");
+        for data in [json!({}), json!({ "late": 3 })] {
+            extension.set_data(SOURCE, Ok(data));
+            assert_eq!(rows(&extension).0, written, "bound");
+        }
+
+        let host_headed = Some(Header::default());
+        extension.set_data(SOURCE, Err("the script failed".into()));
+        assert_eq!(rows(&extension), (1, host_headed.clone()), "failed");
+        extension.withhold(SOURCE.to_owned(), "needs review".into());
+        assert_eq!(rows(&extension), (1, host_headed.clone()), "withheld");
+
+        let mut elsewhere = DeclaredExtension::new(extension.compiled().clone(), "en");
+        elsewhere.open(VIEW, &super::source_tests::checkout("/work/a"));
+        let host = super::source_tests::Answering::with(uze_contract::Answer::not_here("no git"));
+        for job in elsewhere.jobs() {
+            let answer = (job.run)(&host);
+            elsewhere.absorb(answer);
+        }
+        assert!(matches!(
+            elsewhere.trace(VIEW).expect("a trace").data,
+            DataState::NotHere(_)
+        ));
+        assert_eq!(rows(&elsewhere), (1, host_headed), "not here");
+    }
+}
+
+#[test]
+fn literal_tabs_draw_and_answer_before_the_first_answer() {
+    let mut extension = headed(
+        vec![trailing(vec![
+            n(NodeName::Text).arg("now"),
+            n(NodeName::Badge).arg("{late}"),
+            tabs(Some("tab"), &["phases", "log"]),
+            n(NodeName::Button)
+                .arg("refresh")
+                .literal("action", json!("refresh")),
+        ])],
+        vec![n(NodeName::Text).arg("log").show("tab", "log").item()],
+    );
+    let waiting = header_of(&extension).expect("a row");
+    assert_eq!(waiting.trailing.len(), 1, "{waiting:#?}");
+    assert_eq!(active_tab(&waiting.trailing[0]), "phases");
+    assert!(matches!(tree(&extension).kind, NodeKind::Notice { .. }));
+    extension.hit(VIEW, act(waiting.trailing[0].id, NodeAct::Tab(1)), SPACE);
+    extension.set_data(SOURCE, Ok(json!({ "late": 1 })));
+    let bound = header_of(&extension).expect("a row");
+    assert_eq!(bound.trailing.len(), 4);
+    assert_eq!(active_tab(&bound.trailing[2]), "log", "the choice is kept");
+    assert_eq!(texts(&tree(&extension)), ["log"]);
+
+    let titled = |tabs: N| {
+        headed(
+            vec![(Region::HeaderTitle, Fill::Nodes(vec![tabs.item()]))],
+            vec![n(NodeName::Text).arg("body").item()],
+        )
+    };
+    let literal = titled(tabs(Some("tab"), &["phases", "log"]));
+    assert!(matches!(
+        header_of(&literal).unwrap().title,
+        Heading::Node(_)
+    ));
+    for from_data in [
+        n(NodeName::Tabs)
+            .literal("id", json!("tab"))
+            .child(n(NodeName::Tab).arg("all"))
+            .child(n(NodeName::Tab).arg("{.}").each("names")),
+        tabs(Some("tab"), &["all {n}", "log"]),
+        tabs(Some("tab"), &["all", "log"]).unless("single"),
+    ] {
+        let mut extension = titled(from_data);
+        assert_eq!(header_of(&extension).unwrap().title, Heading::Surface);
+        extension.set_data(SOURCE, Ok(json!({ "names": ["a", "b"] })));
+        assert!(matches!(
+            header_of(&extension).unwrap().title,
+            Heading::Node(_)
+        ));
+    }
+}
+
+/// A drawer stands beside the agent's prompt, so its keys do what it shows
+/// a control for and no more; any other surface answers what it declares.
+#[test]
+fn a_drawer_answers_an_action_while_it_shows_a_control_for_it() {
+    let button = |label: &str, action: &str| {
+        n(NodeName::Button)
+            .arg(label)
+            .literal("action", json!(action))
+    };
+    let view = headed(
+        vec![trailing(vec![
+            button("sync", "sync"),
+            button("stop", "stop").when("running"),
+        ])],
+        vec![
+            button("start", "start").unless("running").item(),
+            button("take", "take").prop("item", "{next}").item(),
+            n(NodeName::List)
+                .literal("id", json!("rows"))
+                .literal("action", json!("read"))
+                .each("rows")
+                .child(n(NodeName::Text).arg("{.}"))
+                .item(),
+        ],
+    );
+    let all = [
+        "sync", "stop", "start", "take", "read", "unshown", "copy", "call",
+    ];
+    let hosted = |slot: uze_contract::Slot| {
+        let mut compiled = view.compiled().clone();
+        compiled.manifest.surfaces[0].slot = slot;
+        compiled.manifest.actions = all
+            .iter()
+            .map(|id| uze_contract::ActionDecl {
+                id: (*id).to_owned(),
+                label: (*id).to_owned(),
+                on: VIEW.to_owned(),
+                key: None,
+                confirm: None,
+                does: match *id {
+                    "stop" | "copy" => uze_contract::Does::Clipboard("{.}".to_owned()),
+                    "call" => uze_contract::Does::Call {
+                        function: "call".to_owned(),
+                        file: None,
+                    },
+                    _ => uze_contract::Does::Refresh(vec![SOURCE.to_owned()]),
+                },
+                with: Vec::new(),
+                then: None,
+            })
+            .collect();
+        DeclaredExtension::new(compiled, "en")
+    };
+    let answers = |extension: &mut DeclaredExtension| -> Vec<&str> {
+        let said: Vec<&str> = all
+            .into_iter()
+            .filter(|action| extension.answers(VIEW, action))
+            .collect();
+        for action in all {
+            let before = extension.recorded().len();
+            extension.press(VIEW, action);
+            let ran = extension.recorded().len() > before;
+            assert_eq!(ran, said.contains(&action), "{action}");
+        }
+        said
+    };
+
+    let mut drawer = hosted(uze_contract::Slot::Drawer);
+    assert_eq!(answers(&mut drawer), [""; 0], "waiting");
+    drawer.set_data(
+        SOURCE,
+        Ok(json!({ "next": { "id": 1 }, "rows": ["a", "b"] })),
+    );
+    assert_eq!(answers(&mut drawer), ["sync", "start"]);
+    drawer.command(VIEW, Command::SelectNext, SPACE);
+    // `stop` acts on a row too, but the view has a control for it.
+    let chosen = ["sync", "start", "take", "read", "copy", "call"];
+    assert_eq!(answers(&mut drawer), chosen, "with a row to hand over");
+    drawer.header_left_out(VIEW, &[0]);
+    assert_eq!(answers(&mut drawer), chosen, "no room is no absence");
+    drawer.set_data(SOURCE, Ok(json!({ "running": true })));
+    assert_eq!(answers(&mut drawer), ["sync", "stop"]);
+    drawer.set_data(SOURCE, Err("no answer".into()));
+    assert_eq!(answers(&mut drawer), [""; 0], "failed");
+    drawer.set_data(SOURCE, Ok(json!({})));
+    drawer.withhold(SOURCE.to_owned(), "needs review".into());
+    assert_eq!(answers(&mut drawer), [""; 0], "withheld");
+
+    let mut view = hosted(uze_contract::Slot::View);
+    assert_eq!(answers(&mut view), all);
+}
+
+#[test]
+fn a_preference_decides_what_a_region_draws() {
+    let extension = headed(
+        vec![trailing(vec![
+            n(NodeName::Text).arg("{pref.label}"),
+            n(NodeName::Badge).arg("totals").when("pref.totals"),
+        ])],
+        vec![n(NodeName::Text).arg("body").item()],
+    );
+    let mut compiled = extension.compiled().clone();
+    let preference = |name: &str, kind, default| uze_contract::PreferenceDecl {
+        name: name.to_owned(),
+        label: name.to_owned(),
+        kind,
+        default,
+    };
+    compiled.manifest.preferences = vec![
+        preference("totals", uze_contract::PreferenceKind::Toggle, json!(true)),
+        preference("label", uze_contract::PreferenceKind::Text, json!("open")),
+    ];
+    let mut extension = DeclaredExtension::new(compiled, "en");
+    extension.set_data(SOURCE, Ok(json!({})));
+    extension.configure(&json!({}));
+    let drawn = |extension: &DeclaredExtension| -> Vec<String> {
+        header_of(extension)
+            .unwrap()
+            .trailing
+            .iter()
+            .flat_map(|node| match &node.kind {
+                NodeKind::Badge { text, .. } => vec![text.clone()],
+                _ => texts(node),
+            })
+            .collect()
+    };
+    assert_eq!(drawn(&extension), ["open", "totals"]);
+    extension.configure(&json!({ "totals": false, "label": "mine" }));
+    assert_eq!(drawn(&extension), ["mine"]);
 }

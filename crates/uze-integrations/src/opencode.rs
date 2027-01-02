@@ -16,6 +16,7 @@
 //! to each submodule.
 
 use std::{
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
 };
@@ -69,6 +70,7 @@ use crate::shared::agent::{
     MarkdownAgent, PORTABLE_AGENT_FIELDS, agent_file_plan, agent_label, delivered_agent,
     fields_not_carried, markdown_agent, projection_route,
 };
+use crate::shared::arguments;
 use crate::shared::dialect::{AgentDialect, Shape, agent_block, withheld};
 use crate::shared::json_config;
 use crate::shared::mcp::McpEntry;
@@ -223,13 +225,11 @@ impl IntegrationPort for OpenCodeIntegration {
         crate::rules::adapted_route(hooks::RULES_REASON)
     }
 
-    /// `uze.ts`, once setup has written it: delivered on no package's
-    /// account, and owned by a receipt like anything else UZE delivers.
+    /// UZE's plugin, once setup has written it: delivered on no package's
+    /// account, and owned by receipts like anything else UZE delivers.
     fn setup_artifacts(&self) -> Vec<ManagedArtifact> {
         if self.plugin_state() == runtime_plugin::PluginState::Installed {
-            vec![runtime_plugin::artifact(&runtime_plugin::path(
-                self.config_root(),
-            ))]
+            runtime_plugin::artifacts(self.config_root()).into()
         } else {
             Vec::new()
         }
@@ -246,6 +246,23 @@ impl IntegrationPort for OpenCodeIntegration {
             self.id(),
             &runtime_plugin::path(self.config_root()),
         )
+    }
+
+    fn configuration_in_a_directory(&self) -> &'static [&'static str] {
+        &[
+            "opencode.json",
+            "opencode.jsonc",
+            ".opencode",
+            ".agents/skills",
+            ".claude/skills",
+            // Registered by UZE's plugin.
+            ".agents/agents",
+        ]
+    }
+
+    /// Its one argument is the directory to start in.
+    fn directories_named_by(&self, arguments: &[OsString]) -> Vec<PathBuf> {
+        arguments::words(arguments)
     }
 
     /// OpenCode reads `./.agents/skills` itself; `./.agents/agents` it
@@ -281,7 +298,7 @@ impl IntegrationPort for OpenCodeIntegration {
             // explicit adapter, never a native hook file (OpenCode exposes
             // no declarative hook surface; ADR-033).
             adaptable: [CapabilityKind::Hook].into_iter().collect(),
-            evidence: "OpenCode V2 reads global Agent Skills from its own ~/.config/opencode/skills, where UZE delivers each as a directory of its own, and local MCP as a global `mcp.servers.<name>` entry in opencode.json, which UZE writes, inspects and detaches directly. Skills carry the model half of the invocation policy natively in SKILL.md frontmatter (metadata.opencode/autoinvoke — ADR-030 §9); V2 defines nothing for the person's half. Portable Hooks are delivered as one owned, regenerable document of each package's groups, read by the hooks section of UZE's one auto-discovered plugin (`plugins/uze.ts`): it is the same wrapper the other harnesses get as a shell script — handlers run sequentially against the portable HOOK_* contract, first-deny-wins across every package, per-handler timeouts, fail-closed by effect — with no author TypeScript toolchain (ADR-033)."
+            evidence: "OpenCode V2 reads global Agent Skills from its own ~/.config/opencode/skills, where UZE delivers each as a directory of its own, and local MCP as a global `mcp.servers.<name>` entry in opencode.json, which UZE writes, inspects and detaches directly. Skills carry the model half of the invocation policy natively in SKILL.md frontmatter (metadata.opencode/autoinvoke — ADR-030 §9); V2 defines nothing for the person's half. Portable Hooks are delivered as one owned, regenerable document of each package's groups, read by the hooks section of UZE's one auto-discovered plugin (`plugins/uze/`): it is the same wrapper the other harnesses get as a shell script — handlers run sequentially against the portable HOOK_* contract, first-deny-wins across every package, per-handler timeouts, fail-closed by effect — with no author TypeScript toolchain (ADR-033)."
                 .to_owned(),
             ..HarnessCapabilities::default()
         }
@@ -824,8 +841,8 @@ impl OpenCodeIntegration {
     }
 
     /// UZE's one plugin, as this machine's paths make it.
-    fn runtime_plugin(&self) -> String {
-        runtime_plugin::source(
+    fn runtime_plugin(&self) -> runtime_plugin::Plugin {
+        runtime_plugin::Plugin::new(
             &[
                 runtime_plugin::Section {
                     name: "hooks",
@@ -850,6 +867,7 @@ impl OpenCodeIntegration {
                 }),
             )
             .collect::<Vec<_>>(),
+            &agent_context::terminal(),
         )
     }
 
@@ -1634,7 +1652,9 @@ mod lifecycle_tests {
         assert_eq!(fs::read_to_string(&document).unwrap(), "facts");
         let named = serde_json::to_string(&directory.to_string_lossy()).unwrap();
         assert!(
-            integration.runtime_plugin().contains(&named),
+            fs::read_to_string(runtime_plugin::path(integration.config_root()))
+                .unwrap()
+                .contains(&named),
             "the plugin reads the directory the document is written to"
         );
 

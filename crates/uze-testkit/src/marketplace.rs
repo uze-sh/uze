@@ -26,6 +26,34 @@ pub fn stage(directory: &Path, marketplace_json: &str, plugins: &[(String, PathB
     crate::git::commit_everything_in(directory)
 }
 
+/// Writes a marketplace repository at `directory` named `name`, offering the
+/// fixture extensions `ids` at `extensions/<id>` and no plugin.
+pub fn stage_extensions(directory: &Path, name: &str, ids: &[&str]) -> String {
+    let fixtures: Vec<PathBuf> = ids.iter().map(crate::fixtures::extension).collect();
+    stage_written_extensions(directory, name, &fixtures)
+}
+
+/// [`stage_extensions`], each extension copied from its own directory and
+/// offered under that directory's name.
+pub fn stage_written_extensions(
+    directory: &Path,
+    name: &str,
+    extensions: &[impl AsRef<Path>],
+) -> String {
+    let mut entries = Vec::new();
+    for extension in extensions {
+        let extension = extension.as_ref();
+        let id = extension
+            .file_name()
+            .expect("a directory")
+            .to_string_lossy();
+        copy_tree(extension, &directory.join("extensions").join(&*id));
+        entries.push(serde_json::json!({ "name": id, "source": format!("./extensions/{id}") }));
+    }
+    let manifest = serde_json::json!({ "name": name, "extensions": entries });
+    stage(directory, &manifest.to_string(), &[])
+}
+
 /// Stages `package` as a one-plugin marketplace named `test` under `root`
 /// and returns the command sequences a test must run, in order:
 /// `(["market", "add", <dir>], ["add", "-m", "<name>@test"])`.
