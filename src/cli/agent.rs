@@ -986,6 +986,10 @@ fn render_handed_rules(handed: &uze_application::application::HandedReport) -> S
             handed.copied.join(", ")
         ));
     }
+    let stopped = super::status::render_handed_stopped(handed);
+    if !stopped.is_empty() {
+        out.push_str(&format!("\n{stopped}"));
+    }
     out
 }
 

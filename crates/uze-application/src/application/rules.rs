@@ -53,6 +53,20 @@ pub struct HandedReport {
     /// The installed plugins that ship rules, none of which reach here.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<LeftOut>,
+    /// Why nothing from outside reaches here, whatever there is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<HandedStopped>,
+}
+
+/// Why a checkout is handed nothing from outside it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HandedStopped {
+    /// The record of where each dots' projects are does not read.
+    UnreadableRecord,
+    /// More than one thing holds the checkout, each as it is said to a
+    /// person.
+    HeldBy(Vec<String>),
 }
 
 /// An installed plugin whose rules do not reach a checkout.
@@ -161,7 +175,10 @@ impl RulesReport {
 
     /// Whether the checkout has rules, is handed any, or misses some.
     pub fn is_about_any(&self) -> bool {
-        self.present || !self.handed.from.is_empty() || !self.handed.left_out.is_empty()
+        self.present
+            || !self.handed.from.is_empty()
+            || !self.handed.left_out.is_empty()
+            || self.handed.stopped.is_some()
     }
 }
 
@@ -245,11 +262,15 @@ impl Project<'_> {
     /// file.
     #[tracing::instrument(name = "project.rules", skip_all, fields(path = %path.display()), err)]
     pub fn rules(&self, path: &Path) -> Result<RulesReport> {
-        let (own, handed) = read_at(&self.0.home, path)?;
-        let left_out = self.left_out(path, &own);
+        let (own, handed, stopped) = read_at(&self.0.home, path)?;
+        let left_out = match stopped {
+            Some(_) => Vec::new(),
+            None => self.left_out(path, &own),
+        };
         let mut report: RulesReport = own.into();
         report.handed = HandedReport {
             left_out,
+            stopped,
             from: handed
                 .from
                 .into_iter()
@@ -272,8 +293,8 @@ impl Project<'_> {
         Ok(report)
     }
 
-    /// None while the record or the `dots.yaml` does not read, which is said
-    /// where each is reported.
+    /// None while the `dots.yaml` does not read, which is said where it is
+    /// reported.
     fn left_out(&self, path: &Path, own: &rules::ProjectRules) -> Vec<LeftOut> {
         let held_as_copies = |id: &PackageId| {
             own.rules.iter().any(|rule| {
@@ -315,14 +336,14 @@ impl Project<'_> {
             held.iter()
                 .any(|one| one.id.as_str() == id && one.asked_by_person)
         }) && read_at(&self.0.home, root)
-            .is_ok_and(|(_, handed)| handed.from.iter().any(|(from, _)| from == id))
+            .is_ok_and(|(_, handed, _)| handed.from.iter().any(|(from, _)| from == id))
     }
 }
 
 /// The rules a launch carries to a harness that asks the rules engine for
 /// none, in the checkout `path` is in; `None` when there are none.
 pub fn launch_rules(home: &UzeHome, path: &Path) -> Option<LaunchRules> {
-    let (own, handed) = read_at(home, path)
+    let (own, handed, _) = read_at(home, path)
         .inspect_err(|error| tracing::warn!(%error, "the launch carries no rules"))
         .ok()?;
     let by_glob = own
@@ -345,26 +366,40 @@ pub fn launch_rules(home: &UzeHome, path: &Path) -> Option<LaunchRules> {
 
 /// Whether an agent in `path` is handed a rule from outside its checkout.
 pub(super) fn reached_from_outside(home: &UzeHome, path: &Path) -> bool {
-    read_at(home, path).is_ok_and(|(_, handed)| !handed.from.is_empty())
+    read_at(home, path).is_ok_and(|(_, handed, _)| !handed.from.is_empty())
 }
 
-/// The rules of the checkout `path` is in, and those it is handed. As for the
-/// rules engine, a directory outside every repository is handed none, and so
-/// is every one while the clones record does not read.
-fn read_at(home: &UzeHome, path: &Path) -> Result<(rules::ProjectRules, rules::HandedRules)> {
+/// The rules of the checkout `path` is in, those it is handed, and why it is
+/// handed none when something stops them. As for the rules engine, a directory
+/// outside every repository is handed none, and so is every one while the
+/// clones record does not read.
+fn read_at(
+    home: &UzeHome,
+    path: &Path,
+) -> Result<(
+    rules::ProjectRules,
+    rules::HandedRules,
+    Option<HandedStopped>,
+)> {
     let own = rules::discover(&rules::checkout_root(path)?)?;
     if !own.root.join(".git").exists() {
-        return Ok((own, rules::HandedRules::default()));
+        return Ok((own, rules::HandedRules::default(), None));
     }
-    let handed = match clones_record(home).read() {
-        Ok(clones) => clones.handed(&own.root),
+    let (handed, stopped) = match clones_record(home).read() {
+        Ok(clones) => {
+            let mut handed = clones.handed(&own.root);
+            let held_by = std::mem::take(&mut handed.held_by);
+            let stopped = (!held_by.is_empty()).then_some(HandedStopped::HeldBy(held_by));
+            (handed, stopped)
+        }
         Err(error) => {
             tracing::warn!(%error, "no rules from outside this checkout reach it");
-            rules::Handed::default()
+            let stopped = HandedStopped::UnreadableRecord;
+            (rules::Handed::default(), Some(stopped))
         }
     };
     let handed = handed.read(&own);
-    Ok((own, handed))
+    Ok((own, handed, stopped))
 }
 
 #[cfg(test)]

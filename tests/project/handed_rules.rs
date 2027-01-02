@@ -9,9 +9,11 @@ use std::{
 
 use uze_application::{
     NoNameCollisionAuthority, UzeApplication,
-    application::{ClonesAuthority, LeftOutBecause, Moved, UpdatePluginReport, launch_rules},
+    application::{
+        ClonesAuthority, HandedStopped, LeftOutBecause, Moved, UpdatePluginReport, launch_rules,
+    },
 };
-use uze_core::{UzeHome, trust::AlwaysTrust};
+use uze_core::{UzeHome, path::canonical, trust::AlwaysTrust};
 use uze_testkit::{
     forge::{Answer, GitHttpServer},
     git::{commit_everything_in, isolated_git_in},
@@ -111,7 +113,7 @@ impl World {
         let root = self.scratch.join(name);
         fs::create_dir_all(&root).unwrap();
         isolated_git_in(&root, &["init", "-q"]);
-        fs::canonicalize(root).unwrap()
+        canonical(&root).unwrap()
     }
 
     /// `uze add`, run in `project`.
@@ -180,8 +182,8 @@ impl World {
             )
             .unwrap();
         (
-            fs::canonicalize(brought.path).unwrap(),
-            fs::canonicalize(self.scratch.join("work/back")).unwrap(),
+            canonical(&brought.path).unwrap(),
+            canonical(&self.scratch.join("work/back")).unwrap(),
         )
     }
 
@@ -338,10 +340,37 @@ fn a_record_that_does_not_read_costs_an_install_nothing() {
     fs::create_dir_all(world.home.clones_path().parent().unwrap()).unwrap();
     fs::write(world.home.clones_path(), "{\"schema_version\": 99}").unwrap();
     world.person_adds("web", &world.scratch.join("anywhere"));
-    assert!(world.handed(&notes).is_empty());
+    let report = world.app.project().rules(&notes).unwrap();
+    assert!(report.handed.from.is_empty());
+    assert_eq!(report.handed.stopped, Some(HandedStopped::UnreadableRecord));
+    assert!(report.is_about_any(), "and it is said");
     assert_eq!(launch_rules(&world.home, &notes), None);
     assert_eq!(
         fs::read_to_string(world.home.clones_path()).unwrap(),
         "{\"schema_version\": 99}"
+    );
+}
+
+/// No command makes such a record, so it is written here.
+#[test]
+fn a_clone_held_twice_is_told_by_whom_and_offered_no_plugin() {
+    let world = World::new("handed-twice");
+    let (_, back) = world.dots();
+    let path = world.home.clones_path();
+    let mut record: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let mut second = record["dots"]["payments"].clone();
+    second["path"] = serde_json::json!(world.project("billing"));
+    record["dots"]["billing"] = second;
+    fs::write(&path, record.to_string()).unwrap();
+
+    let handed = world.app.project().rules(&back).unwrap().handed;
+    assert!(handed.from.is_empty() && handed.left_out.is_empty());
+    assert_eq!(
+        handed.stopped,
+        Some(HandedStopped::HeldBy(vec![
+            "`back` of `billing`".to_owned(),
+            "`back` of `payments`".to_owned(),
+        ]))
     );
 }

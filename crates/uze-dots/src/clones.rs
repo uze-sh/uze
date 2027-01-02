@@ -109,6 +109,15 @@ pub struct Belonging {
     pub project: Option<Name>,
 }
 
+impl std::fmt::Display for Belonging {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.project {
+            Some(project) => write!(f, "`{project}` of `{}`", self.dots.name()),
+            None => write!(f, "`{}` itself", self.dots.name()),
+        }
+    }
+}
+
 /// Where this machine has one project of a dots.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Place {

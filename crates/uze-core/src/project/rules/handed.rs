@@ -18,6 +18,9 @@ pub struct Handed {
     pub dots: Option<(String, PathBuf)>,
     /// The folder each plugin's rules are in.
     pub plugins: BTreeMap<PackageId, PathBuf>,
+    /// What holds the checkout when more than one thing does, each as it is
+    /// said to a person. Nothing is handed over then.
+    pub held_by: Vec<String>,
 }
 
 /// The rules [`Handed`] comes to.

@@ -1261,6 +1261,7 @@ pub(crate) fn render_status_rules(
             text.push_str(&format!("{} {}\n", progress::label("·"), route.reason));
         }
     }
+    text.push_str(&render_handed_stopped(&rules.handed));
     for left in &rules.handed.left_out {
         use uze_application::application::LeftOutBecause;
         let said = match left.because {
@@ -1321,6 +1322,23 @@ pub(crate) fn render_status_rules(
     }
     text.push('\n');
     text
+}
+
+/// What stops every rule from outside the checkout, when something does.
+pub(crate) fn render_handed_stopped(handed: &uze_application::application::HandedReport) -> String {
+    use uze_application::application::HandedStopped;
+    let said = match &handed.stopped {
+        None => return String::new(),
+        Some(HandedStopped::UnreadableRecord) => {
+            "no rule of a dots or a plugin reaches this project; `uze doctor` says why".to_owned()
+        }
+        Some(HandedStopped::HeldBy(holders)) => format!(
+            "this clone is {}, so no rule of a dots or a plugin reaches it; take it out of one \
+             `dots.yaml`",
+            uze_application::inert(&holders.join(" and "))
+        ),
+    };
+    format!("{} {said}\n", progress::warning_icon())
 }
 
 pub(crate) fn render_status_harness(

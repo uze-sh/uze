@@ -61,10 +61,8 @@ const INSTRUCTIONS_RULE: &str = "uze-instructions.md";
 
 /// Why the channel cannot run here: hooks are gated on the account.
 pub(super) fn unavailable(cli_root: &Path) -> Option<String> {
-    (!cli_root.join(SIGN_IN).is_file()).then(|| {
-        "Antigravity runs hooks only while signed in, so this agent's context cannot reach it"
-            .to_owned()
-    })
+    (!cli_root.join(SIGN_IN).is_file())
+        .then(|| "Antigravity is signed out; sign in to Antigravity".to_owned())
 }
 
 pub(super) fn deliver(home: &UzeHome, ctx: &AgentContext) -> Result<ContextContribution> {

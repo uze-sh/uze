@@ -88,8 +88,8 @@ pub use extensions::{
 pub use read_models::*;
 pub use requirements::{PackageRequirements, RequirementLine, RequirementStatus};
 pub use rules::{
-    HandedFrom, HandedReport, LeftOut, LeftOutBecause, ManifestSummary, NotARuleSummary,
-    RuleSummary, RulesReport, TriggerCount, launch_rules,
+    HandedFrom, HandedReport, HandedStopped, LeftOut, LeftOutBecause, ManifestSummary,
+    NotARuleSummary, RuleSummary, RulesReport, TriggerCount, launch_rules,
 };
 pub use rules_engine::RulesSetup;
 pub use setup::ProvisionRoute;

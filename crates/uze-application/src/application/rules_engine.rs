@@ -173,9 +173,9 @@ impl UzeApplication {
             .filter_map(|integration| {
                 let route = integration.rules_route();
                 let why = match route.route {
-                    CompatibilityRoute::Unsupported => route.reason,
+                    CompatibilityRoute::Unsupported => format!(": {}", route.reason),
                     _ if integration.takes_rules_with_the_launch() => {
-                        integration.context_channel_unavailable()?
+                        format!(" while {}", integration.context_channel_unavailable()?)
                     }
                     _ => return None,
                 };
@@ -184,7 +184,7 @@ impl UzeApplication {
                     .then(|| MachineConcern {
                         subject: "rules".to_owned(),
                         detail: format!(
-                            "{}: no rule of a plugin or a dots reaches it: {why}",
+                            "{}: no rule of a plugin or a dots reaches it{why}",
                             integration.display_name()
                         ),
                     })
@@ -424,6 +424,75 @@ mod tests {
             "another harness's receipt does not stand for this one"
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// One that takes the rules with its launch, which cannot run here.
+    struct Stopped;
+
+    impl IntegrationPort for Stopped {
+        fn id(&self) -> &'static str {
+            "stopped"
+        }
+
+        fn capabilities(&self) -> HarnessCapabilities {
+            HarnessCapabilities::default()
+        }
+
+        fn exposure_plan(&self, resource: &Resource) -> ExposurePlan {
+            EngineHarness("stopped").exposure_plan(resource)
+        }
+
+        fn attach_receipt(&self, _resource: &Resource) -> Result<Option<AttachmentReceipt>> {
+            Ok(None)
+        }
+
+        fn detect(&self) -> HarnessDetection {
+            HarnessDetection {
+                present: true,
+                version: None,
+            }
+        }
+
+        fn rules_route(&self) -> RulesRoute {
+            RulesRoute::native("it reads the checkout's own")
+        }
+
+        fn takes_rules_with_the_launch(&self) -> bool {
+            true
+        }
+
+        fn context_channel_unavailable(&self) -> Option<String> {
+            Some("it is signed out; sign in".to_owned())
+        }
+    }
+
+    #[test]
+    fn a_harness_nothing_from_outside_reaches_is_named_once_there_is_a_rule_to_miss() {
+        let scratch = uze_testkit::temp::TempDir::new("rules-engine-unreached");
+        let home = UzeHome::at(scratch.join("uze"));
+        let app = UzeApplication::new(home.clone(), vec![Box::new(Stopped)]);
+        assert!(app.rules_engine_concerns().is_empty());
+
+        let dots = home.dots_dir().join("acme");
+        std::fs::create_dir_all(dots.join(".agents/rules")).unwrap();
+        std::fs::write(dots.join("dots.yaml"), "projects: {}\n").unwrap();
+        std::fs::write(
+            dots.join(".agents/rules/ui.md"),
+            "---\ntrigger: always_on\n---\nSay it.\n",
+        )
+        .unwrap();
+        let said: Vec<String> = app
+            .rules_engine_concerns()
+            .into_iter()
+            .map(|concern| concern.detail)
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "stopped: no rule of a plugin or a dots reaches it while it is signed out; \
+                 sign in"
+            ]
+        );
     }
 
     #[test]

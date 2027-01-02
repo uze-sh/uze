@@ -1407,6 +1407,33 @@ mod status_output_tests {
     }
 
     #[test]
+    fn what_stops_every_rule_from_outside_is_said_in_one_line() {
+        use uze_application::application::HandedStopped;
+        let mut status = with_rules(Vec::new(), Vec::new(), false);
+        for (stopped, said) in [
+            (
+                HandedStopped::UnreadableRecord,
+                "! no rule of a dots or a plugin reaches this project; `uze doctor` says why\n",
+            ),
+            (
+                HandedStopped::HeldBy(vec![
+                    "`back` of `acme`".to_owned(),
+                    "`back` of `billing`".to_owned(),
+                ]),
+                "! this clone is `back` of `acme` and `back` of `billing`, so no rule of a dots \
+                 or a plugin reaches it; take it out of one `dots.yaml`\n",
+            ),
+        ] {
+            let rules = status.report.rules.as_mut().unwrap();
+            rules.handed.stopped = Some(stopped);
+            let checked = crate::progress::unpainted(&crate::cli::render_rules_check(rules));
+            assert!(checked.contains(said), "{checked}");
+            let text = crate::progress::unpainted(&render_status(&status));
+            assert!(text.contains(said), "{text}");
+        }
+    }
+
+    #[test]
     fn a_checkout_without_rules_has_no_rules_section() {
         let text =
             crate::progress::unpainted(&render_status(&with_rules(Vec::new(), Vec::new(), false)));

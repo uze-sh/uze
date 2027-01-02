@@ -12,7 +12,7 @@ use uze_core::{
     store::{InstalledRules, PackageId},
 };
 
-use super::{Clones, ClonesRecord, MainClone};
+use super::{Belonging, Clones, ClonesRecord, MainClone};
 use crate::{Dots, Result};
 
 /// Where each plugin's rules are on this machine.
@@ -36,20 +36,24 @@ impl Clones {
         let clone = (!self.dots.is_empty())
             .then(|| MainClone::of(directory))
             .flatten();
-        let mut holders = clone.iter().flat_map(|clone| self.holders(clone));
-        match (holders.next(), holders.next()) {
-            (None, _) => Handed {
-                dots: None,
+        let holders: Vec<Belonging> = clone.iter().flat_map(|clone| self.holders(clone)).collect();
+        match holders.as_slice() {
+            [] => Handed {
                 plugins: self.personal.clone(),
+                ..Handed::default()
             },
-            (Some(holder), None) => Handed {
+            [holder] => Handed {
                 dots: holder.project.is_some().then(|| {
                     let dots = &holder.dots;
                     (dots.name().to_string(), dots.root().to_path_buf())
                 }),
                 plugins: self.dots[holder.dots.name()].rules.clone(),
+                ..Handed::default()
             },
-            (Some(_), Some(_)) => Handed::default(),
+            several => Handed {
+                held_by: several.iter().map(ToString::to_string).collect(),
+                ..Handed::default()
+            },
         }
     }
 
@@ -154,7 +158,7 @@ mod tests {
         let world = World::new("clones-rules");
         let (_, web) = world.install("web", Some(RULE));
         world.install("quiet", None);
-        world.install("other", Some(RULE));
+        let (_, other) = world.install("other", Some(RULE));
         let acme = world.dots("acme", &declaring("web, quiet, absent"));
         let back = world.repository("src/back");
         world.take(&acme, "back", &back).unwrap();
@@ -168,7 +172,7 @@ mod tests {
         world.record.bring_in_step(&acme).unwrap();
         assert_eq!(
             world.handed("/dots/acme/rules"),
-            serde_json::json!({ "other@corp": world.record.store.home().plugins_dir().join("corp/other/rules") })
+            serde_json::json!({ "other@corp": other })
         );
     }
 
@@ -206,13 +210,14 @@ mod tests {
                 .unwrap_or_default();
             let own = uze_core::rules::discover(&world.checkout).unwrap();
             let handed = handed.read(&own);
-            let found: Vec<String> = own
+            let found: Vec<&Path> = own
                 .rules
                 .iter()
                 .chain(handed.from.iter().flat_map(|(_, rules)| rules))
-                .map(|rule| rule.path.clone())
+                .map(|rule| Path::new(&rule.path))
                 .collect();
-            assert_eq!(found, world.expected, "{}", case.name);
+            let expected: Vec<&Path> = world.expected.iter().map(Path::new).collect();
+            assert_eq!(found, expected, "{}", case.name);
         }
     }
 
