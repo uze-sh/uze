@@ -559,7 +559,8 @@ mod tests {
         let git = |args: &[&str]| isolated_git_in(acme.root(), args);
         let origin = scratch.join("dots/origin.git");
         let held = || acme.unshared(&scratch.join("dots")).unwrap().unpushed;
-        let file = format!("file://{}", uze_core::path::portable(&origin));
+        let file = uze_core::path::portable(&origin);
+        let file = format!("file:///{}", file.trim_start_matches('/'));
         for inside in [origin.to_str().unwrap(), "../origin.git", &file] {
             git(&["remote", "set-url", "origin", inside]);
             assert_eq!(held(), 1, "{inside}");

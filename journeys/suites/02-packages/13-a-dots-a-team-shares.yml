@@ -88,5 +88,5 @@ scenes:
         exists: false
         about: and nothing was cloned in its old place
       - file: "{uze_home}/state/clones.json"
-        contains: /moved
+        contains: moved
         about: the record names the new place

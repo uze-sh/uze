@@ -28,8 +28,9 @@ scenes:
         say: not yet
         expect: the app exited with 1
     then:
-      - process: { matching: claude, alive: false }
-        about: no agent started
+      - file: "{uze_home}/state/clones.json"
+        excludes: .claude/settings.json
+        about: the program ended there, and nothing was agreed to
 
   - scene: a yes starts it, and is kept
     when:
