@@ -600,6 +600,39 @@ fn the_rows_under_a_question_are_not_read_meanwhile() {
     assert!(linked.asked().is_empty(), "nobody read it");
 }
 
+/// A move that starts from a row data has just put under the keys is not one
+/// the person could have meant.
+#[test]
+fn a_move_from_a_row_nobody_saw_chosen_waits() {
+    for (view, key) in [(ROWS, "o"), (GOES, "o"), (GOES, "enter")] {
+        let scratch = Scratch::new("link-row-astray");
+        let mut linked = linked("overlay", &scratch, view, &mail(&[ONE, TWO, THREE]));
+        linked.desk.key("down");
+        linked.desk.key("down");
+        linked.waits(301);
+        linked.desk.told(mail(&[ONE, TWO]));
+        linked.desk.key_before_the_frame("down");
+        linked.desk.key_before_the_frame(key);
+        assert!(linked.asked().is_empty(), "{key}: it started elsewhere");
+        linked.desk.driven.frame();
+        linked.waits(0);
+        linked.waits(301);
+        linked.desk.key(key);
+        assert_eq!(linked.asked(), [TWO], "{key}");
+    }
+}
+
+/// Several moves with no frame between them are all the person's.
+#[test]
+fn moves_that_follow_one_another_open_at_once() {
+    let scratch = Scratch::new("link-row-moves");
+    let mut linked = linked("overlay", &scratch, ROWS, &mail(&[ONE, TWO, THREE]));
+    for key in ["down", "down", "o"] {
+        linked.desk.key_before_the_frame(key);
+    }
+    assert_eq!(linked.asked(), [THREE]);
+}
+
 /// While a key keeps arriving it is one press, whatever each comes to.
 #[test]
 fn a_held_key_opens_no_other_page() {

@@ -540,6 +540,10 @@ settles a key only on a control that has focus; on a row, Enter and the action's
 key alike need the choice to have stood there, or the person to have moved it.
 The same holds for a list the keys fall back to when their own is emptied.
 
+A move is the person's only when it starts from the row the last frame drew as
+chosen, or from one they moved to since. One that starts from a row data has just
+put there was meant from elsewhere, and waits.
+
 Time counts only for the surface that has the keys, and only for the rows
 nothing covers: what changed behind a modal or a question was read by nobody, so
 once that is gone the wait starts over.

@@ -34,6 +34,8 @@ pub(in crate::ui::orchestrator) struct Pages {
     keyed: Vec<Keyed>,
     /// What the keys would open were each row drawn the chosen one.
     rows: Vec<RowKeyed>,
+    /// The rows the last frame drew the keys on.
+    drawn_on: Vec<KeysOn>,
     /// The rows that the keys act on because the person moved there.
     by_hand: Vec<KeysOn>,
     opening: Vec<Underway>,
@@ -259,6 +261,7 @@ impl WorkspaceModel {
         let rows = self.pages_of_rows();
         let on = self.rows_of_the_keys();
         self.pages.by_hand.retain(|row| on.contains(row));
+        self.pages.drawn_on = on;
         self.pages.rows = rows;
         self.pages.told = self.pages.telling.take();
         self.pages.asked_of = self.pages.asking.take();
@@ -318,11 +321,19 @@ impl WorkspaceModel {
     }
 
     /// Notes the rows a press of the person moved the keys to, `before`
-    /// being where they were until it: a row that data put under the keys is
-    /// none of them.
+    /// being where they were until it. A move is the person's only from the
+    /// row the last frame drew the keys on, or from one they moved to since:
+    /// from one that data put under the keys, it is none they could mean.
     pub(in crate::ui::orchestrator) fn rows_moved_by_hand(&mut self, before: &[KeysOn]) {
+        let pages = &self.pages;
         let mut by_hand = self.rows_of_the_keys();
-        by_hand.retain(|row| !before.contains(row) || self.pages.by_hand.contains(row));
+        by_hand.retain(|row| {
+            let of_the_key = |of: &&KeysOn| (of.slot, of.enter) == (row.slot, row.enter);
+            let from = before.iter().find(of_the_key);
+            let was_by_hand = from.is_some_and(|from| pages.by_hand.contains(from));
+            let moved = from != Some(row);
+            was_by_hand || (moved && from == pages.drawn_on.iter().find(of_the_key))
+        });
         self.pages.by_hand = by_hand;
     }
 
