@@ -780,6 +780,7 @@ def phase_several_calls_before_the_model(cfg):
     from shared.markers import RULES, RULES_TURNS
 
     bindings = AntigravityBindings()
+    bindings.hook_project = continuity.SLOT
     expected = vocabulary.load_expectation(bindings.harness)
     calls = [
         rules.write_call(bindings, expected, path)
