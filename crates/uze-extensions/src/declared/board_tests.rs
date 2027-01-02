@@ -188,6 +188,7 @@ fn the_board_is_drawn_from_its_fixture() {
                     spans: Vec::new(),
                     truncate: false,
                     still: false,
+                    link: None,
                 }
             ),
             view::Node::new(0, NodeKind::Tabs { tabs: Vec::new() }),
@@ -294,7 +295,7 @@ fn switching_to_the_log_changes_only_the_ui_state() {
     let tabs = first(&tree(&extension), |kind| {
         matches!(kind, NodeKind::Tabs { .. })
     });
-    extension.hit(VIEW, act(tabs.id, NodeAct::Tab(1)), SPACE);
+    extension.hit(VIEW, act(tabs.id, NodeAct::Tab(1)), SPACE, None);
     assert_eq!(extension.ui(VIEW).expect("ui state")["tab"], "log");
     assert_eq!(extension.data(super::tests::SOURCE), Some(&Ok(fixture())));
     assert!(extension.recorded().is_empty());
@@ -337,7 +338,7 @@ fn the_next_step_is_recorded_with_its_phase() {
         .find(|node| matches!(&node.kind, NodeKind::Button { label, .. } if label.contains("12")))
         .expect("the next button")
         .id;
-    extension.hit(VIEW, act(next, NodeAct::Press), SPACE);
+    extension.hit(VIEW, act(next, NodeAct::Press), SPACE, None);
     assert_eq!(
         extension.recorded(),
         [RecordedAction {
@@ -345,6 +346,7 @@ fn the_next_step_is_recorded_with_its_phase() {
             action: "next".into(),
             item: json!({ "phase": "12", "skill": "gsd:execute-phase" }),
             declared: false,
+            opens: None,
         }]
     );
 }

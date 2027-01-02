@@ -135,6 +135,18 @@ pub fn enabled_per_project(compiled: &uze_contract::CompiledExtension) -> bool {
     needs_consent(&compiled.manifest)
 }
 
+/// Whether a source or an action of `manifest` is a script.
+pub(super) fn runs_scripts(manifest: &Manifest) -> bool {
+    let sources = manifest.sources.iter().map(|source| &source.kind);
+    let actions = manifest.actions.iter().map(|action| &action.does);
+    sources
+        .into_iter()
+        .any(|kind| matches!(kind, SourceKind::Script(_) | SourceKind::Resident(_)))
+        || actions
+            .into_iter()
+            .any(|does| matches!(does, Does::Call { .. }))
+}
+
 /// Whether `manifest` runs anything or reaches anything beyond drawing.
 fn needs_consent(manifest: &Manifest) -> bool {
     !manifest.wants.is_empty()
@@ -231,6 +243,10 @@ fn set_secret(
 
 /// Whether this machine confines programs, right by right.
 pub fn confinement() -> uze_platform::confine::Availability {
+    #[cfg(test)]
+    if let Some(said) = tests::MACHINE.get() {
+        return said;
+    }
     uze_platform::confine::availability()
 }
 
@@ -277,7 +293,7 @@ fn wanted(manifest: &Manifest) -> BTreeSet<Grant> {
 
 /// What the consent record compares for `manifest`: its grants and what
 /// each of its programs declares it reads.
-fn wants_of(manifest: &Manifest) -> Wants {
+pub(super) fn wants_of(manifest: &Manifest) -> Wants {
     Wants {
         grants: spelled(&wanted(manifest)),
         reads: manifest
@@ -643,18 +659,7 @@ impl Extensions<'_> {
         let key = load.compiled.identity.to_string();
         let grants = wanted(manifest);
         let recorded = consent::consent(&self.0.home, &key);
-        // Accepted as confined on a machine that no longer confines: what
-        // the operator agreed to is not what would run (S18).
-        let confinement_lost = runs_programs(manifest)
-            && recorded
-                .as_ref()
-                .is_some_and(|consent| consent.enforced_at_accept == Some(true))
-            && !confinement().is_available();
-        if confinement_lost {
-            return Ok(ExtensionState::NeedsConsent { grants });
-        }
-        let wants = wants_of(manifest);
-        let enabled_here = match consent::judge(recorded.as_ref(), &wants, &load.digest) {
+        let enabled_here = match weighed(load, recorded.as_ref()) {
             Judgement::Unconsented => return Ok(ExtensionState::NeedsConsent { grants }),
             Judgement::Held {
                 new_grants,
@@ -674,6 +679,7 @@ impl Extensions<'_> {
             }
             Judgement::Current => recorded.is_some_and(|consent| consent.enabled_in(project)),
             Judgement::Updated => {
+                let wants = wants_of(manifest);
                 consent::apply_update(&self.0.home, &key, &wants, &load.digest, now())?
                     .or(recorded)
                     .is_some_and(|consent| consent.enabled_in(project))
@@ -685,6 +691,25 @@ impl Extensions<'_> {
             ExtensionState::NeedsEnabling
         })
     }
+}
+
+/// What `recorded` comes to for the extension `load` read, as it is installed
+/// and on the machine as it is: the one weighing behind every answer.
+pub(super) fn weighed(load: &ExtensionLoad, recorded: Option<&ExtensionConsent>) -> Judgement {
+    let manifest = &load.compiled.manifest;
+    if confinement_lost(manifest, recorded) {
+        return Judgement::Unconsented;
+    }
+    consent::judge(recorded, &wants_of(manifest), &load.digest)
+}
+
+/// Whether `manifest`'s programs were accepted as confined on a machine that
+/// no longer confines: what the operator agreed to is not what would run
+/// (S18).
+pub(super) fn confinement_lost(manifest: &Manifest, recorded: Option<&ExtensionConsent>) -> bool {
+    runs_programs(manifest)
+        && recorded.is_some_and(|consent| consent.enforced_at_accept == Some(true))
+        && !confinement().is_available()
 }
 
 fn quoted_list(wanted: &[String]) -> String {
@@ -701,6 +726,12 @@ mod tests {
 
     use super::*;
     use crate::application::extensions::runner::World;
+
+    thread_local! {
+        /// What [`confinement`] answers in place of this machine.
+        pub(super) static MACHINE: std::cell::Cell<Option<uze_platform::confine::Availability>> =
+            const { std::cell::Cell::new(None) };
+    }
 
     fn accept(world: &World, identity: &Identity) -> Result<Consented> {
         let extensions = world.app.extensions();
@@ -770,6 +801,39 @@ mod tests {
             format!("{text}source \"{source}\" {{\n    run \"./{file}\"\n}}\n"),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_source_or_an_action_that_is_a_script_is_one_the_extension_runs() {
+        let world = World::new("consent-runs-scripts");
+        let load = world.app.extensions().load_identity(&world.band()).unwrap();
+        let mut manifest = load.compiled.manifest.clone();
+        manifest.sources.truncate(1);
+        let file = || "state.uze".to_owned();
+        manifest.wants = vec![Grant::OpenUrl("gitlab.com".to_owned())];
+        for (kind, runs) in [
+            (SourceKind::Script(file()), true),
+            (SourceKind::Resident(file()), true),
+            (SourceKind::Fixture(file()), false),
+            (SourceKind::Events(1), false),
+        ] {
+            manifest.sources[0].kind = kind.clone();
+            assert_eq!(runs_scripts(&manifest), runs, "{kind:?}");
+        }
+        let mut action = uze_contract::ActionDecl::new(
+            "go",
+            "Go",
+            "band",
+            Does::OpenUrl("https://gitlab.com/".to_owned()),
+        );
+        manifest.actions = vec![action.clone()];
+        assert!(!runs_scripts(&manifest));
+        action.does = Does::Call {
+            function: "go".to_owned(),
+            file: None,
+        };
+        manifest.actions = vec![action];
+        assert!(runs_scripts(&manifest));
     }
 
     #[test]
@@ -1003,6 +1067,28 @@ mod tests {
                 widened: vec!["run ./bin/upload".to_owned()],
             }
         );
+    }
+
+    /// What was accepted for an extension whose programs ran confined is not
+    /// accepted on a machine that no longer confines: its links included.
+    #[test]
+    fn the_sites_accepted_go_with_the_confinement() {
+        use uze_platform::confine::Availability;
+
+        MACHINE.set(Some(Availability::of_linux(7, true)));
+        let world = World::new("consent-sites-confined");
+        wants(&world.band, "\"open-url:gitlab.com\"");
+        let extensions = world.app.extensions();
+        packaged_program(&world.band, "meter", "bin/meter");
+        accept(&world, &world.band()).unwrap();
+        let sites = BTreeSet::from(["gitlab.com".to_owned()]);
+        assert_eq!(extensions.sites_accepted(&world.band()), sites);
+
+        MACHINE.set(Some(Availability::unavailable()));
+        assert!(extensions.sites_accepted(&world.band()).is_empty());
+
+        MACHINE.set(Some(Availability::of_linux(7, true)));
+        assert_eq!(extensions.sites_accepted(&world.band()), sites);
     }
 
     /// A preference is set to a value it may hold and read back as the

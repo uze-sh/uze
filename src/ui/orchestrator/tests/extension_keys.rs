@@ -45,6 +45,7 @@ impl Extension for Keyed {
                         spans: vec![Span::new("a board", Role::Default)],
                         truncate: true,
                         still: false,
+                        link: None,
                     },
                 ),
             },
@@ -63,14 +64,26 @@ impl Extension for Keyed {
         None
     }
 
-    fn command(&mut self, _surface: &str, command: Command, _space: Size) -> Outcome {
+    fn command(
+        &mut self,
+        _surface: &str,
+        command: Command,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         match command {
             Command::Close => Outcome::Close,
             _ => Outcome::Stay,
         }
     }
 
-    fn hit(&mut self, _surface: &str, _hit: ViewHit, _space: Size) -> Outcome {
+    fn hit(
+        &mut self,
+        _surface: &str,
+        _hit: ViewHit,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         Outcome::Stay
     }
 
@@ -85,7 +98,12 @@ impl Extension for Keyed {
 }
 
 impl Hosted for Keyed {
-    fn press(&mut self, surface: &str, action: &str) -> Outcome {
+    fn press(
+        &mut self,
+        surface: &str,
+        action: &str,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         Outcome::Notice(Span::new(format!("{action} on {surface}"), Role::Muted))
     }
 }
@@ -181,6 +199,7 @@ fn keyed_view_open<'a>(home: &'a UzeHome, id: &str) -> Driven<'a> {
         discovered: Some(vec![installed(id)]),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: vec![LoadedExtension {
             installed: installed(id),
             stamp: 1,

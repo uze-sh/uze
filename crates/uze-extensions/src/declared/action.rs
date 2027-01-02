@@ -4,16 +4,16 @@
 //!
 //! What runs is the manifest's, never the answer's: an envelope can ask
 //! sources again and say something, and only a button or a key reaches
-//! `clipboard`, `open-path` and `open`.
+//! `clipboard`, `open-path`, `open-url` and `open`.
 
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
-use uze_contract::{ActionDecl, Answer, Asking, Clean, Does, Envelope, Question, Then};
+use uze_contract::{ActionDecl, Answer, Asking, Clean, Does, Envelope, Question, Then, WebAddress};
 
 use super::{DeclaredExtension, RecordedAction};
-use crate::contract::{Job, Opaque, Outcome};
-use crate::view::{Command, Confirm, Role, Span, ViewHit};
+use crate::contract::{Gesture, Job, Opaque, Opening, Outcome};
+use crate::view::{Command, Confirm, Role, Span};
 
 /// The longest text copied on one gesture without asking first, in bytes.
 pub const COPY_UNASKED_MAX: usize = 256;
@@ -43,6 +43,7 @@ pub(super) enum Run {
         project: PathBuf,
         target: PathBuf,
     },
+    OpenUrl(WebAddress),
     Open(String),
     /// Hand the host something to do to an agent, which it shows first.
     Agent(crate::contract::AgentRequest),
@@ -82,8 +83,14 @@ impl DeclaredExtension {
     /// `item` it was pressed on: recorded for the inspector, and run once
     /// resolved, or asked about first. One the manifest does not declare
     /// is recorded and runs nothing.
-    pub(super) fn act_on(&mut self, surface: &str, action: &str, item: Value) -> Outcome {
-        self.act_with(surface, action, item, Value::Null)
+    pub(super) fn act_on(
+        &mut self,
+        surface: &str,
+        action: &str,
+        item: Value,
+        gesture: Option<Gesture>,
+    ) -> Outcome {
+        self.act_with(surface, action, item, Value::Null, gesture)
     }
 
     /// [`DeclaredExtension::act_on`], with the values a form sent, by
@@ -94,29 +101,43 @@ impl DeclaredExtension {
         action: &str,
         item: Value,
         form: Value,
+        gesture: Option<Gesture>,
     ) -> Outcome {
         let declared = self.compiled.manifest.action(action).cloned();
-        self.recorded.push(RecordedAction {
+        self.record(RecordedAction {
             surface: surface.to_owned(),
             action: action.to_owned(),
             item: item.clone(),
             declared: declared.is_some(),
+            opens: None,
         });
-        let over = self.recorded.len().saturating_sub(RECORDED_MAX);
-        self.recorded.drain(..over);
         let Some(declared) = declared else {
             let said = Clean::label(&format!("{action} recorded, not run"));
             return Outcome::Notice(Span::clean(said, Role::Muted));
         };
+        if matches!(declared.does, Does::OpenUrl(_)) && gesture.is_none() {
+            return Outcome::Stay;
+        }
         let scope = self.reading_scope(surface, &declared, &item, &form);
         let run = match self.resolve(surface, &declared, &item, &scope) {
             Ok(run) => run,
             Err(outcome) => return outcome,
         };
+        if let (Run::OpenUrl(address), Some(last)) = (&run, self.recorded.last_mut()) {
+            last.opens = Some(address.clone());
+        }
         match self.question_for(surface, &declared, &scope, &run) {
             Some(confirm) => self.ask_first(surface, &declared, run, confirm),
-            None => self.execute(surface, run),
+            None => self.execute(surface, run, gesture),
         }
+    }
+
+    /// Keeps `pressed` for the inspector, in place of the oldest when there
+    /// are as many as are kept.
+    pub(super) fn record(&mut self, pressed: RecordedAction) {
+        self.recorded.push(pressed);
+        let over = self.recorded.len().saturating_sub(RECORDED_MAX);
+        self.recorded.drain(..over);
     }
 
     /// What `declared` would do on `item`, every template resolved. An
@@ -173,6 +194,10 @@ impl DeclaredExtension {
                     project,
                 }
             }
+            Does::OpenUrl(template) => match self.address_of(surface, template, scope) {
+                Ok(address) => Run::OpenUrl(address),
+                Err(why) => return Err(refused(&label, &why.to_string())),
+            },
             Does::Open(target) => Run::Open(target.clone()),
             Does::AgentPrompt { prompt, target, .. } => {
                 let what = match prompt {
@@ -309,6 +334,7 @@ impl DeclaredExtension {
                 "Opens {}",
                 target.strip_prefix(project).unwrap_or(target).display()
             ),
+            (Run::OpenUrl(address), _) => return address.as_str().to_owned(),
             (Run::Open(surface), _) => format!("Opens {}", self.surface_title(surface)),
             (Run::Agent(request), _) => request.label.clone(),
             (Run::Script { .. }, _) => String::new(),
@@ -368,8 +394,12 @@ impl DeclaredExtension {
     }
 
     /// Runs what was resolved.
-    pub(super) fn execute(&mut self, surface: &str, run: Run) -> Outcome {
+    pub(super) fn execute(&mut self, surface: &str, run: Run, gesture: Option<Gesture>) -> Outcome {
         match run {
+            Run::OpenUrl(address) => match gesture {
+                Some(gesture) => Outcome::OpenUrl(Opening::of(gesture, address)),
+                None => Outcome::Stay,
+            },
             Run::Script {
                 action,
                 label,
@@ -413,35 +443,57 @@ impl DeclaredExtension {
 
     /// Answers the question standing on `surface`, when one does: an
     /// accepted one runs.
-    pub(super) fn answer(&mut self, surface: &str, accepted: bool) -> Outcome {
+    pub(super) fn answer(
+        &mut self,
+        surface: &str,
+        accepted: bool,
+        gesture: Option<Gesture>,
+    ) -> Outcome {
         let Some(pending) = self.pending.take_if(|pending| pending.surface == surface) else {
             return Outcome::Stay;
         };
         if accepted {
-            self.execute(surface, pending.run)
+            self.execute(surface, pending.run, gesture)
         } else {
             Outcome::Stay
         }
     }
 
+    /// The page the question standing on `surface` is about, when it is about
+    /// opening one.
+    pub fn page_asked(&self, surface: &str) -> Option<&WebAddress> {
+        let asked = self.pending.as_ref()?;
+        match &asked.run {
+            Run::OpenUrl(address) if asked.surface == surface => Some(address),
+            _ => None,
+        }
+    }
+
+    /// Whether a question stands on `surface`, which then hears only its
+    /// answers.
+    pub(super) fn is_asking(&self, surface: &str) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.surface == surface)
+    }
+
     /// A command while a question stands on `surface`: the keyboard moves
-    /// between the two answers, and only an answer closes it. `None` when
-    /// nothing is asked there.
+    /// between the two answers, and only an answer closes it.
     pub(super) fn command_while_asking(
         &mut self,
         surface: &str,
         command: &Command,
-    ) -> Option<Outcome> {
-        let pending = self
-            .pending
-            .as_mut()
-            .filter(|pending| pending.surface == surface)?;
-        Some(match command {
+        gesture: Option<Gesture>,
+    ) -> Outcome {
+        let Some(pending) = self.pending.as_mut() else {
+            return Outcome::Stay;
+        };
+        match command {
             Command::Activate => {
                 let accepted = pending.confirm.on_confirm;
-                self.answer(surface, accepted)
+                self.answer(surface, accepted, gesture)
             }
-            Command::Close => self.answer(surface, false),
+            Command::Close => self.answer(surface, false, gesture),
             Command::FocusNext
             | Command::FocusPrevious
             | Command::Collapse
@@ -454,19 +506,7 @@ impl DeclaredExtension {
                 Outcome::Stay
             }
             _ => Outcome::Stay,
-        })
-    }
-
-    /// A hit while a question stands on `surface`: only its answers reach
-    /// anything.
-    pub(super) fn hit_while_asking(&mut self, surface: &str, hit: &ViewHit) -> Option<Outcome> {
-        self.pending
-            .as_ref()
-            .filter(|pending| pending.surface == surface)?;
-        Some(match hit {
-            ViewHit::Answer(accepted) => self.answer(surface, *accepted),
-            _ => Outcome::Stay,
-        })
+        }
     }
 
     /// The jobs running the actions' scripts queued since the last ask.
@@ -595,7 +635,7 @@ impl DeclaredExtension {
     /// What an action's templates read: its item's fields (and `item`),
     /// the form values it was sent, and the `ui.<id>` values its `with`
     /// names, as `form` and `ui`.
-    fn reading_scope(
+    pub(super) fn reading_scope(
         &self,
         surface: &str,
         declared: &ActionDecl,
@@ -698,9 +738,11 @@ pub(super) fn acts_on_a_row(declared: &ActionDecl) -> bool {
 /// question it asks first) reads the item it is pressed on. A script's
 /// input is its own to read, so a script that asks nothing about the row
 /// runs on none.
-fn reads_the_item(declared: &ActionDecl) -> bool {
+pub(super) fn reads_the_item(declared: &ActionDecl) -> bool {
     let done: Vec<&String> = match &declared.does {
-        Does::Clipboard(template) | Does::OpenPath(template) => vec![template],
+        Does::Clipboard(template) | Does::OpenPath(template) | Does::OpenUrl(template) => {
+            vec![template]
+        }
         Does::Run(program) => program.argv.iter().skip(1).collect(),
         Does::AgentPrompt { prompt, target, .. } => {
             let mut read: Vec<&String> = match prompt {

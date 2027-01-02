@@ -9,11 +9,14 @@ Writes `docs/extensions/components/media/<scene>.gif`, one per scene of
 workspace draws: a GIF is never edited by hand.
 
 The other demos are one `tui-record` spec to one video. Here some forty short
-ones share three takes, one machine and one agent to each, and every scene opens
+ones share a few takes, one machine and one agent to each, and every scene opens
 the workspace anew on it. The choices, drawers and scrolling of a surface live
 in the client, so a scene starts from the same state whichever ran before it.
 What leads up to a scene is painted at once in its first frame, and nothing is
 dropped from within it. The look is `.demo/_shared/video.yml`'s.
+
+The `links` take allows an extension its site, which uze takes from a person
+alone: record it from a terminal of your own, never from an agent's.
 
 Needs tmux, asciinema 2 and agg, the release build
 (`cargo build --release --bin uze`), the harness stand-ins
@@ -386,6 +389,30 @@ SURFACES = [
     Scene("surface-overlay", nothing_open, open_overlay),
 ]
 
+
+def press_link(screen: Screen) -> None:
+    row, column = screen.find("Agents", nth=-1)
+    screen.mouse(row, column + 1, 35)
+    time.sleep(1.8)
+    screen.mouse(row, column + 1)
+    screen.expect("opening in your browser")
+    time.sleep(2.2)
+
+
+def press_read(screen: Screen) -> None:
+    row, column = screen.find("read", nth=-1)
+    screen.mouse(row, column + 1, 35)
+    time.sleep(1.8)
+    screen.mouse(row, column + 1)
+    screen.expect("opening in your browser")
+    time.sleep(2.2)
+
+
+LINKS = [
+    Scene("link", headed_by("links", "Press a name"), press_link),
+    Scene("open-url", headed_by("links", "Press a name"), press_read),
+]
+
 # Docked on the right, which takes more columns than the sidebar leaves.
 HEADERS = [
     Scene("surface-header", open_header, use_header),
@@ -403,16 +430,18 @@ class Take:
     columns: int
     rows: int
     focused: bool  # the layout without the sidebar
-    # The one of the two extensions installed: with both, the bar has
+    # The one of the extensions installed: with more than one, the bar has
     # no room for every door's name at the width a GIF is read at.
     extension: str
     scenes: list[Scene]
+    asks: bool = False  # whether it is allowed something before it is filmed
 
 
 TAKES = [
     Take("components", 92, 20, focused=True, extension="showcase", scenes=COMPONENTS),
     Take("surfaces", 110, 30, focused=False, extension="surfaces", scenes=SURFACES),
     Take("headers", 110, 20, focused=True, extension="surfaces", scenes=HEADERS),
+    Take("links", 110, 20, focused=True, extension="links", scenes=LINKS, asks=True),
 ]
 
 
@@ -445,6 +474,9 @@ class World:
             "COLORTERM": "truecolor",
             "LANG": "C.UTF-8",
             "TZ": "UTC",
+            # One that opens nothing: what is pressed here is filmed, and no
+            # page opens on the desktop of whoever records.
+            "BROWSER": str(self.root / "bin/journey-browser"),
         }
         (self.home / ".gitconfig").write_text(
             "[user]\n\tname = Ada\n\temail = ada@example.invalid\n"
@@ -479,6 +511,10 @@ class World:
             [str(STANDIN), "--bin-dir", str(self.root / "bin")]
             + ["--home", str(self.home), "--interactive"]
             + ["--state-dir", str(self.root / "stand-in")]
+        )
+        self.run(
+            [str(STANDIN), "--bin-dir", str(self.root / "bin")]
+            + ["--browser", str(self.root / "opened.jsonl")]
         )
         self.run([str(UZE), "setup"])
         # What the stand-in says of itself, its directory included, is not
@@ -540,6 +576,8 @@ def record(take: Take, scenes: list[Scene]) -> None:
         world.build(take)
         with workspace(world, take, world.root / "agent.cast") as screen:
             start_agent(screen, world)
+            if take.asks:
+                allow(screen, take)
         for scene in scenes:
             print(f"  {scene.name}", flush=True)
             world.settle_layout(take)
@@ -629,6 +667,31 @@ def render(scene: Scene, take: Path, begin: int, end: int) -> None:
         + [str(cast), str(out)],
         check=True,
     )
+
+
+def allow(screen: Screen, take: Take) -> None:
+    """Allows the extension what it asks for, where a person does. Refused
+    when an agent runs this, and then the take stops here."""
+    press_door(screen, "uze")
+    screen.expect("Overview")
+    time.sleep(0.8)
+    # By its number: at this width the other tabs are drawn as theirs alone.
+    screen.send("2")
+    screen.expect("filter plugins")
+    time.sleep(0.8)
+    screen.click("extensions")
+    screen.expect("filter extensions")
+    screen.click("demo")
+    time.sleep(0.8)
+    screen.click("Links")
+    screen.expect("Installed")
+    screen.send("Enter")
+    screen.expect("Allow and enable")
+    time.sleep(0.8)
+    screen.click("Allow and enable")
+    screen.expect("Enabled everywhere")
+    screen.send("Escape")
+    time.sleep(1)
 
 
 def start_agent(screen: Screen, world: World) -> None:

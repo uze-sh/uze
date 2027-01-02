@@ -374,7 +374,7 @@ fn a_withheld_surface_says_why_and_a_click_on_it_asks_to_review() {
         node: root.id,
         act: crate::view::NodeAct::Review,
     };
-    assert_eq!(engine.hit(SECTION, review, space), Outcome::Consent);
+    assert_eq!(engine.hit(SECTION, review, space, None), Outcome::Consent);
 }
 
 #[test]
@@ -499,7 +499,7 @@ fn agents_unchanged_and_never_withheld_do_not_lay_a_composed_source_out_again() 
         act: crate::view::NodeAct::Press,
     };
     assert_eq!(
-        engine.hit(VIEW, press, space),
+        engine.hit(VIEW, press, space, None),
         Outcome::Copy("a1".to_owned()),
         "the same tree a second later is no new layout"
     );

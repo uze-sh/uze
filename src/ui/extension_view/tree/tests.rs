@@ -111,6 +111,7 @@ fn words(id: usize, said: &str, role: Role) -> Node {
             spans: vec![Span::new(said, role)],
             truncate: true,
             still: false,
+            link: None,
         },
     )
 }
@@ -206,6 +207,7 @@ fn a_crowded_row_wraps_its_widest_text_and_keeps_the_last_whole() {
                 spans: vec![Span::new(said, role)],
                 truncate: false,
                 still: false,
+                link: None,
             },
         )
     };
@@ -263,6 +265,7 @@ fn text_that_does_not_fit_elides_with_the_house_ellipsis_or_wraps() {
                 spans: vec![Span::new("one two three", Role::Default)],
                 truncate: false,
                 still: false,
+                link: None,
             },
         );
         assert_eq!(
@@ -2024,6 +2027,7 @@ fn a_text_a_row_squeezes_to_nothing_takes_no_rows_and_folds_nothing_away() {
             spans: vec![Span::new("GSD · v1.23 Assistente do lojista", Role::Muted)],
             truncate: false,
             still: false,
+            link: None,
         },
     ));
     let header = row(
@@ -2722,6 +2726,7 @@ fn a_cut_line_slides_under_the_pointer_after_a_pause_unless_it_is_still() {
                 )],
                 truncate: true,
                 still,
+                link: None,
             },
         )
     };
@@ -2784,6 +2789,7 @@ fn a_cut_line_in_a_row_leaves_the_click_to_the_row() {
                 )],
                 truncate: true,
                 still: false,
+                link: None,
             },
         )],
     );
@@ -3266,6 +3272,7 @@ fn a_choosable_tables_last_row_is_reached_where_its_cells_wrap() {
             spans: vec![Span::new(format!("row {nth:02} wraps on"), Role::Default)],
             truncate: false,
             still: false,
+            link: None,
         };
         cell
     };
@@ -3518,4 +3525,107 @@ fn a_control_behind_the_head_is_out_of_sight() {
         assert_eq!(control.in_sight, pressed(control.node), "{control:?}");
     }
     assert!(pressed(100) && !pressed(200));
+}
+
+fn linked(mut text: Node, focused: bool) -> Node {
+    if let NodeKind::Text { link, .. } = &mut text.kind {
+        *link = Some(Box::new(Link {
+            address: uze_contract::WebAddress::read(
+                "https://gitlab.com/a",
+                &["gitlab.com".to_owned()].into(),
+            )
+            .unwrap(),
+            known_by: 1,
+            focused,
+        }));
+    }
+    text
+}
+
+/// A link is its text, in the ink it was given, and answers as the design
+/// system says a link does: bright and underlined, pointed at or focused,
+/// with nothing else of it moving.
+#[test]
+fn a_link_is_drawn_as_the_design_system_says() {
+    let pressed = ViewHit::Node {
+        node: 1,
+        act: NodeAct::Press,
+    };
+    let text = |said: &str, role, truncate| {
+        node(
+            1,
+            NodeKind::Text {
+                spans: vec![Span::new(said, role)],
+                truncate,
+                still: false,
+                link: None,
+            },
+        )
+    };
+    let read = |root: &Node, width, held| {
+        let mut drawn = draw(root, width, 6, 0, held);
+        crate::ui::hyperlink::leave_out(&mut drawn.buffer);
+        drawn
+    };
+    let lit = |drawn: &Drawn, x, y| {
+        drawn.fg(x, y) == theme::color(Token::TextBright)
+            && drawn.buffer[(x, y)].modifier.contains(Modifier::UNDERLINED)
+    };
+    let plain = |drawn: &Drawn, x, y| !drawn.buffer[(x, y)].modifier.contains(Modifier::UNDERLINED);
+    in_both(|theme| {
+        for (said, role, width, truncate) in [
+            ("!1887", Role::Secondary, 30, false),
+            ("!1887", Role::Danger, 30, true),
+            ("a link of three rows of words", Role::Secondary, 12, false),
+            ("a link cut where its room ends", Role::Secondary, 12, true),
+            ("日本語 e\u{301}a 👩‍💻 fim", Role::Secondary, 9, false),
+        ] {
+            let bare = read(&text(said, role, truncate), width, at(0));
+            let at_rest = read(&linked(text(said, role, truncate), false), width, at(0));
+            assert_eq!(at_rest.rows(), bare.rows(), "{theme}: {said}");
+            assert_eq!(at_rest.fg(0, 0), bare.fg(0, 0), "{theme}: {said}");
+            assert!(plain(&at_rest, 0, 0), "{theme}: {said}");
+
+            let rows = bare.rows();
+            let targets: Vec<Rect> = at_rest
+                .hits
+                .iter()
+                .filter(|(_, hit)| *hit == pressed)
+                .map(|(rect, _)| *rect)
+                .collect();
+            let wide: Vec<(u16, u16)> = (0..6)
+                .filter_map(|y| {
+                    let drawn = |x: &u16| !bare.buffer[(*x, y)].symbol().trim().is_empty();
+                    let last = (0..width).rev().find(drawn)?;
+                    let glyph = Line::from(bare.buffer[(last, y)].symbol()).width();
+                    Some((y, last + glyph as u16))
+                })
+                .collect();
+            let hit: Vec<(u16, u16)> = targets.iter().map(|at| (at.y, at.width)).collect();
+            assert_eq!(hit, wide, "{theme}: {said}: a target a row, as wide as it");
+
+            let mut pointed = at(0);
+            pointed.hovered = Some(pressed);
+            let pointed = read(&linked(text(said, role, truncate), false), width, pointed);
+            let focused = read(&linked(text(said, role, truncate), true), width, at(0));
+            // A cut line slides under the pointer, a link's as any other.
+            let mut over = at(0);
+            over.hovered = Some(ViewHit::Node {
+                node: 1,
+                act: NodeAct::Read,
+            });
+            let slid = read(&text(said, role, truncate), width, over).rows();
+            for (drawn, rows) in [(&pointed, &slid), (&focused, &rows)] {
+                assert_eq!(drawn.rows(), *rows, "{theme}: {said}");
+                assert_eq!(drawn.bg(0, 0), bare.bg(0, 0), "{theme}: {said}");
+                for (y, width) in &wide {
+                    assert!(lit(drawn, 0, *y), "{theme}: {said}: row {y}");
+                    let after = *width;
+                    if after < drawn.buffer.area.width {
+                        assert!(plain(drawn, after, *y), "{theme}: {said}: past row {y}");
+                    }
+                }
+            }
+        }
+    });
 }

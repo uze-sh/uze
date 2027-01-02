@@ -400,6 +400,8 @@ pub(crate) struct ExtensionHere {
     /// It reaches agents, so enabling it holds for `project` alone rather
     /// than for every project.
     pub(crate) reaches_agents: bool,
+    /// A source or an action of it is a script.
+    pub(crate) runs_scripts: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1157,6 +1159,7 @@ impl TuiModel {
             switch_on: enabled && !switched_on,
             shown: standing.digest.clone(),
             reaches_agents: standing.reaches_agents,
+            runs_scripts: standing.runs_scripts,
         };
         match standing.condition {
             Condition::NeedsConsent | Condition::Held if enabled => {

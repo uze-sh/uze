@@ -9,7 +9,9 @@ use super::{
     handle_command, handle_hover, handle_mouse, handle_scroll, pan, read_artifacts, scroll_to,
     text, view,
 };
-use crate::contract::{Checkout, Extension, Job, Opaque, Outcome, SurfaceInfo, SurfaceSlot};
+use crate::contract::{
+    Checkout, Extension, Gesture, Job, Opaque, Outcome, SurfaceInfo, SurfaceSlot,
+};
 use crate::view::{Command, Layout, ScrollDirection, ScrollTarget, Section, Size, View, ViewHit};
 
 /// The one surface's id.
@@ -85,13 +87,25 @@ impl Extension for ArchitectExtension {
         None
     }
 
-    fn command(&mut self, surface: &str, command: Command, space: Size) -> Outcome {
+    fn command(
+        &mut self,
+        surface: &str,
+        command: Command,
+        space: Size,
+        _gesture: Option<Gesture>,
+    ) -> Outcome {
         self.view_mut(surface).map_or(Outcome::Stay, |state| {
             outcome(handle_command(state, command, space))
         })
     }
 
-    fn hit(&mut self, surface: &str, hit: ViewHit, space: Size) -> Outcome {
+    fn hit(
+        &mut self,
+        surface: &str,
+        hit: ViewHit,
+        space: Size,
+        _gesture: Option<Gesture>,
+    ) -> Outcome {
         self.view_mut(surface).map_or(Outcome::Stay, |state| {
             outcome(handle_mouse(state, Some(hit), space))
         })

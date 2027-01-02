@@ -599,6 +599,7 @@ fn host_something(home: &UzeHome, model: &mut WorkspaceModel) {
         discovered: Some(installed),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded,
     });
 }

@@ -342,6 +342,7 @@ impl WorkspaceModel {
         self.notice_typing_cut_short();
         self.settle_the_keys();
         self.arrival_drawn();
+        self.pages_drawn();
     }
 
     /// Whether a key pressed now would be read against a frame not drawn

@@ -45,6 +45,7 @@ mod applies;
 mod events;
 mod fixture_check;
 mod input;
+mod links;
 mod media;
 mod notify;
 mod resident;
@@ -61,7 +62,8 @@ use std::time::Instant;
 use uze_contract::{Answer, Asking, Clean, CompiledExtension, CompiledView, Question, SurfaceDecl};
 
 use crate::contract::{
-    Checkout, CheckoutEvent, Extension, Job, Opaque, Outcome, Pass, SurfaceInfo, SurfaceSlot,
+    Checkout, CheckoutEvent, Extension, Gesture, Job, Opaque, Opening, Outcome, Pass, SurfaceInfo,
+    SurfaceSlot,
 };
 use crate::view::{
     Command, Content, ContentRows, Layout, NodeAct, Role, ScrollDirection, ScrollTarget, Section,
@@ -76,6 +78,7 @@ use bind::{Act, Built, LAST_LIST};
 pub use events::COALESCE;
 pub use fixture_check::{FixtureGap, Gap, TAB_COMBINATIONS_MAX, fixture_gaps};
 pub use input::FIELD_MAX;
+pub use links::Page;
 pub use media::{IMAGE_FILE_MAX, MEDIA_BYTES_MAX};
 pub use notify::{INTERVAL as NOTIFY_INTERVAL, PER_HOUR as NOTIFY_PER_HOUR};
 pub use resident::{INPUT_QUEUED, RENDERS_PER_SECOND};
@@ -84,7 +87,11 @@ pub use trace::{Absence, DataState, NO_ROOM, Trace, TraceEntry, TraceNode};
 /// What a source answered: its data, or why there is none.
 pub type SourceData = Result<serde_json::Value, String>;
 
-/// A gesture that reached an action, kept for the inspector: one the
+/// What a press on a link is recorded as: it is an `open-url` written where
+/// the text is, and has no name of its own.
+pub const LINK_PRESSED: &str = "open-url";
+
+/// A gesture that reached an action or a link, kept for the inspector: one the
 /// manifest declares ran (or was asked about), one it does not ran nothing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordedAction {
@@ -95,6 +102,8 @@ pub struct RecordedAction {
     pub item: serde_json::Value,
     /// Whether the manifest declares it, so it ran.
     pub declared: bool,
+    /// The page it was to open, for one that opens one.
+    pub opens: Option<uze_contract::WebAddress>,
 }
 
 /// The item a surface's selection stood on when it was taken, and what
@@ -129,6 +138,9 @@ pub struct DeclaredExtension {
     /// The directory of the agent in front, which a section and a drawer are
     /// about.
     in_front: Option<PathBuf>,
+    /// The sites it may open a page of, as the host handed them over; none
+    /// until it has.
+    sites: BTreeSet<String>,
     /// The directory each open view is about, by surface.
     opened: BTreeMap<String, PathBuf>,
     /// The latest question asked of each source, by source id.
@@ -307,6 +319,7 @@ impl DeclaredExtension {
             digests: BTreeMap::new(),
             answered_for: BTreeMap::new(),
             in_front: None,
+            sites: BTreeSet::new(),
             opened: BTreeMap::new(),
             asked: BTreeMap::new(),
             stale: BTreeSet::new(),
@@ -941,12 +954,12 @@ impl DeclaredExtension {
     /// The declared `action` asked for by a key or the index while
     /// `surface` is in front, on the item selected there. One that does not
     /// answer there is nothing, and nothing runs while a question stands.
-    pub fn press(&mut self, surface: &str, action: &str) -> Outcome {
+    pub fn press(&mut self, surface: &str, action: &str, gesture: Option<Gesture>) -> Outcome {
         if !self.answers(surface, action) || self.pending.is_some() {
             return Outcome::Stay;
         }
         let item = self.selected_item(surface).unwrap_or_default();
-        self.act_on(surface, action, item)
+        self.act_on(surface, action, item, gesture)
     }
 
     /// The question standing on `surface`, when one does.
@@ -1107,7 +1120,8 @@ impl DeclaredExtension {
         let mut memo = self.memo.borrow_mut();
         if memo.get(surface).is_none_or(|last| last.key != key) {
             let before = memo.get(surface).map(|last| last.built.playing.clone());
-            let built = self.build(decl, view, held, space, before.as_ref());
+            let mut built = self.build(decl, view, held, space, before.as_ref());
+            self.name_the_links(surface, &mut built);
             self.builds.set(self.builds.get() + 1);
             self.bound(surface, &built.controls);
             memo.insert(surface.to_owned(), Memo { key, built });
@@ -1149,7 +1163,15 @@ impl DeclaredExtension {
             locale: &self.locale,
             preferences: &self.preferences,
         };
+        // A resident reads the pointer and the keys itself, so a link of it
+        // would have no press of its own.
+        let none = BTreeSet::new();
+        let sites = match self.is_resident(&decl.source) {
+            true => &none,
+            false => &self.sites,
+        };
         let lookup = media::Lookup {
+            sites,
             shelf: &self.media,
             sprites: &self.compiled.manifest.sprites,
             icons: &self.compiled.manifest.icons,
@@ -1204,8 +1226,14 @@ impl DeclaredExtension {
             .insert(key, value);
     }
 
-    fn perform(&mut self, surface: &str, act: Act, gesture: NodeAct) -> Outcome {
-        match (act, gesture) {
+    fn perform(
+        &mut self,
+        surface: &str,
+        act: Act,
+        how: NodeAct,
+        gesture: Option<Gesture>,
+    ) -> Outcome {
+        match (act, how) {
             (Act::Tabs { key, values, .. }, NodeAct::Tab(index)) => {
                 if let Some(value) = values.get(index) {
                     self.set_ui(surface, key, value.clone());
@@ -1216,13 +1244,28 @@ impl DeclaredExtension {
                 self.set_ui(surface, key, (!on).to_string());
                 Outcome::Stay
             }
-            (Act::Button { action, item }, NodeAct::Press) => self.act_on(surface, &action, item),
+            (Act::Link { address }, NodeAct::Press) => match gesture {
+                Some(gesture) => {
+                    self.record(RecordedAction {
+                        surface: surface.to_owned(),
+                        action: LINK_PRESSED.to_owned(),
+                        item: serde_json::Value::Null,
+                        declared: true,
+                        opens: Some(address.clone()),
+                    });
+                    Outcome::OpenUrl(Opening::of(gesture, address))
+                }
+                None => Outcome::Stay,
+            },
+            (Act::Button { action, item }, NodeAct::Press) => {
+                self.act_on(surface, &action, item, gesture)
+            }
             (Act::OnChosen { action }, NodeAct::Press) => {
                 let item = self.selected_item(surface).unwrap_or_default();
-                self.act_on(surface, &action, item)
+                self.act_on(surface, &action, item, gesture)
             }
             (Act::Cells { regions }, NodeAct::Region(index)) => match regions.get(index).cloned() {
-                Some((action, item)) => self.act_on(surface, &action, item),
+                Some((action, item)) => self.act_on(surface, &action, item, gesture),
                 None => Outcome::Stay,
             },
             (
@@ -1239,7 +1282,7 @@ impl DeclaredExtension {
                 match action {
                     Some(action) => {
                         let item = items.get(row).cloned().unwrap_or(serde_json::Value::Null);
-                        self.act_on(surface, &action, item)
+                        self.act_on(surface, &action, item, gesture)
                     }
                     None => Outcome::Stay,
                 }
@@ -1256,7 +1299,7 @@ impl DeclaredExtension {
                 self.type_here(surface);
                 Outcome::Stay
             }
-            (act @ Act::Form { .. }, NodeAct::Press) => self.submit(surface, act),
+            (act @ Act::Form { .. }, NodeAct::Press) => self.submit(surface, act, gesture),
             _ => Outcome::Stay,
         }
     }
@@ -1475,19 +1518,25 @@ impl Extension for DeclaredExtension {
         })
     }
 
-    fn command(&mut self, surface: &str, command: Command, space: Size) -> Outcome {
-        if let Some(outcome) = self.command_while_asking(surface, &command) {
-            return outcome;
+    fn command(
+        &mut self,
+        surface: &str,
+        command: Command,
+        space: Size,
+        gesture: Option<Gesture>,
+    ) -> Outcome {
+        if self.is_asking(surface) {
+            return self.command_while_asking(surface, &command, gesture);
         }
         let space = self.space_for(surface, space);
-        if let Some(outcome) = self.command_while_editing(surface, &command, space) {
-            return outcome;
+        if let Some(field) = self.editing(surface, space) {
+            return self.command_while_editing(surface, field, &command, space, gesture);
         }
         match command {
             Command::Close => return Outcome::Close,
             Command::FocusNext => self.step_focus(surface, space, true),
             Command::FocusPrevious => self.step_focus(surface, space, false),
-            Command::Activate => return self.activate(surface, space),
+            Command::Activate => return self.activate(surface, space, gesture),
             Command::NextView => self.step_tab(surface, space, true),
             Command::PreviousView => self.step_tab(surface, space, false),
             Command::SelectNext => self.move_selection(surface, space, true),
@@ -1499,9 +1548,18 @@ impl Extension for DeclaredExtension {
         Outcome::Stay
     }
 
-    fn hit(&mut self, surface: &str, hit: ViewHit, space: Size) -> Outcome {
-        if let Some(outcome) = self.hit_while_asking(surface, &hit) {
-            return outcome;
+    fn hit(
+        &mut self,
+        surface: &str,
+        hit: ViewHit,
+        space: Size,
+        gesture: Option<Gesture>,
+    ) -> Outcome {
+        if self.is_asking(surface) {
+            return match hit {
+                ViewHit::Answer(accepted) => self.answer(surface, accepted, gesture),
+                _ => Outcome::Stay,
+            };
         }
         if matches!(hit, ViewHit::Node { .. }) && self.just_laid_out(surface) {
             return Outcome::Stay;
@@ -1531,7 +1589,7 @@ impl Extension for DeclaredExtension {
                 if matches!(meaning, Act::Field { .. }) {
                     self.bring_into_sight(surface);
                 }
-                self.perform(surface, meaning, act)
+                self.perform(surface, meaning, act, gesture)
             }
             _ => Outcome::Stay,
         }
@@ -2025,6 +2083,9 @@ mod resident_tests;
 
 #[cfg(test)]
 mod input_tests;
+
+#[cfg(test)]
+mod link_tests;
 
 #[cfg(test)]
 mod applies_tests;

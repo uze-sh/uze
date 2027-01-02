@@ -17,11 +17,11 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
-use uze_contract::Clean;
+use uze_contract::{ActionDecl, Clean};
 
 use super::DeclaredExtension;
 use super::bind::{Act, Built, Control};
-use crate::contract::Outcome;
+use crate::contract::{Gesture, Outcome};
 use crate::view::{Command, ControlDrawn, Node, NodeAct, NodeKind, Role, Size, Span};
 
 /// The most characters a field holds: a line typed by hand, never a file.
@@ -182,6 +182,12 @@ impl DeclaredExtension {
             }
             if let NodeKind::Field { editing, .. } = &mut node.kind {
                 *editing = typing;
+            }
+            if let NodeKind::Text {
+                link: Some(link), ..
+            } = &mut node.kind
+            {
+                link.focused = true;
             }
             if let NodeKind::Button { focused, .. }
             | NodeKind::Toggle { focused, .. }
@@ -355,21 +361,26 @@ impl DeclaredExtension {
     /// on is a press on it, in sight as well. An Enter with no other key
     /// pressed since the focused control went is neither: it was for what is no
     /// longer there.
-    pub(super) fn activate(&mut self, surface: &str, space: Size) -> Outcome {
+    pub(super) fn activate(
+        &mut self,
+        surface: &str,
+        space: Size,
+        gesture: Option<Gesture>,
+    ) -> Outcome {
         let focused = self.focused(surface, space);
         if std::mem::take(&mut self.keys_of(surface).went) {
             return Outcome::Stay;
         }
         let on_a_control = focused.is_some();
-        let (act, gesture) = match focused {
+        let (act, how) = match focused {
             Some((_, act)) => {
-                let gesture = match act {
+                let how = match act {
                     Act::Toggle { .. } => NodeAct::Toggle,
                     Act::Select { .. } => NodeAct::Step { forward: true },
                     Act::Field { .. } => NodeAct::Edit,
                     _ => NodeAct::Press,
                 };
-                (act, gesture)
+                (act, how)
             }
             None => match self.list_of_the_keys(surface, space) {
                 Some(
@@ -391,7 +402,7 @@ impl DeclaredExtension {
         if on_a_control && self.keys_moved(surface) {
             return Outcome::Stay;
         }
-        self.perform(surface, act, gesture)
+        self.perform(surface, act, how, gesture)
     }
 
     /// A select's next choice, or its previous, around at either end.
@@ -428,18 +439,19 @@ impl DeclaredExtension {
 
     /// A command while a field is typed into: text goes into it, Enter
     /// sends its form (or stops typing outside one), Esc stops typing, and
-    /// Tab moves to the next control, shift+Tab to the one before. `None`
-    /// when no field is typed into.
+    /// Tab moves to the next control, shift+Tab to the one before.
     pub(super) fn command_while_editing(
         &mut self,
         surface: &str,
+        field: Act,
         command: &Command,
         space: Size,
-    ) -> Option<Outcome> {
-        let Act::Field { key, form } = self.editing(surface, space)? else {
-            return None;
+        gesture: Option<Gesture>,
+    ) -> Outcome {
+        let Act::Field { key, form } = field else {
+            return Outcome::Stay;
         };
-        Some(match command {
+        match command {
             Command::Type(character) => {
                 self.type_into(surface, &key, &character.to_string());
                 Outcome::Stay
@@ -451,7 +463,7 @@ impl DeclaredExtension {
                 Outcome::Stay
             }
             Command::Newline | Command::Activate => match form {
-                Some(form) => self.send_from_its_field(surface, form, space),
+                Some(form) => self.send_from_its_field(surface, form, space, gesture),
                 None => {
                     self.stop_editing(surface);
                     Outcome::Stay
@@ -470,14 +482,20 @@ impl DeclaredExtension {
                 Outcome::Stay
             }
             _ => Outcome::Stay,
-        })
+        }
     }
 
     /// Enter in a field of form `node`: sent as [`Self::activate`] presses
     /// what has focus, so never a form the last frame did not show with what
     /// it holds. One out of sight has focus and is brought into it, for the
     /// next Enter to send.
-    fn send_from_its_field(&mut self, surface: &str, node: usize, space: Size) -> Outcome {
+    fn send_from_its_field(
+        &mut self,
+        surface: &str,
+        node: usize,
+        space: Size,
+        gesture: Option<Gesture>,
+    ) -> Outcome {
         let name = self.with_built(surface, space, |built| {
             let control = built.controls.iter().find(|held| held.node == node)?;
             Some(control.name.clone())
@@ -501,7 +519,7 @@ impl DeclaredExtension {
         }
         self.focus_on(surface, node, space);
         match self.act(surface, space, node) {
-            Some(form) => self.submit(surface, form),
+            Some(form) => self.submit(surface, form, gesture),
             None => Outcome::Stay,
         }
     }
@@ -545,7 +563,7 @@ impl DeclaredExtension {
     /// Sends a form: its action runs on its item with the values of the
     /// fields its `with` reads, each cleaned as an item's text is. An
     /// action reading none of them is refused, saying how to read them.
-    pub(super) fn submit(&mut self, surface: &str, form: Act) -> Outcome {
+    pub(super) fn submit(&mut self, surface: &str, form: Act, gesture: Option<Gesture>) -> Outcome {
         let Act::Form {
             action,
             item,
@@ -555,16 +573,9 @@ impl DeclaredExtension {
             return Outcome::Stay;
         };
         let Some(declared) = self.compiled.manifest.action(&action).cloned() else {
-            return self.act_on(surface, &action, item);
+            return self.act_on(surface, &action, item, gesture);
         };
-        let read: Map<String, Value> = fields
-            .iter()
-            .filter(|(id, _)| declared.reads_form(id))
-            .map(|(id, key)| {
-                let value = self.held_or_default(surface, key);
-                (id.clone(), Value::String(Clean::text(&value).into_string()))
-            })
-            .collect();
+        let read = self.form_read(surface, &declared, &fields);
         if read.is_empty() && !fields.is_empty() {
             let said = format!(
                 "{} reads none of the form: its `with` names no `form.<id>`",
@@ -572,7 +583,24 @@ impl DeclaredExtension {
             );
             return Outcome::Notice(Span::clean(Clean::label(&said), Role::Warning));
         }
-        self.act_with(surface, &action, item, Value::Object(read))
+        self.act_with(surface, &action, item, Value::Object(read), gesture)
+    }
+
+    /// The values of `fields`, by id and key, that `declared` reads.
+    pub(super) fn form_read(
+        &self,
+        surface: &str,
+        declared: &ActionDecl,
+        fields: &[(String, String)],
+    ) -> Map<String, Value> {
+        fields
+            .iter()
+            .filter(|(id, _)| declared.reads_form(id))
+            .map(|(id, key)| {
+                let value = self.held_or_default(surface, key);
+                (id.clone(), Value::String(Clean::text(&value).into_string()))
+            })
+            .collect()
     }
 
     /// What the view reads under `key`: what the host holds, else the

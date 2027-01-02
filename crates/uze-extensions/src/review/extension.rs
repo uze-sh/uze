@@ -13,7 +13,7 @@ use super::surface::{Focus, Sending};
 use super::{Asked, CATALOG, ReviewView, handle_command, handle_hit, handle_scroll, outcome};
 use crate::contract::{
     AgentAsk, AgentHappened, AgentRequest, AgentWritten, Checkout, DoorBadge, Entry, Extension,
-    Job, Lanes, Opaque, Outcome, SurfaceInfo, SurfaceSlot,
+    Gesture, Job, Lanes, Opaque, Outcome, SurfaceInfo, SurfaceSlot,
 };
 use crate::view::{
     Command, Role, ScrollDirection, ScrollTarget, Section, Size, Span, View, ViewHit,
@@ -798,7 +798,13 @@ impl Extension for ReviewExtension {
         None
     }
 
-    fn command(&mut self, surface: &str, command: Command, space: Size) -> Outcome {
+    fn command(
+        &mut self,
+        surface: &str,
+        command: Command,
+        space: Size,
+        _gesture: Option<Gesture>,
+    ) -> Outcome {
         let Some(view) = self.view_mut(surface) else {
             return Outcome::Stay;
         };
@@ -808,7 +814,13 @@ impl Extension for ReviewExtension {
         self.act(asked)
     }
 
-    fn hit(&mut self, surface: &str, hit: ViewHit, space: Size) -> Outcome {
+    fn hit(
+        &mut self,
+        surface: &str,
+        hit: ViewHit,
+        space: Size,
+        _gesture: Option<Gesture>,
+    ) -> Outcome {
         if surface == COMMENTS {
             return self.drawer_hit(hit, space);
         }
@@ -1673,7 +1685,7 @@ mod tests {
         );
         let line_opened = |extension: &mut ReviewExtension, cursor: usize| {
             extension.review_view_mut().unwrap().cursor = cursor;
-            match extension.command(super::SURFACE, Command::OpenInCode, SPACE) {
+            match extension.command(super::SURFACE, Command::OpenInCode, SPACE, None) {
                 Outcome::OpenPath { line, .. } => line,
                 other => panic!("an open: {other:?}"),
             }
@@ -1908,6 +1920,7 @@ mod tests {
                 act: NodeAct::Press,
             },
             SPACE,
+            None,
         );
         assert!(matches!(pressed, Outcome::Stay), "{pressed:?}");
         assert!(extension.sending.is_none());
@@ -1979,7 +1992,7 @@ mod tests {
 
         let mut extension = showing_two();
         extension.review_view_mut().unwrap().mark_cell(0, false);
-        extension.command(super::SURFACE, Command::Comment, SPACE);
+        extension.command(super::SURFACE, Command::Comment, SPACE, None);
         extension.paste(super::SURFACE, "half written", SPACE);
         let held = extension.hold(super::SURFACE).expect("held");
         let mut back = showing_two();
@@ -2001,7 +2014,7 @@ mod tests {
         let mut extension = showing_two();
         assert!(!extension.typing(super::SURFACE));
         extension.review_view_mut().unwrap().mark_cell(0, false);
-        extension.command(super::SURFACE, Command::Comment, SPACE);
+        extension.command(super::SURFACE, Command::Comment, SPACE, None);
         assert!(extension.typing(super::SURFACE));
         assert!(!extension.typing(super::ITEM));
     }

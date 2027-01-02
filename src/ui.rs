@@ -56,8 +56,10 @@ mod extension_switch;
 /// drives its surfaces; run by `uze agent extension check`.
 pub mod extension_test;
 mod extension_view;
+mod gesture;
 mod graphics;
 mod hit;
+mod hyperlink;
 mod input;
 mod keys;
 mod machine;
@@ -262,13 +264,13 @@ impl TerminalSession {
     }
 
     /// Draws one frame. The only way a frame reaches the terminal: this is
-    /// the one ratatui `Terminal` the client constructs, so the control
-    /// pass below cannot be forgotten by a surface.
+    /// the one ratatui `Terminal` the client constructs, so the last
+    /// passes cannot be forgotten by a surface.
     pub(crate) fn draw(&mut self, render: impl FnOnce(&mut ratatui::Frame<'_>)) -> Result<()> {
         self.terminal
             .draw(|frame| {
                 render(frame);
-                settle_controls(frame.buffer_mut());
+                settle_frame(frame.buffer_mut());
             })
             .map(|_| ())
             .map_err(io_error)
@@ -876,7 +878,14 @@ impl SidebarNotice<'_> {
     }
 }
 
-/// Takes every control a cell still carries out of it, last, over the whole
+/// The last passes over a frame, in the only order that holds: once no cell
+/// carries a control of anybody's, the links are given theirs.
+pub(crate) fn settle_frame(buffer: &mut ratatui::buffer::Buffer) {
+    settle_controls(buffer);
+    hyperlink::settle(buffer);
+}
+
+/// Takes every control a cell still carries out of it, over the whole
 /// frame: every frame the client draws passes here, through
 /// [`TerminalSession::draw`]. ratatui drops the C0 and C1 controls itself, but a bidi override
 /// or isolate is zero-width, so it is appended to the cell before it and
@@ -885,7 +894,7 @@ impl SidebarNotice<'_> {
 /// Width is settled by the time a cell exists, so the control is removed
 /// rather than spelled out; the CLI, which lays text out after escaping it,
 /// spells it.
-pub(crate) fn settle_controls(buffer: &mut ratatui::buffer::Buffer) {
+fn settle_controls(buffer: &mut ratatui::buffer::Buffer) {
     for cell in &mut buffer.content {
         let symbol = cell.symbol();
         if symbol.chars().any(uze_application::is_terminal_control) {

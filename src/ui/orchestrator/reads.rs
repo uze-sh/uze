@@ -514,6 +514,33 @@ pub(super) fn spawn_memory_proposals(home: &UzeHome, sender: mpsc::Sender<Propos
     });
 }
 
+/// What came of one page a surface was pressed for.
+#[derive(Debug)]
+pub(super) struct PageResolution {
+    pub(super) identity: uze_application::ExtensionIdentity,
+    pub(super) address: uze_contract::WebAddress,
+    pub(super) answer: crate::ui::worker::PageAnswer,
+}
+
+/// Opens the page `asked` names, where the operator's record still says it
+/// may.
+pub(super) fn spawn_page(home: &UzeHome, asked: PageAsked, sender: mpsc::Sender<PageResolution>) {
+    let PageAsked {
+        identity,
+        place,
+        opening,
+    } = asked;
+    let address = opening.address().clone();
+    let told = identity.clone();
+    crate::ui::worker::open_page(home, identity, place, opening, move |answer| {
+        let _ = sender.send(PageResolution {
+            identity: told,
+            address,
+            answer,
+        });
+    });
+}
+
 /// Accepts or discards a proposed machine fact, off the frame.
 pub(super) fn spawn_proposal_answer(
     home: &UzeHome,
@@ -1877,6 +1904,9 @@ pub(super) struct ExtensionAnswer {
     /// was consented to and where it is enabled. Empty for a recompile.
     pub(super) records:
         BTreeMap<uze_application::ExtensionIdentity, Option<uze_application::ExtensionConsent>>,
+    /// The sites that stand accepted for each extension that was found or
+    /// loaded again.
+    pub(super) sites: BTreeMap<uze_application::ExtensionIdentity, BTreeSet<String>>,
     /// What the operator set each extension's preferences to, built-in or
     /// found, each admitted against what it declares. Empty for a
     /// recompile.
@@ -1913,6 +1943,7 @@ pub(super) fn spawn_extension_job(
             discovered: None,
             recompiled: recompiled.clone(),
             records: BTreeMap::new(),
+            sites: BTreeMap::new(),
             preferences: BTreeMap::new(),
             loaded: Vec::new(),
         };
@@ -1924,6 +1955,7 @@ pub(super) fn spawn_extension_job(
                         discovered: None,
                         recompiled: recompiled.clone(),
                         records: BTreeMap::new(),
+                        sites: BTreeMap::new(),
                         preferences: BTreeMap::new(),
                         loaded: Vec::new(),
                     };
@@ -1972,6 +2004,12 @@ pub(super) fn spawn_extension_job(
                         (identity, record)
                     })
                     .collect();
+                let found = discovered.iter().flatten();
+                let sites = found
+                    .map(|installed| &installed.identity)
+                    .chain(&recompiled)
+                    .map(|identity| (identity.clone(), extensions.sites_accepted(identity)))
+                    .collect();
                 // Read on every discovery, so one edited by hand in
                 // `config.toml` reaches its extension within one.
                 let builtin = discovery.then(|| {
@@ -2004,6 +2042,7 @@ pub(super) fn spawn_extension_job(
                     discovered,
                     recompiled: recompiled.clone(),
                     records,
+                    sites,
                     preferences,
                     loaded,
                 }

@@ -23,8 +23,8 @@ the root lists `plugins/**` and `extensions/**`. `plugins/uze` (the `uze:init`,
 `uze:rules`, `uze:worktree`, `uze:architect`, `uze:author` and `uze:try`
 Skills) is the one official plugin; `gsd`, `focus` and `contributions` are its
 workspace extensions. The examples (category `example`) are `pingpong`, one of
-every capability a plugin has, and the `showcase` and `surfaces` extensions, one
-of every component an extension can draw, recorded in
+every capability a plugin has, and the `showcase`, `surfaces` and `links`
+extensions, one of every component an extension can draw, recorded in
 `docs/extensions/components/`. Each is checked by
 `every_entry_of_the_repositorys_marketplace_checks_clean`.
 

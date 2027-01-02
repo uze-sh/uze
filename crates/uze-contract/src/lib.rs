@@ -20,6 +20,7 @@
 //! - [`region`]: the places of a surface beside its body, and what each holds.
 //! - [`clean`]: the one way a string an extension supplied becomes drawable.
 //! - [`question`]: what an extension asks the host, and the answer.
+//! - [`web`]: the address of a page an extension asks to open, judged.
 //! - [`testing`]: what an extension's test file declares.
 //! - `docs` (feature `schema`): the schema and reference written to
 //!   `docs/extensions/`.
@@ -39,6 +40,7 @@ pub mod manifest;
 pub mod question;
 pub mod region;
 pub mod testing;
+pub mod web;
 
 pub use binding::{Binding, Condition, Path, Scope, TextPart};
 pub use catalog::{NodeName, PropKind, RoleName};
@@ -54,7 +56,7 @@ pub use manifest::{
     EventName, ExecDecl, Grant, IconDecl, KeySuggestion, MCP_TIMEOUT, MCP_TIMEOUT_MAX, Manifest,
     McpDecl, Output, PROGRAM_TIME_LIMIT, PreferenceDecl, PreferenceKind, Program, PromptText,
     SOURCE_ENTRY, Slot, SourceDecl, SourceKind, SpriteDecl, SpriteState, StoreScope, SurfaceDecl,
-    Then, is_host_name, is_mcp_name, is_program_name, is_secret_value,
+    Then, is_host_name, is_mcp_name, is_program_name, is_secret_value, is_site_name,
 };
 pub use question::{Answer, Asking, Envelope, Notification, Question, ResidentCall, Sound};
 pub use region::{
@@ -62,6 +64,7 @@ pub use region::{
     Region, RegionSpec, held_in, region_of,
 };
 pub use testing::{Given, GivenData, Step, StepKind, TestDecl, TestFile, ThemeName, World};
+pub use web::{AddressRefused, AddressTemplate, TemplateRefused, WebAddress};
 
 /// The extension protocol this build speaks. A manifest declaring another
 /// is refused with both numbers, never guessed at.

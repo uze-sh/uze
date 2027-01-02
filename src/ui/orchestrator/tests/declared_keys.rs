@@ -55,7 +55,7 @@ pub(super) fn desk_of<'a>(
     Desk { driven, slot: id }
 }
 
-fn panes_of(model: &WorkspaceModel) -> Vec<super::PaneId> {
+pub(super) fn panes_of(model: &WorkspaceModel) -> Vec<super::PaneId> {
     let tabs: Vec<_> = model.tabs().map(|tab| tab.id).collect();
     tabs.into_iter()
         .filter_map(|tab| model.pane_for_tab(tab))

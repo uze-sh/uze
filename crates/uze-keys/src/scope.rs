@@ -152,6 +152,9 @@ scopes! {
     /// they would stop at the first surface opened, and bound in each
     /// surface they were written once per surface.
     Surfaces => "surfaces", "Opening a surface", Workspace, seals: false, text: false;
+    /// A control of an extension's surface that opens a page, while the host
+    /// names the page: it is pointed at, or has the keys.
+    Link => "link", "On a link", Workspace, seals: false, text: false;
     /// The code surface: a checkout's changes, its files and a file's
     /// contents, read.
     Code => "code", "Code", Workspace, seals: true, text: false;

@@ -596,6 +596,7 @@ history.push(load);
 | `agent:restart` | `agent-restart`, always asked; not available yet |
 | `resident` | a `resident` source: its script kept running while shown, `timer`, and raw keys and pointer while focused |
 | `net:<host>` | `fetch` to that one host, over HTTPS, and `secret` preferences sent to it |
+| `open-url:<host>` | a `Text` with `href` and an `open-url` action, for the pages of that one site, each opened by the operator's press and by nothing else |
 
 ### Reaching a host
 
@@ -623,6 +624,46 @@ if runs.status != 200 { return #{ notice: `GitHub said ${runs.status}` }; }
   only in `fetch`'s `secret` option, which sends it as a header. Its value
   is replaced with `[secret]` in every answer, and a run that sent one keeps
   no store and sends no notification.
+
+### Opening a page
+
+Two ways, both shown in the component catalog's [Links](https://github.com/uze-sh/uze/blob/main/docs/extensions/components/README.md#links):
+
+```kdl
+wants "open-url:gitlab.com"
+
+// The text is the link. In a view, a drawer or an overlay.
+Text "!{iid} {title}" href="https://gitlab.com/{project}/-/merge_requests/{iid}"
+
+// Something else is pressed: a button, a row, a key, the index.
+action "open" label="Open in the browser" on="requests" key="ctrl-g" {
+    open-url "https://gitlab.com/{project}/-/merge_requests/{iid}"
+}
+```
+
+- Use `href` when a word on the screen is the page's name. Use `open-url`
+  when the page is what a button or a row does, when it needs a `key` or a
+  `confirm`, and in a section, a band or the bar, where no link stands.
+- Write the site in the template, as above, whenever you know it: the data
+  then chooses the page and never the site. Write one lone reference,
+  `href="{url}"`, only when the source answers whole addresses: it may name
+  any site you were granted, and the check says so in a note, which fails
+  nothing.
+- A value is filled as it is, never escaped: encode in the source what may
+  hold a space, a `#` or a `?`.
+- The finished address opens only as it stands: `https://`, a granted site's
+  full name, no port, no user name, at most 2,048 bytes. One that is not
+  leaves the `href` as plain text, and an action says why.
+- A grant names one site by its full name, `open-url:docs.gitlab.com` beside
+  `open-url:gitlab.com`. No wildcard, no address in numbers, no name of the
+  local network.
+- The operator is shown the site before the press, at the surface's foot, and
+  the address after it. A link opens by click, or by Enter once the arrows or
+  Tab reach it, and `ctrl+y` copies its address while it is named there; an action of yours with
+  that `key` has it the rest of the time.
+- Opening is the operator's alone: no source, script, program, agent event or
+  clock can do it, and an address they answer is only text.
+- The address may carry what the extension reads, and the consent says so.
 
 ### Calling an MCP server
 
@@ -745,10 +786,11 @@ A view is built from the catalog's nodes, PascalCase, each documented in
 the language server's hover and, with every property and icon, in
 [`reference.md`](reference.md). Each one is recorded, with the KDL that
 draws it, in the [component catalog](https://github.com/uze-sh/uze/blob/main/docs/extensions/components/README.md),
-whose source is the `showcase` and `surfaces` extensions of the `uze` marketplace:
+whose source is the `showcase`, `surfaces` and `links` extensions of the `uze`
+marketplace:
 
 - layout: `Box`, `Stack`, `Row`, `Grid`, `Tabs`/`Tab`, `Rule`
-- text: `Text`, `Markdown`, `Code`, `Log`, `Kbd`
+- text: `Text` (with `href`, a link), `Markdown`, `Code`, `Log`, `Kbd`
 - data: `List`, `Table`, `Details`/`Entry`
 - measures: `Progress`/`Segment` (`style="line"` for a thin line), `Gauge`, `Chart`, `Pips`, `Stat`, `Digits` (a figure in large block digits)
 - status: `Badge`, `Marks`/`Mark`, `Activity`, `Elapsed` (`since` counts up; `until` counts down as a clock, `24:58`, as does a `Digits`)
@@ -949,6 +991,7 @@ test "the notes tab shows the notes" {
     expect-no-text "Nothing to do"
     expect-absent "List" because="ui.tab=tasks"  // or a field a `when` missed
     expect-action "refresh"               // with key=value of its item
+    expect-action "open-url" opens="https://gitlab.com/a/b"  // a link's page; an action's by its id
     snapshot "board"                      // the cells, as text and colour roles
 }
 ```
@@ -961,7 +1004,7 @@ A failing step is said at its line with what was drawn. A snapshot lives
 at `tests/snapshots/<name>.<slot>.<width>x<height>.<theme>.snap`; after a
 change you meant, `uze agent extension check <path> --update-snapshots`
 writes it again, and the diff is yours to review. Tests run nothing the
-extension ships, so they pass the same on any machine.
+extension ships and open no page, so they pass the same on any machine.
 
 ## Point your editor at the language server
 

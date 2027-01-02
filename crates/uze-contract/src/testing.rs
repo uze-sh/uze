@@ -143,7 +143,7 @@ pub const STEPS: &[(&str, &str)] = &[
     ),
     (
         "expect-action",
-        "The action was recorded; each property must equal the same key of its item.",
+        "The action was recorded, `open-url` for a link; each property must equal the same key of its item, and `opens` the page it asked for.",
     ),
     (
         "click",

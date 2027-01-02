@@ -483,6 +483,7 @@ fn refused_prop(name: NodeName, prop: &str) -> Fault {
         "each" => "how many nodes stand there never depends on data",
         "grow" => "the host shares the row",
         "sticky" => "a header never scrolls",
+        "href" => "a link there would have no key",
         "primary" => "the button a surface means to be pressed next belongs to its body",
         _ => "the host cuts what does not fit",
     };
@@ -490,12 +491,16 @@ fn refused_prop(name: NodeName, prop: &str) -> Fault {
         format!("`{name}` in a header takes no `{prop}`: {said}"),
         match prop {
             "each" => "write each node, with `when` on one drawn only at times".to_owned(),
+            "href" => {
+                "put the link in the body, or name an action that does `open-url` in a `Button`"
+                    .to_owned()
+            }
             prop => format!("remove `{prop}`"),
         },
     )
 }
 
-fn slot_named(slot: Slot) -> String {
+pub(super) fn slot_named(slot: Slot) -> String {
     match slot {
         Slot::Status => "status row".to_owned(),
         Slot::Bar => "bar item".to_owned(),

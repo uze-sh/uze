@@ -91,5 +91,6 @@ impl WorkspaceModel {
     pub(super) fn look_at_the_front(&mut self) {
         self.notice_arrivals();
         self.arrival.newness = Newness::Seen;
+        self.pages.look();
     }
 }

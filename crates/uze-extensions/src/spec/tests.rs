@@ -1836,7 +1836,7 @@ mod hosted {
         }
         extension.close(DOCUMENT);
         extension.open(DOCUMENT, &here);
-        extension.command(DOCUMENT, Command::SelectNext, space());
+        extension.command(DOCUMENT, Command::SelectNext, space(), None);
         let moved = extension.text(DOCUMENT, 0..40);
         for answer in run(&mut extension) {
             extension.absorb(answer);
@@ -1906,7 +1906,7 @@ mod hosted {
             extension.absorb(answer);
         }
         assert_eq!(
-            extension.hit(SUMMARY, ViewHit::SelectItem(0), space()),
+            extension.hit(SUMMARY, ViewHit::SelectItem(0), space(), None),
             Outcome::Show(DOCUMENT.to_owned())
         );
         extension.open(DOCUMENT, &at);
@@ -1934,7 +1934,7 @@ mod hosted {
             extension.absorb(answer);
         }
         assert_eq!(
-            extension.hit(SUMMARY, ViewHit::SelectItem(0), space()),
+            extension.hit(SUMMARY, ViewHit::SelectItem(0), space(), None),
             Outcome::Show(DOCUMENT.to_owned())
         );
 

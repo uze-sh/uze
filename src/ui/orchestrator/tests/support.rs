@@ -278,7 +278,22 @@ fn drawn_frame_at(model: &mut WorkspaceModel, area: Rect) -> ratatui::buffer::Bu
     }
     model.absorb_manage_frame(metrics.manage);
     model.absorb_overview_frame(metrics.overview);
-    terminal.backend().buffer().clone()
+    let mut drawn = terminal.backend().buffer().clone();
+    crate::ui::hyperlink::leave_out(&mut drawn);
+    drawn
+}
+
+/// The links the terminal is told of in a frame of `area`'s size, row by
+/// row: the text of each and the address it goes to.
+pub(super) fn links_told_at(model: &mut WorkspaceModel, area: Rect) -> Vec<(String, String)> {
+    let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
+    let (mut hits, mut metrics) = (Vec::new(), render::FrameMetrics::default());
+    terminal
+        .draw(|frame| render::render(frame, model, &identities_fixture(), &mut hits, &mut metrics))
+        .unwrap();
+    let mut frame = terminal.backend().buffer().clone();
+    crate::ui::settle_frame(&mut frame);
+    crate::ui::hyperlink::tests::links_of(&frame)
 }
 
 /// The whole frame as text, row by row — for asserting not just that
@@ -316,7 +331,9 @@ pub(super) fn frame_and_hits_at(
     terminal
         .draw(|frame| render::render(frame, model, &identities_fixture(), &mut hits, &mut metrics))
         .unwrap();
-    (terminal.backend().buffer().clone(), hits, metrics.marquee)
+    let mut drawn = terminal.backend().buffer().clone();
+    crate::ui::hyperlink::leave_out(&mut drawn);
+    (drawn, hits, metrics.marquee)
 }
 
 pub(super) fn label_every_tab(model: &mut WorkspaceModel, label: &str) {
@@ -610,42 +627,7 @@ pub(super) fn manage_route(driven: &Driven<'_>) -> crate::ui::model::Route {
         .route
 }
 
-/// The keystroke a chord is: the inverse of `keys::chord_of`, so a test
-/// can press what the keymap says rather than a key typed by hand.
-pub(super) fn key_event(chord: uze_keys::Chord) -> crossterm::event::KeyEvent {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    use uze_keys::Key;
-    let code = match chord.key {
-        Key::Char(character) => KeyCode::Char(character),
-        Key::F(number) => KeyCode::F(number),
-        Key::Enter => KeyCode::Enter,
-        Key::Esc => KeyCode::Esc,
-        Key::Tab => KeyCode::Tab,
-        Key::Space => KeyCode::Char(' '),
-        Key::Backspace => KeyCode::Backspace,
-        Key::Delete => KeyCode::Delete,
-        Key::Insert => KeyCode::Insert,
-        Key::Up => KeyCode::Up,
-        Key::Down => KeyCode::Down,
-        Key::Left => KeyCode::Left,
-        Key::Right => KeyCode::Right,
-        Key::Home => KeyCode::Home,
-        Key::End => KeyCode::End,
-        Key::PageUp => KeyCode::PageUp,
-        Key::PageDown => KeyCode::PageDown,
-    };
-    let mut modifiers = KeyModifiers::NONE;
-    if chord.mods.ctrl {
-        modifiers |= KeyModifiers::CONTROL;
-    }
-    if chord.mods.alt {
-        modifiers |= KeyModifiers::ALT;
-    }
-    if chord.mods.shift {
-        modifiers |= KeyModifiers::SHIFT;
-    }
-    KeyEvent::new(code, modifiers)
-}
+pub(super) use crate::ui::keys::key_event;
 
 /// The sidebar drawn once, among `identities`: what it looks like, as
 /// cells and as text, and what the frame recorded while drawing it —

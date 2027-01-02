@@ -198,6 +198,11 @@ fn literal(kind: PropKind) -> Value {
         PropKind::Identity => json!({ "type": "string" }),
         PropKind::Word(words) => json!({ "enum": words }),
         PropKind::Value => json!({}),
+        PropKind::Address => json!({
+            "type": "string",
+            "pattern": "^https://",
+            "maxLength": crate::web::ADDRESS_MAX
+        }),
     }
 }
 
@@ -217,6 +222,7 @@ fn kind_name(kind: PropKind) -> String {
             .collect::<Vec<_>>()
             .join(" · "),
         PropKind::Value => "any value".into(),
+        PropKind::Address => "`https://…` or `{field}`".into(),
     }
 }
 
@@ -592,6 +598,10 @@ fn grant_doc(grant: &Grant) -> &'static str {
         Grant::Net(_) => {
             "`fetch` to that one host, over HTTPS, and `secret` preferences sent to it."
         }
+        Grant::OpenUrl(_) => {
+            "An `open-url` action and a `Text` with `href`, for the pages of that one site. \
+             Nothing but the person's press opens one."
+        }
         Grant::Mcp { .. } => {
             "`mcp(server, tool, args)` for that one tool of the MCP server an `mcp` node \
              names the plugin of; the server runs as a harness runs it."
@@ -644,6 +654,13 @@ const DOES: &[(&str, &str, &str)] = &[
         "open-path",
         "`open-path \"<template>\"`",
         "Opens a file inside the checkout; under `open-path`.",
+    ),
+    (
+        "open-url",
+        "`open-url \"https://<host>/<template>\"` or `open-url \"{url}\"`",
+        "Shows a page in the person's browser; under `open-url:<host>`. A value is filled as \
+         it is, and the finished address is opened only as it stands: `https`, the granted \
+         site's full name, no port and no user name.",
     ),
     (
         "open",
@@ -816,6 +833,7 @@ pub fn reference() -> String {
     let grants = Grant::FIXED.iter().cloned().chain([
         Grant::Exec("<program>".into()),
         Grant::Net("<host>".into()),
+        Grant::OpenUrl("<host>".into()),
         Grant::Mcp {
             server: "<server>".into(),
             tool: "<tool>".into(),

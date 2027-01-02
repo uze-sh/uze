@@ -97,6 +97,7 @@ fn words(id: usize, said: &str) -> Node {
             spans: vec![Span::new(said, Role::Muted)],
             truncate: true,
             still: false,
+            link: None,
         },
     )
 }
@@ -676,6 +677,7 @@ fn a_header_is_measured_no_further_than_it_is_drawn() {
             spans: vec![Span::new("y".repeat(200), Role::Muted); 400],
             truncate: true,
             still: false,
+            link: None,
         },
     );
     for (what, row) in [
@@ -732,6 +734,7 @@ fn a_text_cut_at_the_cap_keeps_the_ink_of_each_part() {
         ],
         truncate: true,
         still: false,
+        link: None,
     };
     let drawn = rest(&titled("Work", vec![note]), 60);
     assert!(

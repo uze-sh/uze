@@ -21,8 +21,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ratatui::widgets::{Block, BorderType, Borders};
 use uze_contract::catalog::Size as Length;
 use uze_extensions::view::{
-    Align, Border, BorderStyle, BoxLayout, CellGlyph, CellRegion, Ground, Justify, Node, NodeAct,
-    NodeKind, Picture, Segment, Sight, Sought, Tab, sprite_frame, sprite_moves,
+    Align, Border, BorderStyle, BoxLayout, CellGlyph, CellRegion, Ground, Justify, Link, Node,
+    NodeAct, NodeKind, Picture, Segment, Sight, Sought, Tab, sprite_frame, sprite_moves,
 };
 
 use super::*;
@@ -399,6 +399,7 @@ fn is_a_control(kind: &NodeKind) -> bool {
             | NodeKind::Toggle { .. }
             | NodeKind::Button { .. }
             | NodeKind::Form { .. }
+            | NodeKind::Text { link: Some(_), .. }
     )
 }
 
@@ -1436,6 +1437,12 @@ fn elided(spans: &[Span], width: u16) -> Line<'static> {
     Line::from(kept)
 }
 
+/// Whether `spans` are more than one line of `width` shows.
+fn is_cut(spans: &[Span], width: u16) -> bool {
+    let taken: usize = spans.iter().map(|span| styled(span).width()).sum();
+    taken > usize::from(width)
+}
+
 fn modes_of(tabs: &[Tab]) -> Vec<Mode> {
     tabs.iter()
         .map(|tab| Mode {
@@ -1657,23 +1664,24 @@ impl Painter<'_, '_> {
     /// captions do; at rest it is cut with an ellipsis.
     fn cut_line(&mut self, node: usize, spans: &[Span], still: bool, at: (u16, u16), y: usize) {
         let (x, width) = at;
-        let drawn: Vec<TextSpan<'static>> = spans.iter().map(styled).collect();
-        let long = drawn.iter().map(TextSpan::width).sum::<usize>() > usize::from(width);
-        if still || !long {
-            self.line(y, x, width, elided(spans, width));
-            return;
-        }
         let hit = ViewHit::Node {
             node,
             act: NodeAct::Read,
         };
-        if let Some(rect) = self.visible(y, 1, x, width) {
-            self.hits.push((rect, hit));
+        if !still && is_cut(spans, width) {
+            self.hit(y, 1, x, width, hit);
         }
-        if !self.hovered(hit) {
-            self.line(y, x, width, elided(spans, width));
-            return;
+        let line = self.cut(spans, still, width, hit);
+        self.line(y, x, width, line);
+    }
+
+    /// `spans` on one line of `width`, as [`Self::cut_line`] says, `hit`
+    /// being what the pointer rests on when it rests on the line.
+    fn cut(&mut self, spans: &[Span], still: bool, width: u16, hit: ViewHit) -> Line<'static> {
+        if still || !is_cut(spans, width) || !self.hovered(hit) {
+            return elided(spans, width);
         }
+        let drawn: Vec<TextSpan<'static>> = spans.iter().map(styled).collect();
         let pieces: Vec<(&str, Style)> = drawn
             .iter()
             .map(|span| (span.content.as_ref(), span.style))
@@ -1681,9 +1689,57 @@ impl Painter<'_, '_> {
         match crate::ui::widget::row::marquee(&pieces, usize::from(width), self.held.rested) {
             Some(window) => {
                 self.sliding = true;
-                self.line(y, x, width, Line::from(window));
+                Line::from(window)
             }
-            None => self.line(y, x, width, elided(spans, width)),
+            None => elided(spans, width),
+        }
+    }
+
+    /// A text that opens a page, one line of it when `line` says whether it
+    /// is a still one and wrapped otherwise: in its own ink at rest, bright
+    /// and underlined under the pointer or with the keys on it. Each row of
+    /// it is a target as wide as its words, and the terminal's link too.
+    fn link(
+        &mut self,
+        node: usize,
+        link: &Link,
+        (spans, line): (&[Span], Option<bool>),
+        (x, width): (u16, u16),
+        y: usize,
+    ) {
+        let hit = ViewHit::Node {
+            node,
+            act: NodeAct::Press,
+        };
+        let lines = match line {
+            Some(still) => vec![self.cut(spans, still, width, hit)],
+            None => wrapped(spans, width),
+        };
+        let lit = link.focused || self.hovered(hit);
+        let lit_ink = theme::fg(Token::TextBright).add_modifier(Modifier::UNDERLINED);
+        let mut drawn = Vec::new();
+        for (row, mut line) in lines.into_iter().enumerate() {
+            let taken = cells_of(line.width()).min(width);
+            if taken == 0 {
+                continue;
+            }
+            if lit {
+                for span in &mut line.spans {
+                    span.style = span.style.patch(lit_ink);
+                }
+            }
+            self.line(y + row, x, width, line);
+            match drawn.is_empty() {
+                true => drawn.extend(self.target((y + row, 1), (x, taken), hit)),
+                false => {
+                    self.hit(y + row, 1, x, taken, hit);
+                    drawn.extend(self.visible(y + row, 1, x, taken));
+                }
+            }
+        }
+        if !drawn.is_empty() {
+            let buffer = self.frame.buffer_mut();
+            crate::ui::hyperlink::stamp(buffer, &drawn, link.known_by, &link.address);
         }
     }
 
@@ -1846,7 +1902,8 @@ impl Painter<'_, '_> {
             NodeKind::Select { .. }
             | NodeKind::Field { .. }
             | NodeKind::Toggle { .. }
-            | NodeKind::Button { .. } => {
+            | NodeKind::Button { .. }
+            | NodeKind::Text { link: Some(_), .. } => {
                 self.found(Sought::Control(node.id), y..y + height(node, width));
             }
             _ => {}
@@ -1878,9 +1935,14 @@ impl Painter<'_, '_> {
                 spans,
                 truncate,
                 still,
-            } => match truncate {
-                true => self.cut_line(node.id, spans, *still, (x, width), y),
-                false => {
+                link,
+            } => match (link, truncate) {
+                (Some(link), _) => {
+                    let line = (*truncate).then_some(*still);
+                    self.link(node.id, link, (spans, line), (x, width), y);
+                }
+                (None, true) => self.cut_line(node.id, spans, *still, (x, width), y),
+                (None, false) => {
                     for (row, line) in wrapped(spans, width).into_iter().enumerate() {
                         self.line(y + row, x, width, line);
                     }

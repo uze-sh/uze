@@ -9,7 +9,9 @@ use super::{
     CATALOG, Found, SpecAnswer, SpecOutcome, SpecPlace, SpecView, Summary, handle_command,
     handle_mouse, handle_scroll, read_spec, scroll_to, summary, summary_section, text, view,
 };
-use crate::contract::{Checkout, Entry, Extension, Job, Opaque, Outcome, SurfaceInfo, SurfaceSlot};
+use crate::contract::{
+    Checkout, Entry, Extension, Gesture, Job, Opaque, Outcome, SurfaceInfo, SurfaceSlot,
+};
 use crate::view::{Command, ScrollDirection, ScrollTarget, Section, Size, View, ViewHit};
 
 /// The full-frame surface: a checkout's changes and specs, read as
@@ -196,7 +198,13 @@ impl Extension for SpecExtension {
         Some(section)
     }
 
-    fn command(&mut self, surface: &str, command: Command, space: Size) -> Outcome {
+    fn command(
+        &mut self,
+        surface: &str,
+        command: Command,
+        space: Size,
+        _gesture: Option<Gesture>,
+    ) -> Outcome {
         self.view_mut(surface).map_or(Outcome::Stay, |state| {
             outcome(handle_command(state, command, space))
         })
@@ -204,7 +212,13 @@ impl Extension for SpecExtension {
 
     /// On the summary, a change sends the document view to it; the fold
     /// of its header is the host's.
-    fn hit(&mut self, surface: &str, hit: ViewHit, space: Size) -> Outcome {
+    fn hit(
+        &mut self,
+        surface: &str,
+        hit: ViewHit,
+        space: Size,
+        _gesture: Option<Gesture>,
+    ) -> Outcome {
         if surface == SUMMARY {
             let ViewHit::SelectItem(index) = hit else {
                 return Outcome::Stay;

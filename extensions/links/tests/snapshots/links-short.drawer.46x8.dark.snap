@@ -1,0 +1,24 @@
+# uze snapshot · protocol 1 · drawer 46x8 · dark
+ ┌───────────────────────────────────────────┐
+ │ Links                                     │
+ │  Press a name                             ┃
+ │   Extensions                  Workspace   ┃
+ │   Agents                      Workspace   │
+ │   Quickstart                 Start here   │
+ │                                           │
+ └───────────────────────────────────────────┘
+---
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ a bbbbb                                     a
+ a  ccccc c cccc                             d
+ a   eeeeeeeeee                  bbbbbbbbb   d
+ a   eeeeee                      bbbbbbbbb   a
+ a   eeeeeeeeee                 bbbbb bbbb   a
+ a                                           a
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+---
+a border.default
+b text.muted
+c text.bright
+d text.faint
+e text.secondary

@@ -50,9 +50,29 @@ fn grant(name: &str, offset: usize, report: &mut Report<'_>) -> Option<Grant> {
             format!("`{host}` is not a host name"),
             Some(
                 "write `net:` and the host alone, in lower case, with no scheme, port, path or \
-                 wildcard, such as `net:api.github.com`"
+                 wildcard, and an IPv4 address as four decimal parts, such as `net:api.github.com`"
                     .to_owned(),
             ),
+        );
+        return None;
+    }
+    if let Some(host) = name.strip_prefix(Grant::OPEN_URL) {
+        report.at(
+            offset,
+            format!("`{host}` is not a site's full name"),
+            Some(
+                "write `open-url:` and the site's full name alone, in lower case, with no \
+                 scheme, port, path or wildcard, such as `open-url:gitlab.com`"
+                    .to_owned(),
+            ),
+        );
+        return None;
+    }
+    if name == "open-url" {
+        report.at(
+            offset,
+            "`open-url` names the site it grants",
+            Some("write `open-url:<host>`, such as `open-url:gitlab.com`".to_owned()),
         );
         return None;
     }
@@ -116,7 +136,7 @@ fn offered() -> String {
     let names: Vec<String> = Grant::FIXED
         .iter()
         .map(|grant| format!("`{grant}`"))
-        .chain(["`exec:<program>`".to_owned(), "`net:<host>`".to_owned()])
+        .chain(["`exec:<program>`", "`net:<host>`", "`open-url:<host>`"].map(str::to_owned))
         .collect();
     format!("this version offers {}", names.join(", "))
 }

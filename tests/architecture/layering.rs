@@ -806,6 +806,30 @@ fn every_frame_reaches_the_terminal_through_one_session() {
     );
 }
 
+/// OSC 8 is written in one place, from a judged address: a sequence put in a
+/// cell anywhere else would be one no rule of `src/ui/hyperlink.rs` holds.
+#[test]
+fn one_module_writes_the_terminals_link() {
+    let root = repository_root();
+    let mut writers = Vec::new();
+    for scope in ["src", "crates"] {
+        let mut files = Vec::new();
+        collect_rust_files(&root.join(scope), &mut files);
+        for file in files {
+            let source = strip_test_modules(&fs::read_to_string(&file).unwrap_or_default());
+            let relative = file
+                .strip_prefix(&root)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if source.contains("]8;") && !relative.ends_with("tests.rs") {
+                writers.push(relative);
+            }
+        }
+    }
+    assert_eq!(writers, ["src/ui/hyperlink.rs"]);
+}
+
 /// A path that climbs two modules names its target by where the caller
 /// sits, not by what it is.
 ///
@@ -2250,6 +2274,86 @@ fn only_the_bridge_and_the_instructions_type_into_an_agent() {
     assert!(
         failures.is_empty(),
         "only the project's instructions and the extension bridge type into an agent:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// A page opens by a press and by nothing else: the one thing that lets an
+/// extension's answer carry an address is made where a terminal's event is
+/// read, and the one way from that answer to a browser asks for it.
+#[test]
+fn a_gesture_is_made_where_input_is_read() {
+    const MADE_IN: &str = "src/ui/gesture.rs";
+    /// The client's loop, and the author's harness with the events it writes.
+    const READ_IN: [&str; 2] = ["src/ui/orchestrator/session.rs", "src/ui/extension_test.rs"];
+    const OPENED_IN: &str = "src/ui/worker.rs";
+    let root = repository_root();
+    let mut files = Vec::new();
+    collect_rust_files(&root.join("src"), &mut files);
+    collect_rust_files(&root.join("crates"), &mut files);
+    let mut failures = Vec::new();
+    let mut read = 0;
+    for file in files {
+        let relative = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if relative.contains("/tests/") || relative.ends_with("tests.rs") {
+            continue;
+        }
+        read += 1;
+        let source = strip_test_modules(&fs::read_to_string(&file).unwrap_or_default());
+        let names = |what: &str| {
+            source
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .filter(|line| line.contains(what))
+                .count()
+        };
+        let made = names("of_a_press") - names("fn of_a_press");
+        if made > 0 && relative != MADE_IN {
+            failures.push(format!("  {relative} makes a gesture"));
+        }
+        let reads = names("gesture::of") + names("use crate::ui::gesture");
+        if reads > 0 && !READ_IN.contains(&relative.as_str()) {
+            failures.push(format!("  {relative} reads a gesture from an event"));
+        }
+        let platform = relative.starts_with("crates/uze-platform/");
+        if names("open_web_page") > 0 && !platform && relative != OPENED_IN {
+            failures.push(format!("  {relative} opens a page past the worker"));
+        }
+        if relative.starts_with("src/ui/orchestrator/declared") && names("open_link(") > 0 {
+            failures.push(format!(
+                "  {relative} opens an extension's page with no opening"
+            ));
+        }
+        if relative == OPENED_IN {
+            let opens = source
+                .split("pub(crate) fn open_page(")
+                .nth(1)
+                .and_then(|rest| rest.split("\n}\n").next())
+                .unwrap_or_default();
+            if !opens.contains("opening: uze_extensions::contract::Opening") {
+                failures.push("  `open_page` asks for no opening".to_owned());
+            }
+            // Its two definitions, one for a test, and the call in it.
+            if names("page_opener()") != 3 || !opens.contains("page_opener()") {
+                failures.push("  something else reaches a page's opener".to_owned());
+            }
+            if names("open_web_page(") != 1 {
+                failures.push("  the machine's opener is called from two places".to_owned());
+            }
+        }
+    }
+    assert!(read > 100, "the walk read {read} files");
+    for reader in READ_IN {
+        let source = fs::read_to_string(root.join(reader)).unwrap_or_default();
+        assert!(source.contains("gesture::of("), "{reader} reads none");
+    }
+    assert!(
+        failures.is_empty(),
+        "a page opens only by a press read from the terminal:\n{}",
         failures.join("\n")
     );
 }

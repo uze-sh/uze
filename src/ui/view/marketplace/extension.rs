@@ -337,7 +337,10 @@ fn waiting_status(standing: &ExtensionReport) -> Option<Status> {
         Condition::NeedsConsent => Status::new(
             Token::StateWarning,
             "Needs consent",
-            "It runs a script; nothing of it runs until you allow its grants",
+            match standing.runs_scripts {
+                true => "It runs a script; nothing of it runs until you allow its grants",
+                false => "It may do nothing it asks for until you allow its grants",
+            },
         ),
         Condition::Held => Status::new(
             Token::StateWarning,

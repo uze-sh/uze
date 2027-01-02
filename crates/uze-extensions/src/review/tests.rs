@@ -321,9 +321,9 @@ fn open_file_from_the_menu_opens_the_code_at_its_top() {
     let mut extension = sending_extension();
     let view = extension.review_view_mut().unwrap();
     *view = reviewing();
-    let asked = extension.command(SURFACE, Command::OpenMenu, SPACE);
+    let asked = extension.command(SURFACE, Command::OpenMenu, SPACE, None);
     assert_eq!(asked, Outcome::Stay);
-    let opened = extension.command(SURFACE, Command::Activate, SPACE);
+    let opened = extension.command(SURFACE, Command::Activate, SPACE, None);
     assert_eq!(
         opened,
         Outcome::OpenPath {
@@ -628,7 +628,7 @@ fn badge(extension: &ReviewExtension) -> String {
 fn a_send_typed_after_the_review_closed_still_sends_its_drafts() {
     use crate::contract::{AgentWritten, Extension};
     let mut extension = sending_extension();
-    extension.command(SURFACE, Command::Send, SPACE);
+    extension.command(SURFACE, Command::Send, SPACE, None);
     extension.close(SURFACE);
     extension.agent_write("review-send", AgentWritten::Typed);
     let host = Keeping(std::sync::Mutex::new(ReviewRecord::default()));
@@ -684,7 +684,7 @@ fn a_review_is_not_sent_where_two_agents_share_the_checkout_and_neither_is_in_fr
         { "id": "a1", "checkout": "/w" },
         { "id": "a2", "checkout": "/w" },
     ]));
-    let asked = extension.command(SURFACE, Command::Send, SPACE);
+    let asked = extension.command(SURFACE, Command::Send, SPACE, None);
     assert_eq!(asked, Outcome::Stay, "nothing is typed into either");
 }
 
@@ -714,7 +714,7 @@ fn a_review_in_a_shared_checkout_is_sent_to_the_agent_in_front() {
             excerpt: String::new(),
             text: "check".to_owned(),
         });
-    let Outcome::Agent(asked) = extension.command(SURFACE, Command::Send, SPACE) else {
+    let Outcome::Agent(asked) = extension.command(SURFACE, Command::Send, SPACE, None) else {
         panic!("the send is asked");
     };
     assert_eq!(asked.agent.as_deref(), Some("a2"));
@@ -1129,7 +1129,7 @@ fn a_send_refused_or_declined_leaves_the_drafts_drafts() {
         AgentWritten::Declined,
     ] {
         let mut extension = sending_extension();
-        extension.command(SURFACE, Command::Send, SPACE);
+        extension.command(SURFACE, Command::Send, SPACE, None);
         extension.agent_write("review-send", written);
         let view = extension.review_view().unwrap();
         assert_eq!(view.drafts().len(), 1);
@@ -1190,7 +1190,7 @@ fn open_in_code_lands_on_a_line_the_new_file_has() {
     view.absorb_diff(path.clone(), Ok(diff_of(&path, NAMING)), "x".to_owned());
     // The removed `fn old() {}` is cell 1: it has no line in the new file.
     view.mark = Some((1, 1));
-    let asked = extension.command(SURFACE, Command::OpenInCode, SPACE);
+    let asked = extension.command(SURFACE, Command::OpenInCode, SPACE, None);
     assert_eq!(
         asked,
         Outcome::OpenPath {
@@ -1440,7 +1440,7 @@ fn a_menu_entry_lights_under_the_pointer() {
     use crate::contract::{Extension, Outcome};
     let mut extension = sending_extension();
     *extension.review_view_mut().unwrap() = reviewing();
-    extension.command(SURFACE, Command::OpenMenu, SPACE);
+    extension.command(SURFACE, Command::OpenMenu, SPACE, None);
     assert!(
         extension.hover(SURFACE, Some(ViewHit::MenuEntry(2))),
         "drawn again"
@@ -1457,7 +1457,7 @@ fn a_menu_entry_lights_under_the_pointer() {
         "already lit"
     );
     assert_eq!(
-        extension.command(SURFACE, Command::Activate, SPACE),
+        extension.command(SURFACE, Command::Activate, SPACE, None),
         Outcome::Copy("naming.rs".to_owned())
     );
 }
@@ -1685,6 +1685,7 @@ fn the_drawer_sends_the_drafts_with_the_review_put_away() {
             act: NodeAct::Press,
         },
         SPACE,
+        None,
     );
     assert!(matches!(asked, Outcome::Agent(_)), "{asked:?}");
     extension.agent_write("review-send", AgentWritten::Typed);
@@ -1722,6 +1723,7 @@ fn a_comment_pressed_in_the_drawer_opens_the_review_on_it() {
             act: NodeAct::Row(0),
         },
         SPACE,
+        None,
     );
     assert_eq!(asked, Outcome::Show(SURFACE.to_owned()));
     extension.open(

@@ -16,6 +16,7 @@
 //! uze-fake-harness --bin-dir <dir> --home <dir> --state-dir <dir>
 //!                  [--opencode-binary <name>] [--scripted-agent <name>]
 //! uze-fake-harness --bin-dir <dir> --forge-ssh <root>
+//! uze-fake-harness --bin-dir <dir> --browser <file>
 //! ```
 //!
 //! Argument parsing is hand-rolled on purpose: this is fixture tooling, and
@@ -45,6 +46,7 @@ fn write_the_standard_set() -> ExitCode {
     let mut interactive = false;
     let mut scripted_agents: Vec<String> = Vec::new();
     let mut forge_ssh: Option<PathBuf> = None;
+    let mut browser: Option<PathBuf> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -57,6 +59,7 @@ fn write_the_standard_set() -> ExitCode {
             "--interactive" => interactive = true,
             "--scripted-agent" => scripted_agents.push(value()),
             "--forge-ssh" => forge_ssh = Some(PathBuf::from(value())),
+            "--browser" => browser = Some(PathBuf::from(value())),
             "-h" | "--help" => {
                 println!("{}", HELP);
                 return ExitCode::SUCCESS;
@@ -75,6 +78,11 @@ fn write_the_standard_set() -> ExitCode {
             .on_containing("", Action::ForgeSsh { root })
             .build();
         println!("{}", ssh.path().display());
+        return ExitCode::SUCCESS;
+    }
+    if let (Some(bin_dir), Some(opened)) = (&bin_dir, browser) {
+        let browser = FakeHarness::browser(bin_dir, &opened);
+        println!("{}", browser.path().display());
         return ExitCode::SUCCESS;
     }
     let (Some(bin_dir), Some(home), Some(state_dir)) = (bin_dir, home, state_dir) else {
@@ -118,4 +126,7 @@ uze-fake-harness — write the standard harness stand-ins into a directory
                              v2 name UZE still probes
   --scripted-agent <name>    also write a scripted agent under this name
   --forge-ssh <root>         write only an `ssh` that serves the bare
-                             repositories under <root> (with --bin-dir)";
+                             repositories under <root> (with --bin-dir)
+  --browser <file>           write only a `journey-browser` that opens nothing
+                             and appends its arguments to <file>, one JSON
+                             array a start (with --bin-dir)";

@@ -6,6 +6,7 @@
 //! read here alone, behind the bounds of `extension-platform` D22, and
 //! never by the workspace client, which draws what this compiled.
 //!
+//! - [`address`]: the addresses its files write, and the sites they open.
 //! - [`bounded`]: the size cap, the nesting scan and the timed parse.
 //! - [`document`]: places in a file, and the checks every node gets.
 //! - [`icons`]: every icon a view names is one there is.
@@ -16,6 +17,7 @@
 //! - [`scaffold`](mod@scaffold): the files of a new one.
 //! - [`locate`]: what is at a place in a file, for an editor.
 
+mod address;
 mod bounded;
 mod document;
 mod icons;
@@ -34,6 +36,7 @@ use std::path::{Path, PathBuf};
 use uze_contract::CompiledExtension;
 pub use uze_contract::Identity;
 
+pub use address::address_notes;
 pub use bounded::{DEPTH_MAX, FILE_MAX, PARSE_LIMIT};
 pub use listing::{ListedSurface, Listing};
 pub use loaded::{LOAD_BYTES, LOAD_DEPTH, LOAD_FILES, Loaded};

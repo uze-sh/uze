@@ -161,6 +161,15 @@ impl Manifest {
             .collect()
     }
 
+    /// The sites an address may be opened on, as `wants` grants them.
+    pub fn sites(&self) -> BTreeSet<String> {
+        self.wants
+            .iter()
+            .filter_map(Grant::site)
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// The hosts `fetch` may reach, as `wants` grants them.
     pub fn hosts(&self) -> impl Iterator<Item = &str> {
         self.wants.iter().filter_map(Grant::host)
@@ -911,6 +920,9 @@ pub enum Does {
     /// Opens the file at this path, with `{field}` references, inside the
     /// checkout.
     OpenPath(String),
+    /// Shows the page at this address, with `{field}` references, in the
+    /// person's browser: on their press, never on an answer.
+    OpenUrl(String),
     /// Opens this surface of the same extension.
     Open(String),
     /// Runs a program, confined where the machine can, and applies the
@@ -936,6 +948,7 @@ impl Does {
         "refresh",
         "clipboard",
         "open-path",
+        "open-url",
         "open",
         "run",
         "agent-prompt",
@@ -943,11 +956,16 @@ impl Does {
         "focus-agent",
     ];
 
-    /// The grant it cannot run without, when it needs one of its own.
+    /// The grant it cannot run without, when it needs one of its own. An
+    /// `open-url` whose site the data gives needs one this cannot name.
     pub fn needs(&self) -> Option<Grant> {
         match self {
             Self::Clipboard(_) => Some(Grant::Clipboard),
             Self::OpenPath(_) => Some(Grant::OpenPath),
+            Self::OpenUrl(template) => crate::AddressTemplate::read(template)
+                .ok()
+                .and_then(|template| template.host().map(str::to_owned))
+                .map(Grant::OpenUrl),
             Self::AgentPrompt { auto: Some(_), .. } => Some(Grant::AgentPromptAuto),
             Self::AgentPrompt { .. } => Some(Grant::AgentPrompt),
             Self::AgentRestart { .. } => Some(Grant::AgentRestart),
@@ -992,13 +1010,17 @@ pub enum Grant {
     /// Requesting `https://` URLs of this host, and no other, through
     /// `fetch`.
     Net(String),
+    /// Showing pages of this site, and no other, in the person's browser,
+    /// on a gesture.
+    OpenUrl(String),
     /// Calling this tool of this MCP server, and no other, through `mcp`.
     Mcp { server: String, tool: String },
 }
 
 impl Grant {
-    /// The grants named by a fixed word; `exec:<name>` and `net:<host>` are
-    /// the families.
+    /// The grants named by a fixed word; the rest name what they grant after
+    /// a prefix: `exec:<name>`, `net:<host>`, `open-url:<host>` and
+    /// `mcp:<server>/<tool>`.
     pub const FIXED: &'static [Grant] = &[
         Self::ReadCheckout,
         Self::Clipboard,
@@ -1014,6 +1036,7 @@ impl Grant {
     ];
     pub const EXEC: &'static str = "exec:";
     pub const NET: &'static str = "net:";
+    pub const OPEN_URL: &'static str = "open-url:";
     pub const MCP: &'static str = "mcp:";
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -1022,6 +1045,9 @@ impl Grant {
         }
         if let Some(host) = name.strip_prefix(Self::NET) {
             return is_host_name(host).then(|| Self::Net(host.to_owned()));
+        }
+        if let Some(host) = name.strip_prefix(Self::OPEN_URL) {
+            return is_site_name(host).then(|| Self::OpenUrl(host.to_owned()));
         }
         if let Some(called) = name.strip_prefix(Self::MCP) {
             let (server, tool) = called.split_once('/')?;
@@ -1051,6 +1077,7 @@ impl Grant {
             Self::Resident => "resident",
             Self::Exec(program) => return format!("{}{program}", Self::EXEC).into(),
             Self::Net(host) => return format!("{}{host}", Self::NET).into(),
+            Self::OpenUrl(host) => return format!("{}{host}", Self::OPEN_URL).into(),
             Self::Mcp { server, tool } => return format!("{}{server}/{tool}", Self::MCP).into(),
         })
     }
@@ -1067,6 +1094,14 @@ impl Grant {
     pub fn mcp_tool(&self) -> Option<(&str, &str)> {
         match self {
             Self::Mcp { server, tool } => Some((server, tool)),
+            _ => None,
+        }
+    }
+
+    /// The site an `open-url:` grant covers.
+    pub fn site(&self) -> Option<&str> {
+        match self {
+            Self::OpenUrl(host) => Some(host),
             _ => None,
         }
     }
@@ -1090,12 +1125,21 @@ pub fn is_mcp_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
 }
 
-/// A host as `net:` spells it: a DNS name in lower case, its labels of
-/// letters, digits and inner hyphens, with no scheme, port, path or
-/// wildcard, so the grant read at consent is the one host reached.
+/// A host as `net:` spells it: lower case, its labels of letters, digits
+/// and inner hyphens, with no scheme, port, path or wildcard.
+///
+/// The word read at consent is the host contacted, so a name that is a number
+/// in every label is taken only as the address it is written as, four decimal
+/// parts: `127.1`, `0x7f.0.0.1` and `2130706433` are other spellings of one.
 pub fn is_host_name(host: &str) -> bool {
-    !host.is_empty()
-        && host.len() <= 253
+    let is_a_number = |label: &str| {
+        let hexadecimal = label.strip_prefix("0x");
+        hexadecimal.map_or_else(
+            || label.bytes().all(|byte| byte.is_ascii_digit()),
+            |digits| digits.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        )
+    };
+    let labels_hold = host.len() <= 253
         && host.split('.').all(|label| {
             !label.is_empty()
                 && label.len() <= 63
@@ -1104,7 +1148,23 @@ pub fn is_host_name(host: &str) -> bool {
                 && label
                     .bytes()
                     .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-        })
+        });
+    labels_hold && (!host.split('.').all(is_a_number) || host.parse::<std::net::Ipv4Addr>().is_ok())
+}
+
+/// A host as `open-url:` and an address to open spell it: a
+/// [host name](is_host_name) that is a site's full name.
+///
+/// A single label, `localhost` and a last label that reads as a number are
+/// left out: which machine those name depends on the network the person is
+/// on, and the grant would not say.
+pub fn is_site_name(host: &str) -> bool {
+    let Some((_, last)) = host.rsplit_once('.') else {
+        return false;
+    };
+    let reads_as_a_number =
+        last.starts_with("0x") || last.bytes().all(|byte| byte.is_ascii_digit());
+    is_host_name(host) && !reads_as_a_number && last != "localhost"
 }
 
 /// A program's name as `exec:` spells it: a file name a search path can
@@ -1280,6 +1340,56 @@ mod tests {
     }
 
     #[test]
+    fn a_site_is_named_in_full() {
+        for name in ["example.com", "a.0b", "9.x1", "xn--mnchen-3ya.de"] {
+            assert!(is_site_name(name), "{name}");
+        }
+        for short in [
+            "",
+            "intranet",
+            "localhost",
+            "app.localhost",
+            "127.0.0.1",
+            "example.1",
+            "0x7f.0x1",
+            "a.0x",
+        ] {
+            assert!(!is_site_name(short), "{short}");
+        }
+    }
+
+    #[test]
+    fn a_host_to_request_is_written_as_the_host_reached() {
+        for name in [
+            "localhost",
+            "app.localhost",
+            "intranet",
+            "127.0.0.1",
+            "10.0.0.255",
+            "example.1",
+            "0xyz",
+            "1.2.3.a",
+        ] {
+            let granted = Grant::parse(&format!("net:{name}"));
+            assert_eq!(granted, Some(Grant::Net(name.into())));
+            assert_eq!(granted.unwrap().name(), format!("net:{name}"));
+        }
+        for other in [
+            "2130706433",
+            "0x7f000001",
+            "0x7f.0.0.1",
+            "0177.0.0.1",
+            "127.0.0.01",
+            "127.1",
+            "127.0.0.256",
+            "127.0.0.1.",
+            "localhost.",
+        ] {
+            assert_eq!(Grant::parse(&format!("net:{other}")), None, "{other}");
+        }
+    }
+
+    #[test]
     fn a_grant_is_one_this_build_enforces() {
         for grant in Grant::FIXED {
             assert_eq!(Grant::parse(&grant.name()), Some(grant.clone()));
@@ -1334,6 +1444,42 @@ mod tests {
         ] {
             assert_eq!(Grant::parse(later), None, "{later}");
         }
+    }
+
+    #[test]
+    fn a_site_to_open_is_granted_by_its_full_name() {
+        let gitlab = Grant::OpenUrl("gitlab.com".into());
+        assert_eq!(Grant::parse("open-url:gitlab.com"), Some(gitlab.clone()));
+        assert_eq!(gitlab.name(), "open-url:gitlab.com");
+        assert_eq!((gitlab.site(), gitlab.host()), (Some("gitlab.com"), None));
+        let requested = Grant::Net("gitlab.com".into());
+        assert_eq!(requested.site(), None, "to request is not to open");
+        for refused in [
+            "open-url",
+            "open-url:",
+            "open-url:https://gitlab.com",
+            "open-url:gitlab.com/a",
+            "open-url:gitlab.com:443",
+            "open-url:*.gitlab.com",
+            "open-url:GitLab.com",
+            "open-url:intranet",
+            "open-url:localhost",
+            "open-url:127.0.0.1",
+            "open-url:a.0x1",
+        ] {
+            assert_eq!(Grant::parse(refused), None, "{refused}");
+        }
+    }
+
+    #[test]
+    fn an_address_written_out_needs_its_own_site() {
+        let needs = |template: &str| Does::OpenUrl(template.into()).needs();
+        assert_eq!(
+            needs("https://gitlab.com/{path}"),
+            Some(Grant::OpenUrl("gitlab.com".into()))
+        );
+        assert_eq!(needs("{url}"), None);
+        assert_eq!(needs("https://{host}/a"), None);
     }
 
     #[test]

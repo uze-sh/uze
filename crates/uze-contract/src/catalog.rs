@@ -74,6 +74,10 @@ pub enum PropKind {
     Value,
     /// A size: a whole number of cells, or `N%` of what holds the node.
     Size,
+    /// The address of a page: `https://` written out and what follows it,
+    /// or one reference to a whole address. Judged once it is filled
+    /// ([`crate::WebAddress`]), and never cleaned into another.
+    Address,
 }
 
 /// A size a view gives a node: cells, or a share of what holds it.
@@ -252,6 +256,7 @@ pub const CATALOG: &[NodeSpec] = &[
             ("strong", PropKind::Flag),
             ("truncate", PropKind::Flag),
             ("marquee", PropKind::Flag),
+            ("href", PropKind::Address),
         ],
         children: None,
     },
@@ -857,6 +862,9 @@ pub fn prop_doc(prop: &str) -> Option<&'static str> {
         "role" => "The semantic colour, or `{table:field}` to look one up.",
         "strong" => "Emphasis.",
         "truncate" => "One line, cut with an ellipsis, instead of a paragraph that wraps.",
+        "href" => {
+            "The page this text is a link to: `https://<host>/…` of a site wanted as `open-url:<host>`, or one reference to a whole address."
+        }
         "done" => "How many pips are filled.",
         "total" => "How many pips there are.",
         "ratio" => "How full, from 0 to 1.",
@@ -1002,5 +1010,16 @@ mod tests {
         assert_eq!(RoleName::parse("#ff0000"), None);
         assert_eq!(RoleName::parse("heat-4"), Some(RoleName::Heat4));
         assert_eq!(RoleName::ALL.len(), 17);
+    }
+
+    #[test]
+    fn text_alone_takes_an_address() {
+        let taking: Vec<(NodeName, &str)> = CATALOG
+            .iter()
+            .flat_map(|spec| spec.props.iter().map(move |prop| (spec.name, prop)))
+            .filter(|(_, (_, kind))| *kind == PropKind::Address)
+            .map(|(name, (prop, _))| (name, *prop))
+            .collect();
+        assert_eq!(taking, [(NodeName::Text, "href")]);
     }
 }

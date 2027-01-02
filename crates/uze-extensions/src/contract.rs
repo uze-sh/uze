@@ -11,6 +11,8 @@ use std::any::Any;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use uze_contract::WebAddress;
+
 use crate::Host;
 use crate::view::{
     Command, ContentRows, ControlDrawn, Layout, ScrollDirection, ScrollTarget, Section, Size, Span,
@@ -50,8 +52,79 @@ pub struct SurfaceInfo {
     pub opens: Option<String>,
 }
 
+/// One press of the person's, which the host makes from the event it read
+/// and hands down by value: whatever takes it has used it up.
+///
+/// ```compile_fail,E0599
+/// let gesture = uze_extensions::contract::Gesture::of_a_press();
+/// let twice = gesture.clone();
+/// ```
+#[derive(Debug)]
+pub struct Gesture(());
+
+impl Gesture {
+    /// The host's to call, where it reads a press (`src/ui/gesture.rs`), and
+    /// nobody else's: the architecture suite holds both crates to that.
+    pub fn of_a_press() -> Self {
+        Self(())
+    }
+}
+
+/// A page about to open in the person's browser. There is none without a
+/// press, and a press makes one:
+///
+/// ```compile_fail,E0451
+/// # fn with(address: uze_contract::WebAddress) {
+/// let opening = uze_extensions::contract::Opening { address };
+/// # }
+/// ```
+///
+/// ```compile_fail,E0382
+/// # use uze_extensions::contract::{Gesture, Opening};
+/// # fn with(gesture: Gesture, address: uze_contract::WebAddress) {
+/// let one = Opening::of(gesture, address.clone());
+/// let another = Opening::of(gesture, address);
+/// # }
+/// ```
+///
+/// Neither it nor the [`Outcome`] that carries it is copied, so one press is
+/// never followed twice:
+///
+/// ```compile_fail,E0599
+/// # fn with(opening: uze_extensions::contract::Opening) {
+/// let twice = opening.clone();
+/// # }
+/// ```
+///
+/// ```compile_fail,E0599
+/// # fn with(outcome: uze_extensions::contract::Outcome) {
+/// let twice = outcome.clone();
+/// # }
+/// ```
+///
+/// ```
+/// # use uze_extensions::contract::{Gesture, Opening, Outcome};
+/// # fn with(gesture: Gesture, address: uze_contract::WebAddress) -> Outcome {
+/// Outcome::OpenUrl(Opening::of(gesture, address))
+/// # }
+/// ```
+#[derive(Debug, PartialEq)]
+pub struct Opening {
+    address: WebAddress,
+}
+
+impl Opening {
+    pub fn of(_gesture: Gesture, address: WebAddress) -> Self {
+        Self { address }
+    }
+
+    pub fn address(&self) -> &WebAddress {
+        &self.address
+    }
+}
+
 /// What the host does once an extension has answered a gesture.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum Outcome {
     Stay,
     Close,
@@ -79,6 +152,8 @@ pub enum Outcome {
     },
     /// Put this on the clipboard, and say so.
     Copy(String),
+    /// Show this page in the person's browser.
+    OpenUrl(Opening),
     /// Say this in a toast, which the host attributes to the extension
     /// that said it: what an extension's answer told the viewer.
     Toast(String),
@@ -300,9 +375,24 @@ pub trait Extension: Send {
     /// The sidebar section of `surface`, or `None` when it is not one.
     fn section(&self, surface: &str, collapsed: bool) -> Option<Section>;
 
-    fn command(&mut self, surface: &str, command: Command, space: Size) -> Outcome;
+    /// `gesture` is the press that made the command, `None` for one the host
+    /// gives with no press behind it: what opens a page then opens none.
+    fn command(
+        &mut self,
+        surface: &str,
+        command: Command,
+        space: Size,
+        gesture: Option<Gesture>,
+    ) -> Outcome;
 
-    fn hit(&mut self, surface: &str, hit: ViewHit, space: Size) -> Outcome;
+    /// `gesture`, as for [`Extension::command`].
+    fn hit(
+        &mut self,
+        surface: &str,
+        hit: ViewHit,
+        space: Size,
+        gesture: Option<Gesture>,
+    ) -> Outcome;
 
     fn scroll(
         &mut self,
@@ -581,10 +671,10 @@ mod tests {
         fn section(&self, _surface: &str, _collapsed: bool) -> Option<Section> {
             None
         }
-        fn command(&mut self, _surface: &str, _command: Command, _space: Size) -> Outcome {
+        fn command(&mut self, _: &str, _: Command, _: Size, _: Option<Gesture>) -> Outcome {
             Outcome::Stay
         }
-        fn hit(&mut self, _surface: &str, _hit: ViewHit, _space: Size) -> Outcome {
+        fn hit(&mut self, _: &str, _: ViewHit, _: Size, _: Option<Gesture>) -> Outcome {
             Outcome::Stay
         }
         fn scroll(&mut self, _: &str, _: ScrollTarget, _: ScrollDirection, _: Size) {}

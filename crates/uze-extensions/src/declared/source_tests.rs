@@ -368,6 +368,7 @@ fn a_filter_typed_over_the_selected_row_feeds_the_input_the_item_now_there() {
         VIEW,
         super::tests::act(list.id, crate::view::NodeAct::Row(0)),
         super::tests::SPACE,
+        None,
     );
     assert_eq!(round(&mut engine, 2), [json!({ "pick": "r1-a" })]);
     let field = super::tests::first(&tree(&engine), |kind| {
@@ -377,9 +378,10 @@ fn a_filter_typed_over_the_selected_row_feeds_the_input_the_item_now_there() {
         VIEW,
         super::tests::act(field.id, crate::view::NodeAct::Edit),
         super::tests::SPACE,
+        None,
     );
     for character in "-b".chars() {
-        engine.command(VIEW, Command::Type(character), super::tests::SPACE);
+        engine.command(VIEW, Command::Type(character), super::tests::SPACE, None);
     }
     assert_eq!(
         round(&mut engine, 3),
@@ -410,7 +412,7 @@ fn an_input_reading_its_own_lists_selection_is_not_fed_its_next_answer() {
     assert_eq!(round(&mut engine, 1), [json!({ "pick": null })]);
     let list = super::tests::first(&tree(&engine), |kind| matches!(kind, NodeKind::List { .. }));
     let select = |row| super::tests::act(list.id, crate::view::NodeAct::Row(row));
-    engine.hit(VIEW, select(0), super::tests::SPACE);
+    engine.hit(VIEW, select(0), super::tests::SPACE, None);
     assert_eq!(
         round(&mut engine, 2),
         [json!({ "pick": "r1-a" })],
@@ -422,7 +424,7 @@ fn an_input_reading_its_own_lists_selection_is_not_fed_its_next_answer() {
             "an answer renaming the selected row asks nothing again"
         );
     }
-    engine.hit(VIEW, select(1), super::tests::SPACE);
+    engine.hit(VIEW, select(1), super::tests::SPACE, None);
     assert_eq!(
         round(&mut engine, 6),
         [json!({ "pick": "r2-b" })],

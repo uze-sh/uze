@@ -199,6 +199,8 @@ impl WorkspaceModel {
     pub(in crate::ui::orchestrator) fn pass_engines(&mut self, now: Instant) {
         self.field_typing.pass(now);
         self.arrival.pass(now);
+        self.pages.pass(now);
+        self.hand_over_sites();
         self.tell_agents(now);
         let visible = self.surfaces_in_view();
         let declared = &mut self.remembered.declared;

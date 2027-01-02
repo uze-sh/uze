@@ -97,6 +97,7 @@ fn answered() -> WorkspaceModel {
         discovered: Some(vec![installed.clone()]),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: vec![LoadedExtension {
             installed,
             stamp: 1,

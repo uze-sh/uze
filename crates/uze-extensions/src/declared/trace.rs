@@ -119,6 +119,9 @@ pub enum Absence {
     UnknownTemplate,
     /// An `Icon` was given a name no icon has.
     UnknownIcon { name: String },
+    /// A `Text` drawn as the text it is, its `href` being no address this
+    /// extension may open.
+    NotALink { why: uze_contract::AddressRefused },
     /// A node that only means something inside another (a `Mark` outside
     /// `Marks`, a `Segment` outside `Progress`, a `Tab` outside `Tabs`).
     Misplaced,

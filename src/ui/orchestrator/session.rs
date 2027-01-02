@@ -138,7 +138,21 @@ impl Attach<'_> {
             return Flow::Continue;
         }
         self.model.tell_another_key(&event);
+        self.model.gesture = crate::ui::gesture::of(&event);
+        if self.model.gesture.is_some() {
+            self.model.pages.goes_down(match &event {
+                Event::Key(key) => crate::ui::keys::chord_of(*key),
+                _ => None,
+            });
+        }
+        let pressed = self.model.gesture.is_some();
+        let before = pressed.then(|| self.model.rows_of_the_keys());
         let flow = self.route(event.clone(), viewport, now);
+        self.model.gesture = None;
+        if let Some(before) = before {
+            self.model.rows_moved_by_hand(&before);
+        }
+        self.open_pages();
         self.model.follow_the_typing(&event);
         self.model.notice_arrivals();
         flow

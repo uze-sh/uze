@@ -734,9 +734,14 @@ fn render_list(
         if alone { "it" } else { "them" }
     );
     if open.enables_any() {
+        let scripts = open
+            .offers
+            .iter()
+            .all(|offer| installs(offer) || offer.runs_scripts);
         intro.push_str(&format!(
-            " {} runs a script inside the workspace, {}.",
+            " {} {} inside the workspace, {}.",
             if alone { "It" } else { "Each" },
+            if scripts { "runs a script" } else { "works" },
             if open.everywhere {
                 "everywhere an agent stands".to_owned()
             } else {

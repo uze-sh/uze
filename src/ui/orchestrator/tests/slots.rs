@@ -99,6 +99,7 @@ fn text(id: usize, said: &str) -> Node {
             spans: vec![Span::new(said.to_owned(), Role::Default)],
             truncate: false,
             still: false,
+            link: None,
         },
     )
 }
@@ -161,14 +162,26 @@ impl Extension for Probe {
         None
     }
 
-    fn command(&mut self, _surface: &str, command: Command, _space: Size) -> Outcome {
+    fn command(
+        &mut self,
+        _surface: &str,
+        command: Command,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         match command {
             Command::Close => Outcome::Close,
             _ => Outcome::Stay,
         }
     }
 
-    fn hit(&mut self, _surface: &str, hit: ViewHit, _space: Size) -> Outcome {
+    fn hit(
+        &mut self,
+        _surface: &str,
+        hit: ViewHit,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         match hit {
             ViewHit::Node {
                 node: COPY,
@@ -197,7 +210,12 @@ impl Hosted for Probe {
         }
     }
 
-    fn press(&mut self, _surface: &str, action: &str) -> Outcome {
+    fn press(
+        &mut self,
+        _surface: &str,
+        action: &str,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         match action {
             "open-picker" => Outcome::Show("picker".to_owned()),
             _ => Outcome::Stay,
@@ -304,6 +322,7 @@ fn hosting(hosted: Vec<CompiledExtension>) -> WorkspaceModel {
         discovered: Some(discovered),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: hosted.into_iter().map(loaded).collect(),
     }));
     model

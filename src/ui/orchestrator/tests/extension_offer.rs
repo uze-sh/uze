@@ -665,6 +665,20 @@ fn the_offer_keeps_its_answers_on_a_terminal_under_the_least_size() {
 }
 
 #[test]
+fn the_offer_speaks_of_a_script_only_where_each_runs_one() {
+    let world = World::new("offer-scripts");
+    for (second_runs_one, said) in [(true, "Each runs a script"), (false, "Each works")] {
+        let mut offers = many(&world, &["one", "two"]);
+        offers[1].runs_scripts = second_runs_one;
+        let mut model = WorkspaceModel::default();
+        model.extensions_offered(world.project.clone(), offers);
+        model.review_extensions();
+        let screen = frame_rows(&mut model).join("\n");
+        assert!(screen.contains(said), "{screen}");
+    }
+}
+
+#[test]
 fn the_review_is_reached_from_the_index_while_something_is_offered() {
     let world = World::new("orchestrator-offer-index");
     let mut model = agent_session_in(world.project.to_str().unwrap());

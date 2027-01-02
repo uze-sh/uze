@@ -9,10 +9,11 @@
 
 mod snapshot;
 
+use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use uze_application::{CheckedExtension, ExtensionDiagnostic, UzeApplication};
 use uze_contract::{GivenData, Slot, StepKind, TestDecl, ThemeName};
 use uze_extensions::contract::Extension as _;
@@ -161,6 +162,7 @@ fn run_one(
         drawn: None,
     };
     stage.engine.assume_every_path_there();
+    stage.engine.allow_sites(compiled.manifest.sites());
     for (source, value) in data {
         stage.engine.set_data(source, Ok(value));
     }
@@ -203,7 +205,7 @@ fn run_one(
                 }
             }
             StepKind::Click(text) | StepKind::PressButton(text) => {
-                let hit = stage.hit_on(text).ok_or_else(|| {
+                let (at_cell, hit) = stage.hit_on(text).ok_or_else(|| {
                     fail(
                         at,
                         format!(
@@ -212,11 +214,14 @@ fn run_one(
                         ),
                     )
                 })?;
-                stage.engine.hit(&stage.surface, hit, stage.size());
+                let gesture = crate::ui::gesture::of(&clicked(at_cell));
+                stage.engine.hit(&stage.surface, hit, stage.size(), gesture);
             }
             StepKind::Press(chord) => {
                 let parsed = uze_keys::Chord::parse(chord)
                     .map_err(|_| fail(at, format!("`{chord}` is not a key")))?;
+                let pressed = Event::Key(crate::ui::keys::key_event(parsed));
+                let gesture = crate::ui::gesture::of(&pressed);
                 let front = Front {
                     owner: &stage.owner,
                     surface: &stage.surface,
@@ -244,7 +249,7 @@ fn run_one(
                             ),
                         ));
                     }
-                    stage.engine.press(&stage.surface, &action);
+                    stage.engine.press(&stage.surface, &action, gesture);
                     continue;
                 }
                 let command = match meaning {
@@ -262,7 +267,9 @@ fn run_one(
                         format!("`{chord}` does nothing on an extension's surface"),
                     )
                 })?;
-                stage.engine.command(&stage.surface, command, stage.size());
+                stage
+                    .engine
+                    .command(&stage.surface, command, stage.size(), gesture);
             }
             StepKind::Scroll { down, notches } => {
                 if !scrolls(stage.slot) {
@@ -311,13 +318,21 @@ fn run_one(
                     recorded.action == *action
                         && args
                             .iter()
-                            .all(|(key, value)| recorded.item.get(key) == Some(value))
+                            .all(|(key, value)| match (&recorded.opens, key.as_str()) {
+                                (Some(page), "opens") => value.as_str() == Some(page.as_str()),
+                                _ => recorded.item.get(key) == Some(value),
+                            })
                 };
                 if !trace.recorded.iter().any(matches) {
                     let seen: Vec<String> = trace
                         .recorded
                         .iter()
-                        .map(|recorded| format!("`{}` with {}", recorded.action, recorded.item))
+                        .map(|recorded| match &recorded.opens {
+                            Some(page) => {
+                                format!("`{}` opens=\"{}\"", recorded.action, page.as_str())
+                            }
+                            None => format!("`{}` with {}", recorded.action, recorded.item),
+                        })
                         .collect();
                     let said = match seen.is_empty() {
                         true => "nothing was recorded".to_owned(),
@@ -369,6 +384,16 @@ fn run_one(
         }
     }
     Ok(())
+}
+
+/// The press a terminal reports for a click on `at`.
+fn clicked(at: Position) -> Event {
+    Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: at.x,
+        row: at.y,
+        modifiers: KeyModifiers::NONE,
+    })
 }
 
 /// Whether the workspace scrolls what is drawn in `slot`: a section folds
@@ -597,6 +622,7 @@ impl Stage {
                                         },
                                         hovered: None,
                                         host: &self.footer,
+                                        page: None,
                                     },
                                     None,
                                     &mut hits,
@@ -611,11 +637,9 @@ impl Stage {
                 .expect("a test backend draws");
             self.engine.measured(&self.surface, rows);
             self.engine.controls_drawn(&self.surface, &controls);
-            Drawn {
-                buffer: terminal.backend().buffer().clone(),
-                hits,
-                head,
-            }
+            let mut buffer = terminal.backend().buffer().clone();
+            crate::ui::hyperlink::leave_out(&mut buffer);
+            Drawn { buffer, hits, head }
         });
         self.drawn = Some(drawn);
     }
@@ -672,7 +696,7 @@ impl Stage {
 
     /// The hit under the first place `text` is drawn, the last registered
     /// winning as the workspace's does.
-    fn hit_on(&self, text: &str) -> Option<ViewHit> {
+    fn hit_on(&self, text: &str) -> Option<(Position, ViewHit)> {
         let drawn = self.drawn.as_ref()?;
         for (y, (row, columns)) in self.rows().iter().enumerate() {
             // A control's label is drawn lowercase whatever the test
@@ -694,8 +718,8 @@ impl Stage {
             return drawn
                 .hits
                 .iter()
-                .find(|(rect, _)| rect.contains(ratatui::layout::Position { x, y }))
-                .map(|(_, hit)| *hit);
+                .find(|(rect, _)| rect.contains(Position { x, y }))
+                .map(|(_, hit)| (Position { x, y }, *hit));
         }
         None
     }
@@ -751,9 +775,10 @@ pub(crate) fn hit_for_text(
         drawn: None,
     };
     stage.engine.assume_every_path_there();
+    stage.engine.allow_sites(compiled.manifest.sites());
     for (source, value) in data {
         stage.engine.set_data(source, Ok(value));
     }
     stage.draw();
-    stage.hit_on(text)
+    stage.hit_on(text).map(|(_, hit)| hit)
 }

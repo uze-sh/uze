@@ -149,6 +149,9 @@ impl Attach<'_> {
         if let Some(flow) = self.resident_key(chord) {
             return flow;
         }
+        if copies_an_address(chord) && self.model.page_in_sight().is_some() {
+            return self.act(Action::CopyAddress, viewport);
+        }
         if let Some(flow) = self.drawer_key(key, chord) {
             return flow;
         }
@@ -274,6 +277,10 @@ impl Attach<'_> {
             // swallow it.
             Action::PauseAgentWrites => {
                 self.model.toggle_agent_writes();
+                return Flow::Continue;
+            }
+            Action::CopyAddress => {
+                self.model.copy_the_page();
                 return Flow::Continue;
             }
             Action::OpenActionIndex if self.model.action_index.is_none() => {
@@ -607,6 +614,14 @@ fn is_the_pause(chord: Chord) -> bool {
     )
 }
 
+/// Whether `chord` copies the address of the page being named.
+fn copies_an_address(chord: Chord) -> bool {
+    matches!(
+        uze_keys::active().resolve(chord, &[Scope::Link]),
+        Resolution::Act(Action::CopyAddress)
+    )
+}
+
 /// What `chord` means to an open drawer.
 fn drawer_meaning(chord: Chord) -> Option<Action> {
     match uze_keys::active().resolve(chord, &[Scope::Global, Scope::Workspace, Scope::Declared]) {
@@ -649,6 +664,10 @@ impl Attach<'_> {
                 match self.model.hit_at(mouse.column, mouse.row) {
                     // Sizing the drawer is not using it.
                     Some(WorkspaceHit::ResizeDock) => self.model.drawer_focused(),
+                    // Nor is copying the address said on its edge.
+                    Some(WorkspaceHit::HintAction(Action::CopyAddress)) => {
+                        self.model.drawer_focused()
+                    }
                     over => self.on_drawer(over),
                 }
             }
@@ -656,6 +675,7 @@ impl Attach<'_> {
                 self.model.drawer_focused()
                     && crate::ui::keys::chord_of(*key).is_none_or(|chord| {
                         self.model.drawer_action(chord).is_some()
+                            || copies_an_address(chord)
                             || (self.model.drawer_typing() && field_answers(chord).is_some())
                             || drawer_meaning(chord).is_some_and(|action| {
                                 action == Action::OpenActionIndex || self.model.drawer_takes(action)

@@ -75,6 +75,7 @@ impl Extension for Board {
                     )],
                     truncate: true,
                     still: false,
+                    link: None,
                 },
             ),
         ];
@@ -110,7 +111,13 @@ impl Extension for Board {
         })
     }
 
-    fn command(&mut self, _surface: &str, command: Command, _space: Size) -> Outcome {
+    fn command(
+        &mut self,
+        _surface: &str,
+        command: Command,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         match command {
             Command::Close => Outcome::Close,
             Command::NextView => {
@@ -128,7 +135,13 @@ impl Extension for Board {
         }
     }
 
-    fn hit(&mut self, _surface: &str, hit: ViewHit, _space: Size) -> Outcome {
+    fn hit(
+        &mut self,
+        _surface: &str,
+        hit: ViewHit,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         if let ViewHit::Node {
             node: 1,
             act: NodeAct::Tab(index),
@@ -260,6 +273,7 @@ fn discovered() -> ExtensionAnswer {
         discovered: Some(vec![installed()]),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: vec![loaded(Ok(compiled()))],
     }
 }
@@ -273,6 +287,7 @@ fn recompiled(
         discovered: None,
         recompiled: vec![identity()],
         records: Default::default(),
+        sites: Default::default(),
         loaded: vec![loaded(compiled)],
     }
 }
@@ -523,6 +538,7 @@ fn an_answer_about_an_extension_no_longer_installed_is_dropped() {
         discovered: Some(Vec::new()),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: Vec::new(),
     });
     assert_eq!(model.open_slot, None, "put away");
@@ -605,6 +621,7 @@ fn an_extension_that_never_compiled_says_its_error_alone() {
         discovered: Some(vec![installed()]),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: vec![loaded(Err(vec![ExtensionDiagnostic {
             file: "extension.kdl".to_owned(),
             line: 1,
@@ -908,6 +925,7 @@ fn a_rediscovery_brings_in_a_new_extension_and_takes_a_removed_one_away() {
         discovered: Some(vec![installed(), notes()]),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: vec![LoadedExtension {
             installed: notes(),
             stamp: 1,
@@ -931,6 +949,7 @@ fn a_rediscovery_brings_in_a_new_extension_and_takes_a_removed_one_away() {
         discovered: Some(vec![notes()]),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: Vec::new(),
     });
     assert!(changed);
@@ -952,6 +971,7 @@ fn a_rediscovery_brings_in_a_new_extension_and_takes_a_removed_one_away() {
         discovered: Some(vec![notes()]),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: Vec::new(),
     }));
 }
@@ -1180,6 +1200,7 @@ fn hosting_a_drawer(place: Option<uze_contract::DrawerDecl>) -> WorkspaceModel {
         discovered: Some(vec![installed()]),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: vec![loaded(Ok(with_drawer))],
     }));
     model.follow_drawer_space();
@@ -1683,11 +1704,23 @@ impl Extension for Fetcher {
         None
     }
 
-    fn command(&mut self, _surface: &str, _command: Command, _space: Size) -> Outcome {
+    fn command(
+        &mut self,
+        _surface: &str,
+        _command: Command,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         Outcome::Stay
     }
 
-    fn hit(&mut self, _surface: &str, _hit: ViewHit, _space: Size) -> Outcome {
+    fn hit(
+        &mut self,
+        _surface: &str,
+        _hit: ViewHit,
+        _space: Size,
+        _gesture: Option<uze_extensions::contract::Gesture>,
+    ) -> Outcome {
         Outcome::Stay
     }
 
@@ -1778,6 +1811,7 @@ fn a_hosted_engines_jobs_run_off_the_frame_and_answer_it() {
         discovered: Some(vec![installed()]),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: vec![loaded(Ok(compiled()))],
     }));
     // One engine for the extension, however many surfaces it declares.
@@ -1830,6 +1864,7 @@ fn a_failed_discovery_lets_the_next_one_be_asked() {
         discovered: None,
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: Vec::new(),
     });
     let declared = &model.remembered.declared;

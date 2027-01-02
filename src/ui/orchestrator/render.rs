@@ -677,14 +677,19 @@ impl Drawing<'_> {
         crate::ui::widget::scrim::render(frame, frame.area());
         let mut view_hits = Vec::new();
         let attribution = self.model.attribution_of(Some(question.tag));
-        crate::ui::extension_view::render_confirm(
+        let page = self.model.page_asked(question.tag);
+        let whole = crate::ui::extension_view::render_confirm(
             frame,
             &question.confirm,
             attribution.as_deref(),
+            page.as_ref(),
             frame.area(),
             question.scope,
             &mut view_hits,
         );
+        if let Some(address) = page {
+            self.model.page_asked_drawn(address, whole);
+        }
         hits.extend(view_hits.into_iter().map(|(rect, hit)| {
             (
                 rect,
@@ -744,6 +749,7 @@ fn render_extension(
     let OpenExtension { view, scope, tag } = open;
     let (scope, tag) = (*scope, *tag);
     let host_keys = footer_host_keys(model);
+    let page = model.page_named_on(tag);
     let mut view_hits = Vec::new();
     metrics.surface = Some(crate::ui::graphics::in_slot(tag, || {
         crate::ui::extension_view::render(
@@ -769,6 +775,7 @@ fn render_extension(
                 scope,
                 hovered: model.hovered_hint(),
                 host: &host_keys,
+                page: page.as_ref(),
             },
             match &model.selection {
                 Some(Selection::Text(marking)) => Some(marking),
@@ -777,6 +784,7 @@ fn render_extension(
             &mut view_hits,
         )
     }));
+    model.page_told(tag, page.as_ref());
     metrics.marquee |= metrics.surface.as_ref().is_some_and(|drawn| drawn.marquee);
     if let Some(drawn) = &metrics.surface {
         model.tell_drawn(tag, drawn.told_rows(), &drawn.controls);

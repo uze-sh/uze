@@ -1,0 +1,24 @@
+// Links: a text that opens a page, and an action that does.
+//
+// An extension of its own because opening a page is asked about: `showcase`
+// and `surfaces` run nothing and ask for nothing, so they draw as soon as they
+// are installed. This one asks to open pages of uze.sh, and of no other
+// site, when it is enabled.
+protocol 1
+id "links"
+name "Links"
+description "A text and a button that open a page in your browser"
+
+wants "open-url:uze.sh"
+
+surface "links" slot="drawer" view="links.uze" source="pages" title="Links"
+
+source "pages" {
+    fixture "fixtures/pages.json"
+}
+
+// The site is written here, and the data fills only what comes after it: a
+// value can choose the page, never the site.
+action "read" label="Read" on="links" {
+    open-url "https://uze.sh/docs/{path}"
+}

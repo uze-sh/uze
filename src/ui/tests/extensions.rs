@@ -332,6 +332,7 @@ fn standing(condition: uze_application::ExtensionCondition) -> uze_application::
         enabled_in: Vec::new(),
         enabled_everywhere: false,
         reaches_agents: false,
+        runs_scripts: true,
         updated_at: None,
         needs_checkout: vec!["read:checkout".to_owned()],
         checkout_refused: None,
@@ -388,7 +389,33 @@ fn here(consent: bool, enable: bool) -> Intent {
         switch_on: false,
         shown: Some("sha256:shown".to_owned()),
         reaches_agents: false,
+        runs_scripts: true,
     })
+}
+
+/// A script is named only where a source or an action of it is one.
+#[test]
+fn consent_speaks_of_a_script_only_where_one_runs() {
+    for runs_scripts in [true, false] {
+        let mut asked = standing(uze_application::ExtensionCondition::NeedsConsent);
+        asked.runs_scripts = runs_scripts;
+        let mut model = standing_in_a_project(asked);
+        let drawer = screen_of(&model);
+        assert_eq!(
+            drawer.contains("It runs a script"),
+            runs_scripts,
+            "{drawer}"
+        );
+        model.apply_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        let question = screen_of(&model);
+        assert!(question.contains("Allow GSD to run?"), "{question}");
+        assert!(question.contains("everywhere. It may:"), "{question}");
+        assert_eq!(
+            question.contains("Runs a script"),
+            runs_scripts,
+            "{question}"
+        );
+    }
 }
 
 #[test]

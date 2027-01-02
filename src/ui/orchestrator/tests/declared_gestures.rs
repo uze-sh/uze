@@ -2607,6 +2607,7 @@ fn a_broken_save_keeps_the_last_header() {
         discovered: None,
         recompiled: vec![identity.clone()],
         records: Default::default(),
+        sites: Default::default(),
         loaded: vec![super::LoadedExtension {
             installed: hosted.installed.clone(),
             stamp: 0,

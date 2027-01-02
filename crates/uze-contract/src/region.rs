@@ -26,9 +26,11 @@ pub const HEADER_NODE_MAX: u16 = 24;
 pub const HEADER_TRAILING_MAX: usize = 8;
 
 /// What no node on a header's row takes: how many stand there, how they
-/// share the row and how they are cut are the host's.
-pub const HEADER_REFUSED_PROPS: &[&str] =
-    &["each", "grow", "sticky", "truncate", "marquee", "primary"];
+/// share the row and how they are cut are the host's, and a link there
+/// would have no key.
+pub const HEADER_REFUSED_PROPS: &[&str] = &[
+    "each", "grow", "sticky", "truncate", "marquee", "primary", "href",
+];
 
 /// A named place of a surface the host lays out and a view may fill.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]

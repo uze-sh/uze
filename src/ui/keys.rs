@@ -181,6 +181,41 @@ pub(crate) fn press(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
     )
 }
 
+/// The keystroke a chord is: the inverse of `keys::chord_of`, for what
+/// presses the keys a test names rather than a person's.
+pub(crate) fn key_event(chord: Chord) -> KeyEvent {
+    let code = match chord.key {
+        Key::Char(character) => KeyCode::Char(character),
+        Key::F(number) => KeyCode::F(number),
+        Key::Enter => KeyCode::Enter,
+        Key::Esc => KeyCode::Esc,
+        Key::Tab => KeyCode::Tab,
+        Key::Space => KeyCode::Char(' '),
+        Key::Backspace => KeyCode::Backspace,
+        Key::Delete => KeyCode::Delete,
+        Key::Insert => KeyCode::Insert,
+        Key::Up => KeyCode::Up,
+        Key::Down => KeyCode::Down,
+        Key::Left => KeyCode::Left,
+        Key::Right => KeyCode::Right,
+        Key::Home => KeyCode::Home,
+        Key::End => KeyCode::End,
+        Key::PageUp => KeyCode::PageUp,
+        Key::PageDown => KeyCode::PageDown,
+    };
+    let mut modifiers = KeyModifiers::NONE;
+    if chord.mods.ctrl {
+        modifiers |= KeyModifiers::CONTROL;
+    }
+    if chord.mods.alt {
+        modifiers |= KeyModifiers::ALT;
+    }
+    if chord.mods.shift {
+        modifiers |= KeyModifiers::SHIFT;
+    }
+    KeyEvent::new(code, modifiers)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3,7 +3,8 @@
 use super::*;
 
 /// A footer row: the keys on the left, and what the surface has to say
-/// right-aligned at the other end. Answers with where each key landed.
+/// right-aligned at the other end, where the page a press would open stands
+/// before anything the surface says. Answers with where each key landed.
 ///
 /// The hints are given what is left of the row rather than the whole
 /// width: drawn over each other, a narrow board reads `g ren3 boxes · 2
@@ -16,6 +17,9 @@ pub(super) fn render_footer_row(
     keys: FooterKeys<'_>,
     trailing: Option<TextSpan<'static>>,
 ) -> Vec<(Rect, uze_keys::Action)> {
+    if let Some(page) = keys.page {
+        return render_beside_a_page(frame, footer, commands, keys, page);
+    }
     let Some(trailing) = trailing else {
         return render_footer(frame, footer, commands, keys);
     };
@@ -31,6 +35,25 @@ pub(super) fn render_footer_row(
         Paragraph::new(line).alignment(ratatui::layout::Alignment::Right),
         Rect::new(footer.right() - width, footer.y, width, 1),
     );
+    targets
+}
+
+/// The keys, and at the other end the page one of them opens.
+fn render_beside_a_page(
+    frame: &mut ratatui::Frame<'_>,
+    footer: Rect,
+    commands: &[Command],
+    keys: FooterKeys<'_>,
+    page: &page::NamedPage,
+) -> Vec<(Rect, uze_keys::Action)> {
+    let notice = page::PageNotice::of(page, keys.hovered);
+    let width = notice.room_in(footer.width);
+    let hints = Rect {
+        width: footer.width.saturating_sub(width + FOOTER_GAP),
+        ..footer
+    };
+    let mut targets = render_footer(frame, hints, commands, keys);
+    targets.extend(notice.render(frame, Rect::new(footer.right() - width, footer.y, width, 1)));
     targets
 }
 

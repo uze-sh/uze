@@ -81,8 +81,8 @@ pub use extensions::{
     ExtensionCost, ExtensionLoad, ExtensionPlace, ExtensionReport, ExtensionRun, ExtensionRunner,
     ExtensionStanding, ExtensionState, ExtensionSummary, FIXTURE_LIMIT, InstalledExtension,
     MEMORY_TARGET, MeasuredCost, MeasuredCosts, NEEDS_A_CHECKOUT, NotACheckout,
-    Overlay as ExtensionOverlay, P95_TARGET, PreferenceRow, ProgramPin, RunOutcome, SourceData,
-    Switched, WATCH_DEPTH, WATCH_ENTRIES, bytes_text, confinement, enabled_per_project,
+    Overlay as ExtensionOverlay, P95_TARGET, PreferenceRow, ProgramPin, RunOutcome, SiteRefused,
+    SourceData, Switched, WATCH_DEPTH, WATCH_ENTRIES, bytes_text, confinement, enabled_per_project,
     extension_stamp, grant_meaning, needs_a_checkout, paths_digest, secrets_kept_in,
 };
 pub use read_models::*;

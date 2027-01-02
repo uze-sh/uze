@@ -420,6 +420,7 @@ impl uze_extensions::contract::Extension for Listener {
         _: &str,
         _: uze_extensions::view::Command,
         _: uze_extensions::view::Size,
+        _: Option<uze_extensions::contract::Gesture>,
     ) -> uze_extensions::contract::Outcome {
         uze_extensions::contract::Outcome::Stay
     }
@@ -428,6 +429,7 @@ impl uze_extensions::contract::Extension for Listener {
         _: &str,
         _: uze_extensions::view::ViewHit,
         _: uze_extensions::view::Size,
+        _: Option<uze_extensions::contract::Gesture>,
     ) -> uze_extensions::contract::Outcome {
         uze_extensions::contract::Outcome::Stay
     }

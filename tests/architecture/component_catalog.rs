@@ -1,17 +1,22 @@
-//! The `showcase` and `surfaces` extensions, the page that catalogs them and the extension contract
-//! say the same thing: a component that joins the contract is shown and
-//! documented in the same change, and the page's snippets are their source.
+//! The `showcase`, `surfaces` and `links` extensions, the page that catalogs
+//! them and the extension contract say the same thing: a component that joins
+//! the contract is shown and documented in the same change, and the page's
+//! snippets are their source.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use uze_contract::Slot;
-use uze_contract::catalog::CATALOG;
+use uze_contract::catalog::{CATALOG, PropKind};
 use uze_contract::component::{BlockKind, Component};
 
 use crate::layering::repository_root;
 
-const EXTENSIONS: [&str; 2] = ["extensions/showcase", "extensions/surfaces"];
+const EXTENSIONS: [&str; 3] = [
+    "extensions/showcase",
+    "extensions/surfaces",
+    "extensions/links",
+];
 const PAGE: &str = "docs/extensions/components/README.md";
 const MEDIA: &str = "docs/extensions/components/media";
 
@@ -21,7 +26,7 @@ fn read(path: &Path) -> String {
         .replace("\r\n", "\n")
 }
 
-/// Every `.kdl` and `.uze` file the two are made of, their tests left out.
+/// Every `.kdl` and `.uze` file they are made of, their tests left out.
 fn sources() -> Vec<String> {
     let mut sources = Vec::new();
     for extension in EXTENSIONS {
@@ -217,4 +222,33 @@ fn the_catalog_page_shows_every_recording_and_no_other() {
         shown, recorded,
         "{PAGE} on the left, {MEDIA} on the right: record with .demo/components/record.py"
     );
+}
+
+/// A property that takes an address, and the action that opens one: each is
+/// used by the showcase and by the KDL its page shows.
+#[test]
+fn the_showcase_shows_every_address_and_the_action_that_opens_one() {
+    let page = read(&repository_root().join(PAGE));
+    let addresses = CATALOG
+        .iter()
+        .flat_map(|spec| spec.props)
+        .filter(|(_, kind)| *kind == PropKind::Address)
+        .map(|(name, _)| (*name, format!(" {name}=\"https://")));
+    let action = ("open-url", "open-url \"https://".to_owned());
+    for (name, written) in addresses.chain([action]) {
+        assert!(
+            sources().iter().any(|source| source.contains(&written)),
+            "no screen of {EXTENSIONS:?} uses `{name}`"
+        );
+        let (_, body) = sections(&page)
+            .into_iter()
+            .find(|(heading, _)| heading.contains(&format!("`{name}`")))
+            .unwrap_or_else(|| panic!("{PAGE} has no section for `{name}`"));
+        assert!(
+            snippets(body)
+                .iter()
+                .any(|snippet| snippet.contains(&written)),
+            "{PAGE}: the section of `{name}` shows no KDL that uses it"
+        );
+    }
 }

@@ -943,6 +943,9 @@ pub(super) enum WorkspaceHit {
     /// The toast's way to plugin updates that wait for the operator:
     /// opens the plugins screen, where each is updated with its consent.
     ReviewPluginUpdates,
+    /// A toast's offer to copy the address of the page it is about, by the
+    /// number it was offered under.
+    CopyPage(u64),
     /// An answer to that question: allow and enable, or put it away.
     ExtensionOfferAnswer(bool),
     /// A row of its list, by index: marks it.
@@ -1707,6 +1710,8 @@ struct Channels {
     proposals: Answers<ProposalsResolution>,
     /// Accepting or discarding one.
     proposal_answers: Answers<ProposalAnswerResolution>,
+    /// What came of each page an extension's surface was pressed for.
+    pages: Answers<PageResolution>,
     /// The names a harness launched through a shim runs under, asked once.
     launchers: Answers<Vec<String>>,
     /// The machine Overview, collected in the background on [`MACHINE_SYNC`].
@@ -2227,6 +2232,13 @@ struct WorkspaceModel {
     field_typing: cut_short::FieldTyping,
     /// Whether what is in front has just come there.
     arrival: arrival::Arrival,
+    /// The press being answered, which one page may be opened by: there is
+    /// one only while [`Attach::handle`] runs.
+    gesture: Option<uze_extensions::contract::Gesture>,
+    /// What is drawn that opens a page, and the page being opened.
+    pages: Pages,
+    /// Pages pressed for, for the session to hand to a thread.
+    pages_asked: Vec<PageAsked>,
     /// Whether the frame being drawn left an extension's keys elsewhere than
     /// it drew them, so another has to be. Behind a cell because drawing
     /// says so, through `&self`.

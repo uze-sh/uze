@@ -432,12 +432,15 @@ impl WorkspaceModel {
             return;
         };
         let space = self.dock_space.get();
+        let reached = self.reached_by_enter(id);
+        let gesture = self.gesture.take();
         let outcome = self
             .remembered
             .declared
             .slot_engine_mut(id)
-            .map(|(surface, engine)| engine.command(&surface, command, space))
+            .map(|(surface, engine)| engine.command(&surface, command, space, gesture))
             .unwrap_or(Outcome::Stay);
+        let outcome = self.once_seen(id, reached, outcome);
         self.follow_drawer(outcome);
     }
 
@@ -495,6 +498,11 @@ impl WorkspaceModel {
                 target,
                 line,
             } => self.open_path_for(self.open_drawer(), label, &project, &target, line),
+            Outcome::OpenUrl(opening) => {
+                if let Some(id) = self.open_drawer() {
+                    self.open_page(id, opening);
+                }
+            }
             Outcome::Copy(text) => self.copy_answered_by(text, self.open_drawer()),
             Outcome::Toast(text) => {
                 if let Some(owner) = self.open_drawer_slot().map(|slot| slot.owner.clone()) {

@@ -1793,6 +1793,7 @@ impl Attach<'_> {
                 self.model.review_extension = self.model.needing_attention().into_iter().next();
                 self.follow_review();
             }
+            WorkspaceHit::CopyPage(offer) => self.model.copy_offered_page(offer),
             WorkspaceHit::ReviewPluginUpdates => self.review_plugin_updates(),
             WorkspaceHit::RestartIntoRelease => {
                 return self.perform(Action::RestartUze, viewport);
@@ -1969,7 +1970,7 @@ impl Attach<'_> {
                             .remembered
                             .declared
                             .slot_engine_mut(slot)
-                            .map(|(surface, engine)| engine.hit(&surface, hit, space));
+                            .map(|(surface, engine)| engine.hit(&surface, hit, space, None));
                         if let Some(uze_extensions::contract::Outcome::OpenCommit {
                             project,
                             hash,

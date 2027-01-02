@@ -286,12 +286,13 @@ impl<'a> Server<'a> {
         match (request.method.as_str(), document, at) {
             ("textDocument/completion", Some(document), Some((kind, text, offset))) => {
                 let fields = self.view_fields(document);
+                let manifest = self.text_of(&document.extension, "extension.kdl");
                 let slots = self
                     .surfaces_of(document)
                     .map_or(&[][..], |drawn_by| &drawn_by.slots);
                 Response::new_ok(
                     request.id,
-                    complete::completions(kind, &text, offset, &fields, slots),
+                    complete::completions(kind, &text, offset, &fields, slots, &manifest),
                 )
             }
             ("textDocument/hover", Some(_), Some((kind, text, offset))) => {

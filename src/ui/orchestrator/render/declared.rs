@@ -4,6 +4,7 @@
 //! agent's pane and its overlay over the frame.
 
 use super::*;
+use crate::ui::extension_view::page::PageNotice;
 use crate::ui::extension_view::{SECTION_AIR, SECTION_CHROME};
 use uze_extensions::view::{TEXT_PADDING, ViewHit};
 
@@ -107,7 +108,9 @@ pub(super) fn render_declared_drawer(
         true => 0,
         false => widget::drawer::DOCKED_GAP,
     };
-    let note = model.dock_notice.as_ref().map(|notice| {
+    let named = model.page_named_on(slot.id);
+    let said = model.dock_notice.as_ref().filter(|_| named.is_none());
+    let note = said.map(|notice| {
         Line::from(Span::styled(
             format!(" {} ", notice.text),
             theme::fg(Token::TextMuted),
@@ -126,6 +129,19 @@ pub(super) fn render_declared_drawer(
         },
         note,
     );
+    let edge = Rect::new(
+        inner.x,
+        match place.side {
+            uze_contract::DrawerSide::Top => area.bottom().saturating_sub(gap + 1),
+            _ => area.bottom().saturating_sub(1),
+        },
+        inner.width,
+        1,
+    );
+    let copies = named.as_ref().map_or_else(Vec::new, |page| {
+        PageNotice::of(page, model.hovered_hint()).render(frame, edge)
+    });
+    model.page_told(slot.id, named.as_ref());
     let close_rect = render_close_mark(frame, inner, model, WorkspaceHit::CloseDrawer);
     let (view, space) = measured.unwrap_or_else(|| {
         let under = crate::ui::extension_view::under_header(inner, header_rows);
@@ -176,6 +192,7 @@ pub(super) fn render_declared_drawer(
     // A card that fits what it holds has no edge to drag: it is sized by
     // what it holds.
     let mut drawn = vec![(close_rect, WorkspaceHit::CloseDrawer)];
+    drawn.extend(hint_targets(copies));
     if !place.fit {
         drawn.push((handle, WorkspaceHit::ResizeDock));
     }
@@ -325,6 +342,7 @@ pub(super) fn render_overlay(
     let Some(view) = model.overlay_view(space) else {
         return false;
     };
+    let page = model.page_named_on(slot.id);
     let mut view_hits = Vec::new();
     let drawn = crate::ui::graphics::in_slot(slot.id, || {
         crate::ui::extension_view::render(
@@ -339,11 +357,13 @@ pub(super) fn render_overlay(
                 },
                 hovered: model.hovered_hint(),
                 host: &[],
+                page: page.as_ref(),
             },
             None,
             &mut view_hits,
         )
     });
+    model.page_told(slot.id, page.as_ref());
     model.overlay_area.set(drawn.content_area);
     model.tell_drawn(slot.id, drawn.told_rows(), &drawn.controls);
     let tag = slot.id;

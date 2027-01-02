@@ -650,6 +650,19 @@
         {
           "type": "object",
           "properties": {
+            "OpenUrl": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "OpenUrl"
+          ],
+          "additionalProperties": false,
+          "description": "Showing pages of this site, and no other, in the person's browser,\non a gesture."
+        },
+        {
+          "type": "object",
+          "properties": {
             "Mcp": {
               "type": "object",
               "properties": {
@@ -1344,6 +1357,19 @@
           ],
           "additionalProperties": false,
           "description": "Opens the file at this path, with `{field}` references, inside the\ncheckout."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "OpenUrl": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "OpenUrl"
+          ],
+          "additionalProperties": false,
+          "description": "Shows the page at this address, with `{field}` references, in the\nperson's browser: on their press, never on an answer."
         },
         {
           "type": "object",
@@ -2575,6 +2601,12 @@
             "marquee": {
               "type": "boolean",
               "description": "A cut line slides sideways under the pointer to show all of itself, unless it stands in something the pointer presses (a list's row), which keeps the pointer; `marquee=#false` keeps it cut."
+            },
+            "href": {
+              "type": "string",
+              "pattern": "^https://",
+              "maxLength": 2048,
+              "description": "The page this text is a link to: `https://<host>/…` of a site wanted as `open-url:<host>`, or one reference to a whole address."
             },
             "grow": {
               "type": "boolean",

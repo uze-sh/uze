@@ -1519,3 +1519,132 @@ fn what_a_size_drops_from_a_header_is_noted_and_fails_nothing() {
     assert!(!passed, "it fits there: {output}");
     assert!(!output.contains("no room for a"), "{output}");
 }
+
+/// A drawer whose manifest wants `grant` and has `action` beside its own.
+fn wanting(drawer: &Drawer, grant: &str, action: &str) {
+    let path = drawer.extension.join("extension.kdl");
+    let manifest = fs::read_to_string(&path).unwrap();
+    let wanted = manifest.replace("surface ", &format!("wants \"{grant}\"\nsurface "));
+    fs::write(&path, format!("{wanted}{action}")).unwrap();
+}
+
+#[test]
+fn a_site_wanted_and_never_opened_is_warned_about() {
+    let unused = "`open-url:gitlab.com` is wanted, and nothing opens that site";
+    let drawn = drawn_at("drawn", "46 30", "    expect-text \"body\"");
+    let data = r#"{ "url": "https://gitlab.com/a" }"#;
+    let drawer = Drawer::new("authoring-site-unused", "Text \"body\"", data, &drawn);
+    wanting(&drawer, "open-url:gitlab.com", "");
+    let (passed, output) = drawer.check();
+    assert!(passed, "a warning fails nothing: {output}");
+    assert!(output.contains(unused), "{output}");
+
+    for opens in ["https://gitlab.com/a", "{url}"] {
+        drawer.write(&format!("Text \"body\" href=\"{opens}\""));
+        let (passed, output) = drawer.check();
+        assert!(passed && !output.contains(unused), "{opens}: {output}");
+    }
+
+    drawer.write("Text \"body\"");
+    let path = drawer.extension.join("extension.kdl");
+    let manifest = fs::read_to_string(&path).unwrap();
+    let action =
+        "action \"page\" label=\"Page\" on=\"board\" { open-url \"https://gitlab.com/a\"; }\n";
+    fs::write(&path, format!("{manifest}{action}")).unwrap();
+    let (passed, output) = drawer.check();
+    assert!(passed && !output.contains(unused), "{output}");
+}
+
+#[test]
+fn an_address_handed_over_whole_is_noted_and_fails_nothing() {
+    let note = "the data gives this address whole";
+    let drawer = Drawer::new(
+        "authoring-address-whole",
+        "Text \"body\"\nText \"ref\" href=\"{url}\"",
+        r#"{ "url": "https://gitlab.com/a" }"#,
+        &drawn_at("drawn", "46 30", "    expect-text \"ref\""),
+    );
+    wanting(
+        &drawer,
+        "open-url:gitlab.com",
+        "action \"page\" label=\"Page\" on=\"board\" { open-url \"{url}\"; }\n",
+    );
+    let (passed, output) = drawer.check();
+    assert!(passed, "{output}");
+    assert!(
+        output.contains(&format!("board.uze:3:1: {note}")),
+        "{output}"
+    );
+    assert!(output.contains("extension.kdl:9:"), "{output}");
+    assert_eq!(output.matches(note).count(), 2, "{output}");
+
+    fs::write(
+        drawer.extension.join("fixtures/board.json"),
+        r#"{ "url": "http://gitlab.com/a" }"#,
+    )
+    .unwrap();
+    let (passed, output) = drawer.check();
+    assert!(passed, "{output}");
+    assert!(
+        output.contains("board.uze:3:1: the fixture fixtures/board.json gives no link here"),
+        "{output}"
+    );
+}
+
+/// A test presses a link and an action that opens a page as the person
+/// would, and reads the address back: the browser the machine names is never
+/// started.
+#[test]
+fn a_link_pressed_in_a_test_is_recorded_and_opens_nothing() {
+    let pressed = |link: &str| {
+        drawn_at(
+            "pressed",
+            "46 30",
+            &format!(
+                "    click \"ref\"\n    expect-action \"open-url\" opens=\"{link}\"\n    press \"ctrl+g\"\n    expect-action \"page\" opens=\"https://gitlab.com/page\""
+            ),
+        )
+    };
+    let drawer = Drawer::new(
+        "authoring-link-pressed",
+        "Text \"body\"\nText \"ref\" href=\"https://gitlab.com/{path}\"\nButton \"Page\" action=\"page\"",
+        r#"{ "path": "a/b?c=d" }"#,
+        &pressed("https://gitlab.com/a/b?c=d"),
+    );
+    wanting(
+        &drawer,
+        "open-url:gitlab.com",
+        "action \"page\" label=\"Page\" on=\"board\" key=\"ctrl-g\" { open-url \"https://gitlab.com/page\"; }\n",
+    );
+    let opened = drawer.root.join("opened.jsonl");
+    let browser =
+        uze_testkit::fake_harness::FakeHarness::browser(&drawer.root.join("bin"), &opened);
+    let check = || {
+        let ran = uze(&drawer.root)
+            .args(["agent", "extension", "check"])
+            .arg(&drawer.extension)
+            .env("BROWSER", browser.path())
+            .output()
+            .unwrap();
+        let said = [ran.stdout, ran.stderr].concat();
+        (
+            ran.status.success(),
+            String::from_utf8_lossy(&said).into_owned(),
+        )
+    };
+    let (passed, output) = check();
+    assert!(passed, "{output}");
+    assert!(output.contains("1 test passed"), "{output}");
+
+    let test = drawer.extension.join("tests/board.test.kdl");
+    fs::write(test, pressed("https://gitlab.com/a")).unwrap();
+    let (passed, output) = check();
+    assert!(!passed, "another address is another page: {output}");
+    assert!(
+        output.contains("opens=\"https://gitlab.com/a/b?c=d\""),
+        "{output}"
+    );
+    assert!(!opened.exists(), "{:?}", fs::read_to_string(&opened));
+    assert!(browser.command().arg("heard").status().unwrap().success());
+    assert_eq!(fs::read_to_string(&opened).unwrap(), "[\"heard\"]\n");
+}

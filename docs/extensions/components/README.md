@@ -2,13 +2,13 @@
 
 What an extension can draw in the workspace, one component at a time: what it is for, a recording of it, and the KDL that draws it. Use it to choose a component; to learn to write an extension, read the `uze:author` Skill's [extension reference](../../../plugins/uze/skills/author/references/extension.md), and for every property and its values, the [catalog reference](../reference.md#catalog).
 
-Owner: [`extensions/showcase`](../../../extensions/showcase) and [`extensions/surfaces`](../../../extensions/surfaces). Every snippet is copied from it and every recording is of it running in the workspace, so a component that changes is changed there first. `tests/architecture/component_catalog.rs` fails when a component has no screen, no section or no recording here.
+Owner: [`extensions/showcase`](../../../extensions/showcase), [`extensions/surfaces`](../../../extensions/surfaces) and [`extensions/links`](../../../extensions/links). Every snippet is copied from them and every recording is of them running in the workspace, so a component that changes is changed there first. `tests/architecture/component_catalog.rs` fails when a component has no screen, no section or no recording here.
 
 ## Run it yourself
 
 Run `uze workspace`, open the Marketplace, choose `extensions`, and install `showcase` and `surfaces`.
 
-Open an agent, and each screen has a door in the bar under it. Both draw as soon as they are installed: they run nothing, so there is nothing to allow or enable. Switch either off in the Marketplace. From a checkout of this repository, `make try` installs this checkout's uze and makes a project with the showcase in it.
+Open an agent, and each screen has a door in the bar under it. Both draw as soon as they are installed: they run nothing, so there is nothing to allow or enable. A third, `links`, asks to open pages of uze.sh, and its names are plain text until you allow it. Switch any of them off in the Marketplace. From a checkout of this repository, `make try` installs this checkout's uze and makes a project with the showcase in it.
 
 To record the page again after a change, run `python3 .demo/components/record.py`, or name the recordings to make: `python3 .demo/components/record.py button form`. The agent in the recordings is a stand-in that prints one line.
 
@@ -647,6 +647,48 @@ action "invite" label="Invite" on="input" confirm="Invite {form.who} as {form.ac
 While typing, Tab moves to the next input and Enter sends the form. The action reads only the fields its `with` names.
 
 Properties: [`Form`](../reference.md#form).
+
+## Links
+
+Source: [`links/links.uze`](../../../extensions/links/links.uze). The only one of the three that asks for something: each site a page may open on is a grant, `wants "open-url:uze.sh"`, that the person allows by name. Nothing but their press opens a page.
+
+### A text that opens a page: `href`
+
+Makes a `Text` a link, in a view, a drawer or an overlay.
+
+```kdl
+List each="pages" {
+    Row gap=2 {
+        Text "{title}" href="https://uze.sh/docs/{path}" grow=#true
+        Text "{section}" role="muted"
+    }
+}
+```
+
+The site is written in the address and the data fills the rest, so a value chooses the page and never the site. A click opens it, and so does Enter once the keyboard is on it; `ctrl+y` copies the address named at the foot. Until the site is allowed, and wherever the address is not one that may open, the text is only text.
+
+Properties: [`Text`](../reference.md#text).
+
+### An action that opens a page: `open-url`
+
+Opens a page from a button, a row, a key or the index.
+
+```kdl
+Row each="picks" gap=2 {
+    Text "{title}" grow=#true
+    Button "Read" action="read" item="{.}"
+}
+```
+
+```kdl
+action "read" label="Read" on="links" {
+    open-url "https://uze.sh/docs/{path}"
+}
+```
+
+Choose it over `href` when the page is what a control does, or when it deserves a `key` or a `confirm`, which shows the whole address first.
+
+Actions: [`open-url`](../reference.md#actions).
 
 ## Media
 

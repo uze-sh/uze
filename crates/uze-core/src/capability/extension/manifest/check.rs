@@ -7,7 +7,7 @@ use std::time::Duration;
 use uze_contract::{Does, EVERY_FLOOR, Grant, Manifest, Program, SourceKind};
 
 use super::Decoded;
-use crate::capability::extension::document::Report;
+use crate::capability::extension::{address, document::Report};
 
 pub fn references(decoded: &Decoded, report: &mut Report<'_>) {
     surfaces_read_declared_sources(decoded, report);
@@ -362,6 +362,15 @@ fn actions_name_what_is_declared(decoded: &Decoded, report: &mut Report<'_>) {
                     }
                 }
             }
+            Does::OpenUrl(template) => {
+                let who = format!("the action `{}`", action.id);
+                let opened = uze_contract::AddressTemplate::read(template).ok();
+                if let Some((said, write)) = opened
+                    .and_then(|template| address::ungranted(&who, &template, &manifest.sites()))
+                {
+                    report.at(places.does, said, write);
+                }
+            }
             Does::Open(surface) if manifest.surface(surface).is_none() => {
                 report.at(
                     places.targets.first().copied().unwrap_or(places.does),
@@ -375,7 +384,8 @@ fn actions_name_what_is_declared(decoded: &Decoded, report: &mut Report<'_>) {
             _ => {}
         }
         for grant in action.needs() {
-            if manifest.wants(&grant) {
+            // Said above, where the site may also be the data's to give.
+            if manifest.wants(&grant) || grant.site().is_some() {
                 continue;
             }
             report.at(

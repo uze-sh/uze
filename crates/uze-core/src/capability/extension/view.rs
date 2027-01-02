@@ -19,9 +19,10 @@ use uze_contract::catalog::{CATALOG, COMMON_PROPS, NodeSpec};
 use uze_contract::compiled::Span;
 use uze_contract::{
     Binding, CompiledView, Condition, EXPANSION_MAX, HEADER, Item, Lookup, Manifest, Node,
-    NodeName, PropKind, REGIONS, Region, RegionSpec, RoleName,
+    NodeName, PropKind, REGIONS, Region, RegionSpec, RoleName, Slot,
 };
 
+use super::address;
 use super::document::{
     Entries, Place, Report, accepts, count, entries, nearest, refuse_extra, spelled,
 };
@@ -380,6 +381,17 @@ impl Compiler<'_, '_> {
             return self.condition(compiled, prop, entry);
         }
         let Some(prop_kind) = kind.prop(prop) else {
+            if prop == "href" {
+                self.report.on(
+                    entry,
+                    format!("`{kind}` takes no `href`: only a `Text` is a link"),
+                    Some(match kind.prop("action") {
+                        Some(_) => "name an action that does `open-url` in its `action`".to_owned(),
+                        None => "put a `Text` with the `href` beside it".to_owned(),
+                    }),
+                );
+                return false;
+            }
             let own: Vec<&str> = kind
                 .spec()
                 .props
@@ -535,6 +547,11 @@ impl Compiler<'_, '_> {
     fn bind(&mut self, kind: PropKind, entry: &KdlEntry, what: &str) -> Option<Binding> {
         let value = entry.value();
         let result = match (kind, value) {
+            (PropKind::Address, KdlValue::String(text)) => self.address(text, entry, what),
+            (PropKind::Address, other) => Err((
+                format!("{what} is an address, a string, not {}", spelled(other)),
+                Some("write \"https://…\", or one reference such as \"{url}\"".to_owned()),
+            )),
             (PropKind::Text, KdlValue::String(text)) => self.text(text, entry),
             (PropKind::Text, other) => Err((
                 format!("{what} is text, a string, not {}", spelled(other)),
@@ -626,6 +643,21 @@ impl Compiler<'_, '_> {
             }
         }
         Ok(binding_of(parts))
+    }
+
+    /// An address's template, of a site the manifest wants when its author
+    /// wrote the site out.
+    fn address(
+        &mut self,
+        text: &str,
+        entry: &KdlEntry,
+        what: &str,
+    ) -> Result<Binding, (String, Option<String>)> {
+        let template = address::written(text)?;
+        match address::ungranted(what, &template, &self.manifest.sites()) {
+            Some(fault) => Err(fault),
+            None => self.text(text, entry),
+        }
     }
 
     fn lone(
@@ -952,6 +984,7 @@ impl Compiler<'_, '_> {
         if cycles.is_empty() && !self.refuse_fan_out() {
             self.judge_header();
         }
+        self.refuse_links_without_a_key();
         self.refuse_misplaced_uses();
         self.refuse_unknown_tables();
         self.refuse_unknown_shows();
@@ -960,6 +993,39 @@ impl Compiler<'_, '_> {
         // would read as a head with nothing to stay over.
         if self.report.diagnostics().is_empty() {
             self.refuse_misplaced_sticky();
+        }
+    }
+
+    /// A link is pressed with Enter where focus stops at it, which only the
+    /// body of a view, a drawer or an overlay has.
+    fn refuse_links_without_a_key(&mut self) {
+        let Some((surface, slot)) = self
+            .manifest
+            .surfaces
+            .iter()
+            .filter(|surface| surface.view == self.view.file)
+            .find(|surface| !matches!(surface.slot, Slot::View | Slot::Drawer | Slot::Overlay))
+            .map(|surface| (surface.id.clone(), surface.slot))
+        else {
+            return;
+        };
+        let mut links = Vec::new();
+        for items in self.view.lists() {
+            links_in(items, &mut links);
+        }
+        for offset in links {
+            self.report.at(
+                offset,
+                format!(
+                    "this view is drawn by the surface `{surface}`, and a {} has no link: no key \
+                     would open it",
+                    header::slot_named(slot)
+                ),
+                Some(
+                    "remove the `href`, and open the page with an action that does `open-url`"
+                        .to_owned(),
+                ),
+            );
         }
     }
 
@@ -1251,6 +1317,17 @@ impl Compiler<'_, '_> {
                 Some(_) => {}
             }
         }
+    }
+}
+
+/// Where each node with an `href` in `items` is written.
+fn links_in(items: &[Item], into: &mut Vec<usize>) {
+    for item in items {
+        let Item::Node(node) = item else { continue };
+        if node.props.contains_key("href") {
+            into.push(node.span.offset);
+        }
+        links_in(&node.children, into);
     }
 }
 

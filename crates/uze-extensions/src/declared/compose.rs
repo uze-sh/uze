@@ -217,6 +217,12 @@ fn literal(value: &Value, kind: PropKind, at: &str) -> Result<Binding, String> {
             _ => return wrong(&format!("one of {}", words.join(", "))),
         },
         PropKind::Value => cleaned(value),
+        // Kept as it was answered: an address is judged, never cleaned into
+        // another.
+        PropKind::Address => match value {
+            Value::String(_) => value.clone(),
+            _ => return wrong("an address"),
+        },
     };
     Ok(Binding::Literal(value))
 }

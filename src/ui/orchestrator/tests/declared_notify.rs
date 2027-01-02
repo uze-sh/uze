@@ -87,6 +87,7 @@ fn hosting(compiled: CompiledExtension) -> WorkspaceModel {
         discovered: Some(vec![installed.clone()]),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: vec![LoadedExtension {
             installed,
             stamp: 1,
@@ -98,7 +99,7 @@ fn hosting(compiled: CompiledExtension) -> WorkspaceModel {
 }
 
 /// A host whose every question its script answers with `envelope`.
-struct Answering(uze_contract::Envelope);
+pub(super) struct Answering(pub(super) uze_contract::Envelope);
 
 impl uze_extensions::Host for Answering {
     fn git(&self, _: &Path, _: &[&str], _: &[i32]) -> Result<String, String> {
