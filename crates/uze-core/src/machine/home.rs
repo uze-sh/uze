@@ -377,10 +377,10 @@ impl UzeHome {
         self.state_dir().join("marketplaces.json")
     }
 
-    /// The solutions on this machine, where their projects are cloned and
+    /// The dots on this machine, where their projects are cloned and
     /// where the plugins whose rules they are handed are installed. JSON
     /// because the rules engine, a shell script, reads it with `jq`. A
-    /// record: a solution's own file names remotes and never a path, so
+    /// record: a dots' own file names remotes and never a path, so
     /// nothing else knows where a clone is.
     pub fn clones_path(&self) -> PathBuf {
         self.state_dir().join("clones.json")
@@ -391,8 +391,8 @@ impl UzeHome {
         self.state_dir().join("clones.lock")
     }
 
-    /// Held by whatever changes one solution or clones for it, for as long as
-    /// that takes. Not inside the solution, which is a repository the person
+    /// Held by whatever changes one dots or clones for it, for as long as
+    /// that takes. Not inside the dots, which is a repository the person
     /// commits from. A lock, not a record.
     pub fn dots_lock_path(&self, name: &str) -> PathBuf {
         self.state_dir().join("dots").join(format!("{name}.lock"))
@@ -599,8 +599,8 @@ impl UzeHome {
         self.root.join("themes")
     }
 
-    /// Where the solutions live, one Git repository each, named by the
-    /// solution. What is in one is the team's and the person's, and nothing
+    /// Where the dots live, one Git repository each, named by the
+    /// dots. What is in one is the team's and the person's, and nothing
     /// of UZE's sweeps or walks it.
     pub fn dots_dir(&self) -> PathBuf {
         self.root.join("dots")

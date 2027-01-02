@@ -4,7 +4,7 @@
 Without `--purge`, uninstall SHALL remove the binary, the workspace links into
 `$UZE_HOME` and the generated, remembered and shim directories. It SHALL keep
 the package sources, the vendor stores, the records and the operator's
-authored files, the solutions among them, and say where those are. Every delivered plugin then keeps working, and a reinstalled
+authored files, the dots among them, and say where those are. Every delivered plugin then keeps working, and a reinstalled
 UZE resumes with no network and no new delivery. Its report SHALL say how to
 remove every trace later.
 
@@ -29,14 +29,14 @@ its message and a non-zero exit.
 - **THEN** it runs `uze uninstall --yes --purge`, and every delivered plugin is detached before `$UZE_HOME` is removed
 
 #### Scenario: A purge that is refused
-- **WHEN** `install.sh --uninstall --purge` runs with work in a solution that was not pushed
+- **WHEN** `install.sh --uninstall --purge` runs with work in a dots that was not pushed
 - **THEN** it shows what `uze uninstall` refused and the command that forces it, and exits non-zero
 
 ### Requirement: Purge removes every trace by receipt
 With `--purge`, uninstall SHALL detach every receipt whose artifact still
 matches, removing each harness's readers before the material they read,
 and SHALL then remove `$UZE_HOME`. It SHALL first stop, with nothing detached,
-where a solution holds what nobody else has, unless `--force` is given. An artifact that drifted, conflicts or
+where a dots holds what nobody else has, unless `--force` is given. An artifact that drifted, conflicts or
 cannot be inspected, or a registration whose vendor CLI is missing, SHALL be
 left and listed.
 
@@ -61,6 +61,6 @@ left and listed.
 - **WHEN** the Codex binary was removed before a purge
 - **THEN** Codex's registrations are listed as left, and its files are not edited by hand
 
-#### Scenario: Work in a solution
-- **WHEN** `uze uninstall --yes --purge` runs with a solution holding a commit that was not pushed
+#### Scenario: Work in a dots
+- **WHEN** `uze uninstall --yes --purge` runs with a dots holding a commit that was not pushed
 - **THEN** it exits non-zero naming it and `--force`, and no harness lost a plugin

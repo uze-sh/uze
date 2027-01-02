@@ -1,4 +1,4 @@
-//! The name of a solution or of a project in one.
+//! The name of a dots or of a project in one.
 
 use std::{fmt, str::FromStr};
 

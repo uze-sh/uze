@@ -1,5 +1,4 @@
-//! What can go wrong with a solution, each said so a person can act on it. A
-//! person knows a solution as "a dots", so that is the word of every message.
+//! What can go wrong with a dots, each said so a person can act on it.
 
 use std::path::{Path, PathBuf};
 
@@ -19,8 +18,8 @@ pub enum DotsError {
         line: Option<usize>,
         reason: String,
     },
-    #[error("{} has no dots.yaml, so it declares nothing", solution.display())]
-    NoDeclaration { solution: PathBuf },
+    #[error("{} has no dots.yaml, so it declares nothing", dots.display())]
+    NoDeclaration { dots: PathBuf },
     #[error("{0}")]
     InvalidName(String),
     #[error("the repository's address is refused: {0}")]
@@ -46,31 +45,31 @@ pub enum DotsError {
          `git` of that one"
     )]
     ProjectDeclared { project: Name, remote: String },
-    #[error("`{solution}` declares no project `{project}`")]
-    NotDeclared { solution: Name, project: Name },
+    #[error("`{dots}` declares no project `{project}`")]
+    NotDeclared { dots: Name, project: Name },
     #[error(
-        "{} is already `{project}` of `{solution}`, and a clone is one project of one dots; \
+        "{} is already `{project}` of `{dots}`, and a clone is one project of one dots; \
          clone the repository again for this one",
         clone.display()
     )]
     CloneHeld {
         clone: PathBuf,
-        solution: Name,
+        dots: Name,
         project: Name,
     },
     #[error(
         "{} is inside {}, which is kept for dots; clone the project outside it",
         clone.display(),
-        solutions.display()
+        dots.display()
     )]
-    CloneInsideSolution { clone: PathBuf, solutions: PathBuf },
+    CloneInsideDots { clone: PathBuf, dots: PathBuf },
     #[error(
-        "`{solution}` and `{recorded}` are the same directory, {}; use `{recorded}`, or take that \
+        "`{dots}` and `{recorded}` are the same directory, {}; use `{recorded}`, or take that \
          name away",
         path.display()
     )]
     SameDirectory {
-        solution: Name,
+        dots: Name,
         recorded: Name,
         path: PathBuf,
     },
@@ -89,8 +88,8 @@ pub enum DotsError {
         /// The addresses of the clone's remotes, fit to be shown.
         found: Vec<String>,
     },
-    #[error("a dots named `{solution}` is already at {}", path.display())]
-    NameTaken { solution: Name, path: PathBuf },
+    #[error("a dots named `{dots}` is already at {}", path.display())]
+    NameTaken { dots: Name, path: PathBuf },
     #[error("{} is there already and is no clone of {declared}; it was left as it is", directory.display())]
     Occupied {
         directory: PathBuf,
@@ -105,8 +104,8 @@ pub enum DotsError {
          run this at a terminal to be asked, or clone it yourself and name the directory"
     )]
     NoFolder { project: Name },
-    #[error("{} is not a Git repository, and a dots is one", solution.display())]
-    NotARepository { solution: PathBuf },
+    #[error("{} is not a Git repository, and a dots is one", dots.display())]
+    NotARepository { dots: PathBuf },
     #[error("Git could not answer about {}: {reason}", at.display())]
     Git { at: PathBuf, reason: String },
     /// A repository of a submodule that is checked out nowhere.
@@ -114,7 +113,7 @@ pub enum DotsError {
         "{} is what a submodule left there, and uze does not know what it holds", directory.display()
     )]
     LeftBehind { directory: PathBuf },
-    /// What a harness would load from a solution, and nobody can be shown.
+    /// What a harness would load from a dots, and nobody can be shown.
     #[error(
         "{} holds more than uze reads of a harness's configuration, or is no file", path.display()
     )]

@@ -1,7 +1,7 @@
-//! Where this machine has each project of each solution.
+//! Where this machine has each project of each dots.
 //!
 //! A record of the machine: nothing else knows it, and nobody else is told.
-//! It is also what says a checkout belongs to a solution, so no directory is
+//! It is also what says a checkout belongs to a dots, so no directory is
 //! climbed and no name is compared to find out (ADR-063). The rules
 //! engine reads the same file from a shell, by the paths as they are here.
 
@@ -20,7 +20,7 @@ use uze_core::{
 };
 use uze_document::{Carried, DocumentError, FIRST_SHAPE, Shaped};
 
-use crate::{Declaration, DotsError, MainClone, Name, Remote, Result, Solution};
+use crate::{Declaration, Dots, DotsError, MainClone, Name, Remote, Result};
 
 const WRITE_PATIENCE: Duration = Duration::from_secs(10);
 const WRITE_RETRY: Duration = Duration::from_millis(20);
@@ -28,10 +28,10 @@ const WRITE_RETRY: Duration = Duration::from_millis(20);
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Clones {
     schema_version: u32,
-    solutions: BTreeMap<Name, Held>,
+    dots: BTreeMap<Name, Held>,
 }
 
-/// What the record holds of one solution.
+/// What the record holds of one dots.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 struct Held {
     path: PathBuf,
@@ -44,7 +44,7 @@ struct Held {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     undeclared: BTreeMap<Name, PathBuf>,
     /// Additive: the files a harness would load as its own configuration from
-    /// the solution's directory, each with the digest the person agreed to.
+    /// the dots' directory, each with the digest the person agreed to.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     agreed: BTreeMap<String, String>,
 }
@@ -73,20 +73,20 @@ impl Default for Clones {
     fn default() -> Self {
         Self {
             schema_version: Self::SHAPE,
-            solutions: BTreeMap::new(),
+            dots: BTreeMap::new(),
         }
     }
 }
 
-/// The solution a directory is in, and the project, or none in the
-/// solution's own directory.
+/// The dots a directory is in, and the project, or none in the
+/// dots' own directory.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Belonging {
-    pub solution: Solution,
+    pub dots: Dots,
     pub project: Option<Name>,
 }
 
-/// Where this machine has one project of a solution.
+/// Where this machine has one project of a dots.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Place {
     Cloned(PathBuf),
@@ -107,20 +107,20 @@ fn is_clone_of(path: &Path, declared: &Remote) -> Option<bool> {
 }
 
 impl Clones {
-    /// Every project of `solution` this machine has a clone of. It may have
+    /// Every project of `dots` this machine has a clone of. It may have
     /// moved since.
-    pub fn of(&self, solution: &Name) -> impl Iterator<Item = (&Name, &Path)> {
-        self.solutions
-            .get(solution)
+    pub fn of(&self, dots: &Name) -> impl Iterator<Item = (&Name, &Path)> {
+        self.dots
+            .get(dots)
             .into_iter()
             .flat_map(|held| &held.projects)
             .map(|(project, clone)| (project, clone.as_path()))
     }
 
     /// A clone of the repository `remote` names that belongs to nothing: its
-    /// project is not declared any more, or its solution is gone.
+    /// project is not declared any more, or its dots is gone.
     pub fn unclaimed(&self, remote: &Remote) -> Option<MainClone> {
-        self.solutions
+        self.dots
             .values()
             .flat_map(|held| {
                 let orphaned = (!held.path.is_dir()).then_some(&held.projects);
@@ -131,18 +131,18 @@ impl Clones {
     }
 
     /// Whether the person agreed to each file of `found` as it is now, as
-    /// [`Solution::carried`] answers them.
-    pub fn agreed(&self, solution: &Name, found: &BTreeMap<String, String>) -> bool {
-        let agreed = self.solutions.get(solution).map(|held| &held.agreed);
+    /// [`Dots::carried`] answers them.
+    pub fn agreed(&self, dots: &Name, found: &BTreeMap<String, String>) -> bool {
+        let agreed = self.dots.get(dots).map(|held| &held.agreed);
         found
             .iter()
             .all(|(file, digest)| agreed.and_then(|agreed| agreed.get(file)) == Some(digest))
     }
 
-    /// Where each project `declared` names is, for the solution `name`. Ask it
+    /// Where each project `declared` names is, for the dots `name`. Ask it
     /// of a record in step with that declaration.
     pub fn places(&self, name: &Name, declared: &Declaration) -> BTreeMap<Name, Place> {
-        let held = self.solutions.get(name);
+        let held = self.dots.get(name);
         let place = |project: &Name, remote: &Remote| {
             let recorded = held.and_then(|held| {
                 held.projects
@@ -170,17 +170,17 @@ impl Clones {
             .collect()
     }
 
-    /// The solution `directory` belongs to: its own directory, a clone it
+    /// The dots `directory` belongs to: its own directory, a clone it
     /// records, or any worktree of that clone.
     pub fn belonging(&self, directory: &Path) -> Option<Belonging> {
         self.holder(&MainClone::of(directory)?)
     }
 
-    /// The solution `clone` belongs to. One whose directory is gone holds
+    /// The dots `clone` belongs to. One whose directory is gone holds
     /// nothing, and a record that names two settles nothing.
     pub fn holder(&self, clone: &MainClone) -> Option<Belonging> {
         let mut holders = self
-            .solutions
+            .dots
             .iter()
             .filter(|(_, held)| held.path.is_dir())
             .flat_map(|(name, held)| {
@@ -191,7 +191,7 @@ impl Clones {
                     .filter(|(_, path)| same_path(path, clone.path()))
                     .map(|(project, _)| Some(project.clone()));
                 own.into_iter().chain(projects).map(|project| Belonging {
-                    solution: Solution::at(name.clone(), held.path.clone()),
+                    dots: Dots::at(name.clone(), held.path.clone()),
                     project,
                 })
             });
@@ -199,38 +199,38 @@ impl Clones {
         holders.next().is_none().then_some(holder)
     }
 
-    /// Whether `clone` may be `project` of `solution`, declared as `remote`.
+    /// Whether `clone` may be `project` of `dots`, declared as `remote`.
     fn admits(
         &self,
-        dots: &Path,
-        solution: &Name,
+        shelf: &Path,
+        dots: &Name,
         project: &Name,
         remote: &Remote,
         clone: &MainClone,
     ) -> Result<()> {
         let path = clone.path();
-        // A solution may be a link to a directory kept elsewhere.
-        let recorded = self.solutions.values().map(|held| held.path.clone());
-        if let Some(solutions) = canonical(dots)
+        // A dots may be a link to a directory kept elsewhere.
+        let recorded = self.dots.values().map(|held| held.path.clone());
+        if let Some(dots) = canonical(shelf)
             .into_iter()
             .chain(recorded)
             .find(|directory| is_within(path, directory))
         {
-            return Err(DotsError::CloneInsideSolution {
+            return Err(DotsError::CloneInsideDots {
                 clone: path.to_path_buf(),
-                solutions,
+                dots,
             });
         }
         let holder = self
-            .solutions
+            .dots
             .iter()
             .filter(|(_, held)| held.path.is_dir())
             .filter_map(|(name, held)| Some((name, held.project_at(path)?)))
-            .find(|holder| *holder != (solution, project));
+            .find(|holder| *holder != (dots, project));
         if let Some((name, held_as)) = holder {
             return Err(DotsError::CloneHeld {
                 clone: path.to_path_buf(),
-                solution: name.clone(),
+                dots: name.clone(),
                 project: held_as.clone(),
             });
         }
@@ -246,31 +246,31 @@ impl Clones {
     }
 
     /// Records what [`admits`](Self::admits) let through, taking the clone
-    /// from wherever else it is written: a solution that is gone, or a
+    /// from wherever else it is written: a dots that is gone, or a
     /// project nobody declares.
-    fn take(&mut self, solution: &Name, project: &Name, clone: &MainClone) {
-        for held in self.solutions.values_mut() {
+    fn take(&mut self, dots: &Name, project: &Name, clone: &MainClone) {
+        for held in self.dots.values_mut() {
             held.projects
                 .retain(|_, path| !same_path(path, clone.path()));
             held.undeclared
                 .retain(|_, path| !same_path(path, clone.path()));
         }
-        if let Some(held) = self.solutions.get_mut(solution) {
+        if let Some(held) = self.dots.get_mut(dots) {
             held.undeclared.remove(project);
             held.projects
                 .insert(project.clone(), clone.path().to_path_buf());
         }
     }
 
-    /// Sorts the clones the solution has into the projects its file declares
+    /// Sorts the clones the dots has into the projects its file declares
     /// and the ones it does not, which wait to be declared again. A clone of
     /// another repository than the one declared waits too, whatever its
     /// project is called. One that is not there to be asked stays as it was.
-    fn bring_in_step(&mut self, dots: &Path, solution: &Solution, text: &str) -> Result<()> {
-        let declared = solution.declared_in(text)?.projects;
-        let path = canonical(solution.root()).map_err(UzeError::read(solution.root()))?;
-        let renamed = self.take_renamed(dots, solution.name(), &path)?;
-        let own = self.solutions.remove(solution.name());
+    fn bring_in_step(&mut self, shelf: &Path, dots: &Dots, text: &str) -> Result<()> {
+        let declared = dots.declared_in(text)?.projects;
+        let path = canonical(dots.root()).map_err(UzeError::read(dots.root()))?;
+        let renamed = self.take_renamed(shelf, dots.name(), &path)?;
+        let own = self.dots.remove(dots.name());
         let mut next = Held {
             path,
             read: sha256(text.as_bytes()),
@@ -294,38 +294,38 @@ impl Clones {
                 to.insert(project, clone);
             }
         }
-        self.solutions.insert(solution.name().clone(), next);
+        self.dots.insert(dots.name().clone(), next);
         Ok(())
     }
 
     /// What is recorded of the directory at `path` under a name other than
     /// `name`. While that name still leads there the two would claim the same
     /// clones, and it is refused; once it does not, the directory was renamed.
-    fn take_renamed(&mut self, dots: &Path, name: &Name, path: &Path) -> Result<Option<Held>> {
+    fn take_renamed(&mut self, shelf: &Path, name: &Name, path: &Path) -> Result<Option<Held>> {
         let Some(recorded) = self
-            .solutions
+            .dots
             .iter()
             .find(|(other, held)| *other != name && same_path(&held.path, path))
             .map(|(other, _)| other.clone())
         else {
             return Ok(None);
         };
-        let leads_to = canonical(Solution::new(dots, recorded.clone()).root());
+        let leads_to = canonical(Dots::new(shelf, recorded.clone()).root());
         if leads_to.is_ok_and(|other| same_path(&other, path)) {
             return Err(DotsError::SameDirectory {
-                solution: name.clone(),
+                dots: name.clone(),
                 recorded,
                 path: path.to_path_buf(),
             });
         }
-        Ok(self.solutions.remove(&recorded))
+        Ok(self.dots.remove(&recorded))
     }
 
-    fn is_in_step(&self, solution: &Solution, text: &str) -> bool {
-        self.solutions.get(solution.name()).is_some_and(|held| {
+    fn is_in_step(&self, dots: &Dots, text: &str) -> bool {
+        self.dots.get(dots.name()).is_some_and(|held| {
             held.undeclared.is_empty()
                 && held.read == sha256(text.as_bytes())
-                && canonical(solution.root()).is_ok_and(|root| same_path(&root, &held.path))
+                && canonical(dots.root()).is_ok_and(|root| same_path(&root, &held.path))
         })
     }
 }
@@ -335,49 +335,49 @@ impl Clones {
 pub struct ClonesRecord {
     path: PathBuf,
     lock: PathBuf,
-    dots: PathBuf,
+    shelf: PathBuf,
 }
 
 impl ClonesRecord {
-    /// `dots` is the directory the solutions are kept in.
-    pub fn new(path: PathBuf, lock: PathBuf, dots: PathBuf) -> Self {
-        Self { path, lock, dots }
+    /// `shelf` is the directory the dots are kept in.
+    pub fn new(path: PathBuf, lock: PathBuf, shelf: PathBuf) -> Self {
+        Self { path, lock, shelf }
     }
 
     pub fn read(&self) -> Result<Clones> {
         Ok(self.carried()?.or_default())
     }
 
-    /// Brings the record in step with the solution's `dots.yaml`, and answers
+    /// Brings the record in step with the dots' `dots.yaml`, and answers
     /// whether it was behind. When it was not, that takes no lock, and costs
     /// one comparison unless a clone is waiting to be declared, so a launch
     /// may ask every time.
-    pub fn bring_in_step(&self, solution: &Solution) -> Result<bool> {
-        let text = solution.text()?;
+    pub fn bring_in_step(&self, dots: &Dots) -> Result<bool> {
+        let text = dots.text()?;
         let recorded = self.read()?;
-        if recorded.is_in_step(solution, &text) {
+        if recorded.is_in_step(dots, &text) {
             return Ok(false);
         }
         let mut next = recorded.clone();
-        next.bring_in_step(&self.dots, solution, &text)?;
+        next.bring_in_step(&self.shelf, dots, &text)?;
         if next == recorded {
             return Ok(false);
         }
-        self.change(|clones| clones.bring_in_step(&self.dots, solution, &solution.text()?))?;
+        self.change(|clones| clones.bring_in_step(&self.shelf, dots, &dots.text()?))?;
         Ok(true)
     }
 
-    /// Brings in step every solution `directory` has to do with: the one it is
+    /// Brings in step every dots `directory` has to do with: the one it is
     /// inside, and any that records its clone, for a project declared now or
-    /// before. Nothing is asked of Git where there is no solution.
+    /// before. Nothing is asked of Git where there is no dots.
     pub fn bring_in_step_at(&self, directory: &Path) -> Result<()> {
-        let inside = Solution::holding(&self.dots, directory)?;
+        let inside = Dots::holding(&self.shelf, directory)?;
         let recorded = self.read()?;
-        let clone = (!recorded.solutions.is_empty())
+        let clone = (!recorded.dots.is_empty())
             .then(|| MainClone::of(directory))
             .flatten();
         let recording = recorded
-            .solutions
+            .dots
             .iter()
             .filter(|(_, held)| {
                 clone.as_ref().is_some_and(|clone| {
@@ -388,10 +388,10 @@ impl ClonesRecord {
                 })
             })
             .filter(|(_, held)| held.path.is_dir())
-            .map(|(name, held)| Solution::at(name.clone(), held.path.clone()));
+            .map(|(name, held)| Dots::at(name.clone(), held.path.clone()));
         let mut outcome = Ok(());
-        for solution in inside.into_iter().chain(recording) {
-            if let Err(error) = self.bring_in_step(&solution) {
+        for dots in inside.into_iter().chain(recording) {
+            if let Err(error) = self.bring_in_step(&dots) {
                 outcome = Err(error);
             }
         }
@@ -399,12 +399,12 @@ impl ClonesRecord {
     }
 
     /// Keeps that the person agreed to `found`, as [`Clones::agreed`] asks it.
-    pub fn agree(&self, solution: &Solution, found: BTreeMap<String, String>) -> Result<()> {
+    pub fn agree(&self, dots: &Dots, found: BTreeMap<String, String>) -> Result<()> {
         self.change(|clones| {
-            if !clones.solutions.contains_key(solution.name()) {
-                clones.bring_in_step(&self.dots, solution, &solution.text()?)?;
+            if !clones.dots.contains_key(dots.name()) {
+                clones.bring_in_step(&self.shelf, dots, &dots.text()?)?;
             }
-            if let Some(held) = clones.solutions.get_mut(solution.name()) {
+            if let Some(held) = clones.dots.get_mut(dots.name()) {
                 held.agreed.extend(found);
             }
             Ok(())
@@ -416,32 +416,32 @@ impl ClonesRecord {
     /// [`DotsError::CloneHeld`] is the one a second clone answers.
     pub fn admits(
         &self,
-        solution: &Name,
+        dots: &Name,
         project: &Name,
         remote: &Remote,
         clone: &MainClone,
     ) -> Result<()> {
         self.read()?
-            .admits(&self.dots, solution, project, remote, clone)
+            .admits(&self.shelf, dots, project, remote, clone)
     }
 
-    /// Records `clone` as `project` of `solution`, in the place of any other
+    /// Records `clone` as `project` of `dots`, in the place of any other
     /// it had. `dots.yaml` declares the project first, and the clone is of the
-    /// repository declared there. One clone belongs to one solution: another's
+    /// repository declared there. One clone belongs to one dots: another's
     /// is refused, and nothing is written.
-    pub fn take(&self, solution: &Solution, project: &Name, clone: &MainClone) -> Result<()> {
+    pub fn take(&self, dots: &Dots, project: &Name, clone: &MainClone) -> Result<()> {
         self.change(|clones| {
-            let text = solution.text()?;
-            let declared = solution.declared_in(&text)?.projects;
+            let text = dots.text()?;
+            let declared = dots.declared_in(&text)?.projects;
             let Some(remote) = declared.get(project) else {
                 return Err(DotsError::NotDeclared {
-                    solution: solution.name().clone(),
+                    dots: dots.name().clone(),
                     project: project.clone(),
                 });
             };
-            clones.bring_in_step(&self.dots, solution, &text)?;
-            clones.admits(&self.dots, solution.name(), project, remote, clone)?;
-            clones.take(solution.name(), project, clone);
+            clones.bring_in_step(&self.shelf, dots, &text)?;
+            clones.admits(&self.shelf, dots.name(), project, remote, clone)?;
+            clones.take(dots.name(), project, clone);
             Ok(())
         })
     }
@@ -525,16 +525,16 @@ projects:
             root
         }
 
-        fn solution(&self, name: &str, text: &str) -> Solution {
-            let solution = Solution::new(&self.scratch.join("dots"), name.parse().unwrap());
+        fn dots(&self, name: &str, text: &str) -> Dots {
+            let dots = Dots::new(&self.scratch.join("dots"), name.parse().unwrap());
             self.repository(&format!("dots/{name}"));
-            std::fs::write(solution.file(), text).unwrap();
-            solution
+            std::fs::write(dots.file(), text).unwrap();
+            dots
         }
 
-        fn take(&self, solution: &Solution, project: &str, directory: &Path) -> Result<()> {
+        fn take(&self, dots: &Dots, project: &str, directory: &Path) -> Result<()> {
             let clone = MainClone::of(directory).expect("a clone");
-            self.record.take(solution, &name(project), &clone)
+            self.record.take(dots, &name(project), &clone)
         }
 
         fn bytes(&self) -> String {
@@ -544,7 +544,7 @@ projects:
         fn belonging(&self, directory: &Path) -> Option<(String, Option<String>)> {
             let found = self.record.read().unwrap().belonging(directory)?;
             Some((
-                found.solution.name().to_string(),
+                found.dots.name().to_string(),
                 found.project.map(|project| project.to_string()),
             ))
         }
@@ -554,15 +554,15 @@ projects:
         name.parse().unwrap()
     }
 
-    fn project_of(solution: &str, project: &str) -> Option<(String, Option<String>)> {
-        Some((solution.to_owned(), Some(project.to_owned())))
+    fn project_of(dots: &str, project: &str) -> Option<(String, Option<String>)> {
+        Some((dots.to_owned(), Some(project.to_owned())))
     }
 
     /// The shape the rules engine reads from a shell (ADR-063).
     #[test]
     fn the_record_is_what_the_rules_engine_reads() {
         let world = World::new("clones-shape");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let back = world.repository("src/back");
         world.take(&acme, "back", &back).unwrap();
         let written: serde_json::Value = serde_json::from_str(&world.bytes()).unwrap();
@@ -570,7 +570,7 @@ projects:
             written,
             serde_json::json!({
                 "schema_version": 1,
-                "solutions": {
+                "dots": {
                     "acme": {
                         "path": canonical(acme.root()).unwrap(),
                         "read": uze_core::digest::sha256(BOTH.as_bytes()),
@@ -582,9 +582,9 @@ projects:
     }
 
     #[test]
-    fn a_solution_holds_its_directory_its_clones_and_their_worktrees() {
+    fn a_dots_holds_its_directory_its_clones_and_their_worktrees() {
         let world = World::new("clones-belonging");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let back = world.repository("src/back");
         let front = world.repository("work/front");
         world.take(&acme, "back", &back).unwrap();
@@ -624,7 +624,7 @@ projects:
     #[test]
     fn a_worktree_named_is_recorded_as_its_clone() {
         let world = World::new("clones-worktree");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let back = world.repository("src/back");
         let worktree = world.scratch.join("slot");
         isolated_git_in(
@@ -656,21 +656,19 @@ projects:
     }
 
     #[test]
-    fn one_clone_belongs_to_one_solution() {
+    fn one_clone_belongs_to_one_dots() {
         let world = World::new("clones-held");
-        let acme = world.solution("acme", BOTH);
-        let billing = world.solution("billing", BOTH);
+        let acme = world.dots("acme", BOTH);
+        let billing = world.dots("billing", BOTH);
         let back = world.repository("src/back");
         world.take(&acme, "back", &back).unwrap();
         world.take(&acme, "back", &back).unwrap();
         let before = world.bytes();
 
-        for (solution, project) in [(&billing, "back"), (&acme, "front")] {
-            let error = world.take(solution, project, &back).unwrap_err();
-            assert!(
-                matches!(&error, DotsError::CloneHeld { solution, project, .. }
-                    if solution.as_str() == "acme" && project.as_str() == "back")
-            );
+        for (dots, project) in [(&billing, "back"), (&acme, "front")] {
+            let error = world.take(dots, project, &back).unwrap_err();
+            assert!(matches!(&error, DotsError::CloneHeld { dots, project, .. }
+                    if dots.as_str() == "acme" && project.as_str() == "back"));
             assert!(error.to_string().contains("`acme`"), "{error}");
         }
         assert_eq!(world.bytes(), before);
@@ -685,7 +683,7 @@ projects:
     #[test]
     fn a_clone_that_belongs_to_nothing_is_found_by_its_repository() {
         let world = World::new("clones-unclaimed");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let back = world.repository("src/back");
         world.take(&acme, "back", &back).unwrap();
         let declared = acme.read().unwrap().projects;
@@ -715,7 +713,7 @@ projects:
     #[test]
     fn a_yes_is_for_the_files_as_they_were() {
         let world = World::new("clones-agreed");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let found = |digest: &str| BTreeMap::from([("settings".to_owned(), digest.to_owned())]);
         let agreed = |found| world.record.read().unwrap().agreed(acme.name(), &found);
         assert!(agreed(BTreeMap::new()));
@@ -730,10 +728,10 @@ projects:
     }
 
     #[test]
-    fn a_solution_that_is_gone_holds_nothing() {
+    fn a_dots_that_is_gone_holds_nothing() {
         let world = World::new("clones-gone");
-        let acme = world.solution("acme", BOTH);
-        let billing = world.solution("billing", BOTH);
+        let acme = world.dots("acme", BOTH);
+        let billing = world.dots("billing", BOTH);
         let back = world.repository("src/back");
         let front = world.repository("src/front");
         world.take(&acme, "back", &back).unwrap();
@@ -751,8 +749,8 @@ projects:
     #[test]
     fn a_project_moved_to_another_clone_leaves_the_one_it_had() {
         let world = World::new("clones-moved");
-        let acme = world.solution("acme", BOTH);
-        let billing = world.solution("billing", BOTH);
+        let acme = world.dots("acme", BOTH);
+        let billing = world.dots("billing", BOTH);
         let old = world.repository("src/back");
         let new = world.repository("code/back");
         world.take(&acme, "back", &old).unwrap();
@@ -764,19 +762,19 @@ projects:
     #[test]
     fn what_cannot_be_a_project_is_refused() {
         let world = World::new("clones-refused");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let other = world.repository("src/other");
         assert!(matches!(
             world.take(&acme, "other", &other),
             Err(DotsError::NotDeclared { .. })
         ));
         let inside = world.repository("dots/acme/back");
-        world.solution("billing", BOTH);
+        world.dots("billing", BOTH);
         let in_unrecorded = world.repository("dots/billing/back");
         for directory in [&inside, acme.root(), &in_unrecorded] {
             assert!(matches!(
                 world.take(&acme, "back", directory),
-                Err(DotsError::CloneInsideSolution { .. })
+                Err(DotsError::CloneInsideDots { .. })
             ));
         }
         assert!(!world.scratch.join("state/clones.json").exists());
@@ -785,7 +783,7 @@ projects:
     #[test]
     fn a_project_taken_out_of_the_file_leaves_the_record_and_its_clone() {
         let world = World::new("clones-step");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let back = world.repository("src/back");
         let front = world.repository("src/front");
         world.take(&acme, "back", &back).unwrap();
@@ -802,7 +800,7 @@ projects:
     #[test]
     fn a_file_read_while_it_is_written_loses_no_clone() {
         let world = World::new("clones-half-written");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let back = world.repository("src/back");
         let front = world.repository("src/front");
         world.take(&acme, "back", &back).unwrap();
@@ -824,8 +822,8 @@ projects:
     #[test]
     fn a_clone_no_longer_declared_is_anyones_to_take() {
         let world = World::new("clones-undeclared");
-        let acme = world.solution("acme", BOTH);
-        let billing = world.solution("billing", BOTH);
+        let acme = world.dots("acme", BOTH);
+        let billing = world.dots("billing", BOTH);
         let back = world.repository("src/back");
         world.take(&acme, "back", &back).unwrap();
         std::fs::write(acme.file(), "").unwrap();
@@ -847,10 +845,10 @@ projects:
     #[test]
     fn two_names_for_one_directory_are_not_both_recorded() {
         let world = World::new("clones-alias");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let back = world.repository("src/back");
         world.take(&acme, "back", &back).unwrap();
-        let alias = Solution::new(&world.scratch.join("dots"), name("alias"));
+        let alias = Dots::new(&world.scratch.join("dots"), name("alias"));
         std::os::unix::fs::symlink(acme.root(), alias.root()).unwrap();
         for refused in [
             world.record.bring_in_step(&alias).map(drop),
@@ -871,9 +869,9 @@ projects:
     #[test]
     fn a_directory_recorded_by_a_name_it_lost_keeps_its_clones() {
         let world = World::new("clones-alias-gone");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let back = world.repository("src/back");
-        let alias = Solution::new(&world.scratch.join("dots"), name("alias"));
+        let alias = Dots::new(&world.scratch.join("dots"), name("alias"));
         std::os::unix::fs::symlink(acme.root(), alias.root()).unwrap();
         world.take(&alias, "back", &back).unwrap();
         std::fs::remove_file(alias.root()).unwrap();
@@ -898,7 +896,7 @@ projects:
     #[test]
     fn a_clone_of_another_repository_is_refused_naming_both() {
         let world = World::new("clones-remote");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let other = world.repository("src/other");
         let error = world.take(&acme, "back", &other).unwrap_err().to_string();
         assert!(error.contains("team/other.git"), "{error}");
@@ -914,7 +912,7 @@ projects:
     fn a_name_declared_for_another_repository_is_not_given_the_old_clone() {
         for seen_without_it in [false, true] {
             let world = World::new("clones-redeclared");
-            let acme = world.solution("acme", BOTH);
+            let acme = world.dots("acme", BOTH);
             let back = world.repository("src/back");
             world.take(&acme, "back", &back).unwrap();
             if seen_without_it {
@@ -947,7 +945,7 @@ projects:
     #[test]
     fn a_clone_replaced_by_hand_does_not_come_back() {
         let world = World::new("clones-replaced");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let old = world.repository("src/back");
         let new = world.repository("code/back");
         world.take(&acme, "back", &old).unwrap();
@@ -961,7 +959,7 @@ projects:
     #[test]
     fn a_clone_that_is_away_keeps_its_place() {
         let world = World::new("clones-away");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let back = world.repository("src/back");
         world.take(&acme, "back", &back).unwrap();
         let away = world.scratch.join("away");
@@ -990,8 +988,8 @@ projects:
     #[test]
     fn a_clone_is_judged_before_its_project_is_declared() {
         let world = World::new("clones-admits");
-        let acme = world.solution("acme", BOTH);
-        let billing = world.solution("billing", "");
+        let acme = world.dots("acme", BOTH);
+        let billing = world.dots("billing", "");
         let back = world.repository("src/back");
         world.take(&acme, "back", &back).unwrap();
         let before = world.bytes();
@@ -1004,7 +1002,7 @@ projects:
         };
         assert!(matches!(
             admits(&back),
-            Err(DotsError::CloneHeld { solution, .. }) if solution.as_str() == "acme"
+            Err(DotsError::CloneHeld { dots, .. }) if dots.as_str() == "acme"
         ));
         let second = MainClone::of(&world.repository("billing/back")).unwrap();
         admits(&second).unwrap();
@@ -1012,9 +1010,9 @@ projects:
     }
 
     #[test]
-    fn a_solution_with_no_clone_yet_is_recorded_when_it_is_first_met() {
+    fn a_dots_with_no_clone_yet_is_recorded_when_it_is_first_met() {
         let world = World::new("clones-first");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         assert_eq!(world.belonging(acme.root()), None);
         assert!(world.record.bring_in_step(&acme).unwrap());
         assert_eq!(
@@ -1027,7 +1025,7 @@ projects:
     #[test]
     fn a_record_in_step_is_neither_locked_nor_written() {
         let world = World::new("clones-unchanged");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         world.record.bring_in_step(&acme).unwrap();
         let lock = world.scratch.join("state/clones.lock");
         let _elsewhere = FileLock::acquire(&lock, WRITE_PATIENCE, WRITE_RETRY).unwrap();
@@ -1037,7 +1035,7 @@ projects:
     #[test]
     fn a_file_that_does_not_read_leaves_the_record_as_it_was() {
         let world = World::new("clones-malformed");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let back = world.repository("src/back");
         world.take(&acme, "back", &back).unwrap();
         let before = world.bytes();
@@ -1050,13 +1048,13 @@ projects:
     #[test]
     fn a_record_uze_cannot_read_is_never_replaced() {
         let world = World::new("clones-unreadable");
-        let acme = world.solution("acme", BOTH);
+        let acme = world.dots("acme", BOTH);
         let path = world.scratch.join("state/clones.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         for (kept, says) in [
             ("{\"schema_version\": 1, \"solu", "where your projects are"),
             (
-                "{\"schema_version\":1,\"solutions\":{\"..\":{\"path\":\"/x\",\"read\":\"\",\"projects\":{}}}}",
+                "{\"schema_version\":1,\"dots\":{\"..\":{\"path\":\"/x\",\"read\":\"\",\"projects\":{}}}}",
                 "where your projects are",
             ),
             ("{\"schema_version\": 99}", "99"),
@@ -1069,19 +1067,19 @@ projects:
     }
 
     #[test]
-    fn a_clone_two_solutions_claim_belongs_to_neither() {
+    fn a_clone_two_dots_claim_belongs_to_neither() {
         let world = World::new("clones-twice");
-        let acme = world.solution("acme", BOTH);
-        let billing = world.solution("billing", BOTH);
+        let acme = world.dots("acme", BOTH);
+        let billing = world.dots("billing", BOTH);
         let back = world.repository("src/back");
         world.take(&acme, "back", &back).unwrap();
         world
             .record
             .change(|clones| {
-                let held = clones.solutions[acme.name()].projects.clone();
+                let held = clones.dots[acme.name()].projects.clone();
                 clones.bring_in_step(&world.scratch.join("dots"), &billing, BOTH)?;
                 clones
-                    .solutions
+                    .dots
                     .get_mut(billing.name())
                     .unwrap()
                     .projects
@@ -1096,20 +1094,17 @@ projects:
     fn changes_made_together_are_all_kept() {
         let world = World::new("clones-together");
         let names: Vec<_> = (0..8).map(|at| format!("s{at}")).collect();
-        let solutions: Vec<_> = names
-            .iter()
-            .map(|name| world.solution(name, BOTH))
-            .collect();
+        let dots: Vec<_> = names.iter().map(|name| world.dots(name, BOTH)).collect();
         std::thread::scope(|scope| {
-            for solution in &solutions {
-                scope.spawn(|| world.record.bring_in_step(solution).unwrap());
+            for dots in &dots {
+                scope.spawn(|| world.record.bring_in_step(dots).unwrap());
             }
         });
         let clones = world.record.read().unwrap();
-        assert!(solutions.iter().all(|solution| {
+        assert!(dots.iter().all(|dots| {
             clones
-                .belonging(solution.root())
-                .is_some_and(|found| found.solution.name() == solution.name())
+                .belonging(dots.root())
+                .is_some_and(|found| found.dots.name() == dots.name())
         }));
     }
 }

@@ -1,4 +1,4 @@
-//! What of a solution only this machine has.
+//! What of a dots only this machine has.
 
 use std::{
     fs,
@@ -11,11 +11,11 @@ use uze_core::{
 };
 
 use crate::{
-    DotsError, MainClone, Result, Solution,
+    Dots, DotsError, MainClone, Result,
     shelf::{entries, git},
 };
 
-/// What of a solution its team does not have yet, in its repository and in
+/// What of a dots its team does not have yet, in its repository and in
 /// every submodule checked out there.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Unshared {
@@ -37,14 +37,14 @@ struct Worktree {
     head: Option<String>,
 }
 
-impl Solution {
+impl Dots {
     /// Reads what Git knows here, and asks no remote. A repository in the
     /// directory `leaving` shares nothing: that directory is UZE's home, and
     /// what is asked is what would be left without it.
     pub fn unshared(&self, leaving: &Path) -> Result<Unshared> {
         if MainClone::at(self.root()).is_none() {
             return Err(DotsError::NotARepository {
-                solution: self.root().to_path_buf(),
+                dots: self.root().to_path_buf(),
             });
         }
         let leaving = resolved(leaving).map_err(UzeError::read(leaving))?;
@@ -355,12 +355,12 @@ mod tests {
     };
 
     /// Asked as a home that holds nothing of it goes away.
-    fn unshared(solution: &Solution) -> Result<Unshared> {
-        solution.unshared(&solution.root().join("none"))
+    fn unshared(dots: &Dots) -> Result<Unshared> {
+        dots.unshared(&dots.root().join("none"))
     }
 
-    fn published(scratch: &TempDir) -> Solution {
-        let acme = Solution::new(&scratch.join("dots"), "acme".parse().unwrap());
+    fn published(scratch: &TempDir) -> Dots {
+        let acme = Dots::new(&scratch.join("dots"), "acme".parse().unwrap());
         fs::create_dir_all(acme.root()).unwrap();
         fs::write(acme.file(), "projects:\n").unwrap();
         commit_everything_in(acme.root());
@@ -421,7 +421,7 @@ mod tests {
         assert_eq!(unshared(&acme).unwrap(), Unshared::default());
         let one = acme.root().join(".worktrees/one");
         assert_eq!(
-            Solution::holding(&scratch.join("dots"), &one).unwrap(),
+            Dots::holding(&scratch.join("dots"), &one).unwrap(),
             Some(acme.clone())
         );
 
@@ -450,10 +450,10 @@ mod tests {
     }
 
     #[test]
-    fn a_repository_around_the_home_does_not_answer_for_a_solution() {
+    fn a_repository_around_the_home_does_not_answer_for_a_dots() {
         let scratch = TempDir::new("dots-around");
         isolated_git_in(scratch.path(), &["init", "-q", "."]);
-        let acme = Solution::new(&scratch.join("dots"), "acme".parse().unwrap());
+        let acme = Dots::new(&scratch.join("dots"), "acme".parse().unwrap());
         fs::create_dir_all(acme.root()).unwrap();
         assert!(matches!(
             unshared(&acme),

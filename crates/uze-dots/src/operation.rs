@@ -1,4 +1,4 @@
-//! Changing a solution, one process at a time.
+//! Changing a dots, one process at a time.
 
 use std::{path::Path, time::Duration};
 
@@ -8,27 +8,27 @@ use uze_core::{
     persistence::FileLock,
 };
 
-use crate::{Declaration, DotsError, Name, Remote, Result, Solution};
+use crate::{Declaration, Dots, DotsError, Name, Remote, Result};
 
 /// Enough for another command that only edits the file. One that clones runs
 /// for minutes, and waiting for it in silence reads as a hang.
 const PATIENCE: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_millis(20);
 
-/// The right to change a solution, held until it is dropped. What takes
+/// The right to change a dots, held until it is dropped. What takes
 /// several steps, such as cloning its projects, holds one throughout.
 pub struct Operation<'a> {
-    solution: &'a Solution,
+    dots: &'a Dots,
     _held: FileLock,
 }
 
-impl Solution {
-    /// Takes the solution's lock, at the path `UzeHome` names for it, or
+impl Dots {
+    /// Takes the dots' lock, at the path `UzeHome` names for it, or
     /// answers [`DotsError::Busy`] when another process keeps it.
     pub fn begin(&self, lock: &Path) -> Result<Operation<'_>> {
         match FileLock::acquire(lock, PATIENCE, RETRY) {
             Ok(held) => Ok(Operation {
-                solution: self,
+                dots: self,
                 _held: held,
             }),
             Err(UzeError::MutationInProgress { .. }) => Err(DotsError::Busy(self.name().clone())),
@@ -41,14 +41,14 @@ impl Solution {
 /// changed. Everything around what is edited keeps its bytes, and nothing is
 /// committed.
 impl Operation<'_> {
-    pub(crate) fn solution(&self) -> &Solution {
-        self.solution
+    pub(crate) fn dots(&self) -> &Dots {
+        self.dots
     }
 
     /// Whether [`declare_project`](Self::declare_project) would accept the
     /// name, asked before a repository is cloned for it.
     pub fn admits_project(&self, name: &Name, remote: &Remote) -> Result<()> {
-        declares(&self.solution.read()?, name, remote).map(|_| ())
+        declares(&self.dots.read()?, name, remote).map(|_| ())
     }
 
     pub fn declare_project(&self, name: &Name, remote: &Remote) -> Result<bool> {
@@ -123,14 +123,14 @@ impl Operation<'_> {
         &self,
         change: impl FnOnce(&mut Declaration, &mut ManifestDocument) -> Result<()>,
     ) -> Result<bool> {
-        let path = self.solution.file();
-        let text = self.solution.text()?;
+        let path = self.dots.file();
+        let text = self.dots.text()?;
         let refused = |reason: String| DotsError::Malformed {
             path: path.clone(),
             line: None,
             reason,
         };
-        let mut wanted = self.solution.declared_in(&text)?;
+        let mut wanted = self.dots.declared_in(&text)?;
         // The editor says "agents.yaml" of any file it cannot edit.
         let unedited = |error| match error {
             DotsError::Core(UzeError::MalformedManifest { reason, .. }) => refused(reason),
@@ -142,16 +142,13 @@ impl Operation<'_> {
         if document.source() == text {
             return Ok(false);
         }
-        let written = self
-            .solution
-            .declared_in(document.source())
-            .map_err(|error| {
-                let why = match error {
-                    DotsError::Malformed { reason, .. } => reason,
-                    other => other.to_string(),
-                };
-                refused(format!("nothing was written, because {why}"))
-            })?;
+        let written = self.dots.declared_in(document.source()).map_err(|error| {
+            let why = match error {
+                DotsError::Malformed { reason, .. } => reason,
+                other => other.to_string(),
+            };
+            refused(format!("nothing was written, because {why}"))
+        })?;
         if written != wanted {
             return Err(refused(
                 "nothing was written, because uze cannot edit it as it is laid out; make this \
@@ -201,26 +198,24 @@ projects:
 
     struct World {
         scratch: TempDir,
-        solution: Solution,
+        dots: Dots,
     }
 
     impl World {
         fn new(text: &str) -> Self {
             let scratch = TempDir::new("dots-edit");
-            let solution = Solution::new(scratch.path(), "acme".parse().unwrap());
-            std::fs::create_dir_all(solution.root()).unwrap();
-            std::fs::write(solution.file(), text).unwrap();
-            Self { scratch, solution }
+            let dots = Dots::new(scratch.path(), "acme".parse().unwrap());
+            std::fs::create_dir_all(dots.root()).unwrap();
+            std::fs::write(dots.file(), text).unwrap();
+            Self { scratch, dots }
         }
 
         fn begin(&self) -> Operation<'_> {
-            self.solution
-                .begin(&self.scratch.join("acme.lock"))
-                .unwrap()
+            self.dots.begin(&self.scratch.join("acme.lock")).unwrap()
         }
 
         fn text(&self) -> String {
-            std::fs::read_to_string(self.solution.file()).unwrap()
+            std::fs::read_to_string(self.dots.file()).unwrap()
         }
     }
 
@@ -322,7 +317,7 @@ projects:
         let operation = world.begin();
         operation.undeclare_plugin("acme", "openspec").unwrap();
         operation.undeclare_plugin("acme", "web").unwrap();
-        let acme = &world.solution.read().unwrap().marketplaces["acme"];
+        let acme = &world.dots.read().unwrap().marketplaces["acme"];
         assert_eq!(acme, &from_git("https://git.example.com/team/market"));
         assert!(world.text().contains("# pinned until #431"));
         assert!(operation.declare_plugin("acme", acme, "web").unwrap());
@@ -344,7 +339,7 @@ projects:
             .unwrap();
         assert_eq!(world.text().matches("projects:").count(), 1);
         lines_added(text, &world.text());
-        let read = world.solution.read().unwrap();
+        let read = world.dots.read().unwrap();
         assert_eq!(read.projects.len(), 1);
         assert_eq!(read.marketplaces["acme"].plugins, ["flow"]);
     }
@@ -429,10 +424,10 @@ projects:
     }
 
     #[test]
-    fn two_processes_do_not_change_one_solution_together() {
+    fn two_processes_do_not_change_one_dots_together() {
         let world = World::new(AUTHORED);
         let first = world.begin();
-        let second = world.solution.begin(&world.scratch.join("acme.lock"));
+        let second = world.dots.begin(&world.scratch.join("acme.lock"));
         assert!(matches!(second, Err(DotsError::Busy(name)) if name.as_str() == "acme"));
         drop(first);
         world.begin();

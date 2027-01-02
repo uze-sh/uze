@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use uze_core::{Result, home::UzeHome};
-use uze_dots::{DotsError, Place, Solution};
+use uze_dots::{Dots, DotsError, Place};
 
-use super::{Dots, clones_record, manifest_of, refused};
+use super::{DotsService, clones_record, manifest_of, refused};
 use crate::application::{DeclaredPluginHealth, HeldDifferently};
 
 /// A dots, as `uze dots list` and `uze status` say it.
@@ -70,14 +70,14 @@ pub struct ProjectDots {
     pub problem: Option<String>,
 }
 
-impl Dots<'_> {
+impl DotsService<'_> {
     /// Every dots of this machine, with no network.
     #[tracing::instrument(name = "dots.list", skip_all, err)]
     pub fn list(&self) -> Result<Vec<DotsSummary>> {
-        Solution::all(&self.0.home.dots_dir())
+        Dots::all(&self.0.home.dots_dir())
             .map_err(refused)?
             .iter()
-            .map(|solution| self.summary(solution))
+            .map(|dots| self.summary(dots))
             .collect()
     }
 
@@ -87,20 +87,20 @@ impl Dots<'_> {
         self.summary(&self.named(name)?)
     }
 
-    fn summary(&self, solution: &Solution) -> Result<DotsSummary> {
-        let problem = said(self.record().bring_in_step(solution));
+    fn summary(&self, dots: &Dots) -> Result<DotsSummary> {
+        let problem = said(self.record().bring_in_step(dots));
         let clones = self.record().read().map_err(refused)?;
         // One that does not read is the problem already said.
-        let declaration = solution.read().unwrap_or_default();
+        let declaration = dots.read().unwrap_or_default();
         let manifest = manifest_of(&declaration);
         let project = self.0.project();
-        let places = clones.places(solution.name(), &declaration);
+        let places = clones.places(dots.name(), &declaration);
         Ok(DotsSummary {
-            dots: solution.name().to_string(),
-            path: solution.root().to_path_buf(),
+            dots: dots.name().to_string(),
+            path: dots.root().to_path_buf(),
             problem,
             plugins: project.declared_health(&manifest),
-            held_differently: project.held_differently(solution.root(), &manifest),
+            held_differently: project.held_differently(dots.root(), &manifest),
             projects: declaration
                 .projects
                 .iter()
@@ -110,7 +110,7 @@ impl Dots<'_> {
                     place: placed(&places[name]),
                 })
                 .collect(),
-            unshared: unshared(solution, self.0.home.root()),
+            unshared: unshared(dots, self.0.home.root()),
         })
     }
 
@@ -118,9 +118,9 @@ impl Dots<'_> {
     pub fn of_project(&self, directory: &Path) -> Option<ProjectDots> {
         let belonging = self.record().read().ok()?.belonging(directory)?;
         Some(ProjectDots {
-            dots: belonging.solution.name().to_string(),
+            dots: belonging.dots.name().to_string(),
             project: belonging.project?.to_string(),
-            problem: said(self.record().bring_in_step(&belonging.solution)),
+            problem: said(self.record().bring_in_step(&belonging.dots)),
         })
     }
 }
@@ -153,8 +153,8 @@ fn placed(place: &Place) -> ProjectPlace {
     }
 }
 
-fn unshared(solution: &Solution, home: &Path) -> UnsharedWork {
-    match solution.unshared(home) {
+fn unshared(dots: &Dots, home: &Path) -> UnsharedWork {
+    match dots.unshared(home) {
         Ok(unshared) => UnsharedWork {
             uncommitted: unshared.uncommitted,
             unpushed: unshared.unpushed,

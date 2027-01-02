@@ -7,7 +7,7 @@ use std::{
 
 use serde::Serialize;
 use uze_core::{UzeError, home::UzeHome};
-use uze_dots::{Name, Solution};
+use uze_dots::{Dots, Name};
 
 /// Something of a dots that is nowhere else.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -110,7 +110,7 @@ pub(in crate::application) fn dots_to_lose(home: &UzeHome) -> Vec<DotsToLose> {
         .filter_map(|entry| {
             let named = entry.file_name().to_string_lossy().into_owned();
             let held = match named.parse::<Name>() {
-                Ok(name) if entry.path().is_dir() => Solution::new(&directory, name)
+                Ok(name) if entry.path().is_dir() => Dots::new(&directory, name)
                     .unshared(home.root())
                     .map_err(|error| error.to_string()),
                 _ => Err(no_dots(&named)),
@@ -143,7 +143,7 @@ fn holds_nothing(entry: &Path) -> bool {
 }
 
 fn no_dots(entry: &str) -> String {
-    match Solution::half_made(entry) {
+    match Dots::half_made(entry) {
         Some(name) => format!(
             "it was left half-made; `uze dots add` or `uze dots init`, whichever was making \
              `{name}`, clears it when run again"

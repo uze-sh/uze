@@ -1,4 +1,4 @@
-//! What a solution holds that a harness would load as its own configuration:
+//! What a dots holds that a harness would load as its own configuration:
 //! hooks, servers, plugins and permissions, any of which runs something.
 
 use std::{
@@ -14,7 +14,7 @@ use uze_core::{
 };
 
 use crate::{
-    DotsError, MainClone, Result, Solution,
+    Dots, DotsError, MainClone, Result,
     shelf::{entries, git},
 };
 
@@ -33,7 +33,7 @@ pub struct Loaded<'a> {
     pub below: BTreeSet<&'a str>,
 }
 
-impl Solution {
+impl Dots {
     /// Each file a harness started in `directory` would load, by its path in the
     /// repository, with its digest. What the person told Git to ignore is left
     /// out: it is theirs, and a harness keeps their own answers there. What the
@@ -73,8 +73,8 @@ impl Solution {
     }
 
     /// The top of the working tree `directory` is in, so an agent's checkout of the
-    /// solution answers as the solution does. A repository of its own kept
-    /// inside is part of the solution.
+    /// dots answers as the dots does. A repository of its own kept
+    /// inside is part of the dots.
     fn top_of(&self, directory: &Path) -> Result<PathBuf> {
         let root = canonical(self.root()).map_err(UzeError::read(self.root()))?;
         let own = MainClone::of(directory).is_some_and(|clone| same_path(clone.path(), &root));
@@ -211,8 +211,8 @@ mod tests {
         temp::TempDir,
     };
 
-    fn acme(scratch: &TempDir) -> Solution {
-        let acme = Solution::new(&scratch.join("dots"), "acme".parse().unwrap());
+    fn acme(scratch: &TempDir) -> Dots {
+        let acme = Dots::new(&scratch.join("dots"), "acme".parse().unwrap());
         fs::create_dir_all(acme.root().join("rules")).unwrap();
         fs::write(acme.file(), "projects:\n").unwrap();
         commit_everything_in(acme.root());
@@ -224,13 +224,12 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
-    fn names(solution: &Solution, directory: &Path) -> Vec<String> {
+    fn names(dots: &Dots, directory: &Path) -> Vec<String> {
         let loaded = Loaded {
             here: BTreeSet::from([".vendor/settings.json", ".vendor/skills", ".tools.json"]),
             below: BTreeSet::from([".vendor/skills"]),
         };
-        solution
-            .carried(directory, &loaded)
+        dots.carried(directory, &loaded)
             .unwrap()
             .into_keys()
             .collect()

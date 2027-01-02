@@ -15,7 +15,7 @@ uze-core = { path = "../uze-core" }
 # in, and what the client hands the engine.
 uze-contract = { path = "../uze-contract" }
 uze-workspace = { path = "../uze-workspace" }
-# The solution a checkout belongs to, and the record that says so.
+# The dots a checkout belongs to, and the record that says so.
 uze-dots = { path = "../uze-dots" }
 # The engine a declared extension's script answers in; the runner is its
 # one caller.

@@ -12,9 +12,9 @@ use std::{
 
 use serde::Serialize;
 use uze_core::{Result, home::UzeHome, integration::IntegrationPort};
-use uze_dots::{Loaded, Solution};
+use uze_dots::{Dots, Loaded};
 
-use super::{Dots, clones_record, refused};
+use super::{DotsService, clones_record, refused};
 
 /// One file, and who would load it.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -26,7 +26,7 @@ pub struct CarriedFile {
 
 /// The files of a dots that wait for a yes, with what the yes is for.
 pub struct CarriedFiles {
-    solution: Solution,
+    dots: Dots,
     found: BTreeMap<String, String>,
     pub files: Vec<CarriedFile>,
 }
@@ -39,45 +39,44 @@ impl CarriedFiles {
         integrations: &[&dyn IntegrationPort],
         directory: &Path,
     ) -> Result<Option<Self>> {
-        let Some(solution) = Solution::holding(&home.dots_dir(), directory).map_err(refused)?
-        else {
+        let Some(dots) = Dots::holding(&home.dots_dir(), directory).map_err(refused)? else {
             return Ok(None);
         };
-        let found = solution
+        let found = dots
             .carried(directory, &loaded(integrations))
             .map_err(refused)?;
         let agreed = || -> Result<bool> {
             let clones = clones_record(home).read().map_err(refused)?;
-            Ok(clones.agreed(solution.name(), &found))
+            Ok(clones.agreed(dots.name(), &found))
         };
         if found.is_empty() || agreed()? {
             return Ok(None);
         }
         Ok(Some(Self {
             files: named(integrations, &found),
-            solution,
+            dots,
             found,
         }))
     }
 
     pub fn dots(&self) -> &str {
-        self.solution.name().as_str()
+        self.dots.name().as_str()
     }
 
     /// Keeps the person's yes, for the files as they were listed.
     pub fn agree(self, home: &UzeHome) -> Result<()> {
         clones_record(home)
-            .agree(&self.solution, self.found)
+            .agree(&self.dots, self.found)
             .map_err(refused)
     }
 }
 
-impl Dots<'_> {
-    pub(super) fn carried_in(&self, solution: &Solution) -> Result<Vec<CarriedFile>> {
+impl DotsService<'_> {
+    pub(super) fn carried_in(&self, dots: &Dots) -> Result<Vec<CarriedFile>> {
         let integrations: Vec<&dyn IntegrationPort> =
             self.0.integrations.iter().map(AsRef::as_ref).collect();
-        let found = solution
-            .carried(solution.root(), &loaded(&integrations))
+        let found = dots
+            .carried(dots.root(), &loaded(&integrations))
             .map_err(refused)?;
         Ok(named(&integrations, &found))
     }

@@ -11,11 +11,11 @@ use uze_core::{
     path::{is_within, resolved, same_path},
 };
 use uze_dots::{
-    Clones, Declaration, DotsError, MainClone, Name, Operation, Place, Remote,
-    Result as DotsResult, Solution,
+    Clones, Declaration, Dots, DotsError, MainClone, Name, Operation, Place, Remote,
+    Result as DotsResult,
 };
 
-use super::{Dots, ProjectAdded, refused};
+use super::{DotsService, ProjectAdded, refused};
 
 /// What a person answers while a dots' projects are put on their machine.
 pub trait ClonesAuthority {
@@ -92,8 +92,8 @@ fn destination(path: &Path) -> Result<PathBuf> {
 
 /// Putting the projects of one dots on this machine.
 struct Placing<'a> {
-    dots: &'a Dots<'a>,
-    solution: &'a Solution,
+    service: &'a DotsService<'a>,
+    dots: &'a Dots,
     clones: Clones,
     authority: &'a dyn ClonesAuthority,
     /// The folder they are cloned in: the one the command names, the one
@@ -101,18 +101,18 @@ struct Placing<'a> {
     folder: OnceCell<Option<PathBuf>>,
 }
 
-impl Dots<'_> {
+impl DotsService<'_> {
     /// Puts every project `declaration` names where this machine has it,
     /// cloning what it lacks. What goes wrong with one is its outcome.
     pub(super) fn place_projects(
         &self,
-        solution: &Solution,
+        dots: &Dots,
         declaration: &Declaration,
         folder: Option<PathBuf>,
         authority: &dyn ClonesAuthority,
     ) -> Result<Vec<ProjectPlaced>> {
-        let placing = self.placing(solution, folder, authority)?;
-        let places = placing.clones.places(solution.name(), declaration);
+        let placing = self.placing(dots, folder, authority)?;
+        let places = placing.clones.places(dots.name(), declaration);
         Ok(declaration
             .projects
             .iter()
@@ -128,15 +128,15 @@ impl Dots<'_> {
 
     fn placing<'a>(
         &'a self,
-        solution: &'a Solution,
+        dots: &'a Dots,
         folder: Option<PathBuf>,
         authority: &'a dyn ClonesAuthority,
     ) -> Result<Placing<'a>> {
         let clones = self.record().read().map_err(refused)?;
-        let folder = folder.or_else(|| shared_folder(&clones, solution.name()));
+        let folder = folder.or_else(|| shared_folder(&clones, dots.name()));
         Ok(Placing {
-            dots: self,
-            solution,
+            service: self,
+            dots,
             clones,
             authority,
             folder: folder.map_or_else(OnceCell::new, |folder| OnceCell::from(Some(folder))),
@@ -153,18 +153,16 @@ impl Dots<'_> {
         directory: &Path,
         authority: &dyn ClonesAuthority,
     ) -> Result<ProjectAdded> {
-        let solution = self.named(name)?;
-        let operation = solution
-            .begin(&self.lock(solution.name()))
-            .map_err(refused)?;
-        self.record().bring_in_step(&solution).map_err(refused)?;
-        let placing = self.placing(&solution, None, authority)?;
+        let dots = self.named(name)?;
+        let operation = dots.begin(&self.lock(dots.name())).map_err(refused)?;
+        self.record().bring_in_step(&dots).map_err(refused)?;
+        let placing = self.placing(&dots, None, authority)?;
         let (project, declared) = placing
             .declare(&operation, what, directory)
             .map_err(refused)?;
         Ok(ProjectAdded {
-            dots: solution.name().to_string(),
-            path: solution.root().to_path_buf(),
+            dots: dots.name().to_string(),
+            path: dots.root().to_path_buf(),
             declared,
             project,
         })
@@ -176,18 +174,18 @@ impl Dots<'_> {
     }
 
     fn refuse_inside_dots(&self, folder: &Path) -> DotsResult<()> {
-        let dots = self.0.home.dots_dir();
+        let shelf = self.0.home.dots_dir();
         let there = folder.ancestors().find(|ancestor| ancestor.is_dir());
         // Neither has to be there yet.
-        let solutions = match there.map(|there| Solution::holding(&dots, there)) {
-            Some(Ok(Some(solution))) => solution.root().to_path_buf(),
+        let dots = match there.map(|there| Dots::holding(&shelf, there)) {
+            Some(Ok(Some(dots))) => dots.root().to_path_buf(),
             Some(Err(error)) => return Err(error),
-            _ if is_within(&destination(folder)?, &destination(&dots)?) => dots,
+            _ if is_within(&destination(folder)?, &destination(&shelf)?) => shelf,
             _ => return Ok(()),
         };
-        Err(DotsError::CloneInsideSolution {
+        Err(DotsError::CloneInsideDots {
             clone: folder.to_path_buf(),
-            solutions,
+            dots,
         })
     }
 }
@@ -202,7 +200,7 @@ impl Placing<'_> {
         what: &str,
         directory: &Path,
     ) -> DotsResult<(ProjectPlaced, bool)> {
-        let declaration = self.solution.read()?;
+        let declaration = self.dots.read()?;
         let named = directory.join(what);
         let (clone, remote) = if named.is_dir() {
             let clone = MainClone::of(&named).ok_or(DotsError::NotAClone { directory: named })?;
@@ -226,7 +224,7 @@ impl Placing<'_> {
             .iter()
             .find(|(_, held)| held.same_repository(&remote));
         let mut newly = false;
-        let places = self.clones.places(self.solution.name(), &declaration);
+        let places = self.clones.places(self.dots.name(), &declaration);
         let outcome;
         let project = match (declared, clone) {
             (Some((project, remote)), None) => {
@@ -307,7 +305,7 @@ impl Placing<'_> {
                         next: Some(format!(
                             "uze dots project add {} --dots {}",
                             remote.as_str(),
-                            self.solution.name()
+                            self.dots.name()
                         )),
                     });
                 }
@@ -318,9 +316,9 @@ impl Placing<'_> {
     }
 
     fn record(&self, project: &Name, found: Found) -> DotsResult<ProjectOutcome> {
-        self.dots
+        self.service
             .record()
-            .take(self.solution, project, &found.clone)?;
+            .take(self.dots, project, &found.clone)?;
         let clone = found.clone.path().to_path_buf();
         Ok(if found.made {
             ProjectOutcome::Cloned { clone }
@@ -339,21 +337,19 @@ impl Placing<'_> {
         made: bool,
     ) -> DotsResult<Found> {
         let admitted = self
-            .dots
+            .service
             .record()
-            .admits(self.solution.name(), project, remote, &clone);
+            .admits(self.dots.name(), project, remote, &clone);
         let Err(refusal) = admitted else {
             return Ok(Found { clone, made });
         };
         if let DotsError::CloneHeld {
-            clone: held,
-            solution,
-            ..
+            clone: held, dots, ..
         } = &refusal
-            && solution != self.solution.name()
-            && let Some(folder) =
-                self.authority
-                    .second_clone(project.as_str(), held, solution.as_str())
+            && dots != self.dots.name()
+            && let Some(folder) = self
+                .authority
+                .second_clone(project.as_str(), held, dots.as_str())
         {
             return self.clone_into(&folder, project, remote);
         }
@@ -386,7 +382,7 @@ impl Placing<'_> {
 
     fn clone_into(&self, folder: &Path, project: &Name, remote: &Remote) -> DotsResult<Found> {
         let target = folder.join(project.as_str());
-        self.dots.refuse_inside_dots(&target)?;
+        self.service.refuse_inside_dots(&target)?;
         if !uze_core::acquisition::marketplace::checkout_is_vacant(&target) {
             return Err(DotsError::Occupied {
                 directory: target,
@@ -421,10 +417,10 @@ pub(super) fn clone_repository(remote: &Remote, target: &Path) -> DotsResult<()>
     })
 }
 
-/// The folder every clone of `solution` that is there sits in, if it is one.
-fn shared_folder(clones: &Clones, solution: &Name) -> Option<PathBuf> {
+/// The folder every clone of `dots` that is there sits in, if it is one.
+fn shared_folder(clones: &Clones, dots: &Name) -> Option<PathBuf> {
     let mut folders = clones
-        .of(solution)
+        .of(dots)
         .filter(|(_, clone)| clone.is_dir())
         .filter_map(|(_, clone)| clone.parent());
     let first = folders.next()?;

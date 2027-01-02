@@ -44,7 +44,7 @@ scenes:
         exists: true
         about: the second project was cloned beside the first
       - json: "{uze_home}/state/clones.json"
-        at: solutions.acme.projects.back
+        at: dots.acme.projects.back
         count: 1
         about: where it is cloned is this machine's own record
 

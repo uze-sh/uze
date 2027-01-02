@@ -1766,12 +1766,12 @@ fn an_extension_depends_on_the_contract_alone() {
     );
 }
 
-/// A solution is made, brought and listed with no workspace running, so
+/// A dots is made, brought and listed with no workspace running, so
 /// `uze-dots` is built on the package manager alone, and only
 /// `uze-application` is built on it: the workspace is handed what a
-/// solution declares and never reads it (ADR-063).
+/// dots declares and never reads it (ADR-063).
 #[test]
-fn a_solution_is_built_on_the_package_manager_and_reached_through_the_application() {
+fn a_dots_is_built_on_the_package_manager_and_reached_through_the_application() {
     let root = repository_root();
     let manifest = |path: &std::path::Path| fs::read_to_string(path.join("Cargo.toml")).unwrap();
     let outside: Vec<_> = workspace_dependencies(&manifest(&root.join("crates/uze-dots")))

@@ -132,7 +132,7 @@ for a crate arrives when you touch it.
   `delivery/`, `project/`, `machine/`.
 - `crates/uze-workspace` — the workspace's domain: tasks, checkouts,
   conversations, landing, the `workspace:` declaration and its approval.
-- `crates/uze-dots` — what a team shares (ADR-063): a solution's
+- `crates/uze-dots` — what a team shares (ADR-063): a dots'
   repository, its `dots.yaml`, and the record of where this machine has each
   of its projects. Built on `uze-core`, never on the workspace.
 - `crates/uze-application` — the product-facing facade

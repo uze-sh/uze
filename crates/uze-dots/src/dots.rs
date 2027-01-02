@@ -1,4 +1,4 @@
-//! A solution: a Git repository a team shares, in UZE's home.
+//! A dots: a Git repository a team shares, in UZE's home.
 
 use std::{
     fs::File,
@@ -16,17 +16,17 @@ pub(crate) const FILE_NAME: &str = "dots.yaml";
 const MAX_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Solution {
+pub struct Dots {
     name: Name,
     root: PathBuf,
 }
 
-impl Solution {
-    /// The solution `name` among those in `dots`, the directory `UzeHome`
+impl Dots {
+    /// The dots `name` among those in `shelf`, the directory `UzeHome`
     /// keeps them in. Nothing is read or made.
-    pub fn new(dots: &Path, name: Name) -> Self {
+    pub fn new(shelf: &Path, name: Name) -> Self {
         Self {
-            root: dots.join(name.as_str()),
+            root: shelf.join(name.as_str()),
             name,
         }
     }
@@ -71,7 +71,7 @@ impl Solution {
         if let Err(error) = std::fs::symlink_metadata(&path) {
             return Err(match error.kind() {
                 ErrorKind::NotFound | ErrorKind::NotADirectory => DotsError::NoDeclaration {
-                    solution: self.root.clone(),
+                    dots: self.root.clone(),
                 },
                 _ => UzeError::read(&path)(error).into(),
             });
@@ -104,75 +104,66 @@ mod tests {
     use super::*;
     use uze_testkit::temp::TempDir;
 
-    fn solution(scratch: &TempDir) -> Solution {
-        let solution = Solution::new(scratch.path(), "acme".parse().unwrap());
-        std::fs::create_dir_all(solution.root()).unwrap();
-        solution
+    fn dots(scratch: &TempDir) -> Dots {
+        let dots = Dots::new(scratch.path(), "acme".parse().unwrap());
+        std::fs::create_dir_all(dots.root()).unwrap();
+        dots
     }
 
     #[test]
-    fn a_solution_is_read_from_its_own_directory() {
+    fn a_dots_is_read_from_its_own_directory() {
         let scratch = TempDir::new("dots-read");
-        let solution = solution(&scratch);
+        let dots = dots(&scratch);
         std::fs::write(
             scratch.join("acme/dots.yaml"),
             "projects:\n  back:\n    git: git@h:t/back\n",
         )
         .unwrap();
-        let read = solution.read().unwrap();
+        let read = dots.read().unwrap();
         assert!(read.projects.contains_key(&"back".parse().unwrap()));
     }
 
     #[test]
-    fn a_directory_with_no_file_declares_no_solution() {
+    fn a_directory_with_no_file_declares_no_dots() {
         let scratch = TempDir::new("dots-absent");
-        let absent = Solution::new(scratch.path(), "nothing".parse().unwrap());
-        for solution in [solution(&scratch), absent] {
-            assert!(matches!(
-                solution.read(),
-                Err(DotsError::NoDeclaration { .. })
-            ));
+        let absent = Dots::new(scratch.path(), "nothing".parse().unwrap());
+        for dots in [dots(&scratch), absent] {
+            assert!(matches!(dots.read(), Err(DotsError::NoDeclaration { .. })));
         }
     }
 
     #[test]
     fn a_file_past_the_bound_or_that_is_no_text_is_refused() {
         let scratch = TempDir::new("dots-bounds");
-        let solution = solution(&scratch);
+        let dots = dots(&scratch);
         let mut text = vec![b'#'; MAX_BYTES];
-        std::fs::write(solution.file(), &text).unwrap();
-        assert!(solution.read().is_ok());
+        std::fs::write(dots.file(), &text).unwrap();
+        assert!(dots.read().is_ok());
         text.push(b'#');
-        std::fs::write(solution.file(), &text).unwrap();
-        assert!(solution.read().unwrap_err().to_string().contains("256 KiB"));
-        std::fs::write(solution.file(), b"projects: \xff\n").unwrap();
-        assert!(solution.read().unwrap_err().to_string().contains("UTF-8"));
-        std::fs::remove_file(solution.file()).unwrap();
-        std::fs::create_dir(solution.file()).unwrap();
-        assert!(
-            solution
-                .read()
-                .unwrap_err()
-                .to_string()
-                .contains("not a file")
-        );
+        std::fs::write(dots.file(), &text).unwrap();
+        assert!(dots.read().unwrap_err().to_string().contains("256 KiB"));
+        std::fs::write(dots.file(), b"projects: \xff\n").unwrap();
+        assert!(dots.read().unwrap_err().to_string().contains("UTF-8"));
+        std::fs::remove_file(dots.file()).unwrap();
+        std::fs::create_dir(dots.file()).unwrap();
+        assert!(dots.read().unwrap_err().to_string().contains("not a file"));
     }
 
     // A symbolic link, which Windows lets an ordinary account make only in developer mode.
     #[cfg(unix)]
     #[test]
-    fn a_link_is_followed_only_inside_the_solution() {
+    fn a_link_is_followed_only_inside_the_dots() {
         let scratch = TempDir::new("dots-link");
-        let solution = solution(&scratch);
+        let dots = dots(&scratch);
         std::fs::write(scratch.join("secret"), "token: s3cret\n").unwrap();
-        std::os::unix::fs::symlink("../secret", solution.file()).unwrap();
-        let message = solution.read().unwrap_err().to_string();
+        std::os::unix::fs::symlink("../secret", dots.file()).unwrap();
+        let message = dots.read().unwrap_err().to_string();
         assert!(message.contains("out of the repository"), "{message}");
         assert!(!message.contains("s3cret"), "{message}");
 
-        std::fs::remove_file(solution.file()).unwrap();
-        std::fs::write(solution.root().join("shared.yaml"), "projects:\n").unwrap();
-        std::os::unix::fs::symlink("shared.yaml", solution.file()).unwrap();
-        assert!(solution.read().is_ok());
+        std::fs::remove_file(dots.file()).unwrap();
+        std::fs::write(dots.root().join("shared.yaml"), "projects:\n").unwrap();
+        std::os::unix::fs::symlink("shared.yaml", dots.file()).unwrap();
+        assert!(dots.read().is_ok());
     }
 }

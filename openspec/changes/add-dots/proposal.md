@@ -10,24 +10,24 @@ repository a team shares, and the record of where this machine has its projects.
 
 ## What Changes
 
-- **A solution**: a Git repository at `~/.uze/dots/<name>/` that a team shares.
+- **A dots**: a Git repository at `~/.uze/dots/<name>/` that a team shares.
   Its projects stay wherever each person keeps them.
 - **`dots.yaml`** declares marketplaces with their plugins, one flat list for the
   machine, and the projects, by Git remote and never by path.
 - **`state/clones.json`** records where this machine has each project. It is
-  nobody else's, and it is what says a checkout belongs to a solution. One clone
-  belongs to one solution.
-- **`uze dots init <name>`** makes a solution. Run in a project, it references the
+  nobody else's, and it is what says a checkout belongs to a dots. One clone
+  belongs to one dots.
+- **`uze dots init <name>`** makes a dots. Run in a project, it references the
   clone that is there and moves nothing. **`uze dots add <git> [folder]`** brings one
   somebody shared and clones its projects into the folder, as `git clone` does.
-  **`uze dots list`** names the solutions of this machine, and **`uze dots project
+  **`uze dots list`** names the dots of this machine, and **`uze dots project
   add`** puts one more project in one.
-- In a solution's own directory `uze add`, `remove`, `install` and `status` act on
+- In a dots' own directory `uze add`, `remove`, `install` and `status` act on
   its `dots.yaml`.
-- **Uninstalling keeps solutions**, and a purge refuses while one holds work that
+- **Uninstalling keeps dots**, and a purge refuses while one holds work that
   was not pushed.
 
-`agents.yaml` is read as before by this change. A project in a solution goes on
+`agents.yaml` is read as before by this change. A project in a dots goes on
 taking its settings and its rules from its own files until the next two deliveries:
 `add-solution-rules`, then `retire-agents-yaml`, which gives `dots.yaml` its
 `workspace:` section and ends `agents.yaml`.
@@ -38,19 +38,19 @@ The third of the ten deliveries of ADR-063.
 
 ### New Capabilities
 
-- `dots`: the solution, its file, where its clones are, `uze dots`, and what
+- `dots`: the dots, its file, where its clones are, `uze dots`, and what
   uninstalling does to it.
 
 ### Modified Capabilities
 
-- `command-grammar`: a solution's own directory is no project.
+- `command-grammar`: a dots' own directory is no project.
 
 ## Impact
 
-- New crate `uze-dots`: the file, the solution and the clones record. It depends on
+- New crate `uze-dots`: the file, the dots and the clones record. It depends on
   `uze-core`, `uze-document` and `uze-git`, and not on `uze-workspace`.
 - `uze-core`: `dots/` and `state/clones.json` in the map of the home.
-- `uze-application`: a dots service, the root verbs in a solution's directory, and
+- `uze-application`: a dots service, the root verbs in a dots' directory, and
   `uninstall`.
 - `uze-integrations`: which files of its own each harness reads from a directory it
   is started in, to be listed for the person.

@@ -15,7 +15,7 @@ use uze_core::{
     project_root,
     trust::TrustAuthority,
 };
-use uze_dots::{ClonesRecord, Declaration, DotsError, MainClone, Name, Remote, Solution};
+use uze_dots::{ClonesRecord, Declaration, Dots, DotsError, MainClone, Name, Remote};
 
 use super::{
     AddPluginReport, InstalledProject, RemoveProjectPluginReport, UzeApplication,
@@ -37,16 +37,16 @@ pub use projects::{ClonesAuthority, Moved, ProjectOutcome, ProjectPlaced};
 pub use status::{DotsProject, DotsSummary, ProjectDots, ProjectPlace, UnsharedWork, follow};
 
 /// The dots this machine has.
-pub struct Dots<'a>(pub(super) &'a UzeApplication);
+pub struct DotsService<'a>(pub(super) &'a UzeApplication);
 
 impl UzeApplication {
     /// Making, bringing and keeping dots, and what each holds.
-    pub fn dots(&self) -> Dots<'_> {
-        Dots(self)
+    pub fn dots(&self) -> DotsService<'_> {
+        DotsService(self)
     }
 }
 
-/// The record of this machine's solutions and their projects.
+/// The record of this machine's dots and their projects.
 pub(crate) fn clones_record(home: &UzeHome) -> ClonesRecord {
     ClonesRecord::new(home.clones_path(), home.clones_lock_path(), home.dots_dir())
 }
@@ -116,29 +116,27 @@ impl DotsInstalled {
     }
 }
 
-impl Dots<'_> {
+impl DotsService<'_> {
     /// The dots whose own directory `directory` is in.
-    pub(super) fn holding(&self, directory: &Path) -> Result<Option<Solution>> {
+    pub(super) fn holding(&self, directory: &Path) -> Result<Option<Dots>> {
         if !directory.is_dir() {
             return Ok(None);
         }
-        Solution::holding(&self.0.home.dots_dir(), directory).map_err(refused)
+        Dots::holding(&self.0.home.dots_dir(), directory).map_err(refused)
     }
 
     /// The name of the dots whose own directory `directory` is in, where the
     /// root verbs act on it and on no project.
     pub fn here(&self, directory: &Path) -> Result<Option<String>> {
-        Ok(self
-            .holding(directory)?
-            .map(|solution| solution.name().to_string()))
+        Ok(self.holding(directory)?.map(|dots| dots.name().to_string()))
     }
 
     /// Every dots of this machine, by name.
     pub fn names(&self) -> Result<Vec<String>> {
-        Ok(Solution::all(&self.0.home.dots_dir())
+        Ok(Dots::all(&self.0.home.dots_dir())
             .map_err(refused)?
             .iter()
-            .map(|solution| solution.name().to_string())
+            .map(|dots| dots.name().to_string())
             .collect())
     }
 
@@ -151,14 +149,14 @@ impl Dots<'_> {
         let clones = self.record().read().map_err(refused)?;
         Ok(clones
             .belonging(directory)
-            .map(|belonging| belonging.solution.name().to_string()))
+            .map(|belonging| belonging.dots.name().to_string()))
     }
 
-    fn named(&self, name: &str) -> Result<Solution> {
-        let known = Solution::all(&self.0.home.dots_dir()).map_err(refused)?;
+    fn named(&self, name: &str) -> Result<Dots> {
+        let known = Dots::all(&self.0.home.dots_dir()).map_err(refused)?;
         known
             .into_iter()
-            .find(|solution| solution.name().as_str() == name)
+            .find(|dots| dots.name().as_str() == name)
             .ok_or_else(|| UzeError::Dots {
                 reason: format!(
                     "this machine has no dots named `{}`",
@@ -180,17 +178,14 @@ impl Dots<'_> {
     /// by its remote and its clone recorded where it is.
     #[tracing::instrument(name = "dots.init", skip_all, fields(name = %name), err)]
     pub fn init(&self, name: &str, directory: &Path) -> Result<DotsMade> {
-        let solution = Solution::new(&self.0.home.dots_dir(), name.parse().map_err(refused)?);
+        let dots = Dots::new(&self.0.home.dots_dir(), name.parse().map_err(refused)?);
         let found = self.project_to_declare(directory)?;
-        let operation = solution
-            .begin(&self.lock(solution.name()))
-            .map_err(refused)?;
+        let operation = dots.begin(&self.lock(dots.name())).map_err(refused)?;
         // Asked before anything is made: a record that does not read would
         // refuse the clones once the dots was there.
         match &found {
             Some((project, remote, clone)) => {
-                self.record()
-                    .admits(solution.name(), project, remote, clone)
+                self.record().admits(dots.name(), project, remote, clone)
             }
             None => self.record().read().map(drop),
         }
@@ -204,7 +199,7 @@ impl Dots<'_> {
         })?;
         let declared = found.map(|(project, remote, clone)| {
             operation.declare_project(&project, &remote)?;
-            self.record().take(&solution, &project, &clone)?;
+            self.record().take(&dots, &project, &clone)?;
             Ok(ProjectPlaced {
                 project: project.to_string(),
                 remote: remote.as_str().to_owned(),
@@ -216,15 +211,15 @@ impl Dots<'_> {
         let project = declared.transpose().map_err(|error| {
             // Made a moment ago, under the lock held here, and holding
             // nothing of anybody's.
-            let _ = std::fs::remove_dir_all(solution.root());
+            let _ = std::fs::remove_dir_all(dots.root());
             refused(error)
         })?;
         if project.is_none() {
-            self.record().bring_in_step(&solution).map_err(refused)?;
+            self.record().bring_in_step(&dots).map_err(refused)?;
         }
         Ok(DotsMade {
-            dots: solution.name().to_string(),
-            path: solution.root().to_path_buf(),
+            dots: dots.name().to_string(),
+            path: dots.root().to_path_buf(),
             project,
         })
     }
@@ -273,18 +268,16 @@ impl Dots<'_> {
             None => PathBuf::from(name.as_str()),
         };
         let folder = std::path::absolute(&folder).map_err(UzeError::read(&folder))?;
-        let solution = Solution::new(&self.0.home.dots_dir(), name);
+        let dots = Dots::new(&self.0.home.dots_dir(), name);
         self.outside_every_dots(&folder)?;
-        let operation = solution
-            .begin(&self.lock(solution.name()))
-            .map_err(refused)?;
+        let operation = dots.begin(&self.lock(dots.name())).map_err(refused)?;
         self.record().read().map_err(refused)?;
         operation
             .bring(|at| projects::clone_repository(&remote, at))
             .map_err(refused)?;
-        let brought = self.bring_about(&solution, Some(folder), clones, trust)?;
+        let brought = self.bring_about(&dots, Some(folder), clones, trust)?;
         Ok(DotsInstalled {
-            carried: Some(self.carried_in(&solution)?),
+            carried: Some(self.carried_in(&dots)?),
             ..brought
         })
     }
@@ -300,27 +293,25 @@ impl Dots<'_> {
         trust: &dyn TrustAuthority,
     ) -> Result<DotsInstalled> {
         self.0.begin_operation();
-        let solution = self.named(name)?;
-        let _operation = solution
-            .begin(&self.lock(solution.name()))
-            .map_err(refused)?;
-        self.bring_about(&solution, None, clones, trust)
+        let dots = self.named(name)?;
+        let _operation = dots.begin(&self.lock(dots.name())).map_err(refused)?;
+        self.bring_about(&dots, None, clones, trust)
     }
 
     fn bring_about(
         &self,
-        solution: &Solution,
+        dots: &Dots,
         folder: Option<PathBuf>,
         clones: &dyn ClonesAuthority,
         trust: &dyn TrustAuthority,
     ) -> Result<DotsInstalled> {
-        self.record().bring_in_step(solution).map_err(refused)?;
-        let declaration = solution.read().map_err(refused)?;
+        self.record().bring_in_step(dots).map_err(refused)?;
+        let declaration = dots.read().map_err(refused)?;
         Ok(DotsInstalled {
-            dots: solution.name().to_string(),
-            path: solution.root().to_path_buf(),
-            plugins: self.install_plugins(solution, &declaration, trust),
-            projects: self.place_projects(solution, &declaration, folder, clones)?,
+            dots: dots.name().to_string(),
+            path: dots.root().to_path_buf(),
+            plugins: self.install_plugins(dots, &declaration, trust),
+            projects: self.place_projects(dots, &declaration, folder, clones)?,
             carried: None,
         })
     }
@@ -329,7 +320,7 @@ impl Dots<'_> {
     /// missing.
     fn install_plugins(
         &self,
-        solution: &Solution,
+        dots: &Dots,
         declaration: &Declaration,
         trust: &dyn TrustAuthority,
     ) -> InstalledProject {
@@ -346,7 +337,7 @@ impl Dots<'_> {
                     ..declared.clone()
                 },
             );
-            match project.install_declared(solution.root(), &alone, trust) {
+            match project.install_declared(dots.root(), &alone, trust) {
                 Ok(done) => progress.join(done),
                 Err(error) => progress.skipped.push(SkippedPlugin {
                     plugin: plugin.to_owned(),
@@ -356,30 +347,28 @@ impl Dots<'_> {
             }
         }
         InstalledProject {
-            held_differently: project.held_differently(solution.root(), &manifest),
+            held_differently: project.held_differently(dots.root(), &manifest),
             ..project.installed(&manifest, progress)
         }
     }
 
-    /// What `solution` declares, as the manifest the project verbs read.
-    pub(super) fn manifest(&self, solution: &Solution) -> Result<ProjectManifest> {
-        Ok(manifest_of(&solution.read().map_err(refused)?))
+    /// What `dots` declares, as the manifest the project verbs read.
+    pub(super) fn manifest(&self, dots: &Dots) -> Result<ProjectManifest> {
+        Ok(manifest_of(&dots.read().map_err(refused)?))
     }
 
-    /// Installs a plugin on this machine and declares it in `solution`.
+    /// Installs a plugin on this machine and declares it in `dots`.
     pub(super) fn add_plugin(
         &self,
-        solution: &Solution,
+        dots: &Dots,
         plugin: &str,
         marketplace: &str,
         authority: &dyn TrustAuthority,
         name_authority: &dyn NameCollisionAuthority,
     ) -> Result<AddPluginReport> {
-        let operation = solution
-            .begin(&self.lock(solution.name()))
-            .map_err(refused)?;
+        let operation = dots.begin(&self.lock(dots.name())).map_err(refused)?;
         let declarable = || {
-            let declaration = solution.read().map_err(refused)?;
+            let declaration = dots.read().map_err(refused)?;
             match declaration.marketplace_of(plugin) {
                 Some(declared) if declared != marketplace => Err(UzeError::MarketplaceMismatch {
                     plugin: plugin.to_owned(),
@@ -408,7 +397,7 @@ impl Dots<'_> {
             .map_err(refused)?;
         Ok(AddPluginReport {
             declared: true,
-            dots: Some(solution.name().to_string()),
+            dots: Some(dots.name().to_string()),
             ..placed.report
         })
     }
@@ -434,21 +423,19 @@ impl Dots<'_> {
         })
     }
 
-    /// Takes a plugin out of `solution`'s `dots.yaml`. The machine keeps it.
+    /// Takes a plugin out of the `dots.yaml` of `dots`. The machine keeps it.
     pub(super) fn remove_plugin(
         &self,
-        solution: &Solution,
+        dots: &Dots,
         plugin: &str,
     ) -> Result<RemoveProjectPluginReport> {
-        let operation = solution
-            .begin(&self.lock(solution.name()))
-            .map_err(refused)?;
+        let operation = dots.begin(&self.lock(dots.name())).map_err(refused)?;
         let (name, asked) = plugin
             .split_once('@')
             .map_or((plugin, None), |(name, marketplace)| {
                 (name, Some(marketplace))
             });
-        let declaration = solution.read().map_err(refused)?;
+        let declaration = dots.read().map_err(refused)?;
         let Some(marketplace) = declaration
             .marketplace_of(name)
             .filter(|declared| asked.is_none_or(|asked| asked == *declared))
