@@ -1,10 +1,11 @@
 //! Which extensions are installed here, and where their files are read from.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use uze_contract::Identity;
 use uze_core::Provenance;
-use uze_core::acquisition::marketplace::{Kind, repository_of};
+use uze_core::acquisition::marketplace::{Kind, MarketplaceRepository, repository_of};
 use uze_core::capability::extension;
 use uze_workspace::extensions::installed;
 
@@ -32,17 +33,26 @@ impl Extensions<'_> {
     /// what cannot be read offers nothing rather than failing the rest.
     #[tracing::instrument(name = "extensions.installed", skip_all)]
     pub fn installed(&self) -> Vec<InstalledExtension> {
+        // Asked once per marketplace: a directory's repository is a question
+        // to Git, and a listing is asked for while a person waits.
+        let mut links = BTreeMap::new();
         installed::installed(&self.0.home)
             .into_iter()
-            .map(|(identity, _)| self.located(identity))
+            .map(|(identity, _)| {
+                let link = links
+                    .entry(identity.marketplace.clone())
+                    .or_insert_with(|| self.link_of(&identity.marketplace));
+                self.located(identity, link.as_ref())
+            })
             .collect()
     }
 
     /// The one of [`Self::installed`] that is `identity`, reading its own
     /// marketplace alone.
     pub(super) fn installed_as(&self, identity: &Identity) -> Option<InstalledExtension> {
-        self.provenance_of(identity)
-            .map(|_| self.located(identity.clone()))
+        self.provenance_of(identity)?;
+        let link = self.link_of(&identity.marketplace);
+        Some(self.located(identity.clone(), link.as_ref()))
     }
 
     /// Where the installed extension `identity` came from; nothing when it
@@ -54,8 +64,8 @@ impl Extensions<'_> {
             .map(|(_, provenance)| provenance)
     }
 
-    fn located(&self, identity: Identity) -> InstalledExtension {
-        let linked = self.linked_dir(&identity);
+    fn located(&self, identity: Identity, link: Option<&Link>) -> InstalledExtension {
+        let linked = link.and_then(|link| self.linked_dir(&identity, link));
         InstalledExtension {
             linked: linked.is_some(),
             dir: linked.unwrap_or_else(|| self.0.home.extension_dir(&identity)),
@@ -63,22 +73,36 @@ impl Extensions<'_> {
         }
     }
 
-    /// Where the linked working tree of `identity`'s marketplace keeps it.
-    fn linked_dir(&self, identity: &Identity) -> Option<PathBuf> {
-        let record = uze_core::state::marketplace_get(&self.0.home, &identity.marketplace)
+    /// The working tree `marketplace` is linked to, when it is.
+    fn link_of(&self, marketplace: &str) -> Option<Link> {
+        let record = uze_core::state::marketplace_get(&self.0.home, marketplace)
             .ok()
             .flatten()?;
-        let repository = repository_of(&record.source).ok()?;
+        Some(Link {
+            checkout: record.link?,
+            repository: repository_of(&record.source).ok()?,
+        })
+    }
+
+    /// Where the working tree `link` names keeps `identity`, when that is
+    /// whose it was installed as.
+    fn linked_dir(&self, identity: &Identity, link: &Link) -> Option<PathBuf> {
         let recorded = installed::repositories(&self.0.home).ok()?;
-        if !repository.is(recorded.get(identity)?) {
+        if !link.repository.is(recorded.get(identity)?) {
             return None;
         }
-        repository
+        link.repository
             .subpath
-            .linked_entry_dir(record.link.as_ref()?, Kind::Extension, &identity.id)
+            .linked_entry_dir(&link.checkout, Kind::Extension, &identity.id)
             .ok()
             .filter(|dir: &PathBuf| is_extension(dir))
     }
+}
+
+/// The working tree a marketplace is read from while it is developed.
+struct Link {
+    checkout: PathBuf,
+    repository: MarketplaceRepository,
 }
 
 fn is_extension(dir: &Path) -> bool {
@@ -107,6 +131,25 @@ mod tests {
         assert!(!installed.linked);
         assert_eq!(installed.dir, world.app.home.extension_dir(&world.band()));
         assert!(installed.dir.join("extension.kdl").is_file());
+    }
+
+    /// Every question an extension asks goes through a listing, which once
+    /// asked Git of each extension in it.
+    #[test]
+    fn a_listing_asks_git_once_for_a_linked_marketplace_and_never_for_another() {
+        let world = World::new("installed-asks");
+        let extensions = world.app.extensions();
+        let asked = |look: &dyn Fn()| {
+            let before = uze_git::processes_started_on_this_thread();
+            look();
+            uze_git::processes_started_on_this_thread() - before
+        };
+        let one = asked(&|| assert!(extensions.installed_as(&world.band()).unwrap().linked));
+        assert_ne!(one, 0);
+        assert_eq!(asked(&|| assert_eq!(extensions.installed().len(), 2)), one);
+
+        world.app.marketplace().unlink("studio").unwrap();
+        assert_eq!(asked(&|| assert_eq!(extensions.installed().len(), 2)), 0);
     }
 
     /// A link reads what it is installed from as its author saves it, and
