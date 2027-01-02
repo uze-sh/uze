@@ -1056,7 +1056,8 @@ fn an_opening_says_the_address_and_a_failure_says_why() {
         let (title, detail) = linked.toasts().pop().unwrap();
         assert_eq!(title, said);
         assert!(detail.starts_with("gitlab.com/"), "{detail}");
-        assert!(detail.contains("inbox@studio"), "{detail}");
+        let (_, by) = detail.split_once(" · ").expect("who opened it");
+        assert!(by.starts_with("inbox-") && by.ends_with("@studio"), "{by}");
         let stays = linked.desk.driven.attach.model.remembered.toasts[0].stays;
         assert_eq!(stays, !matches!(answer, WebPage::Opened(_)), "{said}");
         linked.desk.driven.frame();
