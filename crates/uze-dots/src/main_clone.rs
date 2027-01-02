@@ -16,9 +16,19 @@ use crate::{DotsError, Name, Remote, Result, shown};
 pub struct MainClone(PathBuf);
 
 impl MainClone {
-    /// The clone `directory` is in, or `None` when it is in none.
+    /// The clone `directory` is in, or `None` when it is in none. Every launch
+    /// asks it, so Git is asked only where the files do not say: in a linked
+    /// worktree, a submodule, or a repository laid out some other way.
     pub fn of(directory: &Path) -> Option<Self> {
-        let shared = uze_git::repository::common_dir(directory).ok()?;
+        let directory = canonical(directory).ok()?;
+        let top = directory
+            .ancestors()
+            .find(|level| level.join(".git").symlink_metadata().is_ok())?;
+        let kept = top.join(".git");
+        if !kept.is_symlink() && kept.join("HEAD").is_file() && !kept.join("commondir").exists() {
+            return Some(Self(top.to_path_buf()));
+        }
+        let shared = uze_git::repository::common_dir(&directory).ok()?;
         if shared.file_name()? != ".git" {
             return None;
         }
@@ -142,7 +152,10 @@ struct Configured {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uze_testkit::{git::isolated_git_in, temp::TempDir};
+    use uze_testkit::{
+        git::{commit_everything_in, isolated_git_in},
+        temp::TempDir,
+    };
 
     fn clone_with(scratch: &TempDir, settings: &[(&str, &str)]) -> MainClone {
         isolated_git_in(scratch.path(), &["init", "-q", "."]);
@@ -244,5 +257,28 @@ mod tests {
         assert!(MainClone::at(scratch.path()).is_some());
         assert_eq!(MainClone::at(&inside), None);
         assert_eq!(MainClone::at(&scratch.join("gone")), None);
+    }
+
+    /// Every launch asks, and most are in no repository of a dots.
+    #[test]
+    fn git_is_asked_for_a_clone_only_in_a_worktree_of_it() {
+        let scratch = TempDir::new("dots-clone-asks");
+        let clone = scratch.join("back");
+        std::fs::create_dir_all(clone.join("src")).unwrap();
+        std::fs::write(clone.join("src/main.rs"), "").unwrap();
+        commit_everything_in(&clone);
+        isolated_git_in(&clone, &["worktree", "add", "-q", "--detach", "../aside"]);
+        let clone = canonical(&clone).unwrap();
+        for (directory, found, processes) in [
+            (scratch.path().to_path_buf(), None, 0),
+            (clone.join("src"), Some(&clone), 0),
+            (scratch.join("aside"), Some(&clone), 1),
+        ] {
+            let before = uze_git::processes_started_on_this_thread();
+            let at = MainClone::of(&directory);
+            assert_eq!(at.as_ref().map(|at| &at.0), found);
+            let asked = uze_git::processes_started_on_this_thread() - before;
+            assert_eq!(asked, processes, "{}", directory.display());
+        }
     }
 }

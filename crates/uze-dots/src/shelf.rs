@@ -41,20 +41,25 @@ impl Solution {
     /// The solution in `dots` whose directory `directory` is in, or is another
     /// worktree of. A solution may be a link to a directory kept elsewhere.
     pub fn holding(dots: &Path, directory: &Path) -> Result<Option<Self>> {
-        let all = Self::all(dots)?;
+        let mut all = Self::all(dots)?;
         if all.is_empty() {
             return Ok(None);
         }
         let directory = canonical(directory).map_err(UzeError::read(directory))?;
-        let clone = MainClone::of(&directory);
-        Ok(all.into_iter().find(|solution| {
-            canonical(solution.root()).is_ok_and(|root| {
-                is_within(&directory, &root)
-                    || clone
-                        .as_ref()
-                        .is_some_and(|clone| same_path(clone.path(), &root))
-            })
-        }))
+        let roots: Vec<_> = all
+            .iter()
+            .map(|solution| canonical(solution.root()).ok())
+            .collect();
+        let at = |holds: &dyn Fn(&Path) -> bool| {
+            roots
+                .iter()
+                .position(|root| root.as_deref().is_some_and(holds))
+        };
+        let found = at(&|root| is_within(&directory, root)).or_else(|| {
+            let clone = MainClone::of(&directory)?;
+            at(&|root| same_path(clone.path(), root))
+        });
+        Ok(found.map(|found| all.swap_remove(found)))
     }
 
     /// Git's answer about the solution's own repository, and never about one
@@ -127,11 +132,9 @@ mod tests {
         let acme = Solution::new(&dots, "acme".parse().unwrap());
         let inside = acme.root().join("rules");
         fs::create_dir_all(&inside).unwrap();
-        assert_eq!(
-            Solution::holding(&dots, &inside).unwrap(),
-            Some(acme.clone())
-        );
-        assert_eq!(Solution::holding(&dots, &dots).unwrap(), None);
-        assert_eq!(Solution::holding(&dots, scratch.path()).unwrap(), None);
+        let holding = |at: &Path| Solution::holding(&dots, at);
+        assert_eq!(holding(&inside).unwrap(), Some(acme.clone()));
+        assert_eq!(holding(&dots).unwrap(), None);
+        assert_eq!(holding(scratch.path()).unwrap(), None);
     }
 }
