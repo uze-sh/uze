@@ -402,8 +402,10 @@ fn a_row_the_data_moves_to_waits_to_be_read() {
         linked.desk.key_before_the_frame("o");
         assert_eq!(linked.asked(), [page], "{why}");
     };
-    let chosen = |slot: &str, row: &str| {
-        let scratch = Box::leak(Box::new(Scratch::new("link-row-data")));
+    let scratches = [(); 4].map(|()| Scratch::new("link-row-data"));
+    let mut unused = scratches.iter();
+    let mut chosen = |slot: &str, row: &str| {
+        let scratch = unused.next().expect("one for each");
         let mut linked = linked(slot, scratch, ROWS, &mail(&[ONE, TWO, THREE]));
         linked.desk.click(row);
         linked.waits(301);
