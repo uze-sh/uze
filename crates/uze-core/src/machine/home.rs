@@ -527,6 +527,36 @@ impl UzeHome {
             .join(name)
     }
 
+    /// The operator's sign-ins to the remote MCP servers of `plugin`, one
+    /// directory each: records, since only the operator signs in, and gone
+    /// with the plugin.
+    pub fn plugin_connections_dir(&self, plugin: &PackageId) -> PathBuf {
+        self.state_dir().join("connections").join(plugin.as_str())
+    }
+
+    /// The sign-in to one server: where it came from and when it ends, and
+    /// never a token. `server` names the server as its directory does.
+    pub fn connection_path(&self, plugin: &PackageId, server: &str) -> PathBuf {
+        self.plugin_connections_dir(plugin)
+            .join(server)
+            .join("signin.json")
+    }
+
+    /// The lock held while that sign-in is made, renewed or ended, beside
+    /// it.
+    pub fn connection_lock_path(&self, plugin: &PackageId, server: &str) -> PathBuf {
+        self.connection_path(plugin, server).with_extension("lock")
+    }
+
+    /// One part of a token of that sign-in, on a machine with no keychain:
+    /// a `0600` file holding the value alone.
+    pub fn connection_secret_path(&self, plugin: &PackageId, server: &str, entry: &str) -> PathBuf {
+        self.plugin_connections_dir(plugin)
+            .join(server)
+            .join("tokens")
+            .join(entry)
+    }
+
     /// The stores of extensions when each belonged to a plugin, by
     /// `plugin@marketplace/id`: read by the step that carries them, and by
     /// nothing else.
@@ -1407,6 +1437,7 @@ mod tests {
         let rebuildable = [home.runtime_dir(), home.cache_dir()];
 
         let gsd = uze_contract::Identity::parse("gsd-band@market").unwrap();
+        let package = PackageId::from_qualified("forge@market", Path::new("plugin.json")).unwrap();
         let records = [
             home.registry_path(),
             home.marketplaces_path(),
@@ -1423,6 +1454,8 @@ mod tests {
             home.installed_extensions_path(),
             home.extension_store_path(&gsd, Some("abc")),
             home.extension_secrets_set_path(&gsd),
+            home.connection_path(&package, "abc"),
+            home.connection_secret_path(&package, "abc", "1-access-0"),
         ];
         for record in records {
             assert!(

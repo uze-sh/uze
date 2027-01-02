@@ -16,8 +16,9 @@
 
 ## 3. Connections
 
-- [ ] 3.1 The connection record in `uze-workspace` (`Shaped`), its paths in `UzeHome` and `owned_paths()` as records, forgotten with the plugin
-- [ ] 3.2 Token entries through `uze_platform::secrets`, a long value split across numbered entries (D23); test a 6000-byte token on each store
+- [x] 3.1 The connection record in `uze-workspace` (`Shaped`), its paths in `UzeHome` and `owned_paths()` as records, forgotten with the plugin
+- [x] 3.2 Token entries through `uze_platform::secrets`, a long value split across numbered entries (D23); test a 6000-byte token on the file store, in entries the smallest store holds
+- [ ] 3.2a A 6000-byte token kept and read back in the macOS Keychain and the Windows Credential Manager, on a machine whose store a test may write
 - [ ] 3.3 Attach the bearer token on stdin only; scrub kept tokens from every decoded string of a result and from error text (D24); test a plain, an escaped and a split echo
 - [ ] 3.5 Refuse a credential whose recorded URL or issuer differs from the entry about to be called (D18), with a test
 - [ ] 3.6 A `401` in use renews once, then "needs sign-in", with no discovery (D21)

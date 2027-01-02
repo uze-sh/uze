@@ -30,7 +30,7 @@ impl uze_document::Shaped for SetRecord {
 }
 
 /// The service a keychain files every UZE secret under.
-pub(super) const SERVICE: &str = "uze";
+pub(crate) const SERVICE: &str = "uze";
 
 /// What the screen says secrets are kept in on this machine.
 pub fn kept_in() -> &'static str {

@@ -509,7 +509,9 @@ impl Plugins<'_> {
                 self.0.store.ingest(materialized, marketplace, Some(&alias))
             }
             NameCollisionResolution::Replace => match self.detach_and_remove(&existing, false)? {
-                RemovePluginReport::Removed { .. } | RemovePluginReport::AlreadyAbsent { .. } => {
+                report @ (RemovePluginReport::Removed { .. }
+                | RemovePluginReport::AlreadyAbsent { .. }) => {
+                    self.forget_sign_ins(&report)?;
                     self.0
                         .store
                         .ingest(materialized, marketplace, requested_active_name)

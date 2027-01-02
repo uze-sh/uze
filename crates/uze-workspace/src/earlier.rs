@@ -18,6 +18,7 @@ pub fn earlier() -> Vec<Earlier> {
     let mut entries = Vec::new();
     entries.extend(crate::client_layout::rungs());
     entries.extend(crate::approval::rungs());
+    entries.extend(crate::connections::rungs());
     entries.extend(crate::review::rungs());
     entries.extend(crate::checkout::record::rungs());
     entries.extend(crate::extensions::store::rungs());

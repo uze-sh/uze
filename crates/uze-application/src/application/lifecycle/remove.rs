@@ -7,7 +7,7 @@ use uze_core::{
     manifest::BUILT_IN_MARKETPLACE,
     reconciliation::{PackageRemovalPlan, plan_remove},
     state,
-    store::StoredPackage,
+    store::{PackageId, StoredPackage},
 };
 
 use crate::bootstrap;
@@ -23,6 +23,7 @@ impl Plugins<'_> {
         // must not outlive it (ADR 018).
         self.0.inspection_cache.invalidate();
         let report = self.take_off(id, false, true)?;
+        self.forget_sign_ins(&report)?;
         // A package an earlier release installed under this name is taken
         // off first: what the catalogue calls it now does not strand it.
         if let RemovePluginReport::AlreadyAbsent { .. } = report {
@@ -58,7 +59,25 @@ impl Plugins<'_> {
         id: &str,
         allow_protected: bool,
     ) -> Result<RemovePluginReport> {
-        self.take_off(id, allow_protected, false)
+        let report = self.take_off(id, allow_protected, false)?;
+        self.forget_sign_ins(&report)?;
+        Ok(report)
+    }
+
+    /// Takes the operator's sign-ins to the plugin's servers off the machine
+    /// with it. An update, which takes a plugin off to put it back, keeps
+    /// them. One already absent is asked about too, so a secret store that
+    /// refused is asked again when the removal is repeated.
+    pub(crate) fn forget_sign_ins(&self, report: &RemovePluginReport) -> Result<()> {
+        let (RemovePluginReport::Removed { plugin, .. }
+        | RemovePluginReport::AlreadyAbsent { plugin }) = report
+        else {
+            return Ok(());
+        };
+        match PackageId::from_qualified(plugin, &self.0.home.plugins_dir()) {
+            Ok(plugin) => uze_workspace::connections::forget_plugin(&self.0.home, &plugin),
+            Err(_) => Ok(()),
+        }
     }
 
     fn take_off(

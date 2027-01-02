@@ -319,6 +319,7 @@ const fn retired(
 const PROJECT: &str = "{project}";
 const AGENT: &str = "{agent}";
 const PLUGIN: &str = "{plugin}";
+const SERVER: &str = "{server}";
 const VENDOR: &str = "{vendor}";
 
 fn package() -> PackageId {
@@ -398,6 +399,15 @@ const OWNED: &[OwnedPath] = &[
     owned("clones_path", Record, Document, UzeHome::clones_path),
     owned("hosts_path", Record, Document, UzeHome::hosts_path),
     owned("launches_path", Record, Document, UzeHome::launches_path),
+    owned("plugin_connections_dir", Record, Directory, |home| {
+        home.plugin_connections_dir(&package())
+    }),
+    owned("connection_path", Record, Document, |home| {
+        home.connection_path(&package(), SERVER)
+    }),
+    owned("connection_secret_path", Record, Document, |home| {
+        home.connection_secret_path(&package(), SERVER, "{entry}")
+    }),
     owned("consent_path", Record, Document, UzeHome::consent_path),
     owned(
         "extensions_state_dir",
@@ -676,6 +686,9 @@ const OWNED: &[OwnedPath] = &[
         Lock,
         UzeHome::installed_extensions_lock_path,
     ),
+    owned("connection_lock_path", Record, Lock, |home| {
+        home.connection_lock_path(&package(), SERVER)
+    }),
     owned("extension_store_lock_path", Record, Lock, |home| {
         home.extension_store_lock_path(&extension(), Some(PROJECT))
     }),

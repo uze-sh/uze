@@ -725,6 +725,55 @@ fn install_conformance_fixture(app: &UzeApplication, marketplace: &str) {
         .unwrap();
 }
 
+/// The operator signed in to a plugin's server, not to one revision of it:
+/// an update, which takes the plugin off to put it back, keeps the sign-in,
+/// and it goes when the plugin does, by itself or with its marketplace.
+// Only where secrets are kept in a file: on macOS and Windows this would
+// write to the operator's own Keychain or Credential Manager.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn a_sign_in_outlives_an_update_and_leaves_with_its_plugin() {
+    use uze_workspace::connections::{self, Secret, Server, SignIn};
+    let root = uze_testkit::temp::scratch("sign-in-with-its-plugin");
+    let home = UzeHome::at(&root);
+    let app = UzeApplication::new(home.clone(), vec![Box::new(SymlinkIntegration)]);
+    let id = "uze-agent-skill-conformance@alpha";
+    let server = Server {
+        plugin: uze_core::store::PackageId::from_qualified(id, Path::new("plugin.json")).unwrap(),
+        name: "gitlab".to_owned(),
+    };
+    let signed_in = || connections::standing(&home, &server).unwrap().is_some();
+    let installed = || {
+        install_conformance_fixture(&app, "alpha");
+        let sign_in = SignIn {
+            url: "https://gitlab.example/mcp".to_owned(),
+            authorization: None,
+            access: Secret::bearer("glpat-0123456789abc").unwrap(),
+            refresh: None,
+            client_secret: None,
+        };
+        connections::keep(&home, &server, &sign_in).unwrap();
+    };
+
+    installed();
+    let updated = app.plugins().update(id, &uze_core::trust::AlwaysTrust);
+    assert!(
+        matches!(updated, Ok(UpdatePluginReport::Updated { .. })),
+        "{updated:?}"
+    );
+    assert!(signed_in(), "an update signed the operator out");
+    app.plugins().remove(id).unwrap();
+    assert!(!signed_in());
+    assert!(!home.plugin_connections_dir(&server.plugin).exists());
+
+    installed();
+    app.plugins()
+        .detach_and_remove_unpublished(id, false)
+        .unwrap();
+    assert!(!signed_in());
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// The removal is what makes an update destructive, so everything that
 /// can refuse without needing the removed state has to refuse before it.
 /// Preparing a harness is such a thing, and it used to run afterwards: a

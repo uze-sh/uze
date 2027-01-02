@@ -7,7 +7,8 @@
 //! target ([`landing`]), what a project declares about all of that
 //! ([`declaration`]), and the workspace client's own state under `UzeHome`
 //! ([`client_layout`], [`prompt_history`], [`notifications`],
-//! [`project_labels`], [`extensions`]).
+//! [`project_labels`], [`extensions`]) and the operator's sign-ins to remote
+//! MCP servers ([`connections`]).
 //!
 //! It depends on `uze-core` and `uze-core` never depends on it: the package
 //! manager is usable without the workspace because nothing in it can name
@@ -19,6 +20,7 @@ pub mod approval;
 pub mod briefing;
 pub mod checkout;
 pub mod client_layout;
+pub mod connections;
 pub mod continuity;
 pub mod conversation;
 pub mod declaration;
