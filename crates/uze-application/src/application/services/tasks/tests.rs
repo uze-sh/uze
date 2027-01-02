@@ -636,8 +636,16 @@ mod placement_tests {
     /// delivered, whether its agent is still there or it ended unfinished.
     #[test]
     fn a_rebase_paused_on_delivered_work_is_abandoned() {
-        for parked in [false, true] {
-            let label = if parked { "stuck-parked" } else { "stuck-live" };
+        let replay: &[&str] = &["rebase", "main"];
+        for (label, parked, rebase) in [
+            ("stuck-live", false, replay),
+            ("stuck-parked", true, replay),
+            (
+                "stuck-on-no-conflict",
+                false,
+                &["rebase", "--exec", "false", "HEAD~1"],
+            ),
+        ] {
             let repository = repository(label);
             let root = repository.root().to_path_buf();
             let app = application(&format!("{label}-home"));
@@ -648,10 +656,8 @@ mod placement_tests {
             let id = slot(&placed).clone();
             let tip = squash_merged(&repository, &placed.cwd);
             assert!(
-                repository
-                    .try_git_in(&placed.cwd, &["rebase", "main"])
-                    .is_err(),
-                "replaying the branch onto its own squash conflicts"
+                repository.try_git_in(&placed.cwd, rebase).is_err(),
+                "the rebase stops: {label}"
             );
             let (state, occupied) = if parked {
                 (WorkState::Shelved, Vec::new())
@@ -672,16 +678,70 @@ mod placement_tests {
                 .iter()
                 .find(|task| task.id == id.as_str())
                 .unwrap();
-            assert_eq!(task.state, WorkStateView::Integrated, "parked: {parked}");
+            assert_eq!(task.state, WorkStateView::Integrated, "{label}");
             assert!(
                 landing::paused_rebase(&placed.cwd).is_none(),
-                "the replay is abandoned (parked: {parked})"
+                "the replay is abandoned ({label})"
             );
             assert_eq!(
                 repository.git_in(&placed.cwd, &["rev-parse", "HEAD"]),
                 tip,
-                "and the checkout is back where its agent left it (parked: {parked})"
+                "and the checkout is back where its agent left it ({label})"
             );
+        }
+    }
+
+    /// Aborting a rebase puts the checkout back on the branch, and takes with
+    /// it what the branch does not hold: a conflict the agent settled, a file
+    /// it changed, a commit it made while paused.
+    #[test]
+    fn a_rebase_paused_on_an_agents_newer_work_is_left_alone() {
+        for newer in ["settled", "continued", "staged", "committed"] {
+            let label = format!("paused-{newer}");
+            let repository = repository(&label);
+            let root = repository.root().to_path_buf();
+            let app = application(&format!("{label}-home"));
+            let placed = app
+                .workspace()
+                .place_new_agent(&root, Some(PlacementKind::Isolated), "claude-code", &[])
+                .unwrap();
+            let checkout = &placed.cwd;
+            squash_merged(&repository, checkout);
+            let rebase: &[&str] = if newer == "committed" {
+                &["rebase", "--exec", "false", "HEAD~1"]
+            } else {
+                &["rebase", "main"]
+            };
+            assert!(repository.try_git_in(checkout, rebase).is_err());
+            let file = match newer {
+                "settled" | "continued" => "feature.rs",
+                _ => "newer.rs",
+            };
+            std::fs::write(checkout.join(file), b"fn newer() {}").unwrap();
+            repository.git_in(checkout, &["add", file]);
+            if newer == "committed" {
+                repository.git_in(checkout, &["commit", "-qm", "newer"]);
+            }
+            if newer == "continued" {
+                let on = ["-c", "core.editor=true", "rebase", "--continue"];
+                assert!(
+                    repository.try_git_in(checkout, &on).is_err(),
+                    "the second commit conflicts with what settled the first"
+                );
+            }
+            let left = std::fs::read(checkout.join(file)).unwrap();
+            let head = repository.git_in(checkout, &["rev-parse", "HEAD"]);
+
+            app.workspace()
+                .evaluate_tasks(&root, std::slice::from_ref(checkout));
+
+            assert!(landing::paused_rebase(checkout).is_some(), "{newer}");
+            assert_eq!(
+                repository.git_in(checkout, &["rev-parse", "HEAD"]),
+                head,
+                "{newer}"
+            );
+            assert_eq!(std::fs::read(checkout.join(file)).unwrap(), left, "{newer}");
         }
     }
 
