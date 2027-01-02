@@ -2,8 +2,8 @@
 
 - [x] 1.1 Split `McpSession`'s JSON-RPC from its stdio wire behind a transport trait; the stdio tests pass unchanged
 - [x] 1.2 Read a remote entry in `uze-integrations/src/shared/mcp.rs` (https, port 443, no user information, no `headers`, `http` or `streamable-http`), with the refusals the spec names
-- [ ] 1.4 Tighten the reader (D16): refuse an address in any notation, a query, a fragment, a `..` segment, non-ASCII, and an entry with both `command` and `url`; test each
-- [ ] 1.5 Keep the negotiated protocol version in the session and carry it through the transport seam (D20)
+- [x] 1.4 Tighten the reader (D16): refuse an address in any notation, a query, a fragment, a `..` segment, non-ASCII, and an entry with both `command` and `url`; test each
+- [x] 1.5 Keep the negotiated protocol version in the session and carry it through the transport seam (D20)
 - [x] 1.3 Accept `http` and `streamable-http` alike in the authoring check, and test both spellings
 
 ## 2. Requests through `curl`

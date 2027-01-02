@@ -64,7 +64,7 @@ pub use region::{
     Region, RegionSpec, held_in, region_of,
 };
 pub use testing::{Given, GivenData, Step, StepKind, TestDecl, TestFile, ThemeName, World};
-pub use url::{URL_MAX, UrlFault, https_host};
+pub use url::{ServerUrlFault, URL_MAX, UrlFault, https_host, server_host};
 
 /// The extension protocol this build speaks. A manifest declaring another
 /// is refused with both numbers, never guessed at.

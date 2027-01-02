@@ -53,6 +53,55 @@ pub fn https_host(url: &str) -> Result<String, UrlFault> {
     Ok(host)
 }
 
+/// Why a URL is not one a remote MCP server is named by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerUrlFault {
+    Url(UrlFault),
+    NotAscii,
+    /// An address where a DNS name should stand.
+    Address(String),
+    Query,
+    Fragment,
+    /// A `..` segment, written out or percent-encoded.
+    Climbs,
+}
+
+/// The host of a remote server's URL: an [`https_host`] that is a DNS name,
+/// over a URL that is a host and a path and nothing else, so what the
+/// operator reads is the whole of where a credential goes
+/// (`extension-mcp-remote` D16).
+pub fn server_host(url: &str) -> Result<String, ServerUrlFault> {
+    if !url.is_ascii() {
+        return Err(ServerUrlFault::NotAscii);
+    }
+    let host = https_host(url).map_err(ServerUrlFault::Url)?;
+    if is_address(&host) {
+        return Err(ServerUrlFault::Address(host));
+    }
+    if url.contains('#') {
+        return Err(ServerUrlFault::Fragment);
+    }
+    if url.contains('?') {
+        return Err(ServerUrlFault::Query);
+    }
+    let climbs = |segment: &str| segment.to_ascii_lowercase().replace("%2e", ".") == "..";
+    if url.split('/').any(climbs) {
+        return Err(ServerUrlFault::Climbs);
+    }
+    Ok(host)
+}
+
+/// Whether `host` is an IPv4 address in one of the notations a resolver
+/// takes (`10.0.0.5`, `2130706433`, `0x7f.1`): its last label is a number,
+/// which no top-level domain is.
+fn is_address(host: &str) -> bool {
+    let last = host.rsplit('.').next().unwrap_or_default();
+    match last.strip_prefix("0x") {
+        Some(hex) => hex.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        None => last.bytes().all(|byte| byte.is_ascii_digit()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +137,54 @@ mod tests {
         }
         let long = format!("https://api.example.com/{}", "a".repeat(URL_MAX));
         assert_eq!(https_host(&long), Err(UrlFault::TooLong));
+    }
+    #[test]
+    fn a_server_is_named_by_a_host_and_a_path() {
+        for (url, host) in [
+            ("https://GitLab.com/api/v4/mcp", "gitlab.com"),
+            ("https://mcp.atlassian.com:443/v2/mcp", "mcp.atlassian.com"),
+            ("https://tracker.example", "tracker.example"),
+            ("https://7.tracker.0xample/a..b/...", "7.tracker.0xample"),
+        ] {
+            assert_eq!(server_host(url).as_deref(), Ok(host), "{url}");
+        }
+    }
+
+    #[test]
+    fn what_a_server_is_not_named_by_is_told_apart() {
+        for (url, fault) in [
+            (
+                "http://tracker.example/mcp",
+                ServerUrlFault::Url(UrlFault::NotHttps),
+            ),
+            ("https://tracker.example/m\u{e7}p", ServerUrlFault::NotAscii),
+            ("https://tr\u{e4}cker.example/mcp", ServerUrlFault::NotAscii),
+            ("https://tracker.example/mcp?key=abc", ServerUrlFault::Query),
+            ("https://tracker.example?key=abc", ServerUrlFault::Query),
+            ("https://tracker.example/mcp#top", ServerUrlFault::Fragment),
+            ("https://tracker.example/a/../mcp", ServerUrlFault::Climbs),
+            ("https://tracker.example/a/..", ServerUrlFault::Climbs),
+            (
+                "https://tracker.example/a/%2E%2e/mcp",
+                ServerUrlFault::Climbs,
+            ),
+            ("https://tracker.example/a/.%2e/mcp", ServerUrlFault::Climbs),
+        ] {
+            assert_eq!(server_host(url), Err(fault), "{url}");
+        }
+        for address in [
+            "10.0.0.5",
+            "2130706433",
+            "127.1",
+            "0x7f000001",
+            "0x7f.0.0.0x1",
+            "0177.0.0.01",
+            "tracker.example.8",
+        ] {
+            assert_eq!(
+                server_host(&format!("https://{address}/mcp")),
+                Err(ServerUrlFault::Address(address.to_owned()))
+            );
+        }
     }
 }

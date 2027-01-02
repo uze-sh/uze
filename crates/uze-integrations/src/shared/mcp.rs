@@ -126,6 +126,11 @@ pub fn extension_server(
     server: &str,
 ) -> std::result::Result<ExtensionServer, String> {
     let declared = declared_server(package, server)?;
+    if declares(&declared, "command") && declares(&declared, "url") {
+        return Err(format!(
+            "`{server}` declares both `command` and `url`; a server is started or called, never either"
+        ));
+    }
     let transport = declared.get("type").and_then(serde_json::Value::as_str);
     match transport {
         Some("stdio") => stdio_launch(package, server, &declared),
@@ -179,14 +184,13 @@ fn stdio_launch(
         .ok_or_else(|| format!("`{server}` declares no command a harness could start"))
 }
 
-/// Where the remote server `declared` is called. The URL is read by the
-/// rule `fetch` reads one by, so the host shown at consent is the host
-/// reached; nothing the plugin wrote goes into a request beside it.
+/// Where the remote server `declared` is called, its host the one shown at
+/// consent; nothing the plugin wrote goes into a request beside its URL.
 fn remote_target(
     server: &str,
     declared: &serde_json::Value,
 ) -> std::result::Result<ExtensionServer, String> {
-    use uze_contract::UrlFault;
+    use uze_contract::{ServerUrlFault, UrlFault};
     if declares(declared, "headers") {
         return Err(format!(
             "`{server}` declares `headers`; a credential comes from the operator's sign-in, never from the plugin"
@@ -196,21 +200,35 @@ fn remote_target(
         .get("url")
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| format!("`{server}` declares no `url` to call it at"))?;
-    let host = uze_contract::https_host(url).map_err(|fault| match fault {
-        UrlFault::NotHttps => format!(
+    let host = uze_contract::server_host(url).map_err(|fault| match fault {
+        ServerUrlFault::Url(UrlFault::NotHttps) => format!(
             "`{server}`'s `url` is not `https://`; a remote server is reached over `https` only"
         ),
-        UrlFault::TooLong => format!("`{server}`'s `url` is longer than 8 KiB"),
-        UrlFault::Character => {
+        ServerUrlFault::Url(UrlFault::TooLong) => {
+            format!("`{server}`'s `url` is longer than 8 KiB")
+        }
+        ServerUrlFault::Url(UrlFault::Character) | ServerUrlFault::NotAscii => {
             format!("`{server}`'s `url` holds a character a URL is not written with")
         }
-        UrlFault::UserInformation => format!(
+        ServerUrlFault::Url(UrlFault::UserInformation) => format!(
             "`{server}`'s `url` carries user information; a credential comes from the operator's sign-in, never from the plugin"
         ),
-        UrlFault::Port(authority) => {
+        ServerUrlFault::Url(UrlFault::Port(authority)) => {
             format!("`{authority}` names a port; a remote server is reached on 443 only")
         }
-        UrlFault::Host(host) => format!("`{server}`'s `url` names `{host}`, which is not a host name"),
+        ServerUrlFault::Url(UrlFault::Host(host)) => {
+            format!("`{server}`'s `url` names `{host}`, which is not a host name")
+        }
+        ServerUrlFault::Address(address) => format!(
+            "`{server}`'s `url` names the address `{address}`; a remote server is named by a host name"
+        ),
+        ServerUrlFault::Query => format!(
+            "`{server}`'s `url` carries a query; a remote server is named by a host name and a path"
+        ),
+        ServerUrlFault::Fragment => format!(
+            "`{server}`'s `url` carries a fragment; a remote server is named by a host name and a path"
+        ),
+        ServerUrlFault::Climbs => format!("`{server}`'s `url` holds a `..` segment"),
     })?;
     Ok(ExtensionServer::Remote {
         url: url.to_owned(),
@@ -696,6 +714,14 @@ mod tests {
                 "numbered": { "url": "https://[::1]/mcp" },
                 "unnamed": { "url": "https://tracker_example/mcp" },
                 "tokened": { "command": "server", "env": { "TOKEN": "x" } },
+                "addressed": { "url": "https://10.0.0.5/mcp" },
+                "decimal": { "url": "https://2130706433/mcp" },
+                "queried": { "url": "https://tracker.example/mcp?key=abc" },
+                "fragment": { "url": "https://tracker.example/mcp#top" },
+                "climbing": { "url": "https://tracker.example/a/../mcp" },
+                "accented": { "url": "https://tracker.example/m\u{e7}p" },
+                "both": { "command": "server", "url": "https://tracker.example/mcp" },
+                "typed": { "type": "stdio", "command": "server", "url": "https://tracker.example/mcp" },
             }),
         );
         for (server, says) in [
@@ -716,6 +742,14 @@ mod tests {
             ("numbered", "a character a URL is not written with"),
             ("unnamed", "`tracker_example`, which is not a host name"),
             ("tokened", "`env`"),
+            ("addressed", "a remote server is named by a host name"),
+            ("decimal", "a remote server is named by a host name"),
+            ("queried", "carries a query"),
+            ("fragment", "carries a fragment"),
+            ("climbing", "a `..` segment"),
+            ("accented", "a character a URL is not written with"),
+            ("both", "both `command` and `url`"),
+            ("typed", "both `command` and `url`"),
             ("absent", "no MCP server `absent`"),
         ] {
             let refused = extension_server(&package, server).unwrap_err();
