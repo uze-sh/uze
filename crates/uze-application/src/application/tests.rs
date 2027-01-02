@@ -733,7 +733,7 @@ fn install_conformance_fixture(app: &UzeApplication, marketplace: &str) {
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn a_sign_in_outlives_an_update_and_leaves_with_its_plugin() {
-    use uze_workspace::connections::{self, Secret, Server, SignIn};
+    use uze_core::connections::{self, Secret, Server, SignIn};
     let root = uze_testkit::temp::scratch("sign-in-with-its-plugin");
     let home = UzeHome::at(&root);
     let app = UzeApplication::new(home.clone(), vec![Box::new(SymlinkIntegration)]);

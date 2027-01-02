@@ -67,7 +67,7 @@ pub use machine::{
     detection_cache, harness_runtime, home, inventory, launcher, path, portable_shell, process_cwd,
     provisioning, requirement_check, shell, subprocess, usage,
 };
-pub use package::{acquisition, authoring, hosts, naming, requirement, store, trust};
+pub use package::{acquisition, authoring, connections, hosts, naming, requirement, store, trust};
 pub use project::{
     anchor, earlier as project_earlier, manifest, memory, project_context, project_root, record,
     rules, text_region,

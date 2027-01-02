@@ -16,10 +16,14 @@
 use std::{path::Path, time::Duration};
 
 use serde::{Deserialize, Serialize};
-use uze_core::store::PackageId;
 use uze_platform::secrets::{self, SecretKey};
 
-use crate::{Result, UzeError, file_lock::Held, home::UzeHome, persistence::write_atomic_private};
+use crate::{
+    Result, UzeError,
+    home::UzeHome,
+    persistence::{FileLock, write_atomic_private},
+    store::PackageId,
+};
 
 /// The longest token kept: past it no server would take the header.
 pub const TOKEN_MAX: usize = 16 << 10;
@@ -34,7 +38,13 @@ pub const TOKEN_MIN: usize = 16;
 /// means every machine keeps a token the way the tests do.
 const PART: usize = 2048;
 
+/// What the operating system's own store lists UZE's entries under.
+const SERVICE: &str = "uze";
+
 const LOCK_PATIENCE: Duration = Duration::from_secs(2);
+
+/// How often a held lock is asked for again.
+const RETRY: Duration = Duration::from_millis(20);
 
 /// A token, or another value only its server and UZE may see.
 #[derive(PartialEq, Eq)]
@@ -272,10 +282,11 @@ impl<'a> Corner<'a> {
         )
     }
 
-    fn lock(&self, patience: Duration) -> Result<Held> {
-        Held::acquire(
+    fn lock(&self, patience: Duration) -> Result<FileLock> {
+        FileLock::acquire(
             &self.home.connection_lock_path(self.plugin, &self.name),
             patience,
+            RETRY,
         )
     }
 
@@ -292,7 +303,7 @@ impl<'a> Corner<'a> {
             .connection_secret_path(self.plugin, &self.name, &entry);
         let account = format!("mcp/{}/{}/{entry}", self.plugin.as_str(), self.name);
         then(&SecretKey {
-            service: crate::extensions::secrets::SERVICE,
+            service: SERVICE,
             account: &account,
             file: &file,
         })
@@ -545,7 +556,7 @@ pub fn refuse(home: &UzeHome, server: &Server, standing: &Standing) -> Result<()
 /// forgets it: across every `uze` process of the machine.
 pub struct HeldConnection<'a> {
     corner: Corner<'a>,
-    _held: Held,
+    _held: FileLock,
 }
 
 /// Holds `server`'s sign-in, waiting up to `patience` for whoever has it.

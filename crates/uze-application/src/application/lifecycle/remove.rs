@@ -75,7 +75,7 @@ impl Plugins<'_> {
             return Ok(());
         };
         match PackageId::from_qualified(plugin, &self.0.home.plugins_dir()) {
-            Ok(plugin) => uze_workspace::connections::forget_plugin(&self.0.home, &plugin),
+            Ok(plugin) => uze_core::connections::forget_plugin(&self.0.home, &plugin),
             Err(_) => Ok(()),
         }
     }

@@ -7,13 +7,15 @@
 //! boundary an ingest must pass, and [`store`] reads a package's
 //! `plugin.json` and owns the installed bytes as the single source of truth.
 //! [`hosts`] is the machine's table of host aliases, which turns what a
-//! person types into the URL acquisition reads.
+//! person types into the URL acquisition reads, and [`connections`] what the
+//! operator signed in to for a package's servers, which leaves with it.
 //!
 //! Nothing here knows what a harness is. Turning a stored package into
 //! something a harness can use is `crate::delivery`.
 
 pub mod acquisition;
 pub mod authoring;
+pub mod connections;
 pub(crate) mod earlier;
 pub mod hosts;
 pub mod naming;

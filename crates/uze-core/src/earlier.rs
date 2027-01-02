@@ -14,6 +14,7 @@ pub fn earlier() -> Vec<Earlier> {
     entries.extend(crate::machine::usage::rungs());
     entries.extend(crate::machine::earlier::earlier());
     entries.extend(crate::package::store::rungs());
+    entries.extend(crate::package::connections::rungs());
     entries.extend(crate::package::hosts::rungs());
     entries.extend(crate::project::record::rungs());
     entries.extend(crate::delivery::state::rungs());
