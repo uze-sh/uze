@@ -1,0 +1,115 @@
+journey: the rules of a dots reach an agent in each project, and no file is added anywhere
+tags: [gate, cli, packages]
+proves: web/content/docs/plugins/dots.mdx
+about: |
+  A team writes a convention once, in its dots or in a plugin the dots
+  declares. An agent in any of its projects is told it at the moment it
+  matters, by the hook the harness runs on its own, and neither the project
+  nor the dots holds a file for it. A project of no dots hears none of it.
+
+unsupported:
+  windows: |
+    The rules engine is a POSIX script, with no build for Windows yet.
+
+world:
+  project: demo-app
+  standins: [claude]
+  files:
+    # What the harness does after an edit: start what its own settings name,
+    # and give the model what that answers.
+    edited.py: |
+      import json, os, pathlib, re, subprocess, sys
+
+      where, session, answer = pathlib.Path(sys.argv[1]).resolve(), sys.argv[2], sys.argv[3]
+      settings = json.loads((pathlib.Path.home() / ".claude/settings.json").read_text())
+      payload = {
+          "session_id": session,
+          "cwd": str(where),
+          "hook_event_name": "PostToolUse",
+          "tool_name": "Edit",
+          "tool_input": {"file_path": str(where / "notes.txt")},
+      }
+      said = [
+          subprocess.run(
+              [hook["command"], *hook["args"]],
+              input=json.dumps(payload),
+              cwd=where,
+              env={**os.environ, "CLAUDE_PROJECT_DIR": str(where)},
+              capture_output=True,
+              text=True,
+              check=True,
+          ).stdout
+          for entry in settings["hooks"]["PostToolUse"]
+          if re.fullmatch(entry["matcher"], payload["tool_name"])
+          for hook in entry["hooks"]
+      ]
+      pathlib.Path(answer).write_text("heard:" + "".join(said))
+
+scenes:
+  - scene: a dots with a rule of its own and a plugin that ships one arrives
+    when:
+      - shell: "{uze} setup"
+      - shell: |
+          set -e
+          git config --global url."{world}/served/".insteadOf "https://git.test/"
+          share() {
+            cd "{world}/authors/$1"
+            git init --quiet --initial-branch=main .
+            git add . && git commit --quiet -m "first"
+            git clone --quiet --bare . "{world}/served/$1.git"
+          }
+          mkdir -p "{world}/authors/back"
+          echo "notes" > "{world}/authors/back/notes.txt"
+          share back
+          mkdir -p "{world}/authors/acme/.agents/rules"
+          cd "{world}/authors/acme"
+          printf 'marketplaces:\n  uze:\n    plugins: [pingpong]\nprojects:\n  back:\n    git: https://git.test/back.git\n' > dots.yaml
+          printf -- '---\ntrigger: glob\nglobs: "*.txt"\n---\nLabels are in English at acme.\n' > .agents/rules/words.md
+          share acme
+        say: a team shares a project, and the dots that names it and a plugin
+      - shell: cd "{world}" && "{uze}" dots add https://git.test/acme.git theirs --trust
+        say: bring it, trusting what its plugin runs
+    then:
+      - git: { dirty: false, in: "{world}/theirs/back" }
+        about: the project holds what its team committed, and nothing else
+      - dir: "{world}/theirs/back/.agents"
+        exists: false
+        about: not even ignored
+      - git: { dirty: false, in: "{uze_home}/dots/acme" }
+        about: and so does the dots
+
+  - scene: an agent that edits a file there is told both rules
+    when:
+      - shell: |
+          "{python}" "{world}/edited.py" "{world}/theirs/back" first "{world}/in-the-project"
+          "{python}" "{world}/edited.py" "{project}" second "{world}/elsewhere"
+        say: the harness runs its own hook after an edit, there and in a project of no dots
+    then:
+      - file: "{world}/in-the-project"
+        contains: Labels are in English at acme.
+        about: the dots' own rule arrives
+      - file: "{world}/in-the-project"
+        contains: "UZE_PINGPONG_RULE: txt"
+        about: and the one of its plugin
+      - file: "{world}/elsewhere"
+        contains: "heard:"
+        about: the project of no dots asked the same way
+      - file: "{world}/elsewhere"
+        excludes: Labels are in English
+        about: and is not told the team's rule
+      - file: "{world}/elsewhere"
+        excludes: UZE_PINGPONG_RULE
+        about: nor the plugin's, which nobody added for themselves
+
+  - scene: taking the plugin out of the dots takes its rule back at once
+    when:
+      - shell: cd "{uze_home}/dots/acme" && "{uze}" remove pingpong
+      - shell: '"{python}" "{world}/edited.py" "{world}/theirs/back" third "{world}/after"'
+        say: another conversation edits the same file
+    then:
+      - file: "{world}/after"
+        contains: Labels are in English at acme.
+        about: the dots' own rule still arrives
+      - file: "{world}/after"
+        excludes: UZE_PINGPONG_RULE
+        about: and the plugin's no longer does

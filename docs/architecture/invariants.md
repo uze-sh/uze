@@ -770,6 +770,7 @@ table of checkouts holds the engine and the Rust reader to the same answer.
 > `tests/project/handed_rules.rs::a_persons_plugin_reaches_every_checkout_of_no_dots`
 > `tests/project/handed_rules.rs::a_plugin_nobody_named_reaches_no_lone_checkout`
 > `tests/project/handed_rules.rs::a_dots_projects_get_its_rules_and_none_of_the_persons`
+> `tests/project/handed_rules.rs::a_plugin_added_to_a_dots_reaches_its_projects_at_once`
 > `tests/project/handed_rules.rs::a_record_that_does_not_read_costs_an_install_nothing`
 
 ### A launch carries the rules its harness asks no engine for

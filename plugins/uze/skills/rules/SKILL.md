@@ -130,14 +130,25 @@ A pattern outside the dialect is flagged for the person to decide, never
 silently rewritten. Propose the move, wait for agreement, then run the
 check.
 
-## A rule several projects share belongs in a plugin
+## A rule several projects share belongs in a dots or a plugin
 
 A rule in `.agents/rules/` belongs to this project. When the same
-convention holds for every repository of a team or a stack, and someone is
-about to copy the file into a second project, it belongs in a plugin
-instead: written once in the plugin's `rules/`, given to every project of
-whoever adds the plugin, and copied into every project that declares it. Keep a rule in the project when it names
-this project's own layout, or when only this project follows it.
+convention holds for a second one, and someone is about to copy the file
+there, it belongs in one of two places instead:
+
+- **The projects of one team, which has a dots** → the dots'
+  `.agents/rules/<rule>.md`. It applies in the dots and in every project it
+  declares, read where it is, with nothing copied. `uze status` in the project
+  names its dots, and the dots is in `~/.uze/dots/<name>`, a repository of the
+  team's: propose the change there. What is only for an agent working in the
+  dots itself goes in its `AGENTS.md`, which reaches no project.
+- **Whoever uses a stack or a tool, in any team** → a plugin, written once
+  in the plugin's `rules/`. It reaches every project of whoever adds the
+  plugin, outside a dots; every project of a dots that declares it; and, as
+  copies, every project that declares it itself.
+
+Keep a rule in the project when it names this project's own layout, or when
+only this project follows it.
 
 A plugin's rules arrive in a folder of the plugin's own,
 `.agents/rules/<plugin>@<market>/<rule>.md`, registered in
