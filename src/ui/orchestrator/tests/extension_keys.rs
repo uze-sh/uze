@@ -199,6 +199,7 @@ fn keyed_view_open<'a>(home: &'a UzeHome, id: &str) -> Driven<'a> {
         discovered: Some(vec![installed(id)]),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: vec![LoadedExtension {
             installed: installed(id),
             stamp: 1,

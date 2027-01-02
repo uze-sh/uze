@@ -5,11 +5,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
-use uze_contract::Identity;
+use uze_contract::{Grant, Identity};
 use uze_workspace::extensions::consent::{self, Judgement};
 
-use super::ExtensionState;
-use super::consent::{confinement_lost, wants_of};
+use super::consent::weighed;
 use crate::application::services::Extensions;
 
 /// How long an opening waits on a record another process is rewriting. A
@@ -55,10 +54,7 @@ impl Extensions<'_> {
         if !manifest.sites().contains(host) {
             return SiteAnswer::NotAllowed;
         }
-        if confinement_lost(manifest, Some(&recorded)) {
-            return SiteAnswer::Undecided;
-        }
-        match consent::judge(Some(&recorded), &wants_of(manifest), &load.digest) {
+        match weighed(&load, Some(&recorded)) {
             Judgement::Unconsented => SiteAnswer::Undecided,
             Judgement::Held { .. } => SiteAnswer::Held,
             Judgement::Current | Judgement::Updated if recorded.enabled_in(place) => {
@@ -68,12 +64,27 @@ impl Extensions<'_> {
         }
     }
 
-    /// The sites `identity` may show pages of from `place`, for what draws
-    /// its links: none unless it is enabled there.
-    pub fn sites_allowed(&self, identity: &Identity, place: &Path) -> BTreeSet<String> {
+    /// The sites that stand accepted for `identity` as it is installed now,
+    /// for what draws its links: none while an update of it is held. Where it
+    /// is enabled is asked apart.
+    pub fn sites_accepted(&self, identity: &Identity) -> BTreeSet<String> {
+        let Some(recorded) = self.consent_record(identity) else {
+            return BTreeSet::new();
+        };
+        // Asked of everything installed at each discovery, and most of it
+        // opens no page: its files are read only when it may.
+        let opens = |name: &String| name.starts_with(Grant::OPEN_URL);
+        if !recorded.accepted_grants.iter().any(opens) {
+            return BTreeSet::new();
+        }
         self.load_identity(identity)
             .ok()
-            .filter(|load| matches!(self.judged(load, place), Ok(ExtensionState::Enabled)))
+            .filter(|load| {
+                matches!(
+                    weighed(load, Some(&recorded)),
+                    Judgement::Current | Judgement::Updated
+                )
+            })
             .map(|load| load.compiled.manifest.sites())
             .unwrap_or_default()
     }

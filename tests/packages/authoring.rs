@@ -1621,8 +1621,8 @@ fn a_link_pressed_in_a_test_is_recorded_and_opens_nothing() {
         uze_testkit::fake_harness::FakeHarness::browser(&drawer.root.join("bin"), &opened);
     let check = || {
         let ran = uze(&drawer.root)
-            .args(["agent", "plugin", "check"])
-            .arg(&drawer.plugin)
+            .args(["agent", "extension", "check"])
+            .arg(&drawer.extension)
             .env("BROWSER", browser.path())
             .output()
             .unwrap();

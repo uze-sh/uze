@@ -322,6 +322,7 @@ fn hosting(hosted: Vec<CompiledExtension>) -> WorkspaceModel {
         discovered: Some(discovered),
         recompiled: Vec::new(),
         records: Default::default(),
+        sites: Default::default(),
         loaded: hosted.into_iter().map(loaded).collect(),
     }));
     model

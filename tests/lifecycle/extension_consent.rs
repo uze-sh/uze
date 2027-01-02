@@ -491,7 +491,7 @@ fn a_site_opens_only_while_it_stands_accepted() {
     let home = UzeHome::at(&env.uze_home);
     let may_open = |host: &str| app.extensions().may_open(&band, &here, host);
     let sites = || {
-        let allowed = app.extensions().sites_allowed(&band, &here);
+        let allowed = app.extensions().sites_accepted(&band);
         allowed.into_iter().collect::<Vec<_>>()
     };
     let accept = || {
@@ -507,14 +507,16 @@ fn a_site_opens_only_while_it_stands_accepted() {
     wants(&band_dir, "\"read:checkout\" \"open-url:gitlab.com\"");
     assert_eq!((may_open("gitlab.com"), sites()), (Undecided, vec![]));
     accept();
-    assert_eq!((may_open("gitlab.com"), sites()), (NotEnabledHere, vec![]));
+    let gitlab = || vec!["gitlab.com".to_owned()];
+    assert_eq!(
+        (may_open("gitlab.com"), sites()),
+        (NotEnabledHere, gitlab()),
+        "accepted, and where it is enabled is another question"
+    );
     app.extensions()
         .enable(&band, &here, Asker::Operator)
         .unwrap();
-    assert_eq!(
-        (may_open("gitlab.com"), sites()),
-        (MayOpen, vec!["gitlab.com".to_owned()])
-    );
+    assert_eq!((may_open("gitlab.com"), sites()), (MayOpen, gitlab()));
     assert_eq!(may_open("github.com"), NotAllowed);
     assert_eq!(
         app.extensions().may_open(&band, &elsewhere, "gitlab.com"),
@@ -542,7 +544,7 @@ fn a_site_opens_only_while_it_stands_accepted() {
     assert_eq!(may_open("gitlab.com"), MayOpen);
 
     app.extensions().disable(&band, &here).unwrap();
-    assert_eq!((may_open("gitlab.com"), sites()), (NotEnabledHere, vec![]));
+    assert_eq!(may_open("gitlab.com"), NotEnabledHere);
     app.extensions()
         .enable(&band, &here, Asker::Operator)
         .unwrap();

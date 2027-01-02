@@ -655,11 +655,7 @@ impl Extensions<'_> {
         let key = load.compiled.identity.to_string();
         let grants = wanted(manifest);
         let recorded = consent::consent(&self.0.home, &key);
-        if confinement_lost(manifest, recorded.as_ref()) {
-            return Ok(ExtensionState::NeedsConsent { grants });
-        }
-        let wants = wants_of(manifest);
-        let enabled_here = match consent::judge(recorded.as_ref(), &wants, &load.digest) {
+        let enabled_here = match weighed(load, recorded.as_ref()) {
             Judgement::Unconsented => return Ok(ExtensionState::NeedsConsent { grants }),
             Judgement::Held {
                 new_grants,
@@ -679,6 +675,7 @@ impl Extensions<'_> {
             }
             Judgement::Current => recorded.is_some_and(|consent| consent.enabled_in(project)),
             Judgement::Updated => {
+                let wants = wants_of(manifest);
                 consent::apply_update(&self.0.home, &key, &wants, &load.digest, now())?
                     .or(recorded)
                     .is_some_and(|consent| consent.enabled_in(project))
@@ -690,6 +687,16 @@ impl Extensions<'_> {
             ExtensionState::NeedsEnabling
         })
     }
+}
+
+/// What `recorded` comes to for the extension `load` read, as it is installed
+/// and on the machine as it is: the one weighing behind every answer.
+pub(super) fn weighed(load: &ExtensionLoad, recorded: Option<&ExtensionConsent>) -> Judgement {
+    let manifest = &load.compiled.manifest;
+    if confinement_lost(manifest, recorded) {
+        return Judgement::Unconsented;
+    }
+    consent::judge(recorded, &wants_of(manifest), &load.digest)
 }
 
 /// Whether `manifest`'s programs were accepted as confined on a machine that

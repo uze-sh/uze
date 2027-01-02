@@ -272,8 +272,7 @@ impl WorkspaceModel {
     }
 
     /// Hands every plugin's engine the sites it may link to where the agent
-    /// in front stands: what it wants and the operator accepted, while it is
-    /// enabled there.
+    /// in front stands: those that stand accepted, while it is enabled there.
     pub(in crate::ui::orchestrator) fn hand_over_sites(&mut self) {
         let place = self.place_of_pages();
         let allowed: Vec<(Owner, BTreeSet<String>)> = self
@@ -282,14 +281,17 @@ impl WorkspaceModel {
             .engines
             .iter()
             .filter_map(|(owner, engine)| {
-                let wanted = engine.declared()?.compiled().manifest.sites();
-                let may = !wanted.is_empty()
-                    && self.offers_declared(owner)
-                    && self.accepted_as_it_is(owner)
+                engine.declared()?;
+                let may = self.offers_declared(owner)
                     && place
                         .as_deref()
                         .is_some_and(|place| self.enabled_in(owner, place));
-                Some((owner.clone(), if may { wanted } else { BTreeSet::new() }))
+                let accepted = owner
+                    .declared()
+                    .filter(|_| may)
+                    .and_then(|identity| self.remembered.declared.extensions.get(identity))
+                    .map(|extension| extension.sites.clone());
+                Some((owner.clone(), accepted.unwrap_or_default()))
             })
             .collect();
         for (owner, sites) in allowed {
@@ -302,25 +304,6 @@ impl WorkspaceModel {
             {
                 engine.allow_sites(sites);
             }
-        }
-    }
-
-    /// Whether the operator accepted everything `owner` wants now.
-    fn accepted_as_it_is(&self, owner: &Owner) -> bool {
-        let declared = &self.remembered.declared;
-        let accepted = owner
-            .declared()
-            .and_then(|identity| declared.extensions.get(identity))
-            .and_then(|extension| extension.record.as_ref()?.as_ref());
-        let wants = declared
-            .engine(owner)
-            .and_then(|engine| engine.declared())
-            .map(|engine| &engine.compiled().manifest.wants);
-        match (accepted, wants) {
-            (Some(accepted), Some(wants)) => wants
-                .iter()
-                .all(|wanted| accepted.accepted_grants.contains(&wanted.to_string())),
-            _ => false,
         }
     }
 

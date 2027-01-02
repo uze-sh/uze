@@ -505,6 +505,9 @@ pub(super) struct HostedExtension {
     /// What the operator's record said of it at the last discovery, once
     /// one read it.
     pub(super) record: Option<Option<ExtensionConsent>>,
+    /// The sites that stood accepted for it when it was last found or
+    /// loaded: none while an update of it is held.
+    pub(super) sites: BTreeSet<String>,
     /// Its preferences as the last discovery read them, handed to every
     /// engine of it built since.
     pub(super) preferences: Option<serde_json::Value>,
@@ -763,6 +766,20 @@ impl HostedExtensions {
         moved
     }
 
+    pub(super) fn absorb_sites(
+        &mut self,
+        sites: BTreeMap<ExtensionIdentity, BTreeSet<String>>,
+    ) -> bool {
+        let mut moved = false;
+        for (identity, sites) in sites {
+            if let Some(extension) = self.extensions.get_mut(&identity) {
+                moved |= extension.sites != sites;
+                extension.sites = sites;
+            }
+        }
+        moved
+    }
+
     /// Takes what a discovery read of each extension's preferences, and
     /// hands a changed one to its engine. Answers whether any changed.
     pub(super) fn absorb_preferences(
@@ -805,6 +822,7 @@ impl HostedExtensions {
                 changed: None,
                 errors: Vec::new(),
                 record: None,
+                sites: BTreeSet::new(),
                 preferences: None,
                 per_project: false,
                 observes_agents: false,

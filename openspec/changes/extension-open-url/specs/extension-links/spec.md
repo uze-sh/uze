@@ -204,6 +204,10 @@ half a second, SHALL open nothing, and a toast SHALL say so.
 - **WHEN** a surface fed by a fixture belongs to an extension the operator has not allowed
 - **THEN** its `href` texts are plain text
 
+#### Scenario: An update is held
+- **WHEN** an update of the extension is held, whatever it wants that is new
+- **THEN** its `href` texts are plain text, and the terminal is told of no link
+
 #### Scenario: Consent withdrawn while a link is on screen
 - **WHEN** the operator withdraws consent in another window and presses a link still drawn
 - **THEN** nothing opens, and a toast says the extension waits for a review

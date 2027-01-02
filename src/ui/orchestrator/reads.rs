@@ -1904,6 +1904,9 @@ pub(super) struct ExtensionAnswer {
     /// was consented to and where it is enabled. Empty for a recompile.
     pub(super) records:
         BTreeMap<uze_application::ExtensionIdentity, Option<uze_application::ExtensionConsent>>,
+    /// The sites that stand accepted for each extension that was found or
+    /// loaded again.
+    pub(super) sites: BTreeMap<uze_application::ExtensionIdentity, BTreeSet<String>>,
     /// What the operator set each extension's preferences to, built-in or
     /// found, each admitted against what it declares. Empty for a
     /// recompile.
@@ -1940,6 +1943,7 @@ pub(super) fn spawn_extension_job(
             discovered: None,
             recompiled: recompiled.clone(),
             records: BTreeMap::new(),
+            sites: BTreeMap::new(),
             preferences: BTreeMap::new(),
             loaded: Vec::new(),
         };
@@ -1951,6 +1955,7 @@ pub(super) fn spawn_extension_job(
                         discovered: None,
                         recompiled: recompiled.clone(),
                         records: BTreeMap::new(),
+                        sites: BTreeMap::new(),
                         preferences: BTreeMap::new(),
                         loaded: Vec::new(),
                     };
@@ -1999,6 +2004,12 @@ pub(super) fn spawn_extension_job(
                         (identity, record)
                     })
                     .collect();
+                let found = discovered.iter().flatten();
+                let sites = found
+                    .map(|installed| &installed.identity)
+                    .chain(&recompiled)
+                    .map(|identity| (identity.clone(), extensions.sites_accepted(identity)))
+                    .collect();
                 // Read on every discovery, so one edited by hand in
                 // `config.toml` reaches its extension within one.
                 let builtin = discovery.then(|| {
@@ -2031,6 +2042,7 @@ pub(super) fn spawn_extension_job(
                     discovered,
                     recompiled: recompiled.clone(),
                     records,
+                    sites,
                     preferences,
                     loaded,
                 }

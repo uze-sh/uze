@@ -716,53 +716,76 @@ fn an_opening_says_the_address_and_a_failure_says_why() {
     assert!(detail.ends_with(": not enabled here"), "{detail}");
 }
 
+/// What stands accepted is the record's to say of what is installed now: a
+/// link is text, and the terminal is told of none, before the operator
+/// answers, elsewhere than where it is enabled, and while an update of the
+/// extension is held for a reason that is no site's.
 #[test]
 fn a_link_is_text_until_its_site_is_accepted_where_the_agent_stands() {
     let scratch = Scratch::new("link-accepted");
-    let mut linked = linked("view", &scratch, LINKS, &mail(&[ONE]));
-    let named = |linked: &mut Linked<'_>| {
+    let (root, home) = scratch.at();
+    let model = hosting_declared(
+        root,
+        home,
+        &manifest("view"),
+        &[("inbox.uze", LINKS)],
+        &mail(&[ONE]),
+    );
+    let mut linked = Linked {
+        desk: desk_of("view", model, home),
+        clock: Instant::now(),
+    };
+    linked.desk.driven.hurried = true;
+    let links = |linked: &mut Linked<'_>| {
         linked.waits(0);
+        linked.waits(301);
+        let area = linked.desk.driven.area;
+        let told = links_told_at(&mut linked.desk.driven.attach.model, area).len();
         linked.points_at("row 0");
         linked.points_at("!0");
-        linked.screen().contains("opens gitlab.com")
+        (linked.screen().contains("opens gitlab.com"), told)
     };
-    assert!(named(&mut linked));
-    let accepted = |linked: &mut Linked<'_>| {
-        let extensions = &mut linked
-            .desk
-            .driven
-            .attach
-            .model
-            .remembered
-            .declared
-            .extensions;
-        let hosted = extensions.values_mut().next().unwrap();
-        hosted.record.clone().unwrap().unwrap()
+    let found_again = |linked: &mut Linked<'_>| {
+        let model = &mut linked.desk.driven.attach.model;
+        let known = model.remembered.declared.known();
+        answered(model, home, super::ExtensionJob::Discover(known));
     };
-    let puts = |linked: &mut Linked<'_>, record| {
-        let extensions = &mut linked
-            .desk
-            .driven
-            .attach
-            .model
-            .remembered
-            .declared
-            .extensions;
-        extensions.values_mut().next().unwrap().record = Some(record);
+    assert_eq!(links(&mut linked), (false, 0), "nothing accepted");
+
+    accepted(&mut linked.desk.driven.attach.model, home);
+    assert_eq!(links(&mut linked), (true, 1));
+
+    let (identity, directory) = {
+        let declared = &linked.desk.driven.attach.model.remembered.declared;
+        let (identity, hosted) = declared.extensions.iter().next().unwrap();
+        (identity.clone(), hosted.installed.dir.clone())
     };
-    let whole = accepted(&mut linked);
-    puts(&mut linked, None);
-    assert!(!named(&mut linked), "nothing accepted");
-    let mut less = whole.clone();
-    less.accepted_grants.remove("open-url:gitlab.com");
-    puts(&mut linked, Some(less));
-    assert!(!named(&mut linked), "another site is what was accepted");
-    let mut elsewhere = whole.clone();
-    elsewhere.enabled_in = ["/other".into()].into();
-    puts(&mut linked, Some(elsewhere));
-    assert!(!named(&mut linked), "enabled elsewhere");
-    puts(&mut linked, Some(whole));
-    assert!(named(&mut linked));
+    let app = UzeApplication::new(home.clone(), Vec::new());
+    let extensions = app.extensions();
+    let (here, other) = (
+        std::path::Path::new("/repo"),
+        std::path::Path::new("/other"),
+    );
+    extensions
+        .enable(&identity, other, Asker::Operator)
+        .unwrap();
+    extensions.disable(&identity, here).unwrap();
+    found_again(&mut linked);
+    assert_eq!(links(&mut linked), (false, 0), "enabled elsewhere");
+    extensions.enable(&identity, here, Asker::Operator).unwrap();
+    found_again(&mut linked);
+    assert_eq!(links(&mut linked), (true, 1));
+
+    std::fs::create_dir_all(directory.join("bin")).unwrap();
+    std::fs::write(directory.join("bin/count"), b"\x7fELF\x02\x01").unwrap();
+    let declared = std::fs::read_to_string(directory.join("extension.kdl")).unwrap();
+    std::fs::write(
+        directory.join("extension.kdl"),
+        declared + "source \"count\" { run \"./bin/count\"; }\n",
+    )
+    .unwrap();
+    found_again(&mut linked);
+    assert_eq!(links(&mut linked), (false, 0), "its update is held");
 }
 
 #[test]

@@ -200,6 +200,14 @@ wants. Until it is told, and whenever the extension is not allowed, not
 enabled there or held, the set is empty and every `href` is text. That closes
 the gap Context names, where a fixture is drawn before consent.
 
+**One judge.** Which sites stand accepted is the application's answer
+(`Extensions::sites_accepted`), by the same weighing that decides whether the
+extension runs at all: what was accepted against what is installed now, its
+files included, and the confinement it was accepted under. The workspace gets it
+with what each discovery reads and decides nothing of it; it only looks up where
+the extension is enabled, as it does for every surface. An update held for a
+reason that is no site's takes the links away too.
+
 Then the record is asked once more when an address is about to open, on the
 thread that opens it (`Extensions::may_open(identity, place, host)` in
 `uze-application`), because the set the engine holds is some seconds old. It
