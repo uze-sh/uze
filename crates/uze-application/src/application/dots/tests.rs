@@ -179,6 +179,26 @@ fn a_dots_made_in_a_project_declares_it_and_leaves_it_where_it_is() {
 }
 
 #[test]
+fn nothing_is_made_where_the_record_does_not_read() {
+    let world = World::new("dots-record-unread");
+    world.publish("acme", &[("dots.yaml", "projects:\n")]);
+    let app = world.machine();
+    let record = app.home.clones_path();
+    fs::create_dir_all(record.parent().unwrap()).unwrap();
+    fs::write(&record, "{").unwrap();
+
+    assert!(app.dots().init("acme", &world.outside()).is_err());
+    let (address, folder) = (world.url("acme"), world.base.join("work"));
+    let added = app
+        .dots()
+        .add(&address, None, Some(&folder), &nobody(), &AlwaysTrust);
+    assert!(added.is_err());
+
+    assert_eq!(app.dots().names().unwrap(), Vec::<String>::new());
+    assert_eq!(fs::read_to_string(&record).unwrap(), "{");
+}
+
+#[test]
 fn a_project_with_no_remote_makes_no_dots() {
     let world = World::new("dots-init-remote");
     let app = world.machine();

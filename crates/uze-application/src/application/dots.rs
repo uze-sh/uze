@@ -173,11 +173,16 @@ impl Dots<'_> {
         let operation = solution
             .begin(&self.lock(solution.name()))
             .map_err(refused)?;
-        if let Some((project, remote, clone)) = &found {
-            self.record()
-                .admits(solution.name(), project, remote, clone)
-                .map_err(refused)?;
+        // Asked before anything is made: a record that does not read would
+        // refuse the clones once the dots was there.
+        match &found {
+            Some((project, remote, clone)) => {
+                self.record()
+                    .admits(solution.name(), project, remote, clone)
+            }
+            None => self.record().read().map(drop),
         }
+        .map_err(refused)?;
         operation.create().map_err(|error| match error {
             DotsError::NameTaken { .. } => UzeError::Dots {
                 reason: error.to_string(),
@@ -261,6 +266,7 @@ impl Dots<'_> {
         let operation = solution
             .begin(&self.lock(solution.name()))
             .map_err(refused)?;
+        self.record().read().map_err(refused)?;
         operation
             .bring(|at| projects::clone_repository(&remote, at))
             .map_err(refused)?;
