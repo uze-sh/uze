@@ -38,15 +38,20 @@ read.
 - The operator decides per tool: allowed, ask, or refused. What the server
   marks read-only is allowed and the rest asks, until the operator says
   otherwise. An asked tool waits for a person in the workspace.
-- Every call leaves a record (who, where, which tool, how long, how it
-  ended, sizes) in the session journal and, with telemetry on, over
+- Every remote call, an agent's or an extension's, is recorded before it is
+  sent and when it ends (who, where, which tool, how long, how it ended,
+  sizes), in a journal kept with the session's and, with telemetry on, over
   OpenTelemetry. Arguments and results are left out unless the operator
-  turns them on for a server.
+  turns them on for a server, and then stay on the machine.
+- These rules hold for calls made through UZE. They do not confine a program
+  that can read the operator's files; at launch UZE adds its secret files to
+  what each harness's sandbox may not read, where the harness allows it.
 - Signing out ends it for every extension and harness at once.
 - Nothing changes on a machine until the operator signs in: a plugin's stdio
   servers work as before and a remote server is delivered as its URL. A
   server routed through UZE is no longer reached by a harness opened outside
-  UZE; the sign-in says so and offers the other choice.
+  UZE; the sign-in says so and offers the other choice, and
+  `uze extension route` changes it from a terminal.
 
 Not in this change: a screen or dashboard over the record of calls (the
 follow-up to this one), servers from a harness's own configuration, MCP resources, prompts, sampling and
@@ -98,8 +103,11 @@ deprecated HTTP+SSE transport.
   `crates/uze-workspace`: the policy's record and finding a live agent by
   its key. `crates/uze-integrations`: the entry each harness is written.
 - `src/ui/orchestrator/`: the question about a tool, beside the one about a
-  project's commands. `src/telemetry.rs`: a third journal and the audit
-  target; `docs/observability.md`.
+  project's commands. `src/telemetry.rs`: a fourth journal;
+  `docs/observability.md`.
+- `crates/uze-terminal`: a client registers where it takes questions and a
+  pane may ask for it, which amends ADR-056. The launchers add UZE's
+  secret files to a harness's deny-read list.
 - `conformance/`: a remote server reached through UZE on every harness.
 - No new dependency: requests go through the system's `curl` (D19 of
   `extension-platform`), and the loopback answer is `std::net`.

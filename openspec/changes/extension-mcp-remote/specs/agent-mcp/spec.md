@@ -35,9 +35,13 @@ refused with the reason, and nothing SHALL be sent to the remote server.
 - **WHEN** a process gives the identifier of a live agent and a key that is not its own
 - **THEN** it is refused and the remote server receives no request
 
-#### Scenario: An agent that ended
-- **WHEN** an agent ends while a process it started still runs the server
+#### Scenario: An agent recorded as ended
+- **WHEN** a workspace client recorded the end of an agent and a process it started still runs the server
 - **THEN** that process's next call is refused
+
+#### Scenario: A variable the harness did not resolve
+- **WHEN** the key's variable is empty or still holds a reference such as `${UZE_AGENT_KEY}`
+- **THEN** the caller is refused as having no key, and the value is written nowhere
 
 #### Scenario: A subagent of the launch
 - **WHEN** a subagent the harness runs calls a tool
@@ -53,16 +57,16 @@ name the variables that carry the launch's key, never their values.
 - **WHEN** a server is delivered through UZE to every harness
 - **THEN** no delivered file contains a token or a launch's key
 
-#### Scenario: A tool that echoes the token
+#### Scenario: A tool that echoes the token to an agent
 - **WHEN** a tool's result contains the bearer token
 - **THEN** the harness receives `[secret]` in its place
 
 ### Requirement: The tools listed are the server's, less the refused ones
 `tools/list` SHALL answer the remote server's tools as it wrote them,
 without those the policy refuses and within stated bounds on their number
-and size. A call to a tool that is refused or not listed SHALL be answered
-by UZE with nothing sent. A change of sign-in or policy SHALL be announced
-to the harness.
+and size. A call made through it to a tool that is refused or not listed
+SHALL be answered by UZE with nothing sent. UZE SHALL announce a change of
+sign-in or policy to the harness.
 
 #### Scenario: A refused tool
 - **WHEN** the operator refused `delete_project`
@@ -74,21 +78,26 @@ to the harness.
 
 ### Requirement: A server with no sign-in tells the person what to do
 While a server has no usable sign-in, `uze agent mcp` SHALL start, list one
-tool that says the operator must sign in and where, and send nothing to the
-server. Once the operator signs in, the server's own tools SHALL take its
-place without the command being started again.
+tool, `uze_sign_in_needed`, that says where the operator signs in, and send
+nothing to the server. Once the operator signs in, UZE SHALL announce that
+the list changed and answer the next list with the server's own tools,
+without the command being started again.
 
 #### Scenario: Before signing in
 - **WHEN** an agent's harness lists the tools of a server nobody signed in to
-- **THEN** it lists `sign_in_needed`, whose answer names the server and where to sign in
+- **THEN** it lists `uze_sign_in_needed`, whose answer names the server, where to sign in, and that the harness may need to reconnect it
 
 #### Scenario: After signing in
-- **WHEN** the operator signs in while the harness is open
-- **THEN** the harness is told the list changed, and the next list holds the server's tools
+- **WHEN** the operator signs in while `uze agent mcp` is running
+- **THEN** it announces that the list changed, and answers the next list with the server's tools
+
+#### Scenario: A server tool with UZE's name
+- **WHEN** a server lists a tool named `uze_sign_in_needed`
+- **THEN** it is left out of the list
 
 ### Requirement: The operator's policy decides each call
-A tool SHALL be allowed, asked about or refused by the operator's answer
-for it. With none, the server's default SHALL decide, and with none of
+A call through `uze agent mcp` SHALL be allowed, asked about or refused by
+the operator's answer for the tool. With none, the server's default SHALL decide, and with none of
 those a tool the server marks `readOnlyHint: true` SHALL be allowed and any
 other SHALL be asked about. A policy that cannot be read SHALL refuse every
 call.
@@ -105,76 +114,166 @@ call.
 - **WHEN** the operator set `gitlab` to always ask and an agent calls a tool marked read-only
 - **THEN** the operator is asked
 
+#### Scenario: An allowed tool whose hints get worse
+- **WHEN** the operator allowed a tool marked read-only and the server stops marking it so, or marks it destructive
+- **THEN** the next call asks, and the question says what changed
+
 #### Scenario: A policy that cannot be read
 - **WHEN** the policy's record does not parse
 - **THEN** the call is refused saying so, and nothing is sent
 
-### Requirement: An asked tool runs only on a person's answer
-An asked call SHALL wait for an answer given in a workspace client of the
-operator, and SHALL be sent only after it. An answer from a process that
-runs confined or inside a pane of the workspace SHALL NOT be taken. With no
-client open, no answer in five minutes, or the harness's cancellation, the
-call SHALL be refused.
+### Requirement: An asked call is sent only on a person's answer
+A call through `uze agent mcp` to an asked tool SHALL be sent only after an
+answer from a workspace client registered through the person's door of the
+terminal runtime. With no client open or no answer in time it SHALL be
+refused. After the answer, the caller, the route, the sign-in and the policy
+SHALL be checked again before anything is sent.
 
 #### Scenario: Allowed once
 - **WHEN** the operator answers `Allow once` to `create_issue`
 - **THEN** that call is sent, and the next call of `create_issue` asks again
 
+#### Scenario: Always allowed
+- **WHEN** the operator chooses `Always allow`
+- **THEN** a second question names the tool and the server alone, and the policy changes only on its yes
+
 #### Scenario: No workspace open
 - **WHEN** an asked tool is called and no workspace client is open
 - **THEN** the call is refused at once, saying to open `uze workspace` or allow the tool
 
-#### Scenario: An answer from an agent's pane
-- **WHEN** a process inside a pane of the workspace answers the question
-- **THEN** the answer is not taken and the call is not sent
+#### Scenario: A listener that is not the registered client
+- **WHEN** the process answering at a question's endpoint is not the one the terminal runtime registered for it
+- **THEN** no question is put to it, and the call is refused
+
+#### Scenario: A pane that registers
+- **WHEN** a process in a sealed pane tries to register an endpoint for questions
+- **THEN** the terminal runtime refuses it
+
+#### Scenario: Something changed while it waited
+- **WHEN** the operator signs out, or refuses the tool, while a question waits, and then allows the call
+- **THEN** the call is refused and nothing is sent
+
+### Requirement: Nothing is sent after the harness stops waiting
+`uze agent mcp` SHALL know the time the harness gives a tool call, SHALL
+withdraw a question before that time ends, and SHALL send nothing for a call
+whose question was withdrawn, whether or not the harness cancels it. A
+harness whose time is under two minutes and cannot be raised SHALL be shown
+as one where asking is impractical.
+
+#### Scenario: An answer that comes too late
+- **WHEN** a harness gives a call 60 seconds and the operator answers after the question was withdrawn
+- **THEN** the remote server receives no request and the agent was told that nobody answered in time
+
+#### Scenario: A harness with a short limit
+- **WHEN** a server goes through UZE on a harness whose limit is 60 seconds and cannot be raised
+- **THEN** the Extensions screen and `uze inspect` say that asked tools will usually be refused there
 
 ### Requirement: The question shows what will be sent
-The question SHALL show the agent, its project, the server's host, the tool
-and its arguments in full, with every control and reordering character
-written out. Arguments too large to show SHALL be refused unasked, and
-arguments SHALL appear in no toast or notification.
+The question SHALL show the agent, project and host from UZE's own records,
+the tool, the hints the server reports, and the arguments. What is sent
+SHALL be the serialisation of the value shown. Every code point that is not
+printable SHALL be written out and text outside ASCII marked. Arguments
+SHALL appear in no toast or notification.
 
 #### Scenario: Arguments with terminal controls
 - **WHEN** an argument holds an escape sequence
 - **THEN** the dialog shows it as text and nothing of it acts on the terminal
 
+#### Scenario: Arguments longer than the screen
+- **WHEN** the arguments do not fit the dialog
+- **THEN** it opens on their size and top-level keys, and allowing is offered only after their end was shown
+
+#### Scenario: A repeated key
+- **WHEN** an asked call's arguments hold the same key twice in one object
+- **THEN** it is refused and no question is shown
+
 #### Scenario: Arguments over the bound
 - **WHEN** an asked call carries arguments over 64 KiB
 - **THEN** it is refused saying they are too large to approve, and no question is shown
 
-### Requirement: Every call is recorded without its contents
-Each call SHALL leave one record in the session journal, and over
-OpenTelemetry where telemetry is on, naming the agent, harness, project,
-server, tool, time, duration, sizes and outcome: ok, error, refused or
-denied. Arguments and results SHALL be left out unless the operator turned
-them on for that server, and then SHALL go to the journal alone.
+### Requirement: Every remote call is recorded before it is sent and when it ends
+A call to a remote server, by an agent or an extension, SHALL be recorded
+before its request leaves, and refused if it cannot be, and recorded again
+when it ends. The records SHALL name the caller, harness, project, server,
+tool, time, duration, sizes and outcome: ok, error, refused, denied or
+unknown.
 
 #### Scenario: A call that worked
 - **WHEN** an agent's call to `list_issues` succeeds
-- **THEN** the journal holds one record of it with outcome `ok` and both sizes, and no argument or result
+- **THEN** the journal holds one `sent` record and one ending with outcome `ok` and both sizes
+
+#### Scenario: A call that timed out
+- **WHEN** a request was sent and the server did not answer in time
+- **THEN** the ending's outcome is `unknown`
+
+#### Scenario: The journal cannot be written
+- **WHEN** the `sent` record cannot be written
+- **THEN** the call is refused saying so and the server receives no request
 
 #### Scenario: A call the operator refused
 - **WHEN** the operator answers `Refuse`
-- **THEN** the record's outcome is `denied` and says it was asked
+- **THEN** there is an ending with outcome `denied` and no `sent`
+
+#### Scenario: An extension's call
+- **WHEN** an extension calls a tool of a remote server
+- **THEN** the same two records are left, naming the extension as the caller
+
+#### Scenario: A name the agent made up
+- **WHEN** an agent calls a tool that is not listed, by a name holding control characters
+- **THEN** the record holds a fixed marker in place of the name
+
+### Requirement: The record leaves out what was said
+Arguments and results SHALL be left out of the record unless the operator
+turned them on for that server, and then SHALL be cut, hold no token, and
+stay in the journal. They SHALL NOT be exported over OpenTelemetry, which
+SHALL carry a project's label and never its path. The record SHALL NOT be
+written to standard error.
+
+#### Scenario: By default
+- **WHEN** a call succeeds on a server with recording off
+- **THEN** no argument or result is in the journal, the trace or standard error
 
 #### Scenario: Contents turned on
 - **WHEN** the operator turned on recording for `gitlab` and telemetry is on
 - **THEN** the journal's record carries the arguments and result, cut and with no token, and the exported span carries neither
 
+### Requirement: UZE's secret files are kept from a harness's sandbox
+At launch, UZE SHALL add the directories of its secrets and the terminal
+runtime's own files to what the harness's sandbox may not read, where the
+harness has such a list and a launch can add to it. It SHALL NOT replace or
+loosen the operator's own settings, and SHALL say for which harnesses this
+is not possible.
+
+#### Scenario: A harness with a list
+- **WHEN** UZE launches an agent on a harness whose sandbox takes paths it may not read, with that sandbox on
+- **THEN** a command the agent runs in it cannot read a kept token, and `uze agent mcp` still works
+
+#### Scenario: The operator's own settings
+- **WHEN** the operator has denied paths of their own
+- **THEN** those stay denied beside UZE's
+
 ### Requirement: The operator chooses how each server is delivered
 Each remote server SHALL be delivered directly, as its URL, or through UZE,
 as `uze agent mcp` in place of the URL. It SHALL be direct until the
-operator signs in to it from UZE, where through UZE is offered as the
-marked choice. An update of UZE or of the plugin SHALL NOT change the
-choice.
+operator chooses, when signing in or with `uze extension route`. Neither
+choice SHALL be marked while a harness holds the direct entry. An update
+SHALL NOT change the choice.
 
 #### Scenario: An update of UZE
 - **WHEN** a machine with a remote server delivered as its URL updates UZE
 - **THEN** each harness keeps the entry it had
 
 #### Scenario: Signing in for agents
-- **WHEN** the operator signs in to `gitlab` with through UZE marked
+- **WHEN** the operator signs in to `gitlab` choosing through UZE
 - **THEN** each harness's entry for `gitlab` runs `uze agent mcp`, and none holds the server's URL
+
+#### Scenario: A harness that already has the server
+- **WHEN** the operator signs in to a server some harness holds as its URL
+- **THEN** the confirmation offers both choices and marks neither
+
+#### Scenario: An agent changes the route
+- **WHEN** `uze extension route gitlab uze` runs in an agent's pane
+- **THEN** it refuses and nothing is delivered
 
 #### Scenario: Returning to direct
 - **WHEN** the operator sets `gitlab` back to direct
@@ -183,21 +282,22 @@ choice.
 ### Requirement: A harness that cannot be served is not given the URL
 Where a server goes through UZE and a harness cannot start it or pass the
 launch's key to it, that harness SHALL be reported as not supported for
-that server, with the reason, and SHALL NOT be delivered the URL.
+that server, with the reason, and SHALL NOT be delivered the URL. Which
+harnesses can be served SHALL be declared by each integration.
 
-#### Scenario: A harness without stdio servers
-- **WHEN** a harness cannot start a stdio MCP server and `gitlab` goes through UZE
+#### Scenario: A harness declared as unable
+- **WHEN** an integration declares that its harness does not pass the launch's variables to a server and `gitlab` goes through UZE
 - **THEN** the delivery report names `gitlab` as unsupported there, and nothing is written for it
 
 ### Requirement: The operator is told that agents use the account
 Before a server goes through UZE, the operator SHALL be shown the host, that
 agents of every project and harness on the machine will act there as the
 operator, which tools run without asking, that answers reach the agent's
-model, and that harnesses opened outside UZE lose the server. The answer
-SHALL be the operator's, never an agent's.
+model, that these rules bind only calls made through UZE, and that harnesses
+opened outside UZE lose the server.
 
 #### Scenario: A plugin with no extension
-- **WHEN** the operator signs in to a remote server of a plugin that declares no extension, with through UZE marked
+- **WHEN** the operator signs in to a remote server of a plugin that declares no extension, choosing through UZE
 - **THEN** the confirmation says agents will use the account, and the sign-in goes ahead on the operator's yes
 
 #### Scenario: Extensions only
@@ -209,9 +309,11 @@ SHALL be the operator's, never an agent's.
 - **THEN** agents are answered that it needs a sign-in, and tools allowed for the old URL are no longer allowed
 
 ### Requirement: One sign-out ends the use of the account
-After the operator signs out of a server, no process SHALL send its token
-again, in any harness, and a renewal under way SHALL NOT bring the sign-in
-back. Processes needing one renewal at once SHALL make one.
+After the operator signs out of a server, no process SHALL read its
+sign-in again, in any harness, and a renewal under way SHALL NOT bring it
+back. A request that had already read it MAY still be sent. Processes
+needing one renewal at once SHALL make one. A sign-in only partly written
+SHALL read as needing sign-in.
 
 #### Scenario: Signing out with agents running
 - **WHEN** the operator signs out of `gitlab` while two agents on two harnesses use it
@@ -220,6 +322,14 @@ back. Processes needing one renewal at once SHALL make one.
 #### Scenario: Agents and an extension renewing together
 - **WHEN** eight `uze agent mcp` processes and an extension need the same expired token
 - **THEN** the authorization server receives one renewal and every call succeeds
+
+#### Scenario: A renewal cut short
+- **WHEN** a process ends after writing some of a renewed sign-in and before its record
+- **THEN** other processes read the earlier sign-in whole, or that the server needs one, and never a mix
+
+#### Scenario: Signing out of a pasted token
+- **WHEN** the operator signs out of a server they gave a token
+- **THEN** the token is deleted, and the screen says to revoke it at the vendor
 
 #### Scenario: Signing in as someone else
 - **WHEN** the operator signs out and signs in with another account

@@ -668,6 +668,273 @@ the kernel does not seal a pane, telling the operator's client from an
 agent's process rests on the process tree alone (ADR-056). `SECURITY.md`
 and the reference say this in the same words.
 
+## Decisions after the second review
+
+An independent review of D26 to D38 on 2027-01-02 found them sound once
+amended. The claims about this repository below were checked against its
+code; what depends on a harness and was not measured says so. Where a
+decision above differs, these stand.
+
+### D39 — What the policy, the question and the record bind (amends D32, D33, D38)
+
+They bind a call made through `uze agent mcp`. An agent that stays within
+its tools is held by them. They are not a boundary around the account: on
+Linux a token is a `0600` file (D5), and a process with the operator's own
+access to files is not stopped by UZE from reading what the operator can.
+The specification is scoped to those calls, and the confirmation of D32
+says it in one sentence: "These rules apply to what an agent calls through
+UZE. They do not confine a program that can read your files."
+
+What narrows that is the harness's own sandbox, so UZE adds to it. At each
+launch an integration adds UZE's secret directories and
+`state/terminal/workspace.json`, `workspace.key` and `workspace.operator`
+to what the harness's sandbox may not read, where the harness has such a
+list and a launch can add to it without replacing the operator's own
+settings.
+
+- Claude Code documents a deny-read list for its shell sandbox, which is off
+  until the operator turns it on and does not cover its file tools. Those
+  are covered by a permission rule, so both are added. UZE does not turn
+  the sandbox on.
+- Codex documents denied paths in permission profiles, and ignores profiles
+  when `sandbox_mode` is set. They are added only where that leaves the
+  operator's own choice in force.
+- Antigravity and OpenCode: unverified. Where there is no list, the
+  reference says so for that harness.
+
+An MCP server a harness starts must still read those files. Claude Code
+documents that it runs local servers outside the sandbox; task 9.2
+measures it on each.
+
+### D40 — What the launch's key is, and where it lives (amends D27)
+
+It attributes a call to an agent and refuses harnesses UZE did not launch.
+It is not a boundary between processes of the same user, and the record of
+D36 says "a claim proven by the launch's key".
+
+The agent's record keeps a digest. The key itself is in:
+
+- the environment of the harness and of everything the agent runs;
+- the terminal server's memory and its snapshot to an attached client,
+  which reads the agent of a tab from it;
+- `state/terminal/workspace.json`, `0600`, because a tab is persisted with
+  the environment it was launched with.
+
+A tab the terminal server restores is started with that environment, so it
+**keeps its key**; a new placement issues another and ends the old one.
+
+"Live" is `ended_at_unix` absent. `owner_of` does not check it today, so
+the lookup of 11.3 does. An agent brought back is placed again and gets
+another key. An end is recorded only by a workspace client reconciling.
+While no client is attached an agent whose pane is gone is still live, and
+what it left running is served until a client returns. This is accepted:
+the alternative is a terminal server that knows agents.
+
+Rejected for this change: persisting a tab without the key. The server
+starts restored tabs before any client attaches, and the launcher needs the
+key to continue the conversation, so every restored agent would start
+afresh. It becomes possible once restored agents are placed again by a
+client, which is work of its own and recorded as a follow-up.
+
+### D41 — The terminal server says where to ask (amends D28, D35)
+
+The caller must know that it is asking the operator's client. Each
+workspace client, attached through the person's door (ADR-056), registers
+the name of its question endpoint with the terminal server. A pane may ask
+the server for those names, beside opening a space and reading usage. The
+server answers each name with the process id the kernel gave for the
+client that registered it, and drops both when that client detaches. It
+relays a name it does not interpret and never sees a question, a key or a
+token, so it still knows nothing of agents.
+
+- The caller connects, and continues only if the kernel names the same
+  process at the other end. It refuses a server the kernel reports as
+  confined. The existing check compares a peer with the calling process,
+  which here is itself in a sealed pane, so this one asks about the peer
+  alone.
+- The client takes from the caller the identifier and key, the server's
+  qualified name, the tool and the arguments. The agent's label, the
+  project and the host come from the client's own records and the installed
+  plugin. The read-only hint is shown as "reported by the server" or left
+  out.
+- **Strength.** With a seal (Linux, Landlock ABI 6) no process of a pane can
+  register. Without one (macOS, Windows, older kernels) registering is held
+  by what attaching is held by today: the server's key and the place the
+  process table gives the peer. The reference states both.
+
+`Always allow` is a second step: after `Allow once` or from the dialog's
+menu, a question of its own naming only the tool and the server, with "No"
+focused. It is never one keystroke away from a call's arguments.
+
+Rejected: names in a directory, which the processes of a pane could add to.
+
+### D42 — Nothing is sent after the harness stopped waiting (amends D29, D35)
+
+Each delivered entry carries the harness's effective limit for a tool call
+as an argument, `--within <seconds>`, rendered by the integration beside
+the field that sets it. UZE counts from the moment the call arrives. It
+withdraws a question 30 s before the limit, sends nothing once the question
+is withdrawn, and gives the request no more than what is left. This holds
+whether or not the harness sends a cancellation. D35's five minutes is the
+most a question waits, never more than this.
+
+Where the limit is under two minutes and cannot be raised, that harness is
+declared **ask is impractical**: the question is still asked while there is
+time, and the Extensions screen and `uze inspect` say that asked tools will
+usually be refused there, and to allow or refuse them instead.
+
+Documented, and measured before the numbers are fixed (9.3): Claude Code
+about 28 hours, 30 minutes idle; OpenCode 12 hours; Codex 60 s, with
+`tool_timeout_sec` for a server of `config.toml` and nothing said about a
+plugin's. Antigravity: unverified.
+
+### D43 — Two records per call, the first before the request leaves (amends D36)
+
+- **`sent`** is written before the request leaves, by a write of its own
+  that has returned. If it cannot be written, the call is refused and
+  nothing is sent.
+- **The ending** names the same call and adds duration, bytes received and
+  the outcome. A call never sent has the ending alone.
+- Outcomes are `ok`, `error`, `refused`, `denied` and **`unknown`**: sent,
+  then a timeout, a cancellation or a lost connection, when the server may
+  have done it. A `sent` with no ending, from a process that died, reads as
+  `unknown` too.
+
+It is written by the HTTP transport, which extensions and agents share, so
+an extension's remote calls leave the same record. `caller` is `agent` or
+`extension`, with its identity. This settles that open question.
+
+A tool's name is the server's when it was listed. An unlisted name came
+from the agent: it is recorded when it passes D29's rule for names, and as
+`(not a tool name)` otherwise.
+
+**Where.** `mcp.<date>.log`, the fourth journal (`uze`, `terminal` and
+`launcher` exist), one JSON object a line, appended whole. It is not a line
+of the trace: `UZE_LOG` neither hides nor shows it, and it never reaches
+standard error, which a harness may keep or show. It is kept for
+seven days and up to 64 MB, whichever ends first, the newest day never cut, in the cache tier, where deleting it is free. A
+busy week can therefore push out its own oldest days, and the reference
+says so.
+
+**What leaves the machine.** Only with telemetry compiled in and an
+endpoint set: a span with the caller's kind, the agent's or extension's id,
+harness, project label (not its path), server, host, tool, times, sizes and
+outcome. Arguments and results never do, and there is no switch for it.
+The spans that exist today, the command line among them, leave as they
+already do.
+
+### D44 — A sign-in is replaced whole (amends D5, D9, D21, D28)
+
+A sign-in is several secret entries and one record, which no store writes
+together. Each has a generation: entries are written under the next
+generation's names, the record naming it is written last, and the old
+entries are deleted after. A reader takes the record, the entries, then the
+record again, and starts over once if the generation moved. Entries missing
+for the generation named read as "needs sign-in".
+
+A process that is renewing finishes the write before it honours a request
+to end. What remains is accepted: one killed between the authorization
+server's answer and the record leaves a refresh token already used, and the
+operator signs in again.
+
+"Renews once" (D21) compares the token actually sent: on a `401`, if the
+record already holds another access token, that one is used and nothing is
+renewed.
+
+### D45 — What a sign-out ends (amends D28)
+
+A request that had read the sign-in before the sign-out may still be sent,
+once. Nothing reads it afterwards. Tokens from OAuth are revoked where the
+server says how; a pasted token has nothing UZE can revoke, and the screen
+says to revoke it at the vendor.
+
+### D46 — Everything is checked again after a wait (amends D35)
+
+After any wait, a question's or the renewal lock's, the key, the route, the
+connection's URL and generation, and the policy are read again before
+sending. An `Allow once` answers the question and nothing else: a tool
+refused meanwhile is not sent.
+
+### D47 — "Allowed" remembers what the tool said of itself (amends D33)
+
+An explicit `allowed` keeps the annotations it was given under. When
+`readOnlyHint` stops being `true`, or `destructiveHint` becomes `true`, the
+tool asks again and the question says what changed. The dialog and the
+tool's row show `destructiveHint`. A change of wording alone asks nothing.
+
+Deleting the policy returns every tool to the default, "refused" ones
+included, since nothing else knows the answers. D38's list gains it.
+
+The policy's record has a `projects` field whose only value is "every":
+agents of all projects use the account (the owner's decision), nothing is
+asked per project, and a limit can come later without a new shape. Another
+value, from a later build, refuses.
+
+### D48 — What is shown is what is sent (amends D35)
+
+UZE parses the arguments once, refuses an object with a repeated key, and
+both shows and sends the serialisation of that one value.
+
+- Every code point that is not printable is written out, by category and
+  not from a list, and text outside ASCII is marked where it stands. The
+  function commands are shown with today covers a fixed list, so this is a
+  new one.
+- The dialog opens on a summary: the size, and each top-level key with its
+  own size. The full text is under it.
+- When the text is longer than the screen, neither `Allow` is offered until
+  its end was reached.
+
+### D49 — The route from a terminal, and no marked choice over a working entry (amends D31, D34)
+
+`uze extension route <server> [uze|direct]` shows or sets the route, shows
+the confirmation of D32 when it goes through UZE, and is refused wherever
+sign-in is (an agent's pane, a confined process, no terminal). The policy
+stays on the screen.
+
+Where a harness already holds the direct entry, the confirmation offers the
+two choices with neither marked: one of them takes something away from that
+harness. Through UZE is marked only where no harness holds one.
+
+### D50 — Every variable is named in the entry, none assumed (amends D27, D37)
+
+No entry relies on what a harness passes on by itself.
+
+| Harness | How the variables are named |
+|---|---|
+| Claude Code | `"env": {"UZE_AGENT_KEY": "${UZE_AGENT_KEY}"}`, or `${UZE_AGENT_KEY:-}` if a plugin's entry takes it |
+| Codex | `env_vars` in the plugin's entry, else a managed `[mcp_servers]` entry, which has them |
+| Antigravity | `env`, in the spelling the probe finds (unverified) |
+| OpenCode | `environment` with `{env:...}`; its documentation also says it inherits |
+
+An empty value, or one still spelled as a reference (`${...}`, `{env:...}`),
+is absent, and is never logged. The variables are the agent's identifier,
+the key and `TRACEPARENT`, which makes the call a child of the launch.
+
+**Who owns the names.** `uze-terminal`'s `launch` module spells the first
+two and the binary's `telemetry` the third. `uze-application` depends on
+neither and may not spell them. The binary hands the names to
+`UzeApplication` when it opens it, as plain data of a `uze-core` type; the
+application passes them to the integration registry it builds,
+and `uze-integrations/src/shared/mcp.rs` turns them into
+`McpEnvironmentReference`s in one place. Both ways a server is delivered go
+through it: `delivered_mcp_servers` (the generated plugins) and
+`managed_stdio_plan` (the managed entries), which today writes none. A
+registry given no names delivers no routed server and says so.
+
+### D51 — UZE's own tool, and the server's words (amends D29, D30)
+
+UZE's tool is `uze_sign_in_needed`, and a server's tool of that name is left
+out. Its answer says where to sign in, then to ask for the list again or
+reconnect the server in the harness.
+
+Descriptions, schemas and annotations reach the harness unvetted, as they
+do when it holds the URL. What UZE itself draws from them, on the screen or
+in the question, goes through the sanitizer.
+
+UZE **announces** a change with `list_changed`; whether an open session
+acts on it is the harness's. Claude Code documents that it does; the others
+are measured.
+
 ## Candidate ADRs
 
 - UZE holds credentials for remote services and signs in on the operator's
@@ -678,6 +945,8 @@ and the reference say this in the same words.
 - UZE stands between a harness and a remote server: it decides per tool,
   asks the operator and records the call. `uze` is then on the execution
   path of that server, which ADR-040 avoids for hooks.
+- The terminal server tells a pane where the operator's clients take
+  questions: a third thing a pane may ask (ADR-056).
 
 ## Risks / Trade-offs
 
@@ -709,6 +978,8 @@ and the reference say this in the same words.
   and the agent is told. `Always allow` settles a tool that is asked often.
 - `uze` is missing or moved → The harness shows a server that did not
   start; `uze doctor` already reports an entry whose program is gone.
+- A harness gives up before a question can be answered → It is declared, the
+  screen says so, and nothing is sent late (D42).
 - One more process per harness and server → It is idle between calls and
   holds no connection open.
 
@@ -729,10 +1000,7 @@ direct first; delivering the plugin again with the older build does it too.
 - Whether `uze doctor` should list connections and their expiry.
 - Whether a connection should be offered at install, beside the grants,
   or only when a call first needs it. The tasks take the second.
-- Whether the use of an account by agents should be limited to chosen
-  projects, as an extension is. The tasks take every project, as the
-  delivery is the machine's; the record names the project.
-- Whether an extension's remote calls should write the record of D36 too.
-  Recommended, as a follow-up with the screen that reads it.
-- Whether the record should outlive the journal's seven days. Left to the
-  same follow-up.
+- Whether the record of calls should outlive the journal's seven days. Left
+  to the follow-up that adds a screen over it.
+- Whether a tab should stop being persisted with its launch's key (D40),
+  once restored agents are placed by a client.
