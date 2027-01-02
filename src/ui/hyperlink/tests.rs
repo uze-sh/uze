@@ -176,6 +176,30 @@ fn shown(frame: &Buffer) -> Reader {
     reader
 }
 
+/// The links a settled `frame` writes, in the order a terminal reads them:
+/// the text of each and where it goes.
+pub(crate) fn links_of(frame: &Buffer) -> Vec<(String, String)> {
+    let mut told: Vec<(String, String)> = Vec::new();
+    let mut before = None;
+    for cell in &frame.content {
+        let link = cell.symbol().strip_prefix("\u{1b}]8;").map(|link| {
+            let (opening, rest) = link.split_once("\u{1b}\\").expect("it ends");
+            let (glyph, _) = rest.split_once('\u{1b}').expect("it closes");
+            (opening.to_owned(), glyph.to_owned())
+        });
+        if let Some((opening, glyph)) = &link {
+            if before.as_ref() == Some(opening) {
+                told.last_mut().expect("one is open").0.push_str(glyph);
+            } else {
+                let (_, address) = opening.split_once(';').expect("two parts");
+                told.push((glyph.clone(), address.to_owned()));
+            }
+        }
+        before = link.map(|(opening, _)| opening);
+    }
+    told
+}
+
 /// A small generator, so a failure names the seed it came from.
 struct Seeded(u64);
 

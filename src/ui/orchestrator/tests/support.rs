@@ -293,25 +293,7 @@ pub(super) fn links_told_at(model: &mut WorkspaceModel, area: Rect) -> Vec<(Stri
         .unwrap();
     let mut frame = terminal.backend().buffer().clone();
     crate::ui::settle_frame(&mut frame);
-    let mut told: Vec<(String, String)> = Vec::new();
-    let mut before = None;
-    for cell in &frame.content {
-        let link = cell.symbol().strip_prefix("\u{1b}]8;").map(|link| {
-            let (opening, rest) = link.split_once("\u{1b}\\").expect("it ends");
-            let (glyph, _) = rest.split_once('\u{1b}').expect("it closes");
-            (opening.to_owned(), glyph.to_owned())
-        });
-        if let Some((opening, glyph)) = &link {
-            if before.as_ref() == Some(opening) {
-                told.last_mut().expect("one is open").0.push_str(glyph);
-            } else {
-                let (_, address) = opening.split_once(';').expect("two parts");
-                told.push((glyph.clone(), address.to_owned()));
-            }
-        }
-        before = link.map(|(opening, _)| opening);
-    }
-    told
+    crate::ui::hyperlink::tests::links_of(&frame)
 }
 
 /// The whole frame as text, row by row — for asserting not just that
