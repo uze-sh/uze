@@ -67,7 +67,7 @@ const GIT_DISARMED: &[(&str, &str)] = &[
 ];
 
 /// A program resolved and ready to run.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ProgramRun {
     /// The absolute path executed: the path an `exec:` grant was pinned
     /// to, the interpreter a packaged script names, or the packaged
@@ -85,6 +85,20 @@ pub struct ProgramRun {
     pub time_limit: Duration,
     /// The helper that confines it, when this machine does.
     pub confine: Option<Confine>,
+}
+
+/// What its standard input and its environment hold may be a secret, so
+/// neither is written out.
+impl std::fmt::Debug for ProgramRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProgramRun")
+            .field("executable", &self.executable)
+            .field("args", &self.args)
+            .field("cwd", &self.cwd)
+            .field("time_limit", &self.time_limit)
+            .field("confine", &self.confine)
+            .finish_non_exhaustive()
+    }
 }
 
 /// How a program is confined: the helper's path and the rules it applies
@@ -281,10 +295,32 @@ pub fn substitute_all(argv: &[String], scope: &serde_json::Value) -> Result<Vec<
     Ok(args)
 }
 
+/// What a caller follows a run by, for an answer that may be whole before
+/// the program ends and may stop being wanted.
+pub struct Watch<'a> {
+    /// The most of its standard output read, in place of [`STDOUT_MAX`].
+    pub stdout_max: usize,
+    /// Handed each stretch of standard output as it arrives. Once it says
+    /// `true` the program is ended, and what it wrote is its answer.
+    pub enough: &'a mut dyn FnMut(&[u8]) -> bool,
+    /// Whether the answer is no longer wanted, which ends the program.
+    pub cancelled: &'a dyn Fn() -> bool,
+}
+
 /// Runs `run` to its end, never past its bounds.
-#[tracing::instrument(name = "extensions.program", skip_all, fields(program = %run.executable.display(), confined = run.confine.is_some()))]
 pub fn run(run: &ProgramRun) -> ProgramOutcome {
-    supervise(run, |running| running >= run.time_limit, PIPES_GRACE)
+    let watch = Watch {
+        stdout_max: STDOUT_MAX,
+        enough: &mut |_| false,
+        cancelled: &|| false,
+    };
+    run_watched(run, watch)
+}
+
+/// [`run`], followed by `watch`.
+#[tracing::instrument(name = "extensions.program", skip_all, fields(program = %run.executable.display(), confined = run.confine.is_some()))]
+pub fn run_watched(run: &ProgramRun, watch: Watch<'_>) -> ProgramOutcome {
+    supervise(run, |running| running >= run.time_limit, PIPES_GRACE, watch)
 }
 
 /// [`run`], with what it waits on handed in: `expired` is asked, with how
@@ -294,6 +330,7 @@ fn supervise(
     run: &ProgramRun,
     expired: impl Fn(Duration) -> bool,
     grace: Duration,
+    watch: Watch<'_>,
 ) -> ProgramOutcome {
     let mut command = match &run.confine {
         Some(confine) => {
@@ -334,7 +371,7 @@ fn supervise(
     let flooded = Arc::new(AtomicBool::new(false));
     let stdout = bounded_reader(
         child.stdout.take().expect("piped"),
-        STDOUT_MAX,
+        watch.stdout_max,
         flooded.clone(),
     );
     let stderr = bounded_reader(
@@ -343,9 +380,16 @@ fn supervise(
         flooded.clone(),
     );
     let started = Instant::now();
+    let mut followed = 0;
     let ended = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Ended::Exited(status),
+            Ok(None) if (watch.cancelled)() => {
+                break end(&mut child, &tree, Ended::Cancelled);
+            }
+            Ok(None) if stdout.follow(&mut followed, watch.enough) => {
+                break end(&mut child, &tree, Ended::Enough);
+            }
             Ok(None) if flooded.load(Ordering::Relaxed) => {
                 break end(&mut child, &tree, Ended::Flooded);
             }
@@ -376,7 +420,11 @@ fn supervise(
         },
         Ended::Flooded if stdout_over => ProgramOutcome::Flooded {
             stream: "stdout",
-            bound: STDOUT_MAX,
+            bound: watch.stdout_max,
+        },
+        Ended::Enough => ProgramOutcome::Answered { stdout },
+        Ended::Cancelled => ProgramOutcome::Failed {
+            reason: "it was stopped".to_owned(),
         },
         Ended::Flooded if stderr_over => ProgramOutcome::Flooded {
             stream: "stderr",
@@ -389,7 +437,7 @@ fn supervise(
         // program may have died of it before the loop saw the flag.
         Ended::Exited(_) if stdout_over => ProgramOutcome::Flooded {
             stream: "stdout",
-            bound: STDOUT_MAX,
+            bound: watch.stdout_max,
         },
         Ended::Exited(_) if stderr_over => ProgramOutcome::Flooded {
             stream: "stderr",
@@ -403,6 +451,8 @@ enum Ended {
     Exited(ExitStatus),
     TimedOut,
     Flooded,
+    Enough,
+    Cancelled,
 }
 
 /// Ends `child`'s whole group twice, the second time while the child is
@@ -479,6 +529,17 @@ struct BoundedReader {
 }
 
 impl BoundedReader {
+    /// Hands `enough` what was read past `followed`, and answers as it does.
+    fn follow(&self, followed: &mut usize, enough: &mut dyn FnMut(&[u8]) -> bool) -> bool {
+        let read = self
+            .read
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let arrived = &read.0[*followed..];
+        *followed = read.0.len();
+        !arrived.is_empty() && enough(arrived)
+    }
+
     /// What was read, and whether the bound was passed, once the stream
     /// closes or `deadline` passes, whichever is first.
     fn collect(self, deadline: Instant) -> (Vec<u8>, bool) {
@@ -554,6 +615,103 @@ mod tests {
             time_limit,
             confine: None,
         }
+    }
+
+    fn unwatched<'a>() -> Watch<'a> {
+        Watch {
+            stdout_max: STDOUT_MAX,
+            enough: Box::leak(Box::new(|_: &[u8]| false)),
+            cancelled: &|| false,
+        }
+    }
+
+    /// The program writes its answer and holds on: what it wrote is the
+    /// answer once the caller says so, long before its time.
+    #[test]
+    fn a_watched_run_ends_once_enough_was_written() {
+        let run = script("echo first; echo second; exec sleep 600", PATIENCE);
+        let mut arrived = Vec::new();
+        let ended = run_watched(
+            &run,
+            Watch {
+                enough: &mut |bytes| {
+                    arrived.extend_from_slice(bytes);
+                    arrived.ends_with(b"second\n")
+                },
+                ..unwatched()
+            },
+        );
+        assert_eq!(
+            ended,
+            ProgramOutcome::Answered {
+                stdout: b"first\nsecond\n".to_vec()
+            }
+        );
+    }
+
+    #[test]
+    fn a_watched_run_no_longer_wanted_is_ended() {
+        let scratch = uze_testkit::temp::TempDir::new("program-cancelled");
+        let pid = scratch.join("pid");
+        let run = script(
+            &format!("echo $$ > {}; exec sleep 600", pid.display()),
+            PATIENCE,
+        );
+        let ended = run_watched(
+            &run,
+            Watch {
+                cancelled: &|| pid_in(&pid).is_some(),
+                ..unwatched()
+            },
+        );
+        assert_eq!(
+            ended,
+            ProgramOutcome::Failed {
+                reason: "it was stopped".to_owned()
+            }
+        );
+        assert_eq!(
+            uze_platform::process::alive(pid_in(&pid).unwrap()),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn a_watched_run_is_held_to_the_bound_it_was_given() {
+        let write = |bytes: usize| {
+            let run = script(&format!("head -c {bytes} /dev/zero"), PATIENCE);
+            run_watched(
+                &run,
+                Watch {
+                    stdout_max: STDOUT_MAX * 2,
+                    ..unwatched()
+                },
+            )
+        };
+        assert!(matches!(
+            write(STDOUT_MAX * 2),
+            ProgramOutcome::Answered { stdout } if stdout.len() == STDOUT_MAX * 2
+        ));
+        assert_eq!(
+            write(STDOUT_MAX * 2 + 1),
+            ProgramOutcome::Flooded {
+                stream: "stdout",
+                bound: STDOUT_MAX * 2
+            }
+        );
+    }
+
+    #[test]
+    fn a_run_written_out_says_nothing_of_its_input_or_environment() {
+        let mut run = script("true", PATIENCE);
+        run.stdin = b"ghp_VALUE".to_vec();
+        run.environment = vec![("TOKEN".into(), "ghp_VALUE".into())];
+        let written = format!("{run:?}");
+        assert!(written.contains("/bin/sh"), "{written}");
+        assert!(
+            !written.contains("VALUE") && !written.contains("103, 104, 112"),
+            "{written}"
+        );
     }
 
     fn sh(text: &str, time_limit: Duration) -> ProgramOutcome {
@@ -633,7 +791,7 @@ mod tests {
         // Its time is up once it has a child to be ended with.
         let has_a_child = |running| pid_in(&marker).is_some() || running >= PATIENCE;
         assert_eq!(
-            supervise(&hang, has_a_child, PIPES_GRACE),
+            supervise(&hang, has_a_child, PIPES_GRACE, unwatched()),
             ProgramOutcome::TimedOut { limit: PATIENCE }
         );
         let child = pid_in(&marker).expect("the program started its child");
@@ -858,7 +1016,12 @@ mod tests {
         let late = "while kill -0 $1 2>/dev/null; do sleep 0.01; done; sleep 0.2; echo late";
         let program = script(&leaving_behind(late, &scratch.join("descendant")), PATIENCE);
         assert_eq!(
-            supervise(&program, |running| running >= PATIENCE, PATIENCE),
+            supervise(
+                &program,
+                |running| running >= PATIENCE,
+                PATIENCE,
+                unwatched()
+            ),
             ProgramOutcome::Answered {
                 stdout: b"late\n".to_vec()
             }

@@ -2122,7 +2122,7 @@ fn only_the_program_runner_starts_an_extension_program() {
         {
             failures.push(format!("  {relative} enters a confinement"));
         }
-        if names("uze_core::machine::extension_program::run(") || names("extension_program::run(") {
+        if names("extension_program::run(") || names("extension_program::run_watched(") {
             let sanctioned =
                 relative == "crates/uze-application/src/application/extensions/program.rs";
             if !sanctioned && !runner {
