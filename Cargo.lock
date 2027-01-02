@@ -3745,6 +3745,7 @@ version = "1.0.0-beta.27"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "uze-git",
  "uze-platform",
  "uze-terminal",

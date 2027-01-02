@@ -13,3 +13,6 @@ uze-platform = { path = "../uze-platform" }
 uze-terminal = { path = "../uze-terminal" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# The authorization server stand-in checks a PKCE `S256` challenge. Already in
+# the lock through `uze-core`.
+sha2 = "0.11"

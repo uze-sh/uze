@@ -21,6 +21,9 @@
 //!   test is compiling.
 //! - **Declarations**: [`project::declare`] writes the `agents.yaml` a
 //!   project declares its packages in.
+//! - **Remote services**: [`remote::Market`] serves, on loopback, MCP servers
+//!   in the shapes vendors give them and the authorization server they are
+//!   signed in to, reached by `https` names through a stand-in `curl`.
 //! - **Intent**: [`scenario::Scenario`] assembles a deliberate system state
 //!   from a few declarative steps.
 //!
@@ -34,9 +37,11 @@ pub mod fake_harness;
 pub mod fixtures;
 pub mod forge;
 pub mod git;
+pub mod http;
 pub mod marketplace;
 pub mod process;
 pub mod project;
+pub mod remote;
 pub mod scenario;
 pub mod temp;
 
