@@ -1,4 +1,4 @@
-//! The pages a plugin's surfaces open: what a press may open, what the
+//! The pages an extension's surfaces open: what a press may open, what the
 //! person is told before and after, and the sites each engine may link to.
 //!
 //! A link is a thing drawn like any other, so what it opens can change under
@@ -410,7 +410,7 @@ impl WorkspaceModel {
             .collect()
     }
 
-    /// Hands every plugin's engine the sites it may link to where the agent
+    /// Hands every extension's engine the sites it may link to where the agent
     /// in front stands: those that stand accepted, while it is enabled there.
     pub(in crate::ui::orchestrator) fn hand_over_sites(&mut self) {
         let place = self.place_of_pages();

@@ -1710,7 +1710,7 @@ struct Channels {
     proposals: Answers<ProposalsResolution>,
     /// Accepting or discarding one.
     proposal_answers: Answers<ProposalAnswerResolution>,
-    /// What came of each page a plugin's surface was pressed for.
+    /// What came of each page an extension's surface was pressed for.
     pages: Answers<PageResolution>,
     /// The names a harness launched through a shim runs under, asked once.
     launchers: Answers<Vec<String>>,

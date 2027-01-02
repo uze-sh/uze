@@ -80,11 +80,11 @@ the case that failed. -->
 
 - [x] 8.1 RED `tests/packages/authoring.rs::a_link_pressed_in_a_test_is_recorded_and_opens_nothing`, with `BROWSER` naming a recorder that stays empty; the address in the recorded gesture and in the inspector, and the reason where it is text
 - [x] 8.2 RED `tests/architecture/component_catalog.rs::the_showcase_shows_every_address_and_the_action_that_opens_one` (D16)
-- [x] 8.3 FIXTURE `plugins/showcase/extensions/links`: a drawer with `href` in a list and a button on an `open-url` action, wanting `open-url:uze.sh`; its tests and snapshots at 46x30 and 46x8. `showcase` and `surfaces` still ask for nothing
+- [x] 8.3 FIXTURE `extensions/links`: a drawer with `href` in a list and a button on an `open-url` action, wanting `open-url:uze.sh`; its tests and snapshots at 46x30 and 46x8. `showcase` and `surfaces` still ask for nothing
 - [x] 8.4 DOCS `docs/extensions/components/README.md`: a **Links** section, its snippets copied from 8.3, its two scenes in `.demo/components/record.py` with a browser that opens nothing; and the line that says nothing in the plugin asks to be allowed, corrected
 - [ ] 8.9 DOCS `media/link.gif` and `media/open-url.gif`, recorded from a person's terminal with `python3 .demo/components/record.py link open-url` (D16), looked at, shown in the **Links** section, and asked for by 8.2's test
 - [x] 8.5 DOCS `make extension-docs` for the reference and the schemas; `plugins/uze/skills/author/references/extension.md` and `web/content/docs/workspace/extensions.mdx`: when to use `href` and when `open-url`, the two shapes of template and when to take each, what the note on a lone reference says, that a value is filled as it is, which hosts can be granted, and what the person is shown. Then `make web-check`
-- [x] 8.6 DOCS the design-system skill: a link of a plugin's, at rest and pointed at, where the site is named, how an address is shortened, and its `copy`
+- [x] 8.6 DOCS the design-system skill: a link of an extension's, at rest and pointed at, where the site is named, how an address is shortened, and its `copy`
 - [x] 8.7 DOCS `.agents/rules/extensions.md` and `docs/architecture/invariants.md`: an address leaves only on a press, by the one validator, for an accepted host, and may carry what the extension reads; the record is asked at each opening and fails closed; the sequence is the host's; each tied to its test
 - [x] 8.8 DOCS `docs/architecture/system-context.mmd`: the person's browser and the relation to it. `make artifacts` and `cargo test -p uze-extensions`
 
@@ -94,7 +94,7 @@ the case that failed. -->
 - [x] 9.2 A journey, `journeys/suites/04-workspace/38-a-link-opens-the-page-it-names.yml` (renumber if taken), tagged `gate`: allow an extension naming its host, open its drawer, press a link by click, the same by key, then its button. It checks `opened.jsonl`: three starts, each with exactly one argument, the address byte for byte. A row whose address is refused adds none. Three runs in the `uze-journeys` container. It must fail with the link's target not registered
 - [ ] 9.3 LOOK in a real terminal, both themes, at 80 and 200 columns: Windows Terminal, and one of kitty, WezTerm or GNOME Terminal for the preview and the terminal's own gesture; one without OSC 8; and inside tmux. Say which gesture each one follows a link with while the mouse is captured
 - [ ] 9.4 One journey already tagged `gate` that runs in the Windows world is run with links on its screen (9.2's extension added to its world): it passes unchanged, so the sequences disturb nothing a ConPTY reads back
-- [x] 9.5 GUARD `every_plugin_of_the_repositorys_marketplace_checks_clean`; `git diff --stat -- '*.snap'` lists new files only
+- [x] 9.5 GUARD `every_entry_of_the_repositorys_marketplace_checks_clean`; `git diff --stat -- '*.snap'` lists new files only
 - [ ] 9.6 `make check` and `openspec validate --all --strict`
 
 ### What two reviews settled

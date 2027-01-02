@@ -1,4 +1,4 @@
-//! Pages opened from a plugin's surface, through the real client: an
+//! Pages opened from an extension's surface, through the real client: an
 //! installed extension the operator accepted, its links pressed by either
 //! hand, and what the workspace says before, after and instead.
 
@@ -1056,7 +1056,7 @@ fn an_opening_says_the_address_and_a_failure_says_why() {
         let (title, detail) = linked.toasts().pop().unwrap();
         assert_eq!(title, said);
         assert!(detail.starts_with("gitlab.com/"), "{detail}");
-        assert!(detail.contains("@studio/inbox"), "{detail}");
+        assert!(detail.contains("inbox@studio"), "{detail}");
         let stays = linked.desk.driven.attach.model.remembered.toasts[0].stays;
         assert_eq!(stays, !matches!(answer, WebPage::Opened(_)), "{said}");
         linked.desk.driven.frame();

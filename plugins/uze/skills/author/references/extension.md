@@ -627,7 +627,7 @@ if runs.status != 200 { return #{ notice: `GitHub said ${runs.status}` }; }
 
 ### Opening a page
 
-Two ways, both shown in the showcase's [Links](https://github.com/uze-sh/uze/blob/main/docs/extensions/components/README.md#links):
+Two ways, both shown in the component catalog's [Links](https://github.com/uze-sh/uze/blob/main/docs/extensions/components/README.md#links):
 
 ```kdl
 wants "open-url:gitlab.com"

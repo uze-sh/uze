@@ -576,7 +576,7 @@ opens gitlab.com/a/b/…/1887  copy
   address that is not all there has a `…` in it, always.
 - **`copy`** puts the whole address on the clipboard, by a click and by a key
   (`Action::CopyAddress`, bound in the keymap to a chord with a modifier, so it
-  is no letter a plugin or a field has). It is a hint like any other: clickable,
+  is no letter an extension or a field has). It is a hint like any other: clickable,
   and equal to its key. So the whole address can be had before opening,
   however long it is. It is the last thing to give way, after the path.
 
@@ -722,7 +722,7 @@ round. The first tries an opener as today, the second offers the address.
 
 ### D15. What an author sees, and how it is tested
 
-- `plugin check` and the editor: D2's refusals and its note, D9's, and completion of
+- `extension check` and the editor: D2's refusals and its note, D9's, and completion of
   `open-url` beside the other actions, of `href` on `Text`, and of the hosts
   already in `wants` after `https://`.
 - The harness judges with the hosts of the manifest, as if the operator had
@@ -741,8 +741,8 @@ round. The first tries an opener as today, the second offers the address.
 ### D16. The showcase gains a third extension, `links`
 
 `showcase` and `surfaces` want nothing, and the catalog promises they draw as
-soon as the plugin is installed. A grant would put both behind a consent. So
-the pair lives in `plugins/showcase/extensions/links`: one drawer with a list
+soon as they are installed. A grant would put both behind a consent. So
+the pair lives in `extensions/links`: one drawer with a list
 of references as links, and a button whose action opens the chosen one,
 wanting `open-url:uze.sh` and nothing else. The page gains a **Links** section
 with a recording for `href` and one for `open-url`, and says this one asks.

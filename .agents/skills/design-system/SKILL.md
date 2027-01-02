@@ -141,7 +141,7 @@ on "cancel" must not save first.
 - The one exception: a line of text that opens something (a notice's
   "see what's new") is a link, in a secondary tone at rest and, under the
   pointer, bright and underlined.
-- A text of a plugin's that opens a page (`href`) is a link of that same
+- A text of an extension's that opens a page (`href`) is a link of that same
   kind: in the role its view gives it at rest, bright and underlined under
   the pointer or with the keys on it, and nothing else of it moving. Every
   row it wraps to is pressable, and the row's own action is not run.
@@ -154,7 +154,7 @@ on "cancel" must not save first.
   is elided in its middle, with the ellipsis. Beside it stands `copy`, with
   its key, which copies the whole address and opens nothing.
 - What opened is said in a toast that goes on its own, its detail the
-  address and the plugin that asked, with `copy`. On a session over SSH it
+  address and the extension that asked, with `copy`. On a session over SSH it
   says no browser was started and offers the address the same way.
 - A path a pane's program wrote is a link the terminal's way, whatever
   harness wrote it: ctrl+click opens it in the code surface, and under the

@@ -39,7 +39,7 @@ what an extension says is stripped of every escape sequence, as it should be.
   a number in every label only as an IPv4 address of four decimal parts. Another
   spelling of the same address (`net:127.1`) is refused by the check, so the
   word a person allows is the host that is reached. Every other host stands.
-- `plugin check` and the editor refuse an `open-url` or an `href` with no
+- `extension check` and the editor refuse an `open-url` or an `href` with no
   grant for it, and one whose written host is not granted.
 - The showcase gains an extension with both, and the component catalog a
   section and a recording.
@@ -79,7 +79,7 @@ the body of a view, a drawer or an overlay (a header's is a known follow-up).
 - `src/ui/`: the link's drawing, its targets, the sequence written after every
   other pass over a frame, and the toast.
 - `src/cli/lsp/`: completion, hover and diagnostics.
-- `plugins/showcase`, `docs/extensions/`, the author Skill,
+- `extensions/links`, `docs/extensions/`, the author Skill,
   `web/content/docs/workspace/extensions.mdx`, the design-system skill,
   `docs/architecture/invariants.md` and `system-context.mmd`.
 - A journey, and a stand-in browser `uze-testkit` writes into the journeys'

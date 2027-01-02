@@ -2325,7 +2325,7 @@ fn a_gesture_is_made_where_input_is_read() {
         }
         if relative.starts_with("src/ui/orchestrator/declared") && names("open_link(") > 0 {
             failures.push(format!(
-                "  {relative} opens a plugin's page with no opening"
+                "  {relative} opens an extension's page with no opening"
             ));
         }
         if relative == OPENED_IN {

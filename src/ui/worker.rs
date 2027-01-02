@@ -1400,7 +1400,7 @@ pub(crate) fn open_link(url: String, answered: impl FnOnce(String, WebPage) + Se
     });
 }
 
-/// What came of a page a plugin's surface was pressed for.
+/// What came of a page an extension's surface was pressed for.
 #[derive(Debug)]
 pub(crate) enum PageAnswer {
     Asked(WebPage),
