@@ -345,7 +345,7 @@ mod tests {
         assert!(acme.carried(acme.root(), &loaded).is_err());
     }
 
-    // A symbolic link, as above.
+    // A symbolic link, which Windows lets an ordinary account make only in developer mode.
     #[cfg(unix)]
     #[test]
     fn a_link_on_the_way_down_is_followed_while_it_stays_in_the_repository() {
