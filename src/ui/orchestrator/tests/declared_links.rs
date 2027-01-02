@@ -488,6 +488,53 @@ fn enter_opens_at_once_the_row_the_person_moved_to() {
     }
 }
 
+/// Two lists, the first of which opens pages.
+const LISTS: &str = r#"<view>
+Stack {
+    Text "the top"
+    List id="mail" each="mail" action="go" { Text "{subject}"; }
+    List id="more" each="more" action="read" { Text "{subject}"; }
+}
+</view>
+"#;
+
+/// The keys that fall back to another list, its own one empty, are as new
+/// there as on any row the data chose.
+#[test]
+fn the_keys_an_emptied_list_gives_back_wait_on_the_other() {
+    let both = |more: &[&str]| {
+        let mut data = mail(&[ONE, TWO]);
+        data["more"] = json!(
+            more.iter()
+                .map(|subject| json!({ "id": subject, "subject": subject }))
+                .collect::<Vec<_>>()
+        );
+        data
+    };
+    for framed in [false, true] {
+        let scratch = Scratch::new("link-two-lists");
+        let mut linked = linked("view", &scratch, LISTS, &both(&["another"]));
+        linked.desk.click("row 1");
+        linked.desk.click("another");
+        linked.waits(1001);
+        linked.opened();
+        linked.asked();
+        linked.desk.told(both(&[]));
+        if framed {
+            linked.desk.driven.frame();
+            linked.waits(0);
+            linked.waits(50);
+        }
+        linked.desk.key_before_the_frame("enter");
+        assert!(linked.asked().is_empty(), "{framed}");
+        linked.desk.driven.frame();
+        linked.waits(0);
+        linked.waits(301);
+        linked.desk.key("enter");
+        assert_eq!(linked.asked(), [TWO], "{framed}: once it was there");
+    }
+}
+
 /// While a key keeps arriving it is one press, whatever each comes to.
 #[test]
 fn a_held_key_opens_no_other_page() {
