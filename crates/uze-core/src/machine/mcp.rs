@@ -115,6 +115,12 @@ pub trait McpTransport: Send {
     /// waited for until `deadline`. How long that was is the session's to
     /// say, so a [`McpError::TimedOut`] from here carries no time.
     fn exchange(&mut self, id: u64, request: &Value, deadline: Instant) -> Result<Value, McpError>;
+
+    /// Takes the version the handshake settled on, for a transport that
+    /// sends it with every message after; refused where it cannot.
+    fn negotiated(&mut self, _version: &str) -> Result<(), McpError> {
+        Ok(())
+    }
 }
 
 /// What a message from the server is to a client awaiting the answer to
@@ -153,6 +159,8 @@ pub fn incoming(message: &Value, id: u64) -> Incoming {
 struct Protocol {
     transport: Box<dyn McpTransport>,
     next_id: u64,
+    /// The version the server answered `initialize` with.
+    version: String,
 }
 
 impl Protocol {
@@ -189,7 +197,7 @@ impl Protocol {
     }
 
     fn initialize(&mut self, deadline: Instant) -> Result<(), McpError> {
-        self.request(
+        let answered = self.request(
             "initialize",
             json!({
                 "protocolVersion": PROTOCOL_VERSION,
@@ -198,6 +206,13 @@ impl Protocol {
             }),
             deadline,
         )?;
+        // One that names no version is held to the one it was asked for.
+        self.version = answered
+            .get("protocolVersion")
+            .and_then(Value::as_str)
+            .unwrap_or(PROTOCOL_VERSION)
+            .to_owned();
+        self.transport.negotiated(&self.version)?;
         self.notify("notifications/initialized", deadline)
     }
 
@@ -322,11 +337,17 @@ impl McpSession {
         let mut protocol = Protocol {
             transport,
             next_id: 0,
+            version: PROTOCOL_VERSION.to_owned(),
         };
         protocol
             .initialize(Instant::now() + within)
             .map_err(|error| waited(error, within))?;
         Ok(Self { protocol })
+    }
+
+    /// The protocol version the server answered with.
+    pub fn protocol_version(&self) -> &str {
+        &self.protocol.version
     }
 
     /// Calls `tool` with `arguments`, waiting at most `within`.
@@ -631,6 +652,7 @@ mod tests {
                 end: McpEnd::default(),
             }),
             next_id: 0,
+            version: PROTOCOL_VERSION.to_owned(),
         }
     }
 
@@ -891,6 +913,8 @@ mod tests {
     /// and answers a request with what `answers` says, or with silence.
     struct InMemory {
         sent: Arc<Mutex<Vec<Value>>>,
+        /// What it was told was negotiated, after how many messages.
+        told: Arc<Mutex<Vec<(usize, String)>>>,
         answers: fn(&Value) -> Option<Value>,
     }
 
@@ -910,6 +934,15 @@ mod tests {
             let result = (self.answers)(request).ok_or(McpError::TimedOut(Duration::ZERO))?;
             Ok(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
         }
+
+        fn negotiated(&mut self, version: &str) -> Result<(), McpError> {
+            let sent = self.sent.lock().unwrap().len();
+            self.told.lock().unwrap().push((sent, version.to_owned()));
+            match version {
+                "unspeakable" => Err(McpError::Protocol("no such version".to_owned())),
+                _ => Ok(()),
+            }
+        }
     }
 
     #[test]
@@ -917,6 +950,7 @@ mod tests {
         let sent = Arc::new(Mutex::new(Vec::new()));
         let transport = InMemory {
             sent: Arc::clone(&sent),
+            told: Arc::default(),
             answers: |asked| match asked["params"]["name"].as_str() {
                 Some("silent") => None,
                 Some(_) => Some(json!({ "structuredContent": { "open": 3 } })),
@@ -952,6 +986,35 @@ mod tests {
             sent[2]["params"],
             json!({ "name": "list", "arguments": { "state": "opened" } })
         );
+    }
+
+    /// The version goes to the transport before the message that follows
+    /// the handshake, and one the transport refuses ends it there.
+    #[test]
+    fn the_version_a_server_answers_is_kept_and_told_to_the_transport() {
+        let start = |answers| {
+            let (sent, told) = (Arc::default(), Arc::default());
+            let transport = InMemory {
+                sent: Arc::clone(&sent),
+                told: Arc::clone(&told),
+                answers,
+            };
+            let session = McpSession::over(Box::new(transport), Duration::from_secs(5))
+                .map(|session| session.protocol_version().to_owned());
+            let (sent, told) = (sent.lock().unwrap().len(), told.lock().unwrap().clone());
+            (session, sent, told)
+        };
+
+        let (version, _, told) = start(|_| Some(json!({ "protocolVersion": "2025-03-26" })));
+        assert_eq!(version.as_deref(), Ok("2025-03-26"));
+        assert_eq!(told, [(1, "2025-03-26".to_owned())]);
+
+        let (version, _, _) = start(|_| Some(json!({})));
+        assert_eq!(version.as_deref(), Ok(PROTOCOL_VERSION));
+
+        let (refused, sent, _) = start(|_| Some(json!({ "protocolVersion": "unspeakable" })));
+        assert!(matches!(refused, Err(McpError::Protocol(_))), "{refused:?}");
+        assert_eq!(sent, 1, "nothing follows a version the transport refuses");
     }
 
     #[test]
@@ -1097,6 +1160,7 @@ mod tests {
                 end: end.clone(),
             }),
             next_id: 0,
+            version: PROTOCOL_VERSION.to_owned(),
         }
     }
 
