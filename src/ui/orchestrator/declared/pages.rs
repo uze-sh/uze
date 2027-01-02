@@ -8,7 +8,7 @@
 use uze_application::SiteRefused;
 use uze_contract::WebAddress;
 use uze_extensions::contract::Opening;
-use uze_extensions::declared::{Page, RELAYOUT_GUARD};
+use uze_extensions::declared::{DeclaredExtension, Page, RELAYOUT_GUARD};
 use uze_extensions::view::NodeAct;
 
 use super::*;
@@ -273,6 +273,18 @@ impl WorkspaceModel {
             .flatten()
     }
 
+    /// The surface a key would act on now, what it asks aside: the only one
+    /// whose pages are being read for the keys.
+    fn read_for_the_keys(&self) -> Option<(SlotId, &str, &DeclaredExtension)> {
+        let slot = self.surface_with_the_keys()?;
+        let declared = &self.remembered.declared;
+        let hosted = declared.slot(slot)?;
+        let surface = hosted.surface.id.as_str();
+        let engine = declared.engine(&hosted.owner)?;
+        let engine = engine.declared().filter(|_| !engine.asks(surface))?;
+        Some((slot, surface, engine))
+    }
+
     /// The rows the keys act on now, on each surface that may have them.
     pub(in crate::ui::orchestrator) fn rows_of_the_keys(&self) -> Vec<KeysOn> {
         let declared = &self.remembered.declared;
@@ -314,17 +326,18 @@ impl WorkspaceModel {
         self.pages.by_hand = by_hand;
     }
 
-    /// The pages the keys would open on each row the last frame drew.
+    /// The pages the keys would open on each row the last frame drew with
+    /// nothing over it.
     fn pages_of_rows(&self) -> Vec<RowKeyed> {
-        let declared = &self.remembered.declared;
-        let mut drawn: Vec<(SlotId, usize)> = Vec::new();
-        for slot in self.slots_of_keys() {
-            let list = declared.slot(slot).and_then(|hosted| {
-                let engine = declared.engine(&hosted.owner)?.declared()?;
-                engine.list_of_keys(&hosted.surface.id)
-            });
-            let Some((list, _)) = list else { continue };
-            let rows = self.hits.iter().filter_map(|(_, hit)| match hit {
+        let Some((slot, surface, engine)) = self.read_for_the_keys() else {
+            return Vec::new();
+        };
+        let Some((list, _)) = engine.list_of_keys(surface) else {
+            return Vec::new();
+        };
+        let drawn: BTreeSet<usize> = self
+            .answering_hits()
+            .filter_map(|(_, hit)| match hit {
                 WorkspaceHit::Extension(ExtensionHit {
                     slot: of,
                     hit:
@@ -332,67 +345,56 @@ impl WorkspaceModel {
                             node,
                             act: NodeAct::Row(row),
                         },
-                }) if *of == slot && *node == list => Some((slot, *row)),
+                }) if *of == slot && *node == list => Some(*row),
                 _ => None,
-            });
-            drawn.extend(rows);
-        }
-        drawn.sort_unstable();
-        drawn.dedup();
-        drawn
-            .into_iter()
-            .filter_map(|(slot, row)| {
-                let hosted = declared.slot(slot)?;
-                let engine = declared.engine(&hosted.owner)?.declared()?;
-                Some((slot, row, engine.pages_of_row(&hosted.surface.id, row)))
             })
-            .flat_map(|(slot, row, pages)| {
-                pages.into_iter().map(move |(action, address)| RowKeyed {
-                    since: self
-                        .pages
-                        .rows
-                        .iter()
-                        .find(|was| {
-                            (was.slot, was.row) == (slot, row)
-                                && was.action == action
-                                && was.address == address
-                        })
-                        .and_then(|was| was.since),
-                    slot,
-                    row,
-                    action,
-                    address,
-                })
+            .collect();
+        let pages = drawn.into_iter().flat_map(|row| {
+            let pages = engine.pages_of_row(surface, row).into_iter();
+            pages.map(move |(action, address)| (row, action, address))
+        });
+        pages
+            .map(|(row, action, address)| RowKeyed {
+                since: self
+                    .pages
+                    .rows
+                    .iter()
+                    .find(|was| {
+                        (was.slot, was.row) == (slot, row)
+                            && was.action == action
+                            && was.address == address
+                    })
+                    .and_then(|was| was.since),
+                slot,
+                row,
+                action,
+                address,
             })
             .collect()
     }
 
-    /// The pages the keys would open now on each surface that may have them.
+    /// The pages the keys would open now.
     fn keyed_pages(&self) -> Vec<Keyed> {
-        let declared = &self.remembered.declared;
-        self.slots_of_keys()
-            .filter_map(|slot| {
-                let hosted = declared.slot(slot)?;
-                let engine = declared.engine(&hosted.owner)?.declared()?;
-                let surface = &hosted.surface.id;
-                let enter = engine.page_of_enter(surface);
-                let enter = enter.map(|page| (PageKey::Enter, page.address));
-                let actions = engine.pages_of_keys(surface).into_iter();
-                let actions = actions.map(|(action, address)| (PageKey::Of(action), address));
-                Some((slot, enter.into_iter().chain(actions).collect::<Vec<_>>()))
-            })
-            .flat_map(|(slot, pages)| {
-                pages.into_iter().map(move |(key, address)| Keyed {
-                    since: self
-                        .pages
-                        .keyed
-                        .iter()
-                        .find(|was| was.slot == slot && was.key == key && was.address == address)
-                        .and_then(|was| was.since),
-                    slot,
-                    key,
-                    address,
-                })
+        let Some((slot, surface, engine)) = self.read_for_the_keys() else {
+            return Vec::new();
+        };
+        let enter = engine.page_of_enter(surface);
+        let enter = enter.map(|page| (PageKey::Enter, page.address));
+        let actions = engine.pages_of_keys(surface).into_iter();
+        let actions = actions.map(|(action, address)| (PageKey::Of(action), address));
+        enter
+            .into_iter()
+            .chain(actions)
+            .map(|(key, address)| Keyed {
+                since: self
+                    .pages
+                    .keyed
+                    .iter()
+                    .find(|was| was.slot == slot && was.key == key && was.address == address)
+                    .and_then(|was| was.since),
+                slot,
+                key,
+                address,
             })
             .collect()
     }

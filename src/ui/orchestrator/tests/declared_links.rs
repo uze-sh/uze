@@ -535,6 +535,71 @@ fn the_keys_an_emptied_list_gives_back_wait_on_the_other() {
     }
 }
 
+/// What stands over a surface hides it, so nothing there is read meanwhile.
+#[test]
+fn a_covered_surface_is_not_read_meanwhile() {
+    for keys in [
+        ["o"].as_slice(),
+        &["down", "o"],
+        &["enter"],
+        &["down", "enter"],
+    ] {
+        for view in [ROWS, GOES] {
+            if view == ROWS && keys.contains(&"enter") {
+                continue;
+            }
+            let scratch = Scratch::new("link-covered");
+            let mut linked = linked("view", &scratch, view, &mail(&[ONE, TWO]));
+            linked.desk.key("down");
+            linked.waits(0);
+            linked.waits(301);
+            linked.desk.driven.attach.open_manage();
+            linked.desk.driven.frame();
+            linked.desk.told(mail(&[THREE, THREE]));
+            linked.desk.driven.frame();
+            linked.waits(0);
+            linked.waits(301);
+            linked.desk.key_before_the_frame("esc");
+            for key in keys {
+                linked.desk.key_before_the_frame(key);
+            }
+            assert!(linked.asked().is_empty(), "{keys:?}: nobody saw it");
+            linked.desk.driven.frame();
+            linked.waits(0);
+            linked.waits(301);
+            linked.desk.key(keys[keys.len() - 1]);
+            assert_eq!(linked.asked(), [THREE], "{keys:?}: once seen");
+        }
+    }
+}
+
+/// A question is what the keys are on while it stands.
+#[test]
+fn the_rows_under_a_question_are_not_read_meanwhile() {
+    let scratch = Scratch::new("link-questioned");
+    let view = ROWS.replace(
+        "Text \"the top\";",
+        "Text \"the top\"; Button \"Ask it\" action=\"sure\" item=\"{first}\";",
+    );
+    let with_first = |urls: &[&str]| {
+        let mut data = mail(urls);
+        data["first"] = json!({ "url": ONE });
+        data
+    };
+    let mut linked = linked("view", &scratch, &view, &with_first(&[ONE, TWO]));
+    linked.desk.click("row 0");
+    linked.waits(301);
+    linked.desk.click("ask it");
+    assert!(linked.desk.shows("Open it?"), "{}", linked.screen());
+    linked.desk.told(with_first(&[THREE, TWO]));
+    linked.desk.driven.frame();
+    linked.waits(0);
+    linked.waits(301);
+    linked.desk.key_before_the_frame("esc");
+    linked.desk.key_before_the_frame("o");
+    assert!(linked.asked().is_empty(), "nobody read it");
+}
+
 /// While a key keeps arriving it is one press, whatever each comes to.
 #[test]
 fn a_held_key_opens_no_other_page() {

@@ -540,6 +540,10 @@ settles a key only on a control that has focus; on a row, Enter and the action's
 key alike need the choice to have stood there, or the person to have moved it.
 The same holds for a list the keys fall back to when their own is emptied.
 
+Time counts only for the surface that has the keys, and only for the rows
+nothing covers: what changed behind a modal or a question was read by nobody, so
+once that is gone the wait starts over.
+
 Over that, the terminal's own gesture works where it has one that passes a
 captured mouse, commonly with Shift held, along with its preview and its "copy
 link". It is the faster path, and the only one over SSH (D14).

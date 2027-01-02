@@ -105,6 +105,7 @@ the case that failed. -->
 - [x] 9.10 The consent speaks of a script only where one runs, and the `net:` rule is stated in the proposal and in `extension-scripts`
 - [x] 9.11 An action's key opens at once on a row the person moved to, its wait counted from when the data was last drawn: `a_row_the_person_moves_to_opens_at_once`, `a_row_the_data_moves_to_waits_to_be_read`, `a_row_the_person_moves_to_out_of_sight_waits`
 - [x] 9.12 On a row, both keys wait from when the keys came there: `a_row_that_opens_waits_from_when_the_data_chose_it`, `enter_opens_at_once_the_row_the_person_moved_to`, `the_keys_an_emptied_list_gives_back_wait_on_the_other`
+- [x] 9.13 Nothing covered settles: `a_covered_surface_is_not_read_meanwhile`, `the_rows_under_a_question_are_not_read_meanwhile`
 
 ## 10. The browser comes to the front (a pull request of its own)
 
