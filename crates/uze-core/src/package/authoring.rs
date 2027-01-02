@@ -268,11 +268,15 @@ pub fn scaffold_entry(
     category: Option<&str>,
     write: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<PathBuf> {
-    if !store::is_valid_package_name(name) {
-        return Err(UzeError::InvalidPackageName {
-            name: name.to_owned(),
-            path: market_root.to_path_buf(),
-        });
+    match kind {
+        Kind::Plugin if !store::is_valid_package_name(name) => {
+            return Err(UzeError::InvalidPackageName {
+                name: name.to_owned(),
+                path: market_root.to_path_buf(),
+            });
+        }
+        Kind::Plugin => {}
+        Kind::Extension => crate::capability::check_extension_id(name)?,
     }
     let manifest_path = market_root.join(MARKETPLACE_MANIFEST);
     if !manifest_path.is_file() {

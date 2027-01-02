@@ -695,6 +695,7 @@ fn a_removed_spelling_names_its_replacement_on_any_argv_it_prefixes() {
         (vec!["theme"], "uze config theme"),
         (vec!["theme", "list"], "uze config theme"),
         (vec!["plugin", "install", "x@y"], "root verbs"),
+        (vec!["agent", "plugin", "lsp"], "→ uze agent extension lsp"),
     ] {
         let output = uze(&home).args(&arguments).output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);

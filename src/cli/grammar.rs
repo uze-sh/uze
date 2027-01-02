@@ -119,7 +119,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
-    /// Manage marketplace sources
+    /// Manage where plugins and extensions come from
     Market {
         #[command(subcommand)]
         action: MarketAction,
@@ -776,7 +776,7 @@ pub(crate) enum MarketAction {
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
     },
-    /// Inspect one marketplace's own source and plugin count.
+    /// Inspect one marketplace's own source, and how much it offers.
     ///
     /// Distinct from inspecting one plugin within a marketplace
     /// (`uze inspect <plugin>`).

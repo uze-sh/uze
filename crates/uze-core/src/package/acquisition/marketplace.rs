@@ -519,12 +519,8 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<MarketplaceManifest> {
     if !crate::store::is_valid_package_name(&manifest.name) {
         return Err(UzeError::InvalidMarketplaceName(manifest.name));
     }
-    if let Some(entry) = manifest
-        .extensions
-        .iter()
-        .find(|entry| !uze_contract::is_valid_id(&entry.name))
-    {
-        return Err(UzeError::InvalidExtensionId(entry.name.clone()));
+    for entry in &manifest.extensions {
+        crate::capability::check_extension_id(&entry.name)?;
     }
     let mut seen = std::collections::BTreeMap::new();
     for kind in Kind::ALL {

@@ -205,6 +205,16 @@ fn derive_skill_policy(capability: &Capability) -> Option<SkillInvocationPolicy>
     parse_skill_invocation(&capability.payload)
 }
 
+/// Refuses a name no extension may have: an id ends up in paths and in key
+/// names, so a marketplace listing one is refused before anything uses it.
+pub(crate) fn check_extension_id(id: &str) -> crate::Result<()> {
+    if uze_contract::is_valid_id(id) {
+        Ok(())
+    } else {
+        Err(crate::UzeError::InvalidExtensionId(id.to_owned()))
+    }
+}
+
 #[cfg(test)]
 mod resource_tests {
     use super::*;

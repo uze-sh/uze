@@ -44,12 +44,7 @@ pub fn scaffold(dir: &Path, id: &str) -> Result<()> {
 }
 
 fn refuse_an_id(id: &str) -> Result<()> {
-    if !uze_contract::is_valid_id(id) {
-        return Err(UzeError::MarketplaceScaffold(format!(
-            "`{id}` is not an extension id — lowercase letters, digits and single hyphens, \
-             starting with a letter"
-        )));
-    }
+    crate::capability::check_extension_id(id)?;
     if uze_contract::RESERVED_IDS.contains(&id) {
         return Err(UzeError::MarketplaceScaffold(format!(
             "`{id}` is reserved by a built-in extension — choose another id"

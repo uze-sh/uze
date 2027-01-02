@@ -292,14 +292,12 @@ pub(crate) fn run_agent_plugin(app: &UzeApplication, action: AgentPluginAction) 
             format,
         } => {
             if instructions {
-                return Err(uze_application::UzeError::MarketplaceScaffold(
-                    uze::earlier::INSTRUCTIONS_REFUSAL.to_owned(),
-                ));
+                let gone = uze::earlier::INSTRUCTIONS_FLAG;
+                refuse(gone.said, gone.instead);
             }
             if extension.is_some() {
-                return Err(uze_application::UzeError::MarketplaceScaffold(
-                    uze::earlier::EXTENSION_REFUSAL.to_owned(),
-                ));
+                let gone = uze::earlier::EXTENSION_FLAG;
+                refuse(gone.said, gone.instead);
             }
             let report = with_spinner(&format!("Scaffolding plugin {name}..."), || {
                 app.project().create_plugin(

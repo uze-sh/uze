@@ -1088,7 +1088,8 @@ fn the_package_manager_never_names_the_workspace() {
 }
 
 /// The package manager tells an extension from a plugin by the list its
-/// marketplace names it in, and knows nothing else of one: what it declares,
+/// marketplace names it in, asks `capability` whether its name is one an
+/// extension may have, and knows nothing else of one: what it declares,
 /// reaches or keeps is the workspace's to read.
 #[test]
 fn the_package_manager_names_no_extension_type() {

@@ -85,15 +85,17 @@ fn main() {
             "`-help` is not supported; use `help`, `--help`, or `-h`",
         ));
     }
-    // The two removed spellings the removal would otherwise leave nameless:
-    // clap's own "unrecognized subcommand" is the right shape, but it
-    // cannot know what replaced them — so the tip is added here, where the
-    // argv is still readable, rather than a deprecated alias kept alive.
-    // One spelling per operation (see the command-grammar spec): no alias.
     // `get`, not an index, here and below: a process `exec`d with an empty
     // argv has no element 1, and asking for one panics before clap runs.
-    if let Some(replacement) = removed_spelling(args.get(1..).unwrap_or_default()) {
-        usage_error(Cli::command().error(ErrorKind::InvalidSubcommand, replacement));
+    if let Some(retired) = uze::earlier::retired(args.get(1..).unwrap_or_default()) {
+        refuse(retired.said, retired.instead);
+    }
+    if asks_git_of_a_dots(args.get(1..).unwrap_or_default()) {
+        refuse(
+            "a dots is a Git repository: pull, push or delete it as one, in the directory \
+             `uze dots list` names",
+            "uze dots list",
+        );
     }
     if let Some(add) = add_meant_by_install(args.get(1..).unwrap_or_default()) {
         progress::error(
@@ -221,60 +223,17 @@ fn argv_lossy() -> Vec<String> {
         .collect()
 }
 
-/// The removed spellings, each named by the verb that replaced it.
-///
-/// The `plugin` namespace, the `agent task` noun and the root `theme`: an
-/// alias would keep two spellings of one operation alive, which the
-/// command-grammar spec refuses — but a removal that leaves no message
-/// naming its replacement is a removal the next caller repeats wrong.
-/// Matched on the prefix, so whatever followed the removed words is
-/// answered the same way rather than reaching clap's bare error — or, for
-/// a first word clap does not know, the shorthand's "did you mean".
-fn removed_spelling(argv: &[String]) -> Option<String> {
-    const DOTS_IS_A_REPOSITORY: &str = "a dots is a Git repository: pull, push or delete it as \
-                                        one, in the directory `uze dots list` names";
-    const REMOVED: &[(&[&str], &str)] = &[
-        (
-            &["plugin"],
-            "the plugin namespace is gone — add, install, remove, update, inspect and status are \
-             root verbs now, and `-m` states machine scope",
-        ),
-        (
-            &["agent", "task"],
-            "the agent grammar speaks of work: use `uze agent work`",
-        ),
-        (
-            &["theme"],
-            "appearance is this machine's configuration now: use `uze config theme`",
-        ),
-        (&["dots", "pull"], DOTS_IS_A_REPOSITORY),
-        (&["dots", "push"], DOTS_IS_A_REPOSITORY),
-        (&["dots", "remove"], DOTS_IS_A_REPOSITORY),
-        (
-            &["terminal", "attach"],
-            "the workspace opens with `uze workspace`",
-        ),
-        (
-            &["terminal", "stop"],
-            "the workspace stops with `uze workspace stop`",
-        ),
-    ];
-    let spoken = |words: &[&str]| {
-        argv.len() >= words.len()
-            && words
-                .iter()
-                .zip(argv)
-                .all(|(word, given)| word.eq_ignore_ascii_case(given))
-    };
-    REMOVED
-        .iter()
-        .find(|(words, _)| spoken(words))
-        .map(|(words, replacement)| {
-            format!(
-                "unrecognized subcommand '{}'\n\n  {replacement}",
-                words.last().expect("a removed spelling has words")
-            )
-        })
+/// Whether `argv` asks of a dots what its Git repository already does.
+fn asks_git_of_a_dots(argv: &[String]) -> bool {
+    matches!(argv, [dots, verb, ..]
+        if dots == "dots" && ["pull", "push", "remove"].contains(&verb.as_str()))
+}
+
+/// Answers a spelling this build does not take with what to type instead,
+/// and ends as a usage error does.
+fn refuse(said: &str, instead: &str) -> ! {
+    progress::error(said, Some(instead));
+    std::process::exit(2);
 }
 
 fn run(cli: Cli, leaf: &str) -> Result<()> {

@@ -725,6 +725,32 @@ fn the_retired_extension_flag_names_the_command_that_makes_one() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// An id no marketplace could list is refused as an extension's, before
+/// anything is written: `a.b` names a plugin and no extension.
+#[test]
+fn an_extension_is_never_made_under_an_id_no_marketplace_lists() {
+    let root = uze_testkit::temp::scratch("authoring-cli-extension-id");
+    let at = root.join("my-market");
+    assert!(
+        create_marketplace(&root, &at)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    for id in ["Bad_Name", "a.b"] {
+        let refused = uze(&root)
+            .args(["agent", "extension", "create", id, "--market", "tools"])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&refused.stderr);
+        assert!(!refused.status.success(), "{id}");
+        assert!(said.contains("invalid extension id"), "{said}");
+        assert!(!at.join("extensions").exists(), "{id}");
+    }
+    let _ = fs::remove_dir_all(root);
+}
+
 /// `--run` runs the scaffold's script in the engine where it is asked to,
 /// as an agent standing there would have it run: one that reads nothing
 /// answers outside a checkout, and one that reads a file fails the check
