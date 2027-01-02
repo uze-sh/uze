@@ -275,25 +275,26 @@ impl Project<'_> {
     /// None while the record or the `dots.yaml` does not read, which is said
     /// where each is reported.
     fn left_out(&self, path: &Path, own: &rules::ProjectRules) -> Vec<LeftOut> {
-        let Ok(declared) = self.0.dots().declared_over(path) else {
-            return Vec::new();
-        };
         let held_as_copies = |id: &PackageId| {
             own.rules.iter().any(|rule| {
                 rules::plugin::Namespace::owner_of(&rule.path)
                     .is_some_and(|(owner, _)| owner.to_string() == id.as_str())
             })
         };
-        self.0
-            .store
-            .packages()
-            .unwrap_or_default()
+        let mut shipping = self.0.installed_packages();
+        shipping.retain(|package| package.ships_rules() && !held_as_copies(&package.id));
+        if shipping.is_empty() {
+            return Vec::new();
+        }
+        let Ok(declared) = self.0.dots().declared_over(path) else {
+            return Vec::new();
+        };
+        shipping
             .into_iter()
-            .filter(|package| package.ships_rules() && !held_as_copies(&package.id))
             .filter_map(|package| {
-                let because = match (&declared, package.asked_by_person) {
-                    (None, false) => LeftOutBecause::NobodyAddedIt,
-                    (Some(dots), true) if !dots.declares(&package.id) => {
+                let because = match &declared {
+                    None if !package.asked_by_person => LeftOutBecause::NobodyAddedIt,
+                    Some(dots) if package.asked_by_person && !dots.declares(&package.id) => {
                         LeftOutBecause::NotOfTheDots
                     }
                     _ => return None,
