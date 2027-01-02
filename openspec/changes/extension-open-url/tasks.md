@@ -108,6 +108,7 @@ the case that failed. -->
 - [x] 9.13 Nothing covered settles: `a_covered_surface_is_not_read_meanwhile`, `the_rows_under_a_question_are_not_read_meanwhile`
 - [x] 9.14 A move counts from the row that was drawn as chosen: `a_move_from_a_row_nobody_saw_chosen_waits`, `moves_that_follow_one_another_open_at_once`
 - [x] 9.15 `the_sites_accepted_go_with_the_confinement`: a machine that stops confining keeps no accepted site
+- [x] 9.16 A walk over lists that open pages, one and two, with answers, moves and a modal in any order: `a_key_opens_only_the_page_of_a_row_that_was_read_in_any_order`
 
 ## 10. The browser comes to the front (a pull request of its own)
 

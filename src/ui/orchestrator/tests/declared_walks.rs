@@ -2,10 +2,11 @@
 //! or resized over an extension's surface, in any order: what is typed goes
 //! where the person sees it going, and a page opens only from a press on a
 //! link that was drawn or the key on the one drawn focused, by the address
-//! it was drawn with. What they see is read off the frames and
-//! what they did is known by the walk; where the engine believes the keys
-//! are is never asked. While something of uze's stands over the surface, one
-//! thing or several, a key or a press is for the one on top alone.
+//! it was drawn with, or from the key on a row they had the time to read.
+//! What they see is read off the frames and what they did is known by the
+//! walk; where the engine believes the keys are is never asked. While
+//! something of uze's stands over the surface, one thing or several, a key or
+//! a press is for the one on top alone.
 
 use super::declared_gestures::*;
 use super::declared_keys::*;
@@ -1194,4 +1195,384 @@ fn walks(seeds: u64, steps: usize) {
             });
         }
     });
+}
+
+/// Two lists: the keys of both are Enter, and an action's own key acts on the
+/// first.
+const PAGES: &str = r#"<view>
+Stack {
+    Text "the top"
+    List id="first" each="first" action="go" { Text "{subject}"; }
+    List id="other" each="other" action="OTHER" { Text "{subject}"; }
+}
+</view>
+"#;
+
+const LISTS: [&str; 2] = ["first", "other"];
+
+/// A row by its list, of [`LISTS`], and its place there.
+type At = (usize, usize);
+
+/// A turn of a walk over [`PAGES`].
+#[derive(Clone, Copy)]
+enum Turn {
+    Wait(u64),
+    /// An answer with other rows.
+    Data,
+    /// An answer without the last row of the list the keys are on.
+    Shorter,
+    /// The management modal comes, or what came goes.
+    Cover,
+    Move {
+        forward: bool,
+    },
+    Click,
+    Press(usize),
+}
+
+impl Turn {
+    fn any(chance: &mut Chance) -> Self {
+        match chance.below(17) {
+            0..=4 => Self::Wait(chance.of(&[0, 50, 150, 299, 301, 301])),
+            5 | 6 => Self::Data,
+            7 | 8 => Self::Shorter,
+            9 => Self::Cover,
+            10..=12 => Self::Move {
+                forward: !chance.one_in(4),
+            },
+            13 => Self::Click,
+            _ => Self::Press(chance.below(OPENS.len())),
+        }
+    }
+}
+
+/// A key that opens the page of a row, as an index of what the reader keeps
+/// of each.
+const OPENS: [&str; 2] = ["o", "enter"];
+
+/// What the person has seen of [`PAGES`], and since when: by the steps taken
+/// and the frames drawn alone.
+struct Reader {
+    /// The page of each row of each list, in the data.
+    pages: [Vec<u8>; 2],
+    /// The row last chosen in each list, which the data may no longer have.
+    held: [Option<usize>; 2],
+    /// The list the person last chose in.
+    last: Option<usize>,
+    /// A picker has its first row chosen where none is.
+    picker: bool,
+    now: u64,
+    /// The rows in sight in the last frame, from the top, with the page each
+    /// had and since when.
+    rows: Vec<(At, u8, u64)>,
+    /// The page each key has been on, and since when.
+    on: [Option<(u8, u64)>; 2],
+    /// The row each key was on in the last frame, and the one the person
+    /// took it to.
+    drawn_on: [Option<At>; 2],
+    by_hand: [Option<At>; 2],
+}
+
+impl Reader {
+    fn chosen(&self, list: usize) -> Option<At> {
+        let rows = self.pages[list].len();
+        let held = self.held[list].filter(|row| *row < rows);
+        held.or((self.picker && rows > 0).then_some(0))
+            .map(|row| (list, row))
+    }
+
+    /// The list the arrows and Enter are on.
+    fn list(&self) -> Option<usize> {
+        let has_rows = |list: &usize| !self.pages[*list].is_empty();
+        self.last
+            .filter(has_rows)
+            .or_else(|| (0..LISTS.len()).find(has_rows))
+    }
+
+    /// The row each of [`OPENS`] acts on.
+    fn targets(&self) -> [Option<At>; 2] {
+        [
+            self.chosen(0),
+            self.list().and_then(|list| self.chosen(list)),
+        ]
+    }
+
+    fn page(&self, (list, row): At) -> u8 {
+        self.pages[list][row]
+    }
+
+    /// A frame, which shows nothing of the lists when they are `covered`.
+    fn sees(&mut self, covered: bool) {
+        let now = self.now;
+        let targets = self.targets();
+        for (key, target) in targets.into_iter().enumerate() {
+            self.on[key] = target.filter(|_| !covered).map(|at| {
+                let page = self.page(at);
+                let was = self.on[key].filter(|(was, _)| *was == page);
+                was.unwrap_or((page, now))
+            });
+            self.by_hand[key] = self.by_hand[key].filter(|at| Some(*at) == target);
+        }
+        self.drawn_on = targets;
+        let mut rows = Vec::new();
+        for (list, pages) in self.pages.iter().enumerate().filter(|_| !covered) {
+            for (row, page) in pages.iter().enumerate() {
+                // The same page at the same place of the screen was there to
+                // be read, whichever row of the lists it is now.
+                let line = rows.len();
+                let before = self.rows.iter().enumerate();
+                let was = before.filter(|(place, (at, was, _))| {
+                    was == page && (*at == (list, row) || *place == line)
+                });
+                let since = was.map(|(_, row)| row.2).min().unwrap_or(now);
+                rows.push(((list, row), *page, since));
+            }
+        }
+        self.rows = rows;
+    }
+
+    /// The person chooses `row` of `list`.
+    fn chooses(&mut self, (list, row): At) {
+        let before = self.targets();
+        self.held[list] = Some(row);
+        self.last = Some(list);
+        let after = self.targets();
+        for key in 0..OPENS.len() {
+            let theirs = before[key] == self.drawn_on[key] || before[key] == self.by_hand[key];
+            self.by_hand[key] = match before[key] == after[key] {
+                true => self.by_hand[key].filter(|_| self.by_hand[key] == after[key]),
+                false => after[key].filter(|_| theirs),
+            };
+        }
+    }
+
+    fn moves(&mut self, forward: bool) {
+        let Some(list) = self.list() else { return };
+        let last = self.pages[list].len() - 1;
+        let row = match (self.chosen(list), forward) {
+            (None, _) => 0,
+            (Some((_, row)), true) => (row + 1).min(last),
+            (Some((_, row)), false) => row.saturating_sub(1),
+        };
+        self.chooses((list, row));
+    }
+
+    fn has_read(&self, since: u64) -> bool {
+        self.now - since >= uze_extensions::declared::RELAYOUT_GUARD.as_millis() as u64
+    }
+
+    fn has_read_the_row(&self, at: At) -> Option<u8> {
+        let page = self.page(at);
+        let read =
+            |(of, was, since): &(At, u8, u64)| (*of, *was) == (at, page) && self.has_read(*since);
+        self.rows.iter().any(read).then_some(page)
+    }
+
+    /// The page `key` may open now, and whether only as the person moved
+    /// there.
+    fn may_open(&self, key: usize) -> Option<(u8, bool)> {
+        let at = self.targets()[key]?;
+        let page = self.page(at);
+        let stood = self.on[key].is_some_and(|(was, since)| was == page && self.has_read(since));
+        match stood {
+            true => Some((page, false)),
+            false => (self.by_hand[key] == Some(at))
+                .then(|| self.has_read_the_row(at))
+                .flatten()
+                .map(|page| (page, true)),
+        }
+    }
+}
+
+/// A page opens by a key only on a row the keys had been on for long enough
+/// to be read, or that the person took them to and had been drawn so: over
+/// one list and two, whatever the data does to them and whatever covers them.
+fn pages_walk(slot: &str, two: bool, other: &str, seed: u64, steps: usize) -> [usize; 3] {
+    let scratch = Scratch::new(&format!("pages-{slot}-{two}-{other}-{seed}"));
+    let (root, home) = scratch.at();
+    let mut chance = Chance(seed);
+    let rows = |chance: &mut Chance, most: usize| -> Vec<u8> {
+        (0..chance.below(most + 1))
+            .map(|_| chance.below(6) as u8)
+            .collect()
+    };
+    let address = |page: u8| format!("https://gitlab.com/p{page}");
+    let data = |pages: &[Vec<u8>; 2]| {
+        let of = |list: usize| -> Vec<Value> {
+            let rows = pages[list].iter().enumerate();
+            rows.map(|(row, page)| json!({ "subject": format!("{} {row}", LISTS[list]), "url": address(*page) }))
+                .collect()
+        };
+        json!({ "first": of(0), "other": of(1) })
+    };
+    let mut reader = Reader {
+        pages: [vec![0, 1, 2], if two { vec![3, 4] } else { Vec::new() }],
+        held: [None; 2],
+        last: None,
+        picker: slot == "overlay",
+        now: 0,
+        rows: Vec::new(),
+        on: [None; 2],
+        drawn_on: [None; 2],
+        by_hand: [None; 2],
+    };
+    let place = Place {
+        slot: if slot == "overlay" { "overlay" } else { "view" },
+        floats: false,
+        composed: false,
+    };
+    let manifest = place.manifest()
+        + "action \"go\" label=\"Go\" on=\"inbox\" key=\"o\" { open-url \"{url}\"; }\n";
+    let view = PAGES.replace("OTHER", other);
+    let views = [("inbox.uze", view.as_str())];
+    let mut model = hosting_declared(root, home, &manifest, &views, &data(&reader.pages));
+    accepted(&mut model, home);
+    let mut desk = desk_of(slot, model, home);
+    desk.driven.hurried = true;
+    let start = Instant::now();
+    let mut covered = false;
+    let mut next: VecDeque<Turn> = VecDeque::new();
+    let mut told = Vec::new();
+    // By a key that stood, by one the person moved, and pressed in vain.
+    let mut met = [0; 3];
+    for _ in 0..steps {
+        let hurried = next.pop_front();
+        let mut drawn = hurried.is_none() && chance.one_in(2);
+        // What is under the modal is the data's, for most of that time.
+        let turn = hurried.unwrap_or_else(|| match covered && chance.one_in(4) {
+            true => Turn::Cover,
+            false => Turn::any(&mut chance),
+        });
+        let mut may: Option<(u8, bool)> = None;
+        let mut pressed = false;
+        match turn {
+            Turn::Wait(after) => {
+                told.push(format!("wait {after}"));
+                reader.now += after;
+                desk.driven.attach.absorb_pages();
+                desk.driven.attach.model.remembered.toasts.clear();
+                drawn = true;
+            }
+            Turn::Shorter => {
+                if let Some(list) = reader.list() {
+                    reader.pages[list].pop();
+                }
+                told.push(format!("shorter {:?}", reader.pages));
+                desk.told(data(&reader.pages));
+                // A move and a key are on their way, with no frame between.
+                if !drawn {
+                    let key = chance.below(OPENS.len());
+                    next.extend([Turn::Move { forward: true }, Turn::Press(key)]);
+                }
+            }
+            Turn::Data => {
+                let list = if two { chance.below(2) } else { 0 };
+                let pages = &mut reader.pages[list];
+                match chance.below(4) {
+                    0 if !pages.is_empty() => drop(pages.remove(0)),
+                    1 => pages.clear(),
+                    // No more than are all in sight.
+                    _ => *pages = rows(&mut chance, 4),
+                }
+                told.push(format!("data {:?}", reader.pages));
+                desk.told(data(&reader.pages));
+            }
+            Turn::Cover if !covered => {
+                told.push("covered".to_owned());
+                desk.driven.attach.open_manage();
+                covered = true;
+            }
+            Turn::Cover => {
+                told.push("uncovered".to_owned());
+                desk.key_before_the_frame("esc");
+                covered = desk.driven.attach.model.front() == super::front::Front::Manage;
+            }
+            _ if covered => {}
+            Turn::Move { forward } => {
+                told.push(format!("moves forward={forward}"));
+                desk.key_before_the_frame(if forward { "down" } else { "up" });
+                reader.moves(forward);
+            }
+            Turn::Click if !reader.rows.is_empty() => {
+                let at = reader.rows[chance.below(reader.rows.len())].0;
+                // What is pressed is on the screen: the frame has the data.
+                desk.driven.frame();
+                reader.sees(false);
+                if at.1 < reader.pages[at.0].len() {
+                    told.push(format!("clicks {at:?}"));
+                    may = reader.has_read_the_row(at).map(|page| (page, false));
+                    let (x, y) = on_screen(&mut desk.driven, &format!("{} {}", LISTS[at.0], at.1))
+                        .expect("it is drawn");
+                    desk.driven.press(x, y);
+                    reader.chooses(at);
+                }
+            }
+            Turn::Click => {}
+            Turn::Press(key) => {
+                told.push(format!("presses {}", OPENS[key]));
+                may = reader.may_open(key);
+                pressed = true;
+                desk.key_before_the_frame(OPENS[key]);
+                // Enter chooses the row it presses.
+                if let Some(at) = reader.targets()[key].filter(|_| OPENS[key] == "enter") {
+                    reader.chooses(at);
+                }
+            }
+        }
+        let asked = std::mem::take(&mut desk.driven.attach.model.pages.asked);
+        let theirs = may.map(|(page, _)| address(page));
+        assert!(
+            asked.iter().all(|asked| Some(asked) == theirs.as_ref()),
+            "{slot} {two} {other} seed {seed}: {asked:?}, not {theirs:?}:\n{}",
+            told[told.len().saturating_sub(40)..].join("\n")
+        );
+        if pressed {
+            let moved = may.is_some_and(|(_, moved)| moved);
+            met[if asked.is_empty() {
+                2
+            } else {
+                usize::from(moved)
+            }] += 1;
+        }
+        let clock = start + Duration::from_millis(reader.now);
+        if drawn {
+            desk.driven.attach.model.pass_engines(clock);
+            desk.driven.frame();
+            desk.driven.attach.model.pass_engines(clock);
+            reader.sees(covered);
+            told.push(format!("    frame at {}", reader.now));
+        }
+    }
+    met
+}
+
+fn pages_walks(seeds: u64, steps: usize) {
+    std::thread::scope(|threads| {
+        for slot in ["view", "overlay"] {
+            for (two, other) in [(false, "read"), (true, "read"), (true, "go")] {
+                threads.spawn(move || {
+                    let mut met = [0; 3];
+                    for seed in 0..seeds {
+                        let walked = pages_walk(slot, two, other, seed, steps);
+                        met = std::array::from_fn(|of| met[of] + walked[of]);
+                    }
+                    assert!(
+                        met.iter().all(|times| *times > 0),
+                        "{slot} {two} {other} met {met:?}"
+                    );
+                });
+            }
+        }
+    });
+}
+
+#[test]
+fn a_key_opens_only_the_page_of_a_row_that_was_read_in_any_order() {
+    pages_walks(20, 120);
+}
+
+#[test]
+#[ignore = "the same over far more walks, run by hand"]
+fn a_key_opens_only_the_page_of_a_row_that_was_read_in_far_more_orders() {
+    pages_walks(100, 150);
 }
