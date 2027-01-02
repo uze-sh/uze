@@ -95,6 +95,11 @@ pub enum DotsError {
     NotARepository { solution: PathBuf },
     #[error("Git could not answer about {}: {reason}", at.display())]
     Git { at: PathBuf, reason: String },
+    /// A repository of a submodule that is checked out nowhere.
+    #[error(
+        "{} is what a submodule left there, and uze does not know what it holds", directory.display()
+    )]
+    LeftBehind { directory: PathBuf },
     /// What a harness would load from a solution, and nobody can be shown.
     #[error(
         "{} holds more than UZE reads of a harness's configuration, or is no file", path.display()
@@ -111,6 +116,15 @@ pub enum DotsError {
     UnreadableRecord { reason: String },
     #[error(transparent)]
     Core(#[from] UzeError),
+}
+
+impl DotsError {
+    pub(crate) fn unanswered(at: &Path, reason: impl Into<String>) -> Self {
+        Self::Git {
+            at: at.to_path_buf(),
+            reason: reason.into(),
+        }
+    }
 }
 
 fn at_line(line: Option<usize>) -> String {

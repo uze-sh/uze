@@ -2727,11 +2727,12 @@ harness pointed at something that exists.
 `dots/` is the one place in the home that may hold work nobody else has. A
 purge looks at every entry there before it detaches anything and again under
 the lock it acts in, and stops on a change not committed, a commit no remote
-holds, or a repository it cannot read. Only `--force` goes on. A project's
+outside the home holds, or a repository it cannot read, submodules included. Only `--force` goes on. A project's
 clone is outside the home and is never removed.
 
 > `tests/acceptance/dots.rs::a_purge_that_would_lose_work_stops_and_force_goes_on`
 > `crates/uze-application/src/application/uninstall.rs::tests::a_purge_stops_before_anything_when_a_dots_holds_what_nobody_else_has`
+> `crates/uze-dots/src/unshared.rs::tests::what_a_submodule_holds_is_said_at_any_depth`
 
 ### No harness starts in a dots on configuration its person has not agreed to
 

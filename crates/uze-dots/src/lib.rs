@@ -33,6 +33,7 @@ mod remote;
 mod scaffold;
 mod shelf;
 mod solution;
+mod unshared;
 
 pub use clones::{Belonging, Clones, ClonesRecord, Place};
 pub use declaration::Declaration;
@@ -41,8 +42,8 @@ pub use main_clone::MainClone;
 pub use name::Name;
 pub use operation::Operation;
 pub use remote::Remote;
-pub use shelf::Unshared;
 pub use solution::Solution;
+pub use unshared::Unshared;
 
 /// Text from a file somebody else wrote, as a message may repeat it: on one
 /// line, inert, and short.

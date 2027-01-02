@@ -243,8 +243,14 @@ The plan was silent on these. Each can be changed without moving data.
 - **`init` makes the repository beside its place and renames it**, so a failure leaves no solution.
   `add` clones the same way, prepares an empty repository there, and refuses one with commits and
   no `dots.yaml`.
-- **Not shared** is a change not committed, or a commit on any branch, detached or stashed, that no
-  remote is known to hold. Tags do not count. What Git ignores is told apart, for the purge.
+- **Not shared** is a change not committed, or a commit on any branch or tag, detached or stashed,
+  that no remote is known to hold. A tag fetched for a commit its remote has on no branch counts
+  too, since Git does not say where a tag came from. A remote inside UZE's home holds nothing, as it
+  leaves with the home. A file marked `skip-worktree` or `assume-unchanged` is compared with the
+  index when it is there. What Git ignores is told apart, for the purge.
+- **A submodule is asked the same**, at any depth. What does not answer is an error. So is a
+  repository under `.git/modules` that is checked out nowhere, since nobody can say what of it
+  matters.
 
 ## Decisions taken while building the verbs
 
@@ -271,8 +277,9 @@ The plan was silent on these. Each can be changed without moving data.
   for, and fails on one its integration does not name. Where a harness lists a directory, the
   integration names it whole, since a trace shows no name it would only meet there.
 - **A purge never deletes what nobody was shown.** Every entry of `dots/` is looked at, and one
-  that is not a repository, has no valid name or does not answer blocks it. A link loses only the
-  link. Files Git ignores are named in the plan and go with the person's yes to it; `--yes` alone
+  that is not a repository, has no valid name or does not answer blocks it. An empty one and a
+  `.DS_Store` are nothing. What a cut off `init` or `add` left is said with the command that clears
+  it. A link loses only the link. Files Git ignores are named in the plan and go with the person's yes to it; `--yes` alone
   refuses. The check runs again under the lock, and nothing the plan did not name is lost.
 
 ## Open requirements

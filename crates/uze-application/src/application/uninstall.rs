@@ -1713,7 +1713,7 @@ mod tests {
             commit_everything_in(&at);
             let origin = self.root.join("served").join(name);
             let origin = origin.to_str().unwrap();
-            isolated_git_in(&at, &["init", "--quiet", "--bare", origin]);
+            isolated_git_in(&at, &["init", "--quiet", "--bare", "-b", "main", origin]);
             isolated_git_in(&at, &["remote", "add", "origin", origin]);
             isolated_git_in(&at, &["push", "--quiet", "origin", "HEAD"]);
             at
@@ -1758,7 +1758,26 @@ mod tests {
         ("no-repository", |dots| {
             fs::remove_dir_all(dots.join(".git")).unwrap();
         }),
-        ("not a name", |_| {}),
+        ("submodule", |dots| {
+            let rules = dots.join("rules");
+            let local = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+            isolated_git_in(dots, &[&local[..], &["add", "./", "rules"]].concat());
+            commit_everything_in(dots);
+            isolated_git_in(dots, &["push", "--quiet", "origin", "HEAD"]);
+            fs::write(rules.join("draft.md"), "x").unwrap();
+        }),
+        ("pushed-inside", |dots| {
+            let inside = dots.parent().unwrap().join("../kept.git");
+            let inside = inside.to_str().unwrap();
+            isolated_git_in(dots, &["init", "--quiet", "--bare", inside]);
+            isolated_git_in(dots, &["remote", "set-url", "origin", inside]);
+        }),
+        ("not a name", |dots| {
+            fs::write(dots.join("notes"), "x").unwrap();
+        }),
+        (".half.new", |dots| {
+            fs::write(dots.join("notes"), "x").unwrap();
+        }),
     ];
 
     /// A plugin edited since, which a purge leaves, and the store it reads:
@@ -1779,7 +1798,7 @@ mod tests {
             for (held, hold) in HELD {
                 let machine = Machine::new("uninstall-dots-held", &[("alpha", "Alpha", true)]);
                 machine.dots("shared");
-                let dots = if *held == "not a name" {
+                let dots = if held.parse::<uze_dots::Name>().is_err() {
                     let at = machine.home.dots_dir().join(held);
                     fs::create_dir_all(&at).unwrap();
                     at
@@ -1817,9 +1836,27 @@ mod tests {
     }
 
     #[test]
+    fn a_dots_cut_off_half_made_is_said_with_what_clears_it() {
+        let machine = Machine::new("uninstall-dots-half-made", &[]);
+        fs::create_dir_all(machine.home.dots_dir().join(".acme.new/.git")).unwrap();
+
+        let refused = machine.purge_losing(MayLose::Nothing).unwrap_err();
+
+        let refused = refused.to_string();
+        assert!(refused.contains("`uze dots add` or `uze dots init`"));
+        assert!(refused.contains("`acme`"), "{refused}");
+    }
+
+    #[test]
     fn a_purge_takes_a_dots_that_is_all_pushed() {
         let machine = Machine::new("uninstall-dots-pushed", &[]);
         machine.dots("pushed");
+        // What a file manager or a command cut short leaves beside it.
+        let dots = machine.home.dots_dir();
+        fs::create_dir_all(dots.join("empty")).unwrap();
+        fs::create_dir_all(dots.join(".beta.new")).unwrap();
+        fs::write(dots.join("nothing"), "").unwrap();
+        fs::write(dots.join(".DS_Store"), "x").unwrap();
 
         assert!(machine.purge().unwrap().home_removed);
     }

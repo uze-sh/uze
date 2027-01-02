@@ -7,7 +7,7 @@ use std::{
 
 use uze_core::{UzeError, persistence::write_atomic_within};
 
-use crate::{DotsError, Operation, Result, Solution};
+use crate::{DotsError, Name, Operation, Result, Solution};
 
 /// Headings with nothing under them, which is where an edit lands.
 const SCAFFOLD: &str = "\
@@ -65,7 +65,7 @@ impl Operation<'_> {
                 path: taken,
             });
         }
-        let half_made = dots.join(format!(".{}.new", solution.name()));
+        let half_made = dots.join(half_made_as(solution.name()));
         if half_made.exists() {
             fs::remove_dir_all(&half_made).map_err(UzeError::write(&half_made))?;
         }
@@ -77,6 +77,21 @@ impl Operation<'_> {
             let _ = fs::remove_dir_all(&half_made);
         }
         made.map_err(|error| of_the_repository(error, &half_made))
+    }
+}
+
+/// What the solution `name` is called in the directory of them until it is
+/// whole.
+fn half_made_as(name: &Name) -> String {
+    format!(".{name}.new")
+}
+
+impl Solution {
+    /// The solution `entry` was being made as when that was cut off. Making it
+    /// again takes what is there away.
+    pub fn half_made(entry: &str) -> Option<Name> {
+        let name = entry.strip_prefix('.')?.strip_suffix(".new")?;
+        name.parse().ok()
     }
 }
 

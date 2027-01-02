@@ -1,6 +1,9 @@
 //! What removing UZE's home would lose of the dots in it.
 
-use std::{fs, io, path::PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 use serde::Serialize;
 use uze_core::{UzeError, home::UzeHome};
@@ -78,8 +81,8 @@ impl DotsToLose {
 }
 
 /// Everything in the directory of the dots that would be lost with it. A
-/// link loses only the link, and what is no dots, or cannot be asked, is
-/// said to be unknown: nothing goes unseen.
+/// link loses only the link, an empty entry is nothing, and what is no dots,
+/// or cannot be asked, is said to be unknown: nothing goes unseen.
 pub(in crate::application) fn dots_to_lose(home: &UzeHome) -> Vec<DotsToLose> {
     let directory = home.dots_dir();
     if directory.is_symlink() {
@@ -103,14 +106,14 @@ pub(in crate::application) fn dots_to_lose(home: &UzeHome) -> Vec<DotsToLose> {
     entries.sort_by_key(fs::DirEntry::file_name);
     entries
         .into_iter()
-        .filter(|entry| !entry.path().is_symlink())
+        .filter(|entry| !entry.path().is_symlink() && !holds_nothing(&entry.path()))
         .filter_map(|entry| {
             let named = entry.file_name().to_string_lossy().into_owned();
             let held = match named.parse::<Name>() {
                 Ok(name) if entry.path().is_dir() => Solution::new(&directory, name)
-                    .unshared()
+                    .unshared(home.root())
                     .map_err(|error| error.to_string()),
-                _ => Err("it is no dots, and uze does not know what it holds".to_owned()),
+                _ => Err(no_dots(&named)),
             };
             let mut lost = DotsToLose::new(named, entry.path());
             match held {
@@ -124,6 +127,29 @@ pub(in crate::application) fn dots_to_lose(home: &UzeHome) -> Vec<DotsToLose> {
             (lost.is_work() || !lost.ignored.is_empty()).then_some(lost)
         })
         .collect()
+}
+
+/// Whether nobody would miss `entry`: it is empty, but for the note a file
+/// manager leaves in the directories it opens.
+fn holds_nothing(entry: &Path) -> bool {
+    let left_by_a_file_manager =
+        |path: &Path| path.file_name().is_some_and(|name| name == ".DS_Store") && path.is_file();
+    if entry.is_dir() {
+        return fs::read_dir(entry).is_ok_and(|mut held| {
+            held.all(|held| held.is_ok_and(|held| left_by_a_file_manager(&held.path())))
+        });
+    }
+    left_by_a_file_manager(entry) || fs::metadata(entry).is_ok_and(|entry| entry.len() == 0)
+}
+
+fn no_dots(entry: &str) -> String {
+    match Solution::half_made(entry) {
+        Some(name) => format!(
+            "it was left half-made; `uze dots add` or `uze dots init`, whichever was making \
+             `{name}`, clears it when run again"
+        ),
+        None => "it is no dots, and uze does not know what it holds".to_owned(),
+    }
 }
 
 /// Refuses to lose `losing` beyond what the person said may be: `shown` is

@@ -13,7 +13,7 @@ use uze_core::{
     path::{canonical, is_within, portable, same_path},
 };
 
-use crate::{DotsError, MainClone, Result, Solution};
+use crate::{DotsError, MainClone, Result, Solution, shelf::git};
 
 /// More than any team keeps of these, and little enough to read before a
 /// launch.
@@ -98,7 +98,7 @@ impl Solution {
             );
         }
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let listed = self.git_at(top, &args)?;
+        let listed = git(top, &args)?;
         Ok(listed
             .split('\0')
             .filter(|path| !path.is_empty())

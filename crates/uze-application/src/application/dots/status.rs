@@ -110,7 +110,7 @@ impl Dots<'_> {
                     place: placed(&places[name]),
                 })
                 .collect(),
-            unshared: unshared(solution),
+            unshared: unshared(solution, self.0.home.root()),
         })
     }
 
@@ -153,8 +153,8 @@ fn placed(place: &Place) -> ProjectPlace {
     }
 }
 
-fn unshared(solution: &Solution) -> UnsharedWork {
-    match solution.unshared() {
+fn unshared(solution: &Solution, home: &Path) -> UnsharedWork {
+    match solution.unshared(home) {
         Ok(unshared) => UnsharedWork {
             uncommitted: unshared.uncommitted,
             unpushed: unshared.unpushed,
