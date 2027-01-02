@@ -2006,6 +2006,7 @@ fn a_default_plugin_that_would_cross_the_trust_boundary_is_not_installed_silentl
             resolved: uze_core::ResolvedSource::Embedded {
                 id: "uze-mcp-conformance".to_owned(),
             },
+            declared_ref: None,
         },
     );
 
@@ -3028,7 +3029,7 @@ fn agents_setup_delivers_are_reported_by_what_stands_in_their_way() {
 
     let blocked = DeclaringIntegration {
         agents_shortfall: Some(uze_core::integration::SetupShortfall::Blocked(
-            "plugins/uze.ts".into(),
+            "plugins/uze/index.ts".into(),
         )),
         ..not_yet
     };

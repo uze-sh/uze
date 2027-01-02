@@ -60,6 +60,8 @@ following a path outside the plugin.
 ## Machine and project
 
 The store and your agents' setup belong to the **machine** (`~/.uze`). What a
-project declares belongs to the **project** (`agents.yaml`, `agents.lock`,
+project declares belongs to the **project** (`agents.yaml`,
 `AGENTS.md`). A command acts on the project it runs in; `-m` acts on the machine
-alone.
+alone. A plugin has one revision per machine, shared by every project that
+declares it: a project can say which `ref:` it wants, and `uze status` names a
+plugin this machine keeps at another one.

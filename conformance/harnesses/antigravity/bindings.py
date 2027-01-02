@@ -183,7 +183,10 @@ timeout 240 agy --print {shlex.quote(prompt)} --dangerously-skip-permissions \\
                 "every command runs in the workspace, and a call naming one "
                 "is refused before any hook runs"
             )
-        if prop == "rules-always-on-after-compaction":
+        if prop in (
+            "rules-always-on-after-compaction",
+            "instructions-outlive-a-compaction-once",
+        ):
             # Measured on 1.4.2: `/compact` (added in 1.3.5) answers
             # "Unknown command: /compact"; the binary gates it behind the
             # experiment flag `enable-compact-slash-command`, which the

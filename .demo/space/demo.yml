@@ -37,8 +37,8 @@ sandbox:
   reset:
     # The marketplace the plugin comes from, on the machine. The plugin
     # itself is added on camera: the fixture is rewound after these
-    # commands, which reverts agents.yaml and AGENTS.md and leaves the
-    # untracked agents.lock, so an install here reads as drift.
+    # commands, which reverts agents.yaml and AGENTS.md, so an install here
+    # would read as a plugin the project never declared.
     - env -i HOME={home} PATH={home}/.uze/shims:{home}/.local/bin:{home}/bin:/usr/bin:/bin {project}/target/release/uze market add hiukky/ai >/dev/null 2>&1 || true
   write:
     # The facts the Memory section lists, kept by the operator. They cannot
@@ -124,7 +124,7 @@ beats:
   # ── Plugins ─────────────────────────────────────────────────────────────
   - say: the project's plugins, and where each stands
     key: '3'
-    expect: agents\.lock in sync
+    expect: all installed
     expect_timeout: 6
     pause: 2.4
   # ── Memory ──────────────────────────────────────────────────────────────

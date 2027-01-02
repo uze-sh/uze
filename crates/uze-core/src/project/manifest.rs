@@ -1,10 +1,8 @@
 //! `agents.yaml` — what a project declares about its agent environment.
 //!
-//! This is the authored half of the pair. Everything a person decides
-//! lives here: which marketplaces the project draws from, which plugins it
-//! wants, and — under `workspace:` — how the workspace runs its agents. [`project_lock`] holds the
-//! other half — what resolving these declarations produced — and carries
-//! no intent, so deleting it loses nothing.
+//! Everything a person decides lives here: which marketplaces the project
+//! draws from and at which `ref:`, which plugins it wants, and — under
+//! `workspace:` — how the workspace runs its agents.
 //!
 //! Reading is serde and rejects unknown fields: a typo in a file a person
 //! wrote must be an error, never silence. Writing goes through
@@ -18,8 +16,6 @@
 //! ([`Section`]) is carried unread and parsed by the workspace, so a
 //! mistake in it is reported by the part of UZE that uses it and never
 //! stops a package command that does not.
-//!
-//! [`project_lock`]: crate::project_lock
 
 pub mod edit;
 
@@ -179,21 +175,20 @@ pub fn load(root: &Path) -> Result<Option<ProjectManifest>> {
 /// about something it never chose. The workspace writes its `workspace:`
 /// section when a choice is made, and the keys it understands are documented
 /// in the project-files reference.
-pub const SCAFFOLD: &str = r"# This project's agent environment. UZE reads this file and writes
-# agents.lock from it — edit this one; the lock regenerates.
+pub const SCAFFOLD: &str = r"# This project's agent environment: what `uze install` brings to a machine.
 
 # The marketplaces this project draws from, and what it takes from each.
 # Exactly one source per marketplace — `git:` or `path:` — and a Git one may
-# be narrowed by `ref:` and `subdirectory:`. The `ref:` is also the pin: it
-# is what moves the plugins listed under it.
+# be narrowed by `ref:` and `subdirectory:`. The `ref:` is also the pin:
+# `uze update` follows a branch, and a tag its author moves; a full commit
+# holds the plugins listed under it.
 #
 # UZE's own marketplace, `uze`, is built into the binary: list what the
 # project takes from it under `uze:` with no source. Its `uze` plugin is
 # every project's already and is never listed.
 #
-# `uze <plugin>@<market>` writes these entries and records what they
-# resolved to in agents.lock; `uze install` reproduces that lock on
-# another machine.
+# `uze <plugin>@<market>` writes these entries; `uze install` installs what a
+# machine lacks of them.
 # marketplaces:
 #   ours:
 #     git: https://github.com/acme/plugins
@@ -347,8 +342,7 @@ pub fn parse(text: &str, path: &Path) -> Result<ProjectManifest> {
             path: path.to_path_buf(),
             reason: explain(&error.to_string()),
         })?;
-    // Asked of the document before the schema sees it, the way the lock
-    // refuses the keys that moved here: a key whose answer is about the
+    // Asked of the document before the schema sees it: a key whose answer is about the
     // *file* cannot be told apart from a same-named key inside an entry
     // once serde has reduced both to "unknown field".
     for (key, why) in REFUSED_ROOT_KEYS {
@@ -382,11 +376,10 @@ const REFUSED_ROOT_KEYS: [(&str, &str); 1] = [(
 )];
 
 /// serde's "unknown field" message is accurate and unhelpful for the two
-/// mistakes a person actually makes: writing a resolution into the
-/// manifest, or writing the policy into the lock.
+/// mistakes a person actually makes: asking for a plugin version, and
+/// writing what was resolved into the declaration.
 fn explain(reason: &str) -> String {
-    // A plugin version is resolved nowhere — not here and not in the lock —
-    // so the answer is what can be pinned instead, never a pointer to a
+    // A plugin version is resolved nowhere, so the answer is what can be pinned instead, never a pointer to a
     // field that does not exist.
     if reason.contains("unknown field") && reason.contains("version") {
         return "UZE does not resolve plugin versions yet — nothing in a plugin or a marketplace \
@@ -399,8 +392,8 @@ fn explain(reason: &str) -> String {
         // changing.
         if reason.contains("unknown field") && reason.contains(resolved) {
             return format!(
-                "`{resolved}` is written by resolution, not declared: it belongs to agents.lock, \
-                 which UZE regenerates. Remove it here."
+                "`{resolved}` is not declared: UZE resolves it on each machine. To hold a \
+                 marketplace at one revision, name that full commit as its `ref:`."
             );
         }
     }
@@ -681,19 +674,15 @@ mod tests {
             "{message}"
         );
         assert!(message.contains("`ref:`"), "{message}");
-        assert!(
-            !message.contains("agents.lock"),
-            "the lock resolves no version either; do not send anyone there: {message}"
-        );
     }
 
     #[test]
-    fn a_resolution_field_is_rejected_by_name_and_points_at_the_lock() {
+    fn a_resolution_field_is_rejected_by_name_and_points_at_the_ref() {
         let error =
             parsed("marketplaces:\n  ai:\n    git: https://a.invalid\n    revision: deadbeef\n")
                 .unwrap_err();
         let message = error.to_string();
-        assert!(message.contains("agents.lock"), "{message}");
+        assert!(message.contains("`ref:`"), "{message}");
         assert!(message.contains("revision"), "{message}");
     }
 
@@ -773,7 +762,7 @@ mod tests {
 
         let written = fs::read_to_string(manifest_path_for(&root)).unwrap();
         assert!(
-            written.starts_with("# This project's agent environment."),
+            written.starts_with("# This project's agent environment: "),
             "{written}"
         );
         let manifest = load(&root).unwrap().unwrap();

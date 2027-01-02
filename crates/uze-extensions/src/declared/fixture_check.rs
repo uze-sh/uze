@@ -1,5 +1,6 @@
 //! What a view asks of its fixture and does not get, a field it lacks or an
-//! icon it names that there is none of, found by binding it the way the
+//! icon it names that there is none of, an `id` its form's item should have,
+//! found by binding it the way the
 //! workspace does: once for every choice of every `Tabs` it declares, since
 //! a field under a second tab is never reached while the first one shows.
 
@@ -21,6 +22,9 @@ pub enum Gap {
     Field(String),
     /// An icon: the fixture gives a name none has.
     Icon(String),
+    /// The `id` of the item a `Form` is for: what is typed in the form ends
+    /// when any of the item changes.
+    FormItemId,
 }
 
 /// A [`Gap`], and the node and the fixture it is between.
@@ -93,12 +97,16 @@ pub fn fixture_gaps(
 }
 
 /// Every field a node was not drawn for because the data lacks it, and
-/// every name it gave that no icon has. A `when`
+/// every name it gave that no icon has, and every form for an item with no
+/// `id`. A `when`
 /// that some item answered is the presence test doing its job on the
 /// others, so it is said only when no item ever held the field: then it is
 /// likely misspelled.
 fn collect(nodes: &[TraceNode], into: &mut Vec<(Span, Gap)>) {
     for node in nodes {
+        if node.for_an_unnamed_item {
+            into.push((node.span, Gap::FormItemId));
+        }
         for absence in &node.absent {
             let gap = match absence {
                 Absence::Missing { field } | Absence::EachMissing { field } => {

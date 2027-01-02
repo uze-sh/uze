@@ -613,6 +613,7 @@ mod codex_native_coverage_tests {
                 resolved: uze_core::acquisition::ResolvedSource::Local {
                     path: PathBuf::from("/tmp/fake"),
                 },
+                declared_ref: None,
             },
         };
         (root, pkg)

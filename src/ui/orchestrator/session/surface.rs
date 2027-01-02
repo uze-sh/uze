@@ -84,14 +84,16 @@ impl Attach<'_> {
     /// different things.
     pub(super) fn slot_hit_at(&self, column: u16, row: u16) -> Option<(Rect, ViewHit)> {
         let open = self.model.open_slot?;
-        self.model.hits.iter().find_map(|(rect, hit)| match hit {
-            WorkspaceHit::Extension(ExtensionHit { slot, hit })
-                if *slot == open && rect.contains(Position::new(column, row)) =>
-            {
-                Some((*rect, *hit))
-            }
-            _ => None,
-        })
+        self.model
+            .answering_hits()
+            .find_map(|(rect, hit)| match hit {
+                WorkspaceHit::Extension(ExtensionHit { slot, hit })
+                    if *slot == open && rect.contains(Position::new(column, row)) =>
+                {
+                    Some((*rect, *hit))
+                }
+                _ => None,
+            })
     }
 
     /// How much room the code surface has, which depends on what it is
@@ -410,7 +412,7 @@ impl Attach<'_> {
             Action::SelectPrevious if self.model.inspector_holds_keys() => {
                 self.model.move_inspector_tool(false);
             }
-            Action::Activate
+            Action::Activate | Action::ToggleChoice
                 if self.model.inspector_holds_keys()
                     && !self.model.inspector_tools().is_empty() =>
             {
@@ -435,6 +437,10 @@ impl Attach<'_> {
     /// engine answers.
     pub(super) fn overlay_action(&mut self, action: Action) {
         match action {
+            // Typing into one of its fields ends first, as in a view.
+            Action::Dismiss if self.model.overlay_typing() => {
+                self.model.tell_overlay(Command::Close);
+            }
             Action::Dismiss => self.model.close_overlay(),
             Action::Extension(id) => self.model.press_declared_action(id),
             _ => {

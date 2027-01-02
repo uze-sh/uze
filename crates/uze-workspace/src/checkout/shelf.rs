@@ -399,15 +399,11 @@ pub(crate) fn uncapturable_work(slot: &Path) -> Result<Option<String>, String> {
 /// The derived files whose change is not work, by the same predicate a
 /// checkout is judged free by.
 fn derived_paths(slot: &Path) -> Vec<&'static str> {
-    let known = |name: &str| {
-        slot.join(name).exists() || matches!(committed_text(slot, name), Committed::Text(_))
-    };
-    let mut derived = Vec::new();
-    let lock = crate::project_lock::LOCK_FILE_NAME;
-    if known(lock) && lock_moves_no_pin(slot) {
-        derived.push(lock);
+    if only_rewrote_a_leftover_lock(slot) {
+        vec![crate::project_earlier::LEFTOVER_LOCK]
+    } else {
+        Vec::new()
     }
-    derived
 }
 
 fn changed_paths(root: &Path, from: &str, to: &str) -> Result<Vec<String>, String> {

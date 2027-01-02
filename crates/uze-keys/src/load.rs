@@ -457,8 +457,10 @@ fn default_bindings() -> Vec<Binding> {
         bind(Scope::Declared, "tab", Action::NextDiagram),
         bind(Scope::Declared, "shift+tab", Action::PreviousDiagram),
         bind(Scope::Declared, "enter", Action::Activate),
+        bind(Scope::Declared, "space", Action::ToggleChoice),
         // Nothing on a declared surface moves sideways, so the arrows are
-        // free to move between a question's answers, as on every other.
+        // free to move over its controls, and between a question's answers
+        // as on every other.
         bind(Scope::Declared, "left", Action::FocusPrevious),
         bind(Scope::Declared, "right", Action::FocusNext),
         bind(Scope::Declared, "pagedown", Action::ScrollPageDown),
@@ -524,6 +526,8 @@ fn default_bindings() -> Vec<Binding> {
         bind(Scope::CodeEditing, "end", Action::CaretLineEnd),
         bind(Scope::CodeEditing, "enter", Action::InsertNewline),
         bind(Scope::CodeEditing, "tab", Action::InsertIndent),
+        // Back a field in a plugin's form; an editor has nothing before it.
+        bind(Scope::CodeEditing, "shift+tab", Action::FocusPrevious),
         bind(Scope::CodeEditing, "pageup", Action::ScrollPageUp),
         bind(Scope::CodeEditing, "pagedown", Action::ScrollPageDown),
         bind(Scope::CodeEditing, "backspace", Action::EraseBack),

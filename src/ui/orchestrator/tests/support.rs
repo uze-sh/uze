@@ -262,6 +262,12 @@ pub(super) fn full_frame(model: &mut WorkspaceModel) -> WorkspaceLayout {
 }
 
 pub(super) fn full_frame_at(model: &mut WorkspaceModel, area: Rect) -> WorkspaceLayout {
+    drawn_frame_at(model, area);
+    compute_layout(area, model.sidebar_width, model.reserved())
+}
+
+/// Draws a frame, keeps what the loop keeps of one, and answers its cells.
+fn drawn_frame_at(model: &mut WorkspaceModel, area: Rect) -> ratatui::buffer::Buffer {
     let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
     let mut hits = Vec::new();
     let mut metrics = render::FrameMetrics::default();
@@ -269,6 +275,7 @@ pub(super) fn full_frame_at(model: &mut WorkspaceModel, area: Rect) -> Workspace
         .draw(|frame| render::render(frame, model, &identities_fixture(), &mut hits, &mut metrics))
         .unwrap();
     model.hits = hits;
+    model.answering = Some(metrics.answering);
     // What the loop itself keeps from a frame — the extension surface
     // reports the geometry a click has to be resolved against, and a
     // test that dropped it would resolve clicks against the default.
@@ -282,7 +289,7 @@ pub(super) fn full_frame_at(model: &mut WorkspaceModel, area: Rect) -> Workspace
     }
     model.absorb_manage_frame(metrics.manage);
     model.absorb_overview_frame(metrics.overview);
-    compute_layout(area, model.sidebar_width, model.reserved())
+    terminal.backend().buffer().clone()
 }
 
 /// The whole frame as text, row by row — for asserting not just that
@@ -805,6 +812,10 @@ pub(super) fn identities() -> Vec<AgentIdentity> {
 /// the channels a background read answers through.
 pub(super) struct Driven<'a> {
     pub(super) attach: Attach<'a>,
+    burst: super::Burst,
+    /// The last frame [`Self::frame`] drew, as the person sees it until the
+    /// next: what every event since was handled against.
+    pub(super) drawn: ratatui::buffer::Buffer,
     server: uze_terminal::Stream,
     events: std::sync::mpsc::Receiver<ClientEvent>,
     /// The reader thread's end, held so the channel stays connected.
@@ -817,6 +828,10 @@ pub(super) struct Driven<'a> {
     /// does not depend on the room: the ones that do say so with
     /// [`Driven::on_a_roomy_terminal`].
     pub(super) area: Rect,
+    /// Whether what comes to the front is answered as soon as it does. A
+    /// person looks at it first, and so does a test that is of something
+    /// else.
+    pub(super) hurried: bool,
 }
 
 impl Driven<'_> {
@@ -832,7 +847,16 @@ impl Driven<'_> {
     /// Draws the frame the next click is tested against, storing its
     /// hits on the model exactly as the attach loop does.
     pub(super) fn frame(&mut self) {
-        full_frame_at(&mut self.attach.model, self.area);
+        // A frame is drawn again when it said the keys are not as it drew
+        // them, and the one after that is as it says.
+        for _ in 0..2 {
+            self.drawn = drawn_frame_at(&mut self.attach.model, self.area);
+            self.attach.model.frame_drawn();
+            self.burst.frame_is_due();
+            if !self.attach.model.dirty {
+                break;
+            }
+        }
     }
 
     pub(super) fn press(&mut self, column: u16, row: u16) {
@@ -862,23 +886,11 @@ impl Driven<'_> {
         kind: MouseEventKind,
         modifiers: crossterm::event::KeyModifiers,
     ) -> Flow {
-        let area = self.area;
-        let layout = compute_layout(
-            area,
-            self.attach.model.sidebar_width,
-            self.attach.model.reserved(),
-        );
-        let viewport = Viewport {
-            size: ratatui::layout::Size::new(area.width, area.height),
-            columns: layout.pane.width,
-            rows: layout.pane.height,
-            layout,
-        };
         let event = crossterm::event::Event::Mouse(crossterm::event::MouseEvent {
             modifiers,
             ..mouse_at(column, row, kind)
         });
-        self.attach.handle(event, &viewport)
+        self.event(event)
     }
 
     /// One key, through the same dispatch the attach loop uses.
@@ -897,19 +909,43 @@ impl Driven<'_> {
     }
 
     fn event(&mut self, event: crossterm::event::Event) -> Flow {
+        self.burst(vec![event])
+    }
+
+    /// `events` as the loop takes them, with no frame between two but where
+    /// it draws one.
+    pub(super) fn burst(&mut self, events: Vec<crossterm::event::Event>) -> Flow {
+        let mut waiting = events.into_iter();
+        if !self.hurried {
+            self.attach.model.look_at_the_front();
+        }
+        loop {
+            let viewport = self.viewport();
+            let flow = self
+                .attach
+                .take_burst(&mut self.burst, &viewport, || Ok(waiting.next()))
+                .expect("nothing is read from a terminal");
+            let over = self.burst.held.is_none() && waiting.len() == 0;
+            if over || matches!(flow, Flow::Exit(_)) {
+                return flow;
+            }
+            self.frame();
+        }
+    }
+
+    fn viewport(&self) -> Viewport {
         let area = self.area;
         let layout = compute_layout(
             area,
             self.attach.model.sidebar_width,
             self.attach.model.reserved(),
         );
-        let viewport = Viewport {
+        Viewport {
             size: ratatui::layout::Size::new(area.width, area.height),
             columns: layout.pane.width,
             rows: layout.pane.height,
             layout,
-        };
-        self.attach.handle(event, &viewport)
+        }
     }
 
     /// One turn of everything that is not an event — what absorbs a
@@ -1053,10 +1089,13 @@ pub(super) fn driven(model: WorkspaceModel, home: &UzeHome) -> Driven<'_> {
             // runs inside.
             asker: uze_application::Asker::Operator,
         },
+        burst: super::Burst::default(),
+        drawn: ratatui::buffer::Buffer::default(),
         server,
         events: events_rx,
         events_sender: Some(events),
         area: Rect::new(0, 0, 80, 24),
+        hurried: false,
     }
 }
 

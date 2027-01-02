@@ -70,8 +70,6 @@ as its own format. One per vendor, minimal:
 - `eval/` — the agentic model-behavioral evaluation set (left-by-an-earlier-release,
   edited-plugin-block, …). L4 evidence: exercised by
   `docs/capabilities/uze-skill.md`'s manual/agentic eval, never CI.
-- `malformed-lock/` — `agents.lock` referencing a marketplace that does not
-  exist.
 - `malformed-marketplace/` — `marketplace.json` with a plugin lacking required
   fields.
 
@@ -86,8 +84,8 @@ behavior they exercise.
 The one evolving acceptance environment. `marketplace/` is the canonical
 marketplace (its `plugins/flow` mirrors `canonical/flow`); `project/` is
 the canonical project content. The acceptance suite materializes the
-marketplace into a fresh `TestEnvironment` and lets UZE write `agents.lock`
-itself — a checked-in lock could not carry a portable absolute path. It
+marketplace into a fresh `TestEnvironment` and declares it there —
+a checked-in `agents.yaml` could not carry a portable absolute path. It
 proves the current canonical product story end-to-end (see
 `tests/acceptance/fresh_project.rs::golden_environment_is_healthy`).
 

@@ -11,7 +11,7 @@ use uze_terminal::{ClientEvent, ClientRequest, Cursor, MouseMode, SelectionGestu
 
 /// A pane showing `line` on its first row, whose program asked for
 /// mouse reports or did not.
-fn pane_showing(model: &mut WorkspaceModel, line: &str, reports_clicks: bool) {
+pub(super) fn pane_showing(model: &mut WorkspaceModel, line: &str, reports_clicks: bool) {
     let pane = model.focused_pane();
     let columns = 80u16;
     let mut cells = vec![super::render::blank_cell(); usize::from(columns) * 24];

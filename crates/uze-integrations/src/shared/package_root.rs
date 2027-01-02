@@ -8,7 +8,7 @@
 //! inside that harness's vendor store. No harness expands the portable
 //! token, so this is the one path that holds in every harness and on every
 //! route. It is never the sources': a hook that builds into its root would
-//! write into the bytes the lock pins.
+//! write into the bytes the Store holds.
 //!
 //! A build keeps what its harness would misread at the plugin root (Claude's
 //! `bin/`, `commands/`, ...) under [`CARRIED_DIR`], so a reference into one

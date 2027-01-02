@@ -251,9 +251,9 @@ fn overview_render_does_not_mutate_project_state() {
     let base = uze_testkit::temp::scratch("ui-overview-immutable");
     let root = base.join("project");
     std::fs::create_dir_all(&root).unwrap();
-    let lock_path = root.join("agents.lock");
-    let lock_bytes = b"version: 1\nplugins: {}\n";
-    std::fs::write(&lock_path, lock_bytes).unwrap();
+    let declared_path = root.join("agents.yaml");
+    let declared_bytes = b"marketplaces: {}\n";
+    std::fs::write(&declared_path, declared_bytes).unwrap();
     let manifest_bytes = br#"{"name":"m","plugins":[]}"#;
     std::fs::write(root.join("marketplace.json"), manifest_bytes).unwrap();
     let agents_md = b"# hi\n";
@@ -278,7 +278,7 @@ fn overview_render_does_not_mutate_project_state() {
     let rows = buffer_rows(&terminal);
 
     // The render must leave the workspace exactly as found.
-    assert_eq!(std::fs::read(&lock_path).unwrap(), lock_bytes);
+    assert_eq!(std::fs::read(&declared_path).unwrap(), declared_bytes);
     assert_eq!(
         std::fs::read(root.join("marketplace.json")).unwrap(),
         manifest_bytes
@@ -326,8 +326,8 @@ fn no_workspace_render_creates_nothing() {
     assert!(!rows.iter().any(|row| row.contains("MARKETPLACE")));
 
     assert!(
-        !root.join("agents.lock").exists(),
-        "rendering must never create a project lock"
+        !root.join("agents.yaml").exists(),
+        "rendering must never declare a project"
     );
     assert!(
         !root.join("marketplace.json").exists(),
@@ -377,29 +377,12 @@ fn overview_install_intent_reaches_install_project_environment() {
     .unwrap();
     std::fs::write(market.join("flow/plugin.json"), r#"{"name":"flow"}"#).unwrap();
     std::fs::write(market.join("flow/skills/uze-test/SKILL.md"), "# s\n").unwrap();
-    let revision = uze_testkit::git::commit_everything_in(&market);
-    let lock = uze_core::project_lock::ProjectLock {
-        marketplaces: std::iter::once((
-            "test".to_owned(),
-            uze_core::project_lock::LockedMarketplace {
-                git: market.display().to_string(),
-                r#ref: None,
-                subdirectory: None,
-                revision,
-            },
-        ))
-        .collect(),
-        plugins: std::iter::once((
-            "flow".to_owned(),
-            uze_core::project_lock::LockedPlugin {
-                marketplace: "test".to_owned(),
-                integrity: None,
-            },
-        ))
-        .collect(),
-        ..Default::default()
-    };
-    uze_core::project_lock::save_lock(&project, &lock).unwrap();
+    uze_testkit::git::commit_everything_in(&market);
+    std::fs::write(
+        project.join("agents.yaml"),
+        "marketplaces:\n  test:\n    path: ../market\n    plugins:\n      - flow\n",
+    )
+    .unwrap();
 
     environment.home(&base);
     environment.set("UZE_HOME", &home);

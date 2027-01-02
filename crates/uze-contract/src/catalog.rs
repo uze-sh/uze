@@ -716,7 +716,9 @@ impl NodeName {
             }
             Self::Form => {
                 "Its `Field`s and `Select`s, and a button (`submit`) running `action` with \
-                 them as `form.<id>`, cleaned like any item."
+                 them as `form.<id>`, cleaned like any item. Give its `item` an `id`: what is \
+                 typed is kept while the item is the same one, and without an `id` any change to \
+                 the item ends it."
             }
             Self::Icon => {
                 "An icon by name, drawn in the glyph set the operator chose: one of the host's \

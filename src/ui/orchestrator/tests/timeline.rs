@@ -306,7 +306,7 @@ fn the_timeline_scrolls_by_rows_within_its_history() {
     assert_eq!(model.timeline_scroll, 0);
 }
 
-fn commit_popup(anchor: Rect) -> CommitDetailPopup {
+pub(super) fn commit_popup(anchor: Rect) -> CommitDetailPopup {
     CommitDetailPopup {
         detail: uze_extensions::code::CommitDetail {
             hash: "0ebf3b8000000000000000000000000000000000".to_owned(),
@@ -507,9 +507,9 @@ fn a_narrow_frame_centres_the_commit_popup() {
 #[test]
 fn an_open_commit_is_a_modal_like_the_support_dropdown() {
     let mut model = agent_session_in("/repo");
-    assert!(model.no_modal_open());
+    assert!(model.pane_answers());
     model.commit_detail = Some(commit_popup(Rect::new(1, 5, 38, 1)));
-    assert!(!model.no_modal_open());
+    assert!(!model.pane_answers());
 }
 
 /// A commit's dot says where it stands: blue while it is still ahead

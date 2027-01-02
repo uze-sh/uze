@@ -50,6 +50,7 @@ pub fn materialize(plugin_name: &str) -> Result<MaterializedPackage> {
         resolved: ResolvedSource::Embedded {
             id: plugin_name.to_owned(),
         },
+        declared_ref: None,
     };
     let root = extract_embedded_snapshot()?;
     let mut materialized = MaterializedPackage::owned(root.clone(), provenance());

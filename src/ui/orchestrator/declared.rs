@@ -14,6 +14,7 @@
 //! data that were good: a compile or a fixture that fails is never handed
 //! to it, so it keeps drawing what it drew, and the error is said over it.
 
+use super::front::Front;
 use super::*;
 use uze_application::{
     CompiledExtension, ExtensionConsent, ExtensionDiagnostic, ExtensionIdentity,
@@ -1099,13 +1100,18 @@ impl WorkspaceModel {
         }
     }
 
-    /// The surface in front of the keyboard: the overlay, else the drawer
-    /// holding the keys, else the view in the pane.
+    /// The surface in front of the keyboard, the action index looked
+    /// through: the overlay, else the drawer holding the keys, else the view
+    /// in the pane. None under anything else of uze's.
     fn in_keys(&self) -> Option<InKeys<'_>> {
-        self.overlay_slot()
-            .map(InKeys::Overlay)
-            .or_else(|| self.drawer_in_keys().map(InKeys::Drawer))
-            .or_else(|| self.slot_in_pane().map(InKeys::View))
+        match self.front_under_the_index() {
+            Front::Overlay(_) => self.overlay_slot().map(InKeys::Overlay),
+            Front::View(_) | Front::ViewQuestion(_) | Front::Overview | Front::Pane => self
+                .drawer_in_keys()
+                .map(InKeys::Drawer)
+                .or_else(|| self.slot_in_pane().map(InKeys::View)),
+            _ => None,
+        }
     }
 
     /// The declared extension and surface in front of the keyboard: its
@@ -1268,12 +1274,14 @@ impl WorkspaceModel {
     /// Whether the open view takes a letter as text: everything behind it
     /// is sealed while it does.
     pub(super) fn open_typing(&self) -> bool {
-        self.slot_in_pane().is_some_and(|slot| {
-            self.remembered
-                .declared
-                .engine(&slot.owner)
-                .is_some_and(|engine| engine.typing(&slot.surface.id))
-        })
+        self.slot_in_pane().is_some_and(|slot| self.types_in(slot))
+    }
+
+    fn types_in(&self, slot: &HostedSlot) -> bool {
+        self.remembered
+            .declared
+            .engine(&slot.owner)
+            .is_some_and(|engine| engine.typing(&slot.surface.id))
     }
 
     /// Text pasted into the open view, while it takes text.
@@ -1437,7 +1445,12 @@ impl WorkspaceModel {
             Some((id, true)) => self.open_overlay(id),
             Some((id, false)) => {
                 self.close_overlay();
-                open_surface(self, id);
+                // One already in the pane and holding the question just put
+                // to it is shown as it stands: opening it again puts it away
+                // first, and the question with it.
+                if self.open_slot != Some(id) || !self.view_asks() {
+                    open_surface(self, id);
+                }
             }
             None => {}
         }
@@ -1591,14 +1604,23 @@ impl WorkspaceModel {
         self.dirty = true;
     }
 
-    /// Tells `id`'s engine the rows its content was just drawn in, which
-    /// its next scroll is bounded and paged by.
-    pub(super) fn tell_rows(&self, id: SlotId, rows: uze_extensions::view::ContentRows) {
+    /// Tells `id`'s engine what the frame just drew of it: the rows its
+    /// content took, which its next scroll is bounded and paged by, and the
+    /// controls it has a target for, which are where its keys may stand.
+    pub(super) fn tell_drawn(
+        &self,
+        id: SlotId,
+        rows: uze_extensions::view::ContentRows,
+        controls: &[uze_extensions::view::ControlDrawn],
+    ) {
         let declared = &self.remembered.declared;
         if let Some(slot) = declared.slot(id)
             && let Some(engine) = declared.engine(&slot.owner)
         {
             engine.measured(&slot.surface.id, rows);
+            if engine.controls_drawn(&slot.surface.id, controls) {
+                self.keys_redrawn.set(true);
+            }
         }
     }
 

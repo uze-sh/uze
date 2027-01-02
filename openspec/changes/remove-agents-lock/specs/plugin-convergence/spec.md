@@ -30,12 +30,21 @@ left at its revision.
 
 ### Requirement: Update moves a plugin to what its marketplace declares
 `uze update` SHALL move each declared plugin on this machine to the commit its
-declared `ref:` names now, for everything that uses it. A `ref:` naming a tag or a commit
-SHALL hold the plugin there.
+declared `ref:` names now, for everything that uses it. A `ref:` naming a full commit
+SHALL hold the plugin there, and no `ref:` SHALL name the repository's default
+branch, whatever ref this machine registered the marketplace at.
 
 #### Scenario: A branch
 - **WHEN** a marketplace declares `ref: main`, `main` moved, and `uze update` runs
 - **THEN** the plugin is installed at the new commit and no file but the Store's own records it
+
+#### Scenario: No ref declared
+- **WHEN** this machine registered a marketplace at `v1`, a marketplace declares no `ref:`, and `uze update` runs
+- **THEN** the plugin is at the default branch's commit, and every later update on this machine keeps following that branch
+
+#### Scenario: A tag moved at its source
+- **WHEN** a marketplace declares a tag as `ref:`, its author moved the tag, and `uze update` runs
+- **THEN** the plugin is installed at the commit the tag names now
 
 #### Scenario: A commit holds
 - **WHEN** a marketplace declares a commit as `ref:` and `uze update` runs

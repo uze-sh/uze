@@ -17,7 +17,7 @@ fn nested_cwd_resolves_workspace_root_and_installs() {
     let scenario = Scenario::new()
         .marketplace("ai", &marketplace_json("ai", "flow"))
         .marketplace_plugin("flow", fixtures::canonical("flow"))
-        .lock_plugin_from_market("ai", "flow")
+        .declare_plugin_from_market("ai", "flow")
         .project_file("AGENTS.md", "# Workspace\n")
         .materialize(&env);
     env.run_ok(
@@ -40,7 +40,7 @@ fn nested_cwd_resolves_workspace_root_and_installs() {
     let before = String::from_utf8_lossy(&status.stdout);
     assert!(
         before.contains("flow") && before.contains("not installed"),
-        "nested cwd must still see the workspace lock, got: {before}"
+        "nested cwd must still see the project's declaration, got: {before}"
     );
 
     let install = env
@@ -67,9 +67,8 @@ fn nested_cwd_resolves_workspace_root_and_installs() {
         "nested cwd must report the environment ready, got: {after}"
     );
 
-    // The lock lives at the workspace root, never inside the subdir.
-    assert!(env.project.join("agents.lock").is_file());
-    assert!(!deep.join("agents.lock").exists());
+    // The project's root is what was installed, never the subdirectory.
+    assert!(std::fs::read_dir(&deep).unwrap().next().is_none());
 }
 
 /// A10 — workspace overview: before install the environment is not ready;
@@ -81,7 +80,7 @@ fn workspace_overview_tracks_environment_readiness() {
     let scenario = Scenario::new()
         .marketplace("ai", &marketplace_json("ai", "flow"))
         .marketplace_plugin("flow", fixtures::canonical("flow"))
-        .lock_plugin_from_market("ai", "flow")
+        .declare_plugin_from_market("ai", "flow")
         .materialize(&env);
     env.run_ok(
         uze_bin(),

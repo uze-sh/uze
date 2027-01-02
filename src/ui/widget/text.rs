@@ -46,7 +46,7 @@ fn head_within(text: &str, room: usize) -> &str {
 }
 
 /// The longest end of `text` that fits in `room` cells.
-fn tail_within(text: &str, room: usize) -> &str {
+pub(crate) fn tail_within(text: &str, room: usize) -> &str {
     let mut used = 0;
     for (index, character) in text.char_indices().rev() {
         used += cell_width(character);

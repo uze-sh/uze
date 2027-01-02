@@ -1,7 +1,7 @@
 //! A plugin's rules in the projects that declare it (plugin-rules): copied
 //! byte for byte into a folder of the plugin's own under the declaring
-//! checkout's `.agents/rules/`, registered in `.agents/rules.json`, judged against the revision `agents.lock` pins, and
-//! carried by add, install, update and remove without ever overwriting a
+//! checkout's `.agents/rules/`, registered in `.agents/rules.json`, judged
+//! against the plugin this machine has installed, and carried by add, install, update and remove without ever overwriting a
 //! copy somebody edited.
 
 use std::{
@@ -13,7 +13,7 @@ use uze_application::{
     UzeApplication,
     application::{InstallReport, RemoveProjectPluginReport},
 };
-use uze_core::{UzeHome, project_lock, trust::AlwaysTrust};
+use uze_core::{UzeHome, trust::AlwaysTrust};
 
 const MARKET: &str = "acme";
 const PLUGIN: &str = "acme-conventions";
@@ -203,8 +203,11 @@ fn a_machine_install_writes_into_no_project() {
     assert!(!cwd.join(folder()).exists());
 }
 
+/// A clone on a machine without the plugin: nothing is fetched to judge its
+/// copies, and a removal takes none of them on a guess. Installing the
+/// plugin is what lets them be judged.
 #[test]
-fn a_fresh_machine_judges_a_cloned_project_without_installing() {
+fn a_clone_without_the_plugin_has_unverified_copies_until_it_is_installed() {
     let world = World::new("plugin-rules-fresh-clone");
     let project = world.project("a");
     world.add(&world.registered_machine("first"), &project);
@@ -212,46 +215,48 @@ fn a_fresh_machine_judges_a_cloned_project_without_installing() {
 
     // What a clone carries: the committed files, in a checkout of its own.
     let clone = world.project("clone");
-    for committed in ["agents.yaml", "agents.lock"] {
-        fs::copy(project.join(committed), clone.join(committed)).unwrap();
-    }
+    fs::copy(project.join("agents.yaml"), clone.join("agents.yaml")).unwrap();
     uze_testkit::fixtures::copy_tree(&project.join(".agents"), &clone.join(".agents"));
-    let project = clone;
 
-    let fresh_home = world.base.join("fresh");
     let fresh = world.machine("fresh");
-    assert!(fresh.plugins().list().unwrap().is_empty());
-    let status = plugin_status(&fresh, &project);
-
+    let status = plugin_status(&fresh, &clone);
     assert_eq!(status.plugin, format!("{PLUGIN}@{MARKET}"));
-    assert_eq!(status.rules, Some(2));
+    assert!(status.unverified.is_some(), "{status:?}");
+    assert_eq!(status.rules, None);
+    assert!(
+        !UzeHome::at(world.base.join("fresh"))
+            .marketplace_cache_dir()
+            .exists(),
+        "judging fetched the marketplace"
+    );
+
+    fresh.project().install(&clone, &AlwaysTrust).unwrap();
+    let status = plugin_status(&fresh, &clone);
     assert_eq!(status.unverified, None);
+    assert_eq!(status.rules, Some(2));
     assert_eq!(status.files.len(), 1, "{status:?}");
     assert_eq!(status.files[0].path, copy("legacy.md"));
     assert_eq!(status.files[0].state, "drifted");
-    assert!(
-        fresh.plugins().list().unwrap().is_empty(),
-        "judging acquires the locked revision read-only and installs nothing"
-    );
-    let stored = UzeHome::at(&fresh_home).plugins_dir();
-    assert!(
-        fs::read_dir(&stored).map_or(true, |mut entries| entries.next().is_none()),
-        "nothing reached the fresh machine's Store: {}",
-        stored.display()
-    );
+    assert_eq!(read(&clone, &copy("legacy.md")), "edited\n");
 }
 
 #[test]
-fn without_the_locked_revision_the_copies_are_unverified() {
-    let world = World::new("plugin-rules-unverified");
+fn a_removal_keeps_the_copies_of_a_plugin_this_machine_cannot_judge() {
+    let world = World::new("plugin-rules-unverified-removal");
     let project = world.project("a");
     world.add(&world.registered_machine("first"), &project);
-    fs::remove_dir_all(&world.market).unwrap();
 
-    let status = plugin_status(&world.machine("offline"), &project);
+    let report = world
+        .machine("other")
+        .project()
+        .remove(PLUGIN, &project)
+        .unwrap();
 
-    assert!(status.unverified.is_some(), "{status:?}");
-    assert_eq!(status.rules, None);
+    let RemoveProjectPluginReport::Removed { rules, .. } = report else {
+        panic!("{report:?}");
+    };
+    assert!(rules.expect("the copies are named").unverified.is_some());
+    assert_eq!(read(&project, &copy("ui.md")), UI);
 }
 
 #[test]
@@ -265,14 +270,43 @@ fn a_hand_edit_survives_install_and_a_deleted_copy_is_restored() {
 
     let report = app.project().install(&project, &AlwaysTrust).unwrap();
 
-    let InstallReport::Installed { rules, .. } = report else {
+    let InstallReport::Installed(done) = report else {
         panic!("a drifted and a missing copy are something to report: {report:?}");
     };
+    let rules = &done.rules;
     assert_eq!(rules.len(), 1);
     assert_eq!(rules[0].drifted, [copy("ui.md")]);
     assert_eq!(rules[0].written, [copy("legacy.md")]);
     assert_eq!(read(&project, &copy("ui.md")), "edited by hand\n");
     assert_eq!(read(&project, &copy("legacy.md")), LEGACY);
+}
+
+/// A machine-wide update reaches no project, so a copy nobody touched is left
+/// behind the plugin. Nothing says it is not an edit, and deleting it is what
+/// brings the plugin's rule back.
+#[test]
+fn a_copy_a_machine_wide_update_left_behind_is_written_again_once_deleted() {
+    let world = World::new("plugin-rules-machine-update");
+    let app = world.registered_machine("home");
+    let project = world.project("a");
+    world.add(&app, &project);
+    let untouched = read(&project, &copy("ui.md"));
+    let changed = "---\ntrigger: glob\nglobs: **/ui/**\n---\nChanged.\n";
+    world.change_rules(|rules| fs::write(rules.join("ui.md"), changed).unwrap());
+    app.project()
+        .update(&project, None, true, &AlwaysTrust)
+        .unwrap();
+    let install = || match app.project().install(&project, &AlwaysTrust).unwrap() {
+        InstallReport::Installed(done) => done.rules,
+        other => panic!("the copy is something to report: {other:?}"),
+    };
+
+    assert_eq!(install()[0].drifted, [copy("ui.md")]);
+    assert_eq!(read(&project, &copy("ui.md")), untouched);
+
+    fs::remove_file(project.join(copy("ui.md"))).unwrap();
+    assert_eq!(install()[0].written, [copy("ui.md")]);
+    assert_eq!(read(&project, &copy("ui.md")), changed);
 }
 
 #[test]
@@ -281,9 +315,6 @@ fn an_update_is_a_reviewable_diff_of_the_copies() {
     let app = world.registered_machine("home");
     let project = world.project("a");
     world.add(&app, &project);
-    let integrity_before = project_lock::load_lock(&project).unwrap().unwrap().plugins[PLUGIN]
-        .integrity
-        .clone();
     let changed = "---\ntrigger: glob\nglobs: **/ui/**\n---\nChanged.\n";
     world.change_rules(|rules| {
         fs::write(rules.join("ui.md"), changed).unwrap();
@@ -301,13 +332,6 @@ fn an_update_is_a_reviewable_diff_of_the_copies() {
     assert_eq!(report.rules[0].written, [copy("new.md"), copy("ui.md")]);
     assert_eq!(read(&project, &copy("ui.md")), changed);
     assert!(!project.join(copy("legacy.md")).exists());
-    let integrity_after = project_lock::load_lock(&project).unwrap().unwrap().plugins[PLUGIN]
-        .integrity
-        .clone();
-    assert_ne!(
-        integrity_before, integrity_after,
-        "the lock's integrity covers the rules"
-    );
     let store = uze_core::UzeStore::new(UzeHome::at(world.base.join("home")));
     let id = store.find_by_active_name(PLUGIN).unwrap().unwrap();
     let stored = store.package(&id).unwrap();

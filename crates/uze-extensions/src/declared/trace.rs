@@ -77,6 +77,8 @@ pub struct TraceNode {
     /// The nodes it put on the header's row, by node id: what the host
     /// answers it left out.
     pub(super) heads: Vec<usize>,
+    /// Whether it is a `Form` drawn for an item with no `id`.
+    pub(super) for_an_unnamed_item: bool,
     pub children: Vec<TraceNode>,
 }
 
@@ -146,6 +148,7 @@ impl TraceNode {
             drawn: 0,
             absent: Vec::new(),
             heads: Vec::new(),
+            for_an_unnamed_item: false,
             children,
         }
     }

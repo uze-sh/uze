@@ -225,7 +225,7 @@ fn release_notes_open_over_the_workspace() {
         }),
     );
     model.release_notes = Some(modal);
-    assert!(!model.no_modal_open(), "the pane gets no keys under it");
+    assert!(!model.pane_answers(), "the pane gets no keys under it");
 
     let rows = frame_rows(&mut model);
     let drawn = rows.join("\n");

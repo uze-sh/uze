@@ -37,7 +37,7 @@ use crate::{
 ///
 /// The two differ for a local clone: `fetch` is the directory on this
 /// machine, and `identity` is the URL another machine resolves the same
-/// repository by. A lock records the identity — a path only this machine
+/// repository by. A package records the identity — a path only this machine
 /// has is not something a project can be reproduced from — while the
 /// machine that has the clone keeps reading it locally.
 ///
@@ -118,7 +118,7 @@ impl MarketplaceSubpath {
     }
 
     /// As a repository-relative path, `None` at the root — the spelling a
-    /// source and a lock entry carry.
+    /// source carries.
     pub fn as_path(&self) -> Option<PathBuf> {
         self.0.as_ref().map(PathBuf::from)
     }

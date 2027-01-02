@@ -548,6 +548,17 @@ fn opened(answer: SpecAnswer) -> SpecView {
     state
 }
 
+/// Before its checkout was read there is no subject to move between.
+#[test]
+fn the_keys_between_subjects_do_nothing_before_any_was_read() {
+    for command in [Command::FocusPrevious, Command::FocusNext] {
+        let mut state = SpecView::opening("~/project".to_owned());
+        let before = view(&state, space());
+        handle_command(&mut state, command, space());
+        assert_eq!(view(&state, space()), before, "{command:?}");
+    }
+}
+
 fn opened_at(answer: SpecAnswer, place: SpecPlace) -> SpecView {
     let mut state = SpecView::opening("~/project".to_owned()).resuming(place);
     state.absorb(answer);
@@ -2224,6 +2235,10 @@ fn tab_steps_through_the_subjects_round_their_end() {
         "on the subject's first unit"
     );
     handle_command(&mut state, Command::FocusNext, space());
+    assert_eq!(active(&state), ["Changes"]);
+    handle_command(&mut state, Command::FocusPrevious, space());
+    assert_eq!(active(&state), ["Specs"], "and back round it");
+    handle_command(&mut state, Command::FocusPrevious, space());
     assert_eq!(active(&state), ["Changes"]);
     handle_mouse(&mut state, Some(ViewHit::SelectSubject(1)), space());
     assert_eq!(active(&state), ["Specs"]);
