@@ -293,10 +293,7 @@ impl Project<'_> {
             .filter_map(|package| {
                 let because = match (&declared, package.asked_by_person) {
                     (None, false) => LeftOutBecause::NobodyAddedIt,
-                    (Some(dots), true)
-                        if dots.marketplace_of(package.id.plugin_name())
-                            != Some(package.id.marketplace()) =>
-                    {
+                    (Some(dots), true) if !dots.declares(&package.id) => {
                         LeftOutBecause::NotOfTheDots
                     }
                     _ => return None,
