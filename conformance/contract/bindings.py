@@ -418,18 +418,26 @@ class Bindings:
 
     def compact(self, tui):
         """Compacts the conversation the way a person does, returning
-        whether a command was typed at all. A second Enter lands on the
-        completion menu when one opened over the command, and is inert
-        otherwise."""
+        whether a command was typed at all."""
         if not self.compact_command:
             return False
+        self._command(tui, self.compact_command)
+        tui.collect(reads=10)
+        return True
+
+    def clear(self, tui):
+        """Starts a new conversation in the running process, by the command
+        every harness spells the same."""
+        self._command(tui, "/clear")
+
+    def _command(self, tui, command):
+        """Types a slash command. A second Enter lands on the completion
+        menu when one opened over the command, and is inert otherwise."""
         self.await_input(tui)
-        tui.type(self.compact_command)
+        tui.type(command)
         tui.submit()
         tui.collect(reads=2)
         tui.submit()
-        tui.collect(reads=10)
-        return True
 
     def _finals_shown(self, tui):
         """How many final texts the session's screen shows. Counted rather

@@ -174,8 +174,8 @@ fn missing_dependency(
 
 impl UzeApplication {
     /// Records what setup delivered to `integration` on no package's
-    /// account beyond the rules engine (OpenCode's `uze.ts`), each under its
-    /// own receipt.
+    /// account beyond the rules engine (OpenCode's `uze` plugin), each under
+    /// its own receipt.
     pub(crate) fn record_setup_artifacts(&self, integration: &dyn IntegrationPort) -> Result<()> {
         for artifact in integration.setup_artifacts() {
             let selector = match &artifact {
