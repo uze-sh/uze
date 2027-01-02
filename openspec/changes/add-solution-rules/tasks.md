@@ -1,6 +1,6 @@
 ## 1. Order
 
-- [ ] 1.1 `add-dots` is in main, `project-rules` is archived, since a requirement of it is modified here, its tasks 6.5 and 8.4 moved as design.md says, and R1 is confirmed or changed. Add the `MODIFIED` delta for `plugin-rules`' promise (D5)
+- [ ] 1.1 `add-dots` is in main, `project-rules` is archived, since a requirement of it is modified here, its tasks 6.5 and 8.4 moved as design.md says, and R1 is confirmed or changed. The `MODIFIED` delta for `plugin-rules`' promise (D5) is written
 
 ## 2. The record and the engine
 
@@ -13,8 +13,8 @@
 - [x] 2.7 Keep who asked for each installed package, and carry the rule folders of the person's own in the clones record as `personal`, on its ladder
 - [x] 2.8 The person's own, in a project of no solution. On Antigravity they come with the launch, as a solution's do: files, and the two hooks for glob rules. Tests: the person's plugin, installed from that project and from another; the same inside a solution, where it does not reach; one the person and the solution both have; one only a solution brought, one nobody is on record for, and a project that holds a copy.
 - [x] 2.9 Windows: reported as not delivered, until the engine has a build that runs there
-- [ ] 2.10 Report, per harness, which rules reach the projects, in `status`, `doctor` and the workspace
-- [ ] 2.11 `status` names each installed plugin whose rules do not reach the lone project it runs in, and `uze add` as what changes it. In a solution and its projects it names each plugin of the person's whose rules are left out
+- [x] 2.10 Report, per harness, which rules reach the projects, in `status`, `doctor` and the workspace
+- [x] 2.11 `status` names each installed plugin whose rules do not reach the lone project it runs in, and `uze add` as what changes it. In a solution and its projects it names each plugin of the person's whose rules are left out
 
 ## 3. Proof, before this is called done
 
@@ -22,8 +22,8 @@
 - [ ] 3.2 Lab, Antigravity: take `rules-glob-reaches-model` and `rules-plugin-fires-where-declared` out of `bindings.unsupported`, since a launch of UZE's now delivers them. Keep the vendor's own behaviour as a check with no UZE in the loop, which fails when #1349 is fixed and says to turn off the project's part. Declare signed out
 - [ ] 3.3 Lab, Antigravity, what D4 lists as not measured: the terminal interface with both hooks, a resumed conversation, several tool calls between two model calls, and a compaction where the Lab can make one. Results in design.md, and a limit for each that fails
 - [ ] 3.4 Once, with real models on the four harnesses: a worker follows a rule of its solution and one of its plugins. Record versions, platform and results in design.md
-- [ ] 3.5 Journey: bring a solution with a rule of its own and a plugin that ships one, and find no file added to any project nor to the solution
-- [ ] 3.6 Docs: the pages on rules and solutions and `uze:rules`, which say where a rule goes (the project, the solution, a plugin) and that the maestro's alone goes in `AGENTS.md`; and `docs/architecture/invariants.md` with the test behind it. Redraw the diagram. Run `make artifacts` and `cargo test -p uze-extensions`
+- [x] 3.5 Journey: bring a solution with a rule of its own and a plugin that ships one, and find no file added to any project nor to the solution
+- [x] 3.6 Docs: the pages on rules and solutions and `uze:rules`, which say where a rule goes (the project, the solution, a plugin) and that the maestro's alone goes in `AGENTS.md`; and `docs/architecture/invariants.md` with the test behind it. Redraw the diagram. Run `make artifacts` and `cargo test -p uze-extensions`
 
 ## 4. Remove what this leaves unused
 

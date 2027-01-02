@@ -39,6 +39,7 @@ The fourth of the ten deliveries of ADR-063.
 ### Modified Capabilities
 
 - `project-rules`: a harness that applies no glob rule is given them by the launch.
+- `plugin-rules`: a plugin a person added brings its rules to their projects with no copy.
 
 ## Impact
 

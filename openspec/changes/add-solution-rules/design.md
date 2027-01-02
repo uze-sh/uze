@@ -118,14 +118,17 @@ nothing else; and only a launch UZE makes has them, so one started by hand gets 
 nor the solution's files.
 
 *Measured in the product* (`conformance/contract/solution.py`, 2027-01-01, Linux, one run
-each, signed in, in the terminal interface, a record UZE filled): Claude Code 2.1.358, Codex
+each, signed in, in the terminal interface, a solution `uze dots add` brought): Claude Code 2.1.358, Codex
 0.180.0, OpenCode 2.7.0 and Antigravity 1.6.7 each gave a worker its project's, its solution's and
 the plugin's glob rules once, at the model call after the write, and the always-on ones in the
 first request, in the next process of the same conversation too. Antigravity's launch had the
 workspace's instructions and both hooks at once.
 
-*Not measured with the harness:* several tool calls between two model calls (proved with the
-hooks alone), a compaction, which the offline Lab cannot ask Antigravity for, and Windows.
+Two writes in one answer, both done before the model is called again, give it both rules in
+that call, once each (`conformance/harnesses/antigravity/scenarios.py`).
+
+*Not measured with the harness:* a compaction, which the offline Lab cannot ask Antigravity
+for, and Windows.
 
 *When the vendor fixes it,* a project's glob rule would arrive twice. The Lab contract sees
 that, and the engine is then told to leave the project's own glob rules to the harness. The
@@ -206,16 +209,26 @@ a solution of one project. It asks for a shared repository to hold one person's 
 - **`uze agent rules check` lists what comes from outside the checkout** apart from the
   project's own, and a file there that is no rule does not fail the check: it is its
   author's to fix.
-- **The Lab's scene installs its plugins with `uze` and names no folder.** It writes the
-  solution and its entry, as `uze dots add` will, and replaces that by the command when it exists.
+- **The Lab's solution is brought by `uze dots add`,** from repositories Git's own HTTP backend
+  serves inside the container: UZE acquires from a remote and reads no person's Git configuration
+  to do it. The record, the clone and the plugin are what that command left.
+- **A plugin added inside a solution is the solution's, not the person's.** `uze add` there
+  declares it for a team, so its rules stop at that solution unless the person also adds it
+  elsewhere. Adding or removing one brings the record in step at once: an agent already
+  running asks at its next tool call, and no launch comes between.
+- **What is left out is said where it is missing, and only there.** `status` names each plugin
+  whose rules do not reach the checkout it runs in, with the command where there is one. A project
+  that holds the plugin's copies misses nothing and is told nothing. `doctor` speaks for the
+  machine: it names a harness nothing from outside reaches, and only once there is a rule to miss.
+- **A harness that takes part of the rules with its launch is never reported as having them all
+  while the launch can bring none.** `status` says "only in part" and the workspace's overview
+  points there. That holds for a project's own glob rule too, which needs the same hooks.
 
 ## Open requirements
 
 None may be reported as working before its task is done.
 
-- **A solution `uze dots add` brought.** The Lab writes the solution and its entry by hand,
-  and UZE fills in the plugins' folders.
-- **Antigravity**, where D4 says nobody measured.
+- **Antigravity after a compaction**, which nobody could measure offline.
 - **Windows.** The engine is a POSIX script and does not run there.
 - **Real models.** A rule of a solution reaching a worker was measured in the Lab, never
   with a real model, and only on Linux.
@@ -233,7 +246,8 @@ None beyond ADR-063.
 After `add-dots`, and after `project-rules` is archived, whose requirement on each harness's
 route is modified here. `plugin-rules` was archived by `remove-agents-lock` 1.1, with its task
 5.2 replaced by the journey here. Its promise that a project that declares nothing receives no
-rule of a plugin is what D5 changes, and this delta then gains the `MODIFIED` for it. Two tasks
+rule of a plugin is what D5 changes, in the `plugin-rules` delta here, which starts from the text
+`remove-agents-lock` leaves and is archived after it. Two tasks
 of `project-rules` are open and go elsewhere before it is archived: its journey, 6.5, to
 `add-product-journeys`, and the upstream request, 8.4, to `prove-plugin-delivery`.
 
