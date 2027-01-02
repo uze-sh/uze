@@ -19,5 +19,5 @@ mechanism needs a rules directory inside the project.
 - **THEN** the route is adapted and the reason names the project-local rules directory UZE declines to create
 
 #### Scenario: A glob rule on Antigravity
-- **WHEN** the workspace launches Antigravity, signed in, in a project of no solution and its agent writes a file a project's glob rule matches
+- **WHEN** the workspace launches Antigravity, signed in, in a project of no dots and its agent writes a file a project's glob rule matches
 - **THEN** the next model call carries the rule, and nothing was installed for the machine

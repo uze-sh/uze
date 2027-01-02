@@ -10,7 +10,7 @@ the project's own rules are. No rule SHALL be written to a location a harness
 reads for every project.
 
 #### Scenario: Rules land in the declaring project only
-- **WHEN** project A declares `acme-conventions@acme` and runs `uze install`, no person added the plugin, and project B on the same machine is in no solution and does not declare it
+- **WHEN** project A declares `acme-conventions@acme` and runs `uze install`, no person added the plugin, and project B on the same machine is in no dots and does not declare it
 - **THEN** A's `.agents/rules/` contains the plugin's rules in the plugin's namespace
 - **AND** an agent editing a matching file in B receives none of them, on any harness
 
