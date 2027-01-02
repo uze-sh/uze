@@ -2284,6 +2284,8 @@ fn only_the_bridge_and_the_instructions_type_into_an_agent() {
 #[test]
 fn a_gesture_is_made_where_input_is_read() {
     const MADE_IN: &str = "src/ui/gesture.rs";
+    /// The client's loop, and the author's harness with the events it writes.
+    const READ_IN: [&str; 2] = ["src/ui/orchestrator/session.rs", "src/ui/extension_test.rs"];
     const OPENED_IN: &str = "src/ui/worker.rs";
     let root = repository_root();
     let mut files = Vec::new();
@@ -2313,6 +2315,10 @@ fn a_gesture_is_made_where_input_is_read() {
         if made > 0 && relative != MADE_IN {
             failures.push(format!("  {relative} makes a gesture"));
         }
+        let reads = names("gesture::of") + names("use crate::ui::gesture");
+        if reads > 0 && !READ_IN.contains(&relative.as_str()) {
+            failures.push(format!("  {relative} reads a gesture from an event"));
+        }
         let platform = relative.starts_with("crates/uze-platform/");
         if names("open_web_page") > 0 && !platform && relative != OPENED_IN {
             failures.push(format!("  {relative} opens a page past the worker"));
@@ -2341,6 +2347,10 @@ fn a_gesture_is_made_where_input_is_read() {
         }
     }
     assert!(read > 100, "the walk read {read} files");
+    for reader in READ_IN {
+        let source = fs::read_to_string(root.join(reader)).unwrap_or_default();
+        assert!(source.contains("gesture::of("), "{reader} reads none");
+    }
     assert!(
         failures.is_empty(),
         "a page opens only by a press read from the terminal:\n{}",
