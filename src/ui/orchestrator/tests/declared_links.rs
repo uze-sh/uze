@@ -720,6 +720,50 @@ fn an_opening_says_the_address_and_a_failure_says_why() {
     assert!(detail.ends_with(": not enabled here"), "{detail}");
 }
 
+/// What a toast offers to copy is there for as long as the toast is,
+/// however many pages were asked for since.
+#[test]
+fn a_standing_toast_copies_its_address_whatever_was_opened_since() {
+    let scratch = Scratch::new("link-offers");
+    let mut linked = linked("view", &scratch, LINKS, &mail(&[ONE]));
+    let model = &mut linked.desk.driven.attach.model;
+    let identity = model.remembered.declared.extensions.keys().next().unwrap();
+    let identity = identity.clone();
+    let says = |model: &mut super::WorkspaceModel, address: &str| {
+        let sites = ["gitlab.com".to_owned()].into();
+        model.absorb_page(super::reads::PageResolution {
+            identity: identity.clone(),
+            address: uze_contract::WebAddress::read(address, &sites).unwrap(),
+            answer: crate::ui::worker::PageAnswer::Asked(WebPage::Remote),
+        });
+    };
+    says(model, ONE);
+    for nth in 0..30 {
+        // Cut in their middle, they all say the same and share one toast.
+        let middle = format!("{}{nth:02}{}", "a".repeat(60), "z".repeat(60));
+        says(model, &format!("https://gitlab.com/{middle}"));
+    }
+    let offers: Vec<_> = model
+        .remembered
+        .toasts
+        .iter()
+        .filter_map(|toast| toast.offer.clone())
+        .collect();
+    assert_eq!(offers.len(), 2, "{offers:?}");
+    let super::WorkspaceHit::CopyPage(first) = offers[0].1 else {
+        panic!("{offers:?}");
+    };
+    says(model, ONE);
+    let again = model.remembered.toasts[0].offer.clone().unwrap().1;
+    assert_eq!(
+        again,
+        super::WorkspaceHit::CopyPage(first),
+        "the one it has"
+    );
+    model.copy_offered_page(first);
+    assert_eq!(linked.clipboard().as_deref(), Some(ONE));
+}
+
 /// What stands accepted is the record's to say of what is installed now: a
 /// link is text, and the terminal is told of none, before the operator
 /// answers, elsewhere than where it is enabled, and while an update of the

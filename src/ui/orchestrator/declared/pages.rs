@@ -24,9 +24,6 @@ const SAME_PRESS: Duration = Duration::from_secs(1);
 /// The columns a toast's second line has beside its offer.
 const TOLD_IN: usize = 44;
 
-/// The most addresses kept for toasts still up to copy.
-const OFFERED: usize = 8;
-
 /// What the last frames drew that opens a page, and the one being opened.
 #[derive(Debug, Default)]
 pub(in crate::ui::orchestrator) struct Pages {
@@ -48,7 +45,7 @@ pub(in crate::ui::orchestrator) struct Pages {
     asking: std::cell::RefCell<Option<PageAskedOf>>,
     asked_of: Option<PageAskedOf>,
     /// What a toast's `Copy` copies, by the number its hit carries.
-    offered: VecDeque<(u64, String)>,
+    offered: Vec<(u64, String)>,
     last_offer: u64,
     /// Every address handed to be opened, for a test to read.
     #[cfg(test)]
@@ -189,17 +186,6 @@ impl Pages {
         self.drawn
             .iter()
             .filter(move |drawn| drawn.slot == slot && drawn.page.hit == hit)
-    }
-
-    /// The offer that copies `address`, for a toast to carry.
-    fn offer(&mut self, address: &WebAddress) -> (String, WorkspaceHit) {
-        self.last_offer += 1;
-        if self.offered.len() == OFFERED {
-            self.offered.pop_front();
-        }
-        self.offered
-            .push_back((self.last_offer, address.as_str().to_owned()));
-        ("Copy".to_owned(), WorkspaceHit::CopyPage(self.last_offer))
     }
 }
 
@@ -494,6 +480,30 @@ impl WorkspaceModel {
         }
     }
 
+    /// The offer that copies `address`, for a toast to carry: the one it
+    /// already has, when a toast offers it. An address is held for as long
+    /// as a toast does.
+    fn offer_a_copy(&mut self, address: &WebAddress) -> (String, WorkspaceHit) {
+        let toasts = &self.remembered.toasts;
+        self.pages.offered.retain(|(id, _)| {
+            let copies = WorkspaceHit::CopyPage(*id);
+            let mut offers = toasts.iter().filter_map(|toast| toast.offer.as_ref());
+            offers.any(|(_, hit)| *hit == copies)
+        });
+        let offered = self.pages.offered.iter();
+        let held = offered
+            .filter(|(_, held)| held == address.as_str())
+            .map(|(id, _)| *id)
+            .next();
+        let id = held.unwrap_or_else(|| {
+            self.pages.last_offer += 1;
+            let offer = (self.pages.last_offer, address.as_str().to_owned());
+            self.pages.offered.push(offer);
+            self.pages.last_offer
+        });
+        ("Copy".to_owned(), WorkspaceHit::CopyPage(id))
+    }
+
     /// Opens the page the surface in `slot` was pressed for, once its
     /// record is read again. The same one pressed while it is being opened,
     /// or right after, is that press still held, and so is whatever the key
@@ -566,7 +576,7 @@ impl WorkspaceModel {
                 return;
             }
         };
-        let offer = self.pages.offer(&address);
+        let offer = self.offer_a_copy(&address);
         let said = opened_line(&address, &by);
         match kind {
             ToastKind::Done => self.raise_passing_toast(kind, title, said, offer),
