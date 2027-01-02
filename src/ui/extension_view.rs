@@ -520,15 +520,18 @@ pub(crate) fn render_row_menu(
 /// scrim behind it and its answers ahead of everything it covers.
 /// `attribution` names a third party's extension (`id@marketplace`)
 /// beside what it asks about: a question that may close a pane or delete
-/// a file says whose question it is.
+/// a file says whose question it is. One about opening `page` whose address
+/// does not fit `area` whole asks whether to copy it instead; answers whether
+/// it was drawn whole.
 pub(crate) fn render_confirm(
     frame: &mut ratatui::Frame<'_>,
     confirm: &uze_extensions::view::Confirm,
     attribution: Option<&str>,
+    page: Option<&uze_contract::WebAddress>,
     area: Rect,
     scope: uze_keys::Scope,
     hits: &mut Vec<(Rect, ViewHit)>,
-) {
+) -> bool {
     let subject = match attribution {
         // A declared action's question is about the extension itself, so
         // its subject already is the attribution.
@@ -562,6 +565,22 @@ pub(crate) fn render_confirm(
             .map(|text| widget::field::Field::new(text, "")),
         ..Default::default()
     };
+    let cut = page.filter(|_| !widget::dialog::fits(area, &dialog));
+    let dialog = match cut {
+        Some(address) => widget::dialog::Dialog {
+            tone: widget::dialog::Tone::Caution,
+            title: "Too long to show here".into(),
+            subject: dialog.subject,
+            body: vec![format!(
+                "It opens a page of {}, and the address is too long to show whole. Copy it to read it.",
+                address.host()
+            )],
+            confirm: Some("Copy"),
+            focus: dialog.focus,
+            ..Default::default()
+        },
+        None => dialog,
+    };
     let answers = widget::dialog::render(
         frame,
         area,
@@ -571,6 +590,7 @@ pub(crate) fn render_confirm(
         ViewHit::Answer(true),
     );
     hits.splice(0..0, answers.buttons);
+    cut.is_none()
 }
 
 /// A [`ViewLayout::Board`]: the list as a row of tabs, and under it the

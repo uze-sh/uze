@@ -282,8 +282,11 @@ nothing more opens, whatever address it comes to, since an answer may have
 changed what it is on. A key held for a minute opens one page. Another address
 pressed with the pointer, or after another key, is another intention and opens.
 
-`confirm=` is accepted, as on any action, and gives the whole address: wrapped,
-and with D11's `copy` when it takes more rows than the question has. It is not
+`confirm=` is accepted, as on any action, and gives the whole address, wrapped.
+Where the frame has no room for all of it, the question is another one: it says
+the address is too long to show, names its site, and offers a copy of it or the
+way out, never the opening. What answers it is measured against the frame that
+was drawn, so no answer opens an address that was not there whole. It is not
 required, and not recommended for a plain link: the person allowed the
 host by name, the host is said while the link is pointed at (D11), and the
 press is theirs. A question on every link would be answered without being

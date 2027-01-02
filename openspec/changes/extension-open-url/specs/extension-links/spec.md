@@ -175,8 +175,7 @@ A press SHALL open at most one address. While an address is being opened, and
 for one second after the last press on it, another press on it SHALL do nothing,
 whatever was opened since. While the key that opened a page keeps arriving, each
 time within a second of the last, it SHALL open no other. An `open-url` action
-MAY ask first with `confirm`, which SHALL give the whole address, and is not
-required to.
+MAY ask first with `confirm`, which SHALL open only an address it showed whole.
 
 #### Scenario: A key held down
 - **WHEN** Enter is held on a link, in a terminal that reports repeats and in one that sends them as presses
@@ -189,6 +188,10 @@ required to.
 #### Scenario: An action that asks first
 - **WHEN** an `open-url` action with `confirm` is pressed
 - **THEN** the question gives the whole address, and it opens once the person accepts
+
+#### Scenario: A question with no room for the address
+- **WHEN** an action with `confirm` is pressed and its address is longer than the question can show
+- **THEN** it says so, and offers to copy the address or to leave, and nothing it answers opens a page
 
 ### Requirement: Consent is asked of the record when an address is opened
 The host SHALL draw a link only for hosts that stand accepted for the

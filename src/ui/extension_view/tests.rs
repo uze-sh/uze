@@ -1004,10 +1004,11 @@ fn a_surfaces_question_is_drawn_as_the_products_dialog() {
                 frame,
                 view.confirm.as_ref().expect("asked"),
                 None,
+                None,
                 frame.area(),
                 uze_keys::Scope::Code,
                 &mut answers,
-            )
+            );
         })
         .unwrap();
     let screen: String = terminal
@@ -1051,10 +1052,11 @@ fn a_declared_extensions_question_is_attributed() {
                 frame,
                 &confirm,
                 Some("gsd-band@studio"),
+                None,
                 frame.area(),
                 uze_keys::Scope::Declared,
                 &mut Vec::new(),
-            )
+            );
         })
         .unwrap();
     let screen: String = terminal

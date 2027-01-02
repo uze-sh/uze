@@ -677,14 +677,19 @@ impl Drawing<'_> {
         crate::ui::widget::scrim::render(frame, frame.area());
         let mut view_hits = Vec::new();
         let attribution = self.model.attribution_of(Some(question.tag));
-        crate::ui::extension_view::render_confirm(
+        let page = self.model.page_asked(question.tag);
+        let whole = crate::ui::extension_view::render_confirm(
             frame,
             &question.confirm,
             attribution.as_deref(),
+            page.as_ref(),
             frame.area(),
             question.scope,
             &mut view_hits,
         );
+        if let Some(address) = page {
+            self.model.page_asked_drawn(address, whole);
+        }
         hits.extend(view_hits.into_iter().map(|(rect, hit)| {
             (
                 rect,

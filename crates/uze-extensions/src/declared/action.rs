@@ -459,6 +459,16 @@ impl DeclaredExtension {
         }
     }
 
+    /// The page the question standing on `surface` is about, when it is about
+    /// opening one.
+    pub fn page_asked(&self, surface: &str) -> Option<&WebAddress> {
+        let asked = self.pending.as_ref()?;
+        match &asked.run {
+            Run::OpenUrl(address) if asked.surface == surface => Some(address),
+            _ => None,
+        }
+    }
+
     /// Whether a question stands on `surface`, which then hears only its
     /// answers.
     pub(super) fn is_asking(&self, surface: &str) -> bool {

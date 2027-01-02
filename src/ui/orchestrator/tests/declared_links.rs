@@ -522,6 +522,48 @@ Stack { Text "the top"; Button "Visit" action="sure" item="{one}"; }
     assert_eq!(linked.asked(), [ONE]);
 }
 
+/// An address the question has no room for is never opened by it: what it
+/// offers is a copy, by either hand.
+#[test]
+fn a_question_that_cannot_show_the_address_offers_only_a_copy() {
+    let view = r#"<view>
+Stack { Text "the top"; Button "Visit" action="sure" item="{one}"; }
+</view>
+"#;
+    let long = format!("https://gitlab.com/{}", "a/".repeat(900));
+    for by_key in [true, false] {
+        let scratch = Scratch::new("link-question-long");
+        let mut linked = linked("view", &scratch, view, &json!({ "one": { "url": long } }));
+        linked.desk.click("visit");
+        linked.waits(0);
+        linked.waits(301);
+        let screen = linked.screen();
+        assert!(screen.contains("too long to show whole"), "{screen}");
+        assert!(screen.contains("gitlab.com"), "{screen}");
+        assert!(!screen.contains("Open it?"), "{screen}");
+        match by_key {
+            true => {
+                linked.desk.key("tab");
+                linked.desk.key("enter");
+            }
+            false => linked.desk.click(" Copy  "),
+        }
+        assert!(linked.asked().is_empty(), "{by_key}: it opens nothing");
+        assert_eq!(linked.clipboard(), Some(long.clone()), "{by_key}");
+        assert!(!linked.screen().contains("too long to show whole"));
+    }
+
+    let scratch = Scratch::new("link-question-left");
+    let mut linked = linked("view", &scratch, view, &json!({ "one": { "url": long } }));
+    linked.desk.click("visit");
+    linked.waits(0);
+    linked.waits(301);
+    linked.desk.key("esc");
+    assert!(linked.asked().is_empty());
+    assert_eq!(linked.clipboard(), None);
+    assert!(!linked.screen().contains("too long to show whole"));
+}
+
 #[test]
 fn a_pointer_that_passes_opens_nothing() {
     for slot in PLACES {

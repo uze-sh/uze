@@ -43,6 +43,10 @@ pub(in crate::ui::orchestrator) struct Pages {
     /// and in the last one.
     telling: std::cell::Cell<Option<SlotId>>,
     told: Option<SlotId>,
+    /// The page a question was about in the frame being drawn, and in the
+    /// last one.
+    asking: std::cell::RefCell<Option<PageAskedOf>>,
+    asked_of: Option<PageAskedOf>,
     /// What a toast's `Copy` copies, by the number its hit carries.
     offered: VecDeque<(u64, String)>,
     last_offer: u64,
@@ -78,6 +82,14 @@ pub(in crate::ui::orchestrator) enum PageKey {
     Enter,
     /// The one of an action, by the action's id.
     Of(String),
+}
+
+/// The page a question asks about, and whether its address was all there to
+/// be read.
+#[derive(Debug)]
+struct PageAskedOf {
+    address: WebAddress,
+    whole: bool,
 }
 
 /// An address pressed lately.
@@ -222,6 +234,7 @@ impl WorkspaceModel {
             .collect();
         let keyed = self.keyed_pages();
         self.pages.told = self.pages.telling.take();
+        self.pages.asked_of = self.pages.asking.take();
         self.pages.drawn = drawn;
         self.pages.keyed = keyed;
     }
@@ -317,41 +330,73 @@ impl WorkspaceModel {
         self.place_of_directory(&directory)
     }
 
+    /// The page the question standing on the surface in `slot` is about.
+    pub(in crate::ui::orchestrator) fn page_asked(&self, slot: SlotId) -> Option<WebAddress> {
+        let hosted = self.remembered.declared.slot(slot)?;
+        let engine = self.remembered.declared.engine(&hosted.owner)?.declared()?;
+        engine.page_asked(&hosted.surface.id).cloned()
+    }
+
+    /// Notes that the question about `address` was drawn, `whole` or with a
+    /// copy of it in place of its opening.
+    pub(in crate::ui::orchestrator) fn page_asked_drawn(&self, address: WebAddress, whole: bool) {
+        self.pages
+            .asking
+            .replace(Some(PageAskedOf { address, whole }));
+    }
+
     /// What the surface in `slot` answered, or nothing where it is a page
-    /// the person was not being shown there yet.
+    /// the person was not being shown there yet. The answer to a question
+    /// that could not show the address whole is a copy of it, which is what
+    /// that one offered.
     pub(in crate::ui::orchestrator) fn once_seen(
         &self,
         slot: SlotId,
         reached: Reached,
         outcome: Outcome,
     ) -> Outcome {
-        match outcome {
-            Outcome::OpenUrl(opening) if !self.was_shown(slot, reached, opening.address()) => {
-                Outcome::Stay
-            }
-            outcome => outcome,
+        let (Outcome::OpenUrl(opening), Some(now)) = (&outcome, self.pages.now) else {
+            return match outcome {
+                Outcome::OpenUrl(_) => Outcome::Stay,
+                outcome => outcome,
+            };
+        };
+        let address = opening.address();
+        let shown = match reached {
+            Reached::Answered | Reached::At(ViewHit::Answer(_)) => match &self.pages.asked_of {
+                Some(asked) if asked.address == *address && !asked.whole => {
+                    return Outcome::Copy(address.as_str().to_owned());
+                }
+                asked => asked
+                    .as_ref()
+                    .is_some_and(|asked| asked.address == *address),
+            },
+            Reached::At(hit) => self.was_shown_at(slot, hit, address, now),
+            Reached::By(key) => self.was_there_for(slot, &key, address, now),
+        };
+        match shown {
+            true => outcome,
+            false => Outcome::Stay,
         }
     }
 
-    fn was_shown(&self, slot: SlotId, reached: Reached, address: &WebAddress) -> bool {
-        let Some(now) = self.pages.now else {
-            return false;
-        };
-        match reached {
-            // A question showed the whole address, and waited itself.
-            Reached::Answered | Reached::At(ViewHit::Answer(_)) => true,
-            Reached::At(hit) => self.was_shown_at(slot, hit, address, now),
-            Reached::By(key) => {
-                let stood_for = self.page_of_enter(slot).map(|page| page.hit);
-                stood_for.is_some_and(|hit| self.was_shown_at(slot, hit, address, now))
-                    || self.pages.keyed.iter().any(|keyed| {
-                        keyed.slot == slot
-                            && keyed.key == key
-                            && keyed.address == *address
-                            && settled(keyed.since, now)
-                    })
-            }
-        }
+    /// Whether `key` has stood for `address` for long enough: on what it
+    /// presses, or as what it would open with nothing drawn that says so.
+    fn was_there_for(
+        &self,
+        slot: SlotId,
+        key: &PageKey,
+        address: &WebAddress,
+        now: Instant,
+    ) -> bool {
+        let pressed = self.page_of_enter(slot).map(|page| page.hit);
+        pressed.is_some_and(|hit| self.was_shown_at(slot, hit, address, now))
+            || self.pages.keyed.iter().any(|keyed| {
+                keyed.slot == slot
+                    && keyed.key == *key
+                    && keyed.address == *address
+                    && settled(keyed.since, now)
+            })
     }
 
     /// Whether what was drawn for `hit` has shown `address` for long enough.
