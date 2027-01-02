@@ -146,11 +146,11 @@ impl Attach<'_> {
             });
         }
         let pressed = self.model.gesture.is_some();
-        let chosen = pressed.then(|| self.model.rows_chosen());
+        let before = pressed.then(|| self.model.rows_of_the_keys());
         let flow = self.route(event.clone(), viewport, now);
         self.model.gesture = None;
-        if let Some(chosen) = chosen {
-            self.model.rows_moved_by_hand(&chosen);
+        if let Some(before) = before {
+            self.model.rows_moved_by_hand(&before);
         }
         self.open_pages();
         self.model.follow_the_typing(&event);

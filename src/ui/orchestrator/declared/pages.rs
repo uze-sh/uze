@@ -9,6 +9,7 @@ use uze_application::SiteRefused;
 use uze_contract::WebAddress;
 use uze_extensions::contract::Opening;
 use uze_extensions::declared::{Page, RELAYOUT_GUARD};
+use uze_extensions::view::NodeAct;
 
 use super::*;
 use crate::ui::extension_view::page::{NamedPage, address_within};
@@ -33,8 +34,8 @@ pub(in crate::ui::orchestrator) struct Pages {
     keyed: Vec<Keyed>,
     /// What the keys would open were each row drawn the chosen one.
     rows: Vec<RowKeyed>,
-    /// The row a surface has chosen because the person moved there.
-    chosen: Vec<(SlotId, usize)>,
+    /// The rows that the keys act on because the person moved there.
+    by_hand: Vec<KeysOn>,
     opening: Vec<Underway>,
     /// The key going down now, when it is one.
     key: Option<uze_keys::Chord>,
@@ -86,6 +87,25 @@ struct RowKeyed {
     action: String,
     address: WebAddress,
     since: Option<Instant>,
+}
+
+/// The row that a key acts on, on the surface in `slot`. An action's key
+/// acts on the surface's first list, Enter on the one the keys were last on.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::ui::orchestrator) struct KeysOn {
+    slot: SlotId,
+    enter: bool,
+    node: usize,
+    row: usize,
+}
+
+impl KeysOn {
+    fn hit(self) -> ViewHit {
+        ViewHit::Node {
+            node: self.node,
+            act: NodeAct::Row(self.row),
+        }
+    }
 }
 
 /// A key that may open a page of the surface it is pressed on.
@@ -237,10 +257,8 @@ impl WorkspaceModel {
             .collect();
         let keyed = self.keyed_pages();
         let rows = self.pages_of_rows();
-        let now_chosen = self.rows_chosen();
-        self.pages
-            .chosen
-            .retain(|chosen| now_chosen.contains(chosen));
+        let on = self.rows_of_the_keys();
+        self.pages.by_hand.retain(|row| on.contains(row));
         self.pages.rows = rows;
         self.pages.told = self.pages.telling.take();
         self.pages.asked_of = self.pages.asking.take();
@@ -255,28 +273,45 @@ impl WorkspaceModel {
             .flatten()
     }
 
-    /// The row chosen now on each surface that may have the keys.
-    pub(in crate::ui::orchestrator) fn rows_chosen(&self) -> Vec<(SlotId, usize)> {
+    /// The rows the keys act on now, on each surface that may have them.
+    pub(in crate::ui::orchestrator) fn rows_of_the_keys(&self) -> Vec<KeysOn> {
         let declared = &self.remembered.declared;
         self.slots_of_keys()
             .filter_map(|slot| {
                 let hosted = declared.slot(slot)?;
                 let engine = declared.engine(&hosted.owner)?.declared()?;
-                let (_, chosen) = engine.list_of_keys(&hosted.surface.id)?;
-                Some((slot, chosen?))
+                let surface = &hosted.surface.id;
+                let of_action = engine
+                    .list_of_keys(surface)
+                    .and_then(|(node, row)| Some((false, node, row?)));
+                let of_enter = match engine.hit_of_enter(surface) {
+                    Some(ViewHit::Node {
+                        node,
+                        act: NodeAct::Row(row),
+                    }) => Some((true, node, row)),
+                    _ => None,
+                };
+                Some((slot, [of_action, of_enter]))
+            })
+            .flat_map(|(slot, rows)| {
+                let rows = rows.into_iter().flatten();
+                rows.map(move |(enter, node, row)| KeysOn {
+                    slot,
+                    enter,
+                    node,
+                    row,
+                })
             })
             .collect()
     }
 
-    /// Notes the rows a press of the person moved to, `before` being those
-    /// chosen until it: a row that data put under the keys is none of them.
-    pub(in crate::ui::orchestrator) fn rows_moved_by_hand(&mut self, before: &[(SlotId, usize)]) {
-        for (slot, row) in self.rows_chosen() {
-            if !before.contains(&(slot, row)) {
-                self.pages.chosen.retain(|(was, _)| *was != slot);
-                self.pages.chosen.push((slot, row));
-            }
-        }
+    /// Notes the rows a press of the person moved the keys to, `before`
+    /// being where they were until it: a row that data put under the keys is
+    /// none of them.
+    pub(in crate::ui::orchestrator) fn rows_moved_by_hand(&mut self, before: &[KeysOn]) {
+        let mut by_hand = self.rows_of_the_keys();
+        by_hand.retain(|row| !before.contains(row) || self.pages.by_hand.contains(row));
+        self.pages.by_hand = by_hand;
     }
 
     /// The pages the keys would open on each row the last frame drew.
@@ -295,7 +330,7 @@ impl WorkspaceModel {
                     hit:
                         ViewHit::Node {
                             node,
-                            act: uze_extensions::view::NodeAct::Row(row),
+                            act: NodeAct::Row(row),
                         },
                 }) if *of == slot && *node == list => Some((slot, *row)),
                 _ => None,
@@ -455,8 +490,9 @@ impl WorkspaceModel {
         }
     }
 
-    /// Whether `key` has stood for `address` for long enough: on what it
-    /// presses, or as what it would open with nothing drawn that says so.
+    /// Whether `key` has stood for `address` for long enough: on the control
+    /// that has the keys, as what it would open with nothing drawn that says
+    /// so, or on a row the person moved to.
     fn was_there_for(
         &self,
         slot: SlotId,
@@ -464,8 +500,17 @@ impl WorkspaceModel {
         address: &WebAddress,
         now: Instant,
     ) -> bool {
-        let pressed = self.page_of_enter(slot).map(|page| page.hit);
-        pressed.is_some_and(|hit| self.was_shown_at(slot, hit, address, now))
+        // How long a row was drawn is not how long the keys were on it.
+        let control = self.hit_of_enter(slot).filter(|hit| {
+            !matches!(
+                hit,
+                ViewHit::Node {
+                    act: NodeAct::Row(_),
+                    ..
+                }
+            )
+        });
+        control.is_some_and(|hit| self.was_shown_at(slot, hit, address, now))
             || self.pages.keyed.iter().any(|keyed| {
                 keyed.slot == slot
                     && keyed.key == *key
@@ -475,8 +520,8 @@ impl WorkspaceModel {
             || self.was_there_on_the_row(slot, key, address, now)
     }
 
-    /// Whether the person moved to the row chosen now, and `key` would have
-    /// opened `address` on it for long enough before they did.
+    /// Whether the person moved the keys to the row they are on, and `key`
+    /// would have opened `address` on it for long enough before they did.
     fn was_there_on_the_row(
         &self,
         slot: SlotId,
@@ -484,20 +529,21 @@ impl WorkspaceModel {
         address: &WebAddress,
         now: Instant,
     ) -> bool {
-        let PageKey::Of(action) = key else {
+        let enter = *key == PageKey::Enter;
+        let mut on = self.rows_of_the_keys().into_iter();
+        let Some(on) = on.find(|on| on.slot == slot && on.enter == enter) else {
             return false;
         };
-        let mut chosen = self.rows_chosen().into_iter();
-        let Some(chosen) = chosen.find(|(of, _)| *of == slot) else {
-            return false;
-        };
-        self.pages.chosen.contains(&chosen)
-            && self.pages.rows.iter().any(|row| {
-                (row.slot, row.row) == chosen
-                    && row.action == *action
-                    && row.address == *address
-                    && settled(row.since, now)
-            })
+        self.pages.by_hand.contains(&on)
+            && match key {
+                PageKey::Enter => self.was_shown_at(slot, on.hit(), address, now),
+                PageKey::Of(action) => self.pages.rows.iter().any(|row| {
+                    (row.slot, row.row) == (slot, on.row)
+                        && row.action == *action
+                        && row.address == *address
+                        && settled(row.since, now)
+                }),
+            }
     }
 
     /// Whether what was drawn for `hit` has shown `address` for long enough.
@@ -518,6 +564,12 @@ impl WorkspaceModel {
             true => Reached::Answered,
             false => Reached::By(PageKey::Enter),
         }
+    }
+
+    fn hit_of_enter(&self, slot: SlotId) -> Option<ViewHit> {
+        let hosted = self.remembered.declared.slot(slot)?;
+        let engine = self.remembered.declared.engine(&hosted.owner)?.declared()?;
+        engine.hit_of_enter(&hosted.surface.id)
     }
 
     /// The page Enter would open now on the surface in `slot`.

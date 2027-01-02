@@ -111,9 +111,14 @@ impl DeclaredExtension {
         })
     }
 
-    /// The page Enter would open on `surface`: that of the control that has
-    /// the keys, or of the row chosen where none has.
+    /// The page Enter would open on `surface`.
     pub fn page_of_enter(&self, surface: &str) -> Option<Page> {
+        self.page_at(surface, self.hit_of_enter(surface)?)
+    }
+
+    /// What Enter would press on `surface`: the control that has the keys,
+    /// or the row chosen where none has.
+    pub fn hit_of_enter(&self, surface: &str) -> Option<ViewHit> {
         let space = self.last_space(surface);
         let hit = self.with_built(surface, space, |built| {
             match self.focused_node(surface, built) {
@@ -139,8 +144,7 @@ impl DeclaredExtension {
                 }
             }
         });
-        let hit = hit.flatten()?;
-        self.page_at(surface, hit)
+        hit.flatten()
     }
 
     /// The page each action of `surface` would open now if its key were

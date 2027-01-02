@@ -532,9 +532,13 @@ drawn, chosen or not, and since when. Where the person's own key or click moved
 the choice to a row that had the same page for 300 ms, the action's key opens at
 once: down and then the key is how a list is used. Where data put another item
 under the choice (a refresh, a reorder, a removal), or the row was not drawn, or
-its page changed meanwhile, the wait stands.
-It is the clock and the constant of a
-question that arrives (`RELAYOUT_GUARD`), not one of its own.
+its page changed meanwhile, the wait stands. It is the clock and the constant of
+a question that arrives (`RELAYOUT_GUARD`), not one of its own.
+
+How long a row was drawn is not how long the keys were on it. What was drawn
+settles a key only on a control that has focus; on a row, Enter and the action's
+key alike need the choice to have stood there, or the person to have moved it.
+The same holds for a list the keys fall back to when their own is emptied.
 
 Over that, the terminal's own gesture works where it has one that passes a
 captured mouse, commonly with Shift held, along with its preview and its "copy

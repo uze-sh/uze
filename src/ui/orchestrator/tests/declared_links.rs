@@ -390,7 +390,6 @@ fn a_row_the_person_moves_to_out_of_sight_waits() {
 /// less than the wait before the person moved there, counted from the change.
 #[test]
 fn a_row_the_data_moves_to_waits_to_be_read() {
-    const THREE: &str = "https://gitlab.com/group/project/-/issues/3";
     let waits_then = |linked: &mut Linked<'_>, page: &str, why: &str| {
         linked.desk.key_before_the_frame("o");
         assert!(linked.asked().is_empty(), "{why}: no frame had it");
@@ -436,6 +435,57 @@ fn a_row_the_data_moves_to_waits_to_be_read() {
     changed.waits(2);
     changed.desk.key("o");
     assert_eq!(changed.asked(), [THREE], "counted from the change");
+}
+
+/// A list whose rows open their page, by Enter and by the action's key.
+const GOES: &str = r#"<view>
+Stack { Text "the top"; List id="mail" each="mail" action="go" { Text "{subject}"; } }
+</view>
+"#;
+const THREE: &str = "https://gitlab.com/group/project/-/issues/3";
+
+/// How long a row was drawn is not how long the keys were on it: both keys
+/// that open it wait from when the choice came there.
+#[test]
+fn a_row_that_opens_waits_from_when_the_data_chose_it() {
+    for key in ["o", "enter"] {
+        for framed in [false, true] {
+            let scratch = Scratch::new("link-row-fell");
+            let mut linked = linked("overlay", &scratch, GOES, &mail(&[ONE, TWO, THREE]));
+            linked.desk.key("down");
+            linked.desk.key("down");
+            linked.waits(301);
+            linked.desk.told(mail(&[ONE, TWO]));
+            if framed {
+                linked.desk.driven.frame();
+                linked.waits(0);
+                linked.waits(50);
+            }
+            linked.desk.key_before_the_frame(key);
+            assert!(linked.asked().is_empty(), "{key}, {framed}: too new");
+            linked.desk.driven.frame();
+            linked.waits(0);
+            linked.waits(301);
+            linked.desk.key(key);
+            assert_eq!(linked.asked(), [ONE], "{key}, {framed}");
+        }
+    }
+}
+
+/// Enter on a row the person just moved to opens the page it has shown.
+#[test]
+fn enter_opens_at_once_the_row_the_person_moved_to() {
+    for slot in PLACES {
+        let scratch = Scratch::new("link-row-enter");
+        let mut linked = linked(slot, &scratch, GOES, &mail(&[ONE, TWO]));
+        linked.desk.click("the top");
+        linked.desk.key("down");
+        linked.desk.key("down");
+        linked.waits(301);
+        linked.desk.key("up");
+        linked.desk.key("enter");
+        assert_eq!(linked.asked(), [ONE], "{slot}");
+    }
 }
 
 /// While a key keeps arriving it is one press, whatever each comes to.
