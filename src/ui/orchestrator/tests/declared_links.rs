@@ -526,6 +526,30 @@ Stack { Text "the top"; Button "Visit" action="sure" item="{one}"; }
     assert_eq!(linked.asked(), [ONE]);
 }
 
+/// The record is asked when the question is answered, not when it was put.
+#[test]
+fn a_question_answered_after_consent_went_opens_nothing() {
+    let view = r#"<view>
+Stack { Text "the top"; Button "Visit" action="sure" item="{one}"; }
+</view>
+"#;
+    let scratch = Scratch::new("link-question-withdrawn");
+    let mut linked = linked("view", &scratch, view, &json!({ "one": { "url": ONE } }));
+    linked.desk.click("visit");
+    linked.waits(0);
+    linked.waits(301);
+    assert!(linked.screen().contains("Open it?"));
+    let (_, home) = scratch.at();
+    std::fs::remove_file(home.consent_path()).unwrap();
+    linked.desk.key("tab");
+    linked.desk.key("enter");
+    assert_eq!(linked.asked(), [ONE], "it was accepted");
+    assert!(linked.opened().is_empty(), "and nothing opened");
+    let (title, detail) = linked.toasts().pop().unwrap();
+    assert_eq!(title, "the page did not open");
+    assert!(detail.ends_with(": waits for your review"), "{detail}");
+}
+
 /// An address the question has no room for is never opened by it: what it
 /// offers is a copy, by either hand.
 #[test]
