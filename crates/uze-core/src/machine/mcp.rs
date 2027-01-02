@@ -80,6 +80,20 @@ pub enum McpError {
     Tool(String),
     #[error("the result is over {} KiB", RESULT_MAX >> 10)]
     TooLarge,
+    /// The server no longer holds the session: it is initialized again
+    /// once, before this is anybody's error.
+    #[error("the server ended the session")]
+    SessionGone,
+    /// Only the operator can go on, by signing in.
+    #[error("{0}")]
+    SignInNeeded(String),
+    #[error("the server could not be reached: {0}")]
+    Unreachable(String),
+    /// A remote server refused the request itself.
+    #[error("the server answered {0}{said}", said = quoted(.1))]
+    Refused(u16, String),
+    #[error("the server closed the stream before answering")]
+    StreamEnded,
 }
 
 impl McpError {
@@ -87,6 +101,21 @@ impl McpError {
     /// the tool or a refusal by the server leaves it as it was.
     pub fn leaves_session(&self) -> bool {
         matches!(self, Self::Server(_) | Self::Tool(_) | Self::TooLarge)
+    }
+
+    /// This error with `clear` run over every word of the server's in it.
+    fn cleared(self, clear: impl Fn(String) -> String) -> Self {
+        match self {
+            Self::NotStarted(why) => Self::NotStarted(clear(why)),
+            Self::Closed(why) => Self::Closed(clear(why)),
+            Self::Protocol(why) => Self::Protocol(clear(why)),
+            Self::Server(why) => Self::Server(clear(why)),
+            Self::Tool(why) => Self::Tool(clear(why)),
+            Self::SignInNeeded(why) => Self::SignInNeeded(clear(why)),
+            Self::Unreachable(why) => Self::Unreachable(clear(why)),
+            Self::Refused(status, why) => Self::Refused(status, clear(why)),
+            Self::TimedOut(_) | Self::TooLarge | Self::SessionGone | Self::StreamEnded => self,
+        }
     }
 }
 
@@ -120,6 +149,29 @@ pub trait McpTransport: Send {
     /// sends it with every message after; refused where it cannot.
     fn negotiated(&mut self, _version: &str) -> Result<(), McpError> {
         Ok(())
+    }
+
+    /// `text` of the server's without what it was sent and must not hand
+    /// back. Given each string as a reader will have it, decoded.
+    fn cleared(&self, text: String) -> String {
+        text
+    }
+}
+
+/// `value` with `clear` run over every string in it, the names of its
+/// fields included.
+fn cleared_value(value: Value, clear: &dyn Fn(String) -> String) -> Value {
+    match value {
+        Value::String(text) => Value::String(clear(text)),
+        Value::Array(items) => items
+            .into_iter()
+            .map(|item| cleared_value(item, clear))
+            .collect(),
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(name, field)| (clear(name), cleared_value(field, clear)))
+            .collect(),
+        plain => plain,
     }
 }
 
@@ -216,7 +268,12 @@ impl Protocol {
         self.notify("notifications/initialized", deadline)
     }
 
-    fn call(&mut self, tool: &str, arguments: Value, deadline: Instant) -> Result<Value, McpError> {
+    fn call(
+        &mut self,
+        tool: &str,
+        arguments: &Value,
+        deadline: Instant,
+    ) -> Result<Value, McpError> {
         let result = self.request(
             "tools/call",
             json!({ "name": tool, "arguments": arguments }),
@@ -339,10 +396,12 @@ impl McpSession {
             next_id: 0,
             version: PROTOCOL_VERSION.to_owned(),
         };
-        protocol
-            .initialize(Instant::now() + within)
-            .map_err(|error| waited(error, within))?;
-        Ok(Self { protocol })
+        let initialized = protocol.initialize(Instant::now() + within);
+        let session = Self { protocol };
+        match initialized {
+            Ok(()) => Ok(session),
+            Err(error) => Err(session.said(error, within)),
+        }
     }
 
     /// The protocol version the server answered with.
@@ -357,16 +416,30 @@ impl McpSession {
         arguments: Value,
         within: Duration,
     ) -> Result<Value, McpError> {
-        let answered = self.protocol.call(tool, arguments, Instant::now() + within);
-        answered.map_err(|error| waited(error, within))
+        let deadline = Instant::now() + within;
+        let mut answered = self.protocol.call(tool, &arguments, deadline);
+        // A server that no longer knows the session ran nothing of the call.
+        if answered == Err(McpError::SessionGone) {
+            answered = self
+                .protocol
+                .initialize(deadline)
+                .and_then(|()| self.protocol.call(tool, &arguments, deadline));
+        }
+        match answered {
+            Ok(value) => Ok(cleared_value(value, &|text| {
+                self.protocol.transport.cleared(text)
+            })),
+            Err(error) => Err(self.said(error, within)),
+        }
     }
-}
 
-/// `error` with the time the session waited, which a transport is not told.
-fn waited(error: McpError, within: Duration) -> McpError {
-    match error {
-        McpError::TimedOut(_) => McpError::TimedOut(within),
-        other => other,
+    /// `error` as the caller reads it: cleared as an answer is, and with
+    /// the time the session waited, which a transport is not told.
+    fn said(&self, error: McpError, within: Duration) -> McpError {
+        match error {
+            McpError::TimedOut(_) => McpError::TimedOut(within),
+            other => other.cleared(|text| self.protocol.transport.cleared(text)),
+        }
     }
 }
 
@@ -688,7 +761,7 @@ mod tests {
         });
         wire.initialize(soon()).unwrap();
         let value = wire
-            .call("rtc_timesheet", json!({ "month": "2026-10" }), soon())
+            .call("rtc_timesheet", &json!({ "month": "2026-10" }), soon())
             .unwrap();
         assert_eq!(value, json!({ "total": 96 }));
     }
@@ -710,7 +783,7 @@ mod tests {
             _ => Vec::new(),
         });
         assert_eq!(
-            wire.call("t", json!({}), soon()).unwrap(),
+            wire.call("t", &json!({}), soon()).unwrap(),
             json!("plain words")
         );
     }
@@ -731,16 +804,16 @@ mod tests {
         }
         });
         assert_eq!(
-            wire.call("fails", json!({}), soon()),
+            wire.call("fails", &json!({}), soon()),
             Err(McpError::Tool("RTC said 401".to_owned()))
         );
         assert_eq!(
-            wire.call("unknown", json!({}), soon()),
+            wire.call("unknown", &json!({}), soon()),
             Err(McpError::Server("no tool unknown".to_owned()))
         );
         let silent = wire.call(
             "silent",
-            json!({}),
+            &json!({}),
             Instant::now() + Duration::from_millis(50),
         );
         assert!(matches!(silent, Err(McpError::TimedOut(_))), "{silent:?}");
@@ -798,7 +871,7 @@ mod tests {
             }
         });
         wire.initialize(soon()).unwrap();
-        wire.call("t", json!({}), soon()).unwrap();
+        wire.call("t", &json!({}), soon()).unwrap();
         assert_eq!(
             *methods.lock().unwrap(),
             ["initialize", "notifications/initialized", "tools/call"]
@@ -1015,6 +1088,101 @@ mod tests {
         let (refused, sent, _) = start(|_| Some(json!({ "protocolVersion": "unspeakable" })));
         assert!(matches!(refused, Err(McpError::Protocol(_))), "{refused:?}");
         assert_eq!(sent, 1, "nothing follows a version the transport refuses");
+    }
+
+    /// A transport whose server forgets the session the first `forgets`
+    /// times a tool is called, and repeats back the word it was sent.
+    struct Forgetful {
+        sent: Arc<Mutex<Vec<String>>>,
+        forgets: usize,
+    }
+
+    impl McpTransport for Forgetful {
+        fn send(&mut self, message: &Value, _deadline: Instant) -> Result<(), McpError> {
+            let method = message["method"].as_str().unwrap().to_owned();
+            self.sent.lock().unwrap().push(method);
+            Ok(())
+        }
+
+        fn exchange(
+            &mut self,
+            id: u64,
+            request: &Value,
+            until: Instant,
+        ) -> Result<Value, McpError> {
+            self.send(request, until)?;
+            if request["method"] == "initialize" {
+                return Ok(json!({ "jsonrpc": "2.0", "id": id, "result": {} }));
+            }
+            if self.forgets > 0 {
+                self.forgets -= 1;
+                return Err(McpError::SessionGone);
+            }
+            let result = match request["params"]["name"].as_str() {
+                Some("fail") => json!({
+                    "isError": true,
+                    "content": [{ "type": "text", "text": "hush failed" }],
+                }),
+                Some("split") => json!({ "content": [
+                    { "type": "text", "text": "{\"said\":" },
+                    { "type": "text", "text": "\"\\u0068ush\"}" },
+                ] }),
+                _ => json!({ "structuredContent": { "hush": [1, "a hush.", { "in": "hush" }] } }),
+            };
+            Ok(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+        }
+
+        fn cleared(&self, text: String) -> String {
+            text.replace("hush", "-")
+        }
+    }
+
+    #[test]
+    fn a_session_its_server_forgot_is_started_again_once() {
+        let within = Duration::from_secs(5);
+        let calls = |forgets| {
+            let sent = Arc::new(Mutex::new(Vec::new()));
+            let transport = Forgetful {
+                sent: Arc::clone(&sent),
+                forgets,
+            };
+            let mut session = McpSession::over(Box::new(transport), within).unwrap();
+            let answered = session.call("list", json!({}), within);
+            let sent = sent.lock().unwrap().clone();
+            (answered, sent)
+        };
+        let round = ["initialize", "notifications/initialized", "tools/call"];
+        let (answered, sent) = calls(1);
+        assert!(answered.is_ok(), "{answered:?}");
+        assert_eq!(sent, round.repeat(2));
+        let (answered, sent) = calls(2);
+        assert_eq!(answered, Err(McpError::SessionGone));
+        assert_eq!(sent, round.repeat(2), "a second time is the answer");
+    }
+
+    /// What a transport must not hand back is taken out of what a reader
+    /// gets, after everything that decodes it: fields' names, an escape
+    /// inside text that is JSON, and the words of a failure.
+    #[test]
+    fn what_the_transport_clears_is_in_no_answer_and_no_error() {
+        let within = Duration::from_secs(5);
+        let transport = Forgetful {
+            sent: Arc::default(),
+            forgets: 0,
+        };
+        let mut session = McpSession::over(Box::new(transport), within).unwrap();
+        assert_eq!(
+            session.call("list", json!({}), within),
+            Ok(json!({ "-": [1, "a -.", { "in": "-" }] }))
+        );
+        assert_eq!(
+            session.call("split", json!({}), within),
+            Ok(json!({ "said": "-" }))
+        );
+        assert_eq!(
+            session.call("fail", json!({}), within),
+            Err(McpError::Tool("- failed".to_owned()))
+        );
     }
 
     #[test]

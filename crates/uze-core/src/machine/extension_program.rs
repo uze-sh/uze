@@ -443,6 +443,10 @@ fn supervise(
             stream: "stderr",
             bound: STDERR_MAX,
         },
+        // It can end before the loop looks again at what it wrote.
+        Ended::Exited(_) if followed < stdout.len() && (watch.enough)(&stdout[followed..]) => {
+            ProgramOutcome::Answered { stdout }
+        }
         Ended::Exited(status) => exited(status, stdout, &stderr, run.confine.is_some()),
     }
 }
@@ -645,6 +649,30 @@ mod tests {
             ended,
             ProgramOutcome::Answered {
                 stdout: b"first\nsecond\n".to_vec()
+            }
+        );
+    }
+
+    /// What was enough is the answer however the program ended after it,
+    /// whether or not anybody looked in between.
+    #[test]
+    fn a_watched_run_that_failed_after_enough_was_written_has_answered() {
+        let run = script("echo whole; exit 18", PATIENCE);
+        let mut arrived = Vec::new();
+        let ended = run_watched(
+            &run,
+            Watch {
+                enough: &mut |bytes| {
+                    arrived.extend_from_slice(bytes);
+                    arrived.ends_with(b"whole\n")
+                },
+                ..unwatched()
+            },
+        );
+        assert_eq!(
+            ended,
+            ProgramOutcome::Answered {
+                stdout: b"whole\n".to_vec()
             }
         );
     }
