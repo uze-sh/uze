@@ -251,7 +251,8 @@ While a control that opens an address is pointed at or focused, the host SHALL
 say where the surface gives its notices `opens` and the address's host, then
 its path as room allows, shortened in the middle. An address not shown whole
 SHALL be marked so. Beside it a key and a click SHALL copy the whole address.
-Nothing an extension draws or says SHALL stand there meanwhile.
+Nothing an extension draws or says SHALL stand there meanwhile. Where the notice
+is not drawn, that key SHALL be whose it is without a link.
 
 #### Scenario: A short reference says where it goes
 - **WHEN** the pointer rests on `!1887`, a link to `https://gitlab.com/a/b/-/merge_requests/1887`

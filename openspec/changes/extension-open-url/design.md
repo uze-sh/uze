@@ -556,7 +556,9 @@ the keys or a link of it is pointed at.
 The chord is `ctrl+y`, in a scope of its own (`Scope::Link`) live only while an
 address is named. An extension may suggest the same chord, as some do for a
 copy of their own, and keeps it the rest of the time: the host takes it only
-while its foot says so. A link only pointed at is copied by the key, since
+where the last frame drew the notice, and only while nothing stands over that
+surface. On a band, a section, a status row or the bar, and under a menu or the
+action index, the key goes where it goes without a link. A link only pointed at is copied by the key, since
 going to click `copy` leaves it; one that has the keys, by either.
 
 A section, a band, a status row and the bar have no foot of the host's. What

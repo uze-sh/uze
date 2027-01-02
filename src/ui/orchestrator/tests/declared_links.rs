@@ -816,3 +816,55 @@ fn a_key_is_the_links_only_while_its_site_is_named() {
         assert_eq!(ran(&mut linked), 1, "{slot}: and it ran no more");
     }
 }
+
+/// Where no row says the page, on a band or under something that stands over
+/// the surface, the key goes where it goes without a link.
+#[test]
+fn a_key_is_not_the_links_where_no_site_is_named() {
+    let scratch = Scratch::new("link-key-band");
+    let (root, home) = scratch.at();
+    let band = manifest("band").replace("slot=\"band\"", "slot=\"band\" rows=1 place=\"top\"");
+    let view = r#"<view>
+Row gap=1 { Text "the top"; Button "Visit" action="go" item="{one}"; }
+</view>
+"#;
+    let data = json!({ "one": { "url": ONE } });
+    let mut model = hosting_declared(root, home, &band, &[("inbox.uze", view)], &data);
+    accepted(&mut model, home);
+    for pane in panes_of(&model) {
+        let agent = super::render::blank_pane(pane, 80, 24);
+        model.panes.insert(pane, agent);
+    }
+    let slot = super::declared_gestures::slot_of(&model, "inbox");
+    let mut driven = driven(model, home);
+    driven.area = ratatui::layout::Rect::new(0, 0, 200, 24);
+    let mut linked = Linked {
+        desk: Desk { driven, slot },
+        clock: Instant::now(),
+    };
+    linked.waits(0);
+    linked.waits(301);
+    linked.desk.typed();
+    linked.points_at("visit");
+    linked.desk.key(&copies());
+    assert_eq!(linked.clipboard(), None, "a band names no page");
+    assert!(!linked.desk.typed().is_empty(), "the pane's own key");
+    linked.desk.click("visit");
+    assert_eq!(linked.opened(), [ONE], "it opens one");
+
+    let scratch = Scratch::new("link-key-under");
+    let mut linked = self::linked("view", &scratch, LINKS, &mail(&[ONE]));
+    linked.points_at("!0");
+    assert!(linked.screen().contains("opens gitlab.com"));
+    let index = uze_keys::active()
+        .chord_for(
+            uze_keys::Action::OpenActionIndex,
+            &[uze_keys::Scope::Global, uze_keys::Scope::Workspace],
+        )
+        .expect("it has one")
+        .to_string();
+    linked.desk.key_before_the_frame(&index);
+    assert!(linked.desk.driven.attach.model.action_index.is_some());
+    linked.desk.key(&copies());
+    assert_eq!(linked.clipboard(), None, "the index has the keys");
+}

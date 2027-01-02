@@ -138,9 +138,10 @@ pub(super) fn render_declared_drawer(
         inner.width,
         1,
     );
-    let copies = named.map_or_else(Vec::new, |address| {
-        PageNotice::of(&address, model.hovered_hint()).render(frame, edge)
+    let copies = named.as_ref().map_or_else(Vec::new, |page| {
+        PageNotice::of(page, model.hovered_hint()).render(frame, edge)
     });
+    model.page_told(slot.id, named.as_ref());
     let close_rect = render_close_mark(frame, inner, model, WorkspaceHit::CloseDrawer);
     let (view, space) = measured.unwrap_or_else(|| {
         let under = crate::ui::extension_view::under_header(inner, header_rows);
@@ -362,6 +363,7 @@ pub(super) fn render_overlay(
             &mut view_hits,
         )
     });
+    model.page_told(slot.id, page.as_ref());
     model.overlay_area.set(drawn.content_area);
     model.tell_drawn(slot.id, drawn.told_rows(), &drawn.controls);
     let tag = slot.id;

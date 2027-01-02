@@ -17,8 +17,8 @@ pub(super) fn render_footer_row(
     keys: FooterKeys<'_>,
     trailing: Option<TextSpan<'static>>,
 ) -> Vec<(Rect, uze_keys::Action)> {
-    if let Some(address) = keys.page {
-        return render_beside_a_page(frame, footer, commands, keys, address);
+    if let Some(page) = keys.page {
+        return render_beside_a_page(frame, footer, commands, keys, page);
     }
     let Some(trailing) = trailing else {
         return render_footer(frame, footer, commands, keys);
@@ -44,9 +44,9 @@ fn render_beside_a_page(
     footer: Rect,
     commands: &[Command],
     keys: FooterKeys<'_>,
-    address: &uze_contract::WebAddress,
+    page: &page::NamedPage,
 ) -> Vec<(Rect, uze_keys::Action)> {
-    let notice = page::PageNotice::of(address, keys.hovered);
+    let notice = page::PageNotice::of(page, keys.hovered);
     let width = notice.room_in(footer.width);
     let hints = Rect {
         width: footer.width.saturating_sub(width + FOOTER_GAP),

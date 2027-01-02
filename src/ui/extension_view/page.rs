@@ -2,6 +2,8 @@
 //! whole, as much of the path as there is room for, and the way to copy the
 //! address as it is. Nothing an extension draws stands where this does.
 
+use std::cell::Cell;
+
 use ratatui::text::Span;
 use uze_contract::WebAddress;
 use uze_keys::{Action, Scope};
@@ -14,17 +16,42 @@ const OPENS: &str = "opens ";
 /// The columns between the address and its `copy`.
 const BEFORE_COPY: u16 = 2;
 
+/// A page to name, and whether it was: a surface may have no row for it.
+#[derive(Debug)]
+pub(crate) struct NamedPage {
+    address: WebAddress,
+    drawn: Cell<bool>,
+}
+
+impl NamedPage {
+    pub(crate) fn new(address: WebAddress) -> Self {
+        Self {
+            address,
+            drawn: Cell::new(false),
+        }
+    }
+
+    pub(crate) fn was_drawn(&self) -> bool {
+        self.drawn.get()
+    }
+}
+
 /// The address of a page, in the room a row has for it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PageNotice<'a> {
     address: &'a WebAddress,
+    drawn: &'a Cell<bool>,
     hovered: Option<Action>,
 }
 
 impl<'a> PageNotice<'a> {
-    /// The notice of `address`, `hovered` being the hint under the pointer.
-    pub(crate) fn of(address: &'a WebAddress, hovered: Option<Action>) -> Self {
-        Self { address, hovered }
+    /// The notice of `page`, `hovered` being the hint under the pointer.
+    pub(crate) fn of(page: &'a NamedPage, hovered: Option<Action>) -> Self {
+        Self {
+            address: &page.address,
+            drawn: &page.drawn,
+            hovered,
+        }
     }
 
     fn copy(&self) -> Hints<'static> {
@@ -45,6 +72,10 @@ impl<'a> PageNotice<'a> {
     /// Draws it against the end of `area`. Answers with where its `copy`
     /// landed, which gives way before the site does.
     pub(crate) fn render(&self, frame: &mut ratatui::Frame<'_>, area: Rect) -> Vec<(Rect, Action)> {
+        if area.is_empty() {
+            return Vec::new();
+        }
+        self.drawn.set(true);
         let copy = self.copy();
         let beside = copy.width() + BEFORE_COPY;
         let opens = text::columns(OPENS);
@@ -119,7 +150,9 @@ mod tests {
         let mut hints = Vec::new();
         terminal
             .draw(|frame| {
-                hints = PageNotice::of(address, None).render(frame, frame.area());
+                let page = NamedPage::new(address.clone());
+                hints = PageNotice::of(&page, None).render(frame, frame.area());
+                assert_eq!(page.was_drawn(), width > 0);
             })
             .unwrap();
         let buffer = terminal.backend().buffer();

@@ -155,7 +155,7 @@ pub(crate) struct FooterKeys<'a> {
     pub(crate) host: &'a [uze_keys::Action],
     /// The page what is pointed at or focused here opens, said at the
     /// footer's far end in place of anything else.
-    pub(crate) page: Option<&'a uze_contract::WebAddress>,
+    pub(crate) page: Option<&'a page::NamedPage>,
 }
 
 /// Where the host holds the navigator this frame: the width it was

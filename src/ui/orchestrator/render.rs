@@ -779,6 +779,7 @@ fn render_extension(
             &mut view_hits,
         )
     }));
+    model.page_told(tag, page.as_ref());
     metrics.marquee |= metrics.surface.as_ref().is_some_and(|drawn| drawn.marquee);
     if let Some(drawn) = &metrics.surface {
         model.tell_drawn(tag, drawn.told_rows(), &drawn.controls);

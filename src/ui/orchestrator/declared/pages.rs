@@ -11,7 +11,7 @@ use uze_extensions::contract::Opening;
 use uze_extensions::declared::{Page, RELAYOUT_GUARD};
 
 use super::*;
-use crate::ui::extension_view::page::address_within;
+use crate::ui::extension_view::page::{NamedPage, address_within};
 use crate::ui::orchestrator::reads::PageResolution;
 use crate::ui::worker::PageAnswer;
 use uze_platform::desktop::WebPage;
@@ -39,6 +39,10 @@ pub(in crate::ui::orchestrator) struct Pages {
     key: Option<uze_keys::Chord>,
     /// The key that last opened a page, while it keeps arriving.
     held: Option<(uze_keys::Chord, Instant)>,
+    /// The surface beside which a page is named in the frame being drawn,
+    /// and in the last one.
+    telling: std::cell::Cell<Option<SlotId>>,
+    told: Option<SlotId>,
     /// What a toast's `Copy` copies, by the number its hit carries.
     offered: VecDeque<(u64, String)>,
     last_offer: u64,
@@ -217,6 +221,7 @@ impl WorkspaceModel {
             })
             .collect();
         let keyed = self.keyed_pages();
+        self.pages.told = self.pages.telling.take();
         self.pages.drawn = drawn;
         self.pages.keyed = keyed;
     }
@@ -419,15 +424,35 @@ impl WorkspaceModel {
     }
 
     /// The page to name beside the surface in `slot`.
-    pub(in crate::ui::orchestrator) fn page_named_on(&self, slot: SlotId) -> Option<WebAddress> {
+    pub(in crate::ui::orchestrator) fn page_named_on(&self, slot: SlotId) -> Option<NamedPage> {
         self.page_named()
             .filter(|named| named.slot == slot)
-            .map(|named| named.address)
+            .map(|named| NamedPage::new(named.address))
+    }
+
+    /// Notes that the surface in `slot` was drawn with `page` to name.
+    pub(in crate::ui::orchestrator) fn page_told(&self, slot: SlotId, page: Option<&NamedPage>) {
+        if page.is_some_and(NamedPage::was_drawn) {
+            self.pages.telling.set(Some(slot));
+        }
+    }
+
+    /// The page the last frame named beside a surface nothing stands over:
+    /// what the key that copies an address copies, and is the surface's or
+    /// the pane's without.
+    pub(in crate::ui::orchestrator) fn page_in_sight(&self) -> Option<PageNamed> {
+        let in_front = |slot| match self.front() {
+            Front::Overlay(overlay) => overlay == slot,
+            Front::View(_) | Front::Overview | Front::Pane => true,
+            _ => false,
+        };
+        self.page_named()
+            .filter(|named| self.pages.told == Some(named.slot) && in_front(named.slot))
     }
 
     /// Puts the whole address being named on the clipboard.
     pub(in crate::ui::orchestrator) fn copy_the_page(&mut self) {
-        if let Some(named) = self.page_named() {
+        if let Some(named) = self.page_in_sight() {
             self.copy_answered_by(named.address.as_str().to_owned(), Some(named.slot));
         }
     }

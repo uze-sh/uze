@@ -149,7 +149,7 @@ impl Attach<'_> {
         if let Some(flow) = self.resident_key(chord) {
             return flow;
         }
-        if copies_an_address(chord) && self.model.page_named().is_some() {
+        if copies_an_address(chord) && self.model.page_in_sight().is_some() {
             return self.act(Action::CopyAddress, viewport);
         }
         if let Some(flow) = self.drawer_key(key, chord) {
