@@ -63,7 +63,7 @@ agents you start yourself, run agents in the workspace, or both.
   branch in a checkout of its own. See what each one changed, bring the work
   home when it is ready, and close the terminal without losing any of it.
 - **Extensions.** Specs, architecture diagrams, code and reviews beside your
-  agents. A plugin can bring more, and you can write your own from
+  agents. A marketplace can offer more, and you can write your own from
   [these components](docs/extensions/components/README.md).
 
 ## Roadmap

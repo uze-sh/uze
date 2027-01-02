@@ -1005,6 +1005,6 @@ the Marketplace enables and disables everywhere. One wanting an
   allowed confined is asked again if the machine stops confining.
 - Both answers are the operator's: they are given on the workspace's
   Marketplace, which shows the grants, or in the offer it makes for a
-  project that recommends the extension. From an agent's pane both are refused. An agent writing
+  project that recommends the extension. No command gives either, so an agent writing
   an extension tells the person what to consent to and where, and does
   not try to answer for them.

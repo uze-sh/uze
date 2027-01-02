@@ -172,12 +172,13 @@ that replaces it. It does not stop the other plugins.
 
 - Tabs lose Extensions: `Overview · Marketplace · Integrations · Shortcuts ·
   Settings`.
-- Nothing folds. A menu column lists the kinds and, under `from`, `all` and each
-  marketplace. Choosing a marketplace narrows the grid and puts its source and
+- Nothing folds. A menu column lists the kinds and, with more than one
+  marketplace, `all` and each under `from`. Choosing a marketplace narrows the grid and puts its source and
   actions in the drawer. With `all`, a marketplace is a section's heading.
 - Everything is a card from `view::catalog`. A plugin's foot counts what it
-  brings. An extension's says where it stands, and its drawer draws the
-  workspace with those areas lit.
+  brings. An extension's names its places, and its drawer draws the
+  workspace with those areas lit. Both end in where it stands, in the word the
+  drawer's foot says.
 - A filter `all · installed · updates` stands over the grid.
 - The screen answers both "what can I get" and "what runs", which replaces the
   design system's "Marketplace says what a package brings; Extensions says what
@@ -208,7 +209,8 @@ and are read in its drawer.
 - I6. Installing and enabling are two answers, in the offer too. Installing a
   recommendation registers the marketplace the project declares, whose source the
   dialog shows, and refuses a name this machine has for another repository. What
-  is left unticked is put away.
+  a confirmed answer leaves unticked is put away; closing the dialog answers
+  nothing, and it is not asked again in the session.
 
 **State**
 
@@ -234,7 +236,8 @@ and are read in its drawer.
   name, through an `Earlier` entry: they are no longer in any list that would say
   what they were.
 - I12. `agent extension create` takes an id, a marketplace and the output format
-  alone. A plugin and an extension share the name rule.
+  alone. An extension's id follows the
+  manifest's rule, which is stricter than a plugin's name.
 - I13. `uze status` lists the installed extensions and where they stand, which
   answers the open question; `uze inspect` is about plugins.
 
@@ -245,7 +248,8 @@ and are read in its drawer.
   are on it.
 - I15. Installing and updating an extension act at once, since neither runs
   anything; removing is confirmed. Enter never removes or switches off in place
-  of an enabling that cannot be done.
+  of an enabling that cannot be done: with no agent in front, Enable stays drawn
+  and says to open one.
 - I16. What a plugin brings is counted when its catalogue is listed, and kept with
   the listing.
 

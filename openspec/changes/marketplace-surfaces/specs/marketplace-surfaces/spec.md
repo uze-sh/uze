@@ -123,7 +123,7 @@ and left out.
 - **THEN** the workspace offers it, and nothing is installed until the operator chooses it
 
 #### Scenario: Put away
-- **WHEN** the operator puts the offer away and opens the project again
+- **WHEN** the operator answers the offer leaving it off and opens the project again
 - **THEN** it is not offered again, and the Marketplace still marks it as recommended
 
 #### Scenario: A recommendation with no source
@@ -167,7 +167,7 @@ plugin. A call relying on it SHALL fail with that gap, never silently.
 - **THEN** both are gone, the plugin through its receipts, and then the registry entry
 
 ### Requirement: The Marketplace screen is a menu of kinds and marketplaces
-The manage modal's Marketplace screen SHALL list each kind and each marketplace in a menu, and show the chosen kind's entries as cards. Nothing on it SHALL fold. With no marketplace chosen, each marketplace SHALL head its own section; choosing one SHALL narrow the cards to it and show its source and actions. A filter SHALL narrow them to what is installed or has an update. What ships in the build SHALL be marked Bundled.
+The manage modal's Marketplace screen SHALL list each kind and, when there are several, each marketplace in a menu, and show the chosen kind's entries as cards. Nothing on it SHALL fold. With no marketplace chosen, each marketplace SHALL head its own section; choosing one SHALL narrow the cards to it and show its source and actions. A filter SHALL narrow them to what is installed or has an update. What ships in the build SHALL be marked Bundled.
 
 #### Scenario: Bundled and optional stand together
 - **WHEN** the operator opens extensions with `all` chosen

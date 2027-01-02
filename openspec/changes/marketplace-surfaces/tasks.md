@@ -42,7 +42,7 @@
 
 ## 8. Docs, Skills and proof
 
-- [x] 8.1 `uze:author` and `uze:try` (which recommends the examples in the project it makes), `AGENTS.md`, the `extensions` rule, and the docs pages on extensions and marketplaces
+- [x] 8.1 `uze:author` and `uze:try` (which recommends the examples in the project it makes), `AGENTS.md`, and the docs pages on extensions and marketplaces
 - [x] 8.2 Diagrams named in design.md. Run `make artifacts` and `cargo test -p uze-extensions`
 - [x] 8.3 Layering test: the package manager names no extension type
 - [x] 8.4 Journeys: a recommended extension is offered, installed, allowed and enabled in the workspace, and no harness changed; `uze add` of one is refused; a machine that allowed the old identity is asked again
@@ -61,7 +61,7 @@ guess of what a package is for.
 - [x] 9.5 Tests deleted with the behaviour they prove, that a package of extensions alone is stored and held back from harnesses: `tests/lifecycle/extension_only.rs`, `a_package_of_extensions_alone_reaches_no_harness` in `attach/tests.rs`, and its assertions in `src/ui/tests/plugins.rs`. Two cases of `extension_only.rs` outlive it and move to the suite of `delivers_to`: a plugin with an envelope of its own is delivered, and so is one with skills that still carries `extensions/`
 - [x] 9.6 What is left of `plugins/workspace` and `plugins/showcase` once 7.3 moved what they hold: a `plugin.json` each and an empty tree. And the paths that name them: `marketplace.json`, `tests/architecture/component_catalog.rs`, `uze-extensions/tests/budget.rs`, `uze-script/tests/contributions.rs`, `.demo/components` and `.demo/examples`, `docs/extensions/components` and the web pages
 - [x] 9.7 For an earlier release, and so through the `earlier-releases` rule: the consent and store records keyed by plugin are rungs (4.2); `UzeHome::extension_plugin_stores_dir`, `extension_plugin_secrets_dir` and the paths under them become `retired(..)` in `owned_paths()`; and what an earlier build delivered into a harness for a package of extensions is taken back by its receipt on update and removal, which the two cases of `extension_only.rs` about it go on proving from there
-- [x] 9.8 Kept, with the caller that keeps it: `delivers_to`, which also keeps a package that brings a harness's own envelope out of the others; `capability::extension::discover`, which reads an installed extension
+- [x] 9.8 Kept, with the caller that keeps it: `delivers_to`, which also keeps a package that brings a harness's own envelope out of the others; `capability::extension::discover`, which the check of an authored plugin warns with
 - [x] 9.9 Left for `retire-agents-yaml`: `workspace.recommends` read from `agents.yaml`
 
 Proof:
