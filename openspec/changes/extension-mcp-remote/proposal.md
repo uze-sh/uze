@@ -9,6 +9,12 @@ token of its own (#431). UZE needs to be a client of a remote server in
 its own right, signed in by the operator, without holding a credential
 anywhere it can leak.
 
+The same sign-in is asked again by every harness, because each holds its
+own session with the same server. Once UZE is a client, it can be the only
+one: the person signs in once, and the agents UZE launches call the server
+through it, under a policy the person sets and a record the person can
+read.
+
 ## What Changes
 
 - An extension's `mcp(server, tool, args)` reaches a server a plugin's
@@ -24,11 +30,26 @@ anywhere it can leak.
   a server to another URL is held, and its sign-in is dropped.
 - A server that needs signing in is shown as such, with the action to do
   it, and can be signed out of.
-- **BREAKING** for nobody: a plugin's stdio servers work as before, and
-  what a harness is delivered is untouched.
+- `uze agent mcp <server>` is a stdio MCP server that forwards to the remote
+  one. A server the operator routes through UZE is delivered to each harness
+  as that command, in place of its URL.
+- Only an agent UZE launched is served, proven by the key its launch was
+  issued. No harness is handed the account's token.
+- The operator decides per tool: allowed, ask, or refused. What the server
+  marks read-only is allowed and the rest asks, until the operator says
+  otherwise. An asked tool waits for a person in the workspace.
+- Every call leaves a record (who, where, which tool, how long, how it
+  ended, sizes) in the session journal and, with telemetry on, over
+  OpenTelemetry. Arguments and results are left out unless the operator
+  turns them on for a server.
+- Signing out ends it for every extension and harness at once.
+- Nothing changes on a machine until the operator signs in: a plugin's stdio
+  servers work as before and a remote server is delivered as its URL. A
+  server routed through UZE is no longer reached by a harness opened outside
+  UZE; the sign-in says so and offers the other choice.
 
-Not in this change: a harness using UZE's connection (a bridge), servers
-from a harness's own configuration, MCP resources, prompts, sampling and
+Not in this change: a screen or dashboard over the record of calls (the
+follow-up to this one), servers from a harness's own configuration, MCP resources, prompts, sampling and
 elicitation, the stateless transport of protocol `2026-07-28`, and the
 deprecated HTTP+SSE transport.
 
@@ -39,12 +60,18 @@ deprecated HTTP+SSE transport.
 - `extension-mcp-remote`: calling a remote MCP server from an extension:
   which servers are reachable, the transport, signing in and out, where a
   credential is kept and where it may go, and what consent says.
+- `agent-mcp`: an agent's harness calling a remote MCP server through
+  `uze agent mcp`: who is served, what is listed, the policy per tool and
+  its approval, the record of each call, and how the server is delivered.
 
 ### Modified Capabilities
 
 - `extension-mcp`: "The server is the one a harness is handed" stops
   requiring stdio. The capability is still a delta of the `extension-mcp`
   change, so that change is archived first.
+- `mcp-as-second-capability`: a generated entry may name `uze` in place of a
+  remote server, and "no literal secret" is stated for what UZE generates,
+  since UZE now keeps a remote server's credential itself.
 
 ## Impact
 
@@ -64,5 +91,15 @@ deprecated HTTP+SSE transport.
 - `docs/extensions/reference.md`, the author Skill's reference,
   `SECURITY.md` (scope), `docs/architecture/` (a new relationship: UZE to
   a remote server and its authorization server).
+- `src/cli/agent.rs`, `grammar.rs`, `src/command_performance.rs`: the
+  `uze agent mcp` command. `crates/uze-application/src/application/`: the
+  server it runs, the policy's judgment and the approval's channel.
+- `crates/uze-core`: the route of a server (a record of delivery);
+  `crates/uze-workspace`: the policy's record and finding a live agent by
+  its key. `crates/uze-integrations`: the entry each harness is written.
+- `src/ui/orchestrator/`: the question about a tool, beside the one about a
+  project's commands. `src/telemetry.rs`: a third journal and the audit
+  target; `docs/observability.md`.
+- `conformance/`: a remote server reached through UZE on every harness.
 - No new dependency: requests go through the system's `curl` (D19 of
   `extension-platform`), and the loopback answer is `std::net`.
