@@ -64,12 +64,17 @@ call SHALL be refused while the kept sign-in was made for another URL.
 ### Requirement: The operator signs in, from UZE's own surfaces
 Signing in to a remote server SHALL be started only by the operator, from
 the Extensions screen or a `uze` command on a terminal, never by an agent,
-a script or an answer. A server with no usable sign-in SHALL make its calls
-fail as needing sign-in, shown with the action that does it.
+a script or an answer. A server that asks for a sign-in and has no usable
+one SHALL make its calls fail as needing sign-in, shown with the action that
+does it. A server that asks for none SHALL be called without one.
 
 #### Scenario: A call before signing in
 - **WHEN** an extension calls a granted tool of a remote server the operator never signed in to
 - **THEN** the call fails as needing sign-in, no request carrying a credential is sent, and the Extensions screen offers "Sign in"
+
+#### Scenario: A server anyone may call
+- **WHEN** an extension calls a granted tool of a remote server that answers without authorization
+- **THEN** the call is answered, and no request of it carries a credential
 
 #### Scenario: An agent asks to sign in
 - **WHEN** an agent runs the sign-in command without a terminal of the operator's

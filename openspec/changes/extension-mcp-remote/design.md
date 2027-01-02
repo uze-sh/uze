@@ -935,6 +935,53 @@ UZE **announces** a change with `list_changed`; whether an open session
 acts on it is the harness's. Claude Code documents that it does; the others
 are measured.
 
+## Decisions while groups 2 and 3 were built
+
+### D52 — A server that asks for no sign-in is called without one (amends D11, D13)
+
+Authorization is optional in MCP, and an entry does not say whether its
+server wants it. With no sign-in kept, the first request carries no
+credential: an open server answers, and a guarded one answers `401` to
+`initialize`, before any tool or argument is sent, which reads as "needs
+sign-in". A sign-in that is kept and unusable (refused, incomplete, made for
+another address) is never stepped around this way: nothing is sent.
+
+### D53 — What a sign-in is compared with (amends D18, D5)
+
+An entry names no issuer, so none can differ from it. The record is compared
+with the entry's URL and the `oauth.client_id` it declares; the issuer and
+the endpoints are the ones recorded at sign-in, and the only ones used. The
+record is found by plugin and a digest of the server's name, which is any
+text. An update of the plugin keeps the sign-in; removing the plugin, its
+marketplace, or installing another in its place forgets it. That makes it
+the package manager's, which never names the workspace, so the record is in
+`uze-core` beside the Store rather than in `uze-workspace`.
+
+### D54 — One size for a part, on every machine (amends D23)
+
+A value is split at 2048 bytes everywhere, under both the Credential
+Manager's 2560 and the line `security -i` reads, so the file store the tests
+run on splits as the others do. A token is at most 16 KiB.
+
+### D55 — What ends a request, and a session (amends D2, D3, D20)
+
+`curl` is ended by UZE at the event that answers, at the call's time, or when
+the session is withdrawn; its own `--max-time` is only behind those. The
+status comes from the header file, which is whole before the body. A request
+the server makes inside a stream is read past: this client offers nothing and
+has no stream to refuse on. A body whose line would pass the 100 KiB `curl`
+7.81 reads goes through a private file in the run's directory. A session is
+also over when the sign-in it was opened under is replaced or removed, and
+the next account opens its own. `DELETE` is given one second.
+
+### D56 — A renewal is not the call's (amends D9, D21, D44)
+
+It runs on its own thread with its own 30 s, so a call that gives up leaves
+it to keep what it was given. `400` or `401` with an OAuth `error` ends the
+sign-in, unless the error says to come back later; anything else keeps it. A
+second `401` marks the record as refused, for the sign-in and generation that
+was sent and no later one, so the next call sends nothing.
+
 ## Candidate ADRs
 
 - UZE holds credentials for remote services and signs in on the operator's

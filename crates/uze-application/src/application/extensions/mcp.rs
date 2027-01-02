@@ -6,8 +6,8 @@
 //! started with the operator's environment, unconfined, in the checkout of
 //! the agent whose call started it, or, where it stands in none, in the
 //! delivered copy of the plugin the server comes from. An entry that names
-//! a `url` is read as a remote server and not called yet
-//! (`extension-mcp-remote`).
+//! a `url` is a remote server, called there as the operator signed in
+//! ([`remote`], [`account`]; `extension-mcp-remote`).
 //! It starts on the first call and stays for the next, its calls one at a
 //! time; it is ended once idle for [`IDLE`], when a call times out or the
 //! server stops answering, when what it was started from or for is gone
@@ -29,6 +29,12 @@ use uze_script::ReachError;
 
 use super::place::JudgedIn;
 use super::warrant::{ServedFrom, Verdict, Warrant};
+
+mod account;
+mod http;
+mod remote;
+
+pub(super) use http::Http;
 
 /// How long a session waits for its next call before it is ended.
 pub const IDLE: Duration = Duration::from_secs(300);
@@ -150,6 +156,8 @@ impl std::fmt::Debug for McpSessions {
 /// One call of a tool.
 pub(super) struct Call<'a> {
     pub home: &'a UzeHome,
+    /// What a remote server is reached with.
+    pub http: &'a Http,
     pub identity: &'a Identity,
     pub server: &'a str,
     pub tool: &'a str,
@@ -201,7 +209,7 @@ impl McpSessions {
                 return Err(ReachError::new(why));
             }
             Warrant::Given(served) if live.session.is_none() => {
-                let launch = launch_of(call, &served.package, server).map_err(ReachError::new)?;
+                let reached = reached(call, &served.package, server).map_err(ReachError::new)?;
                 let end = McpEnd::default();
                 let running = Running {
                     end: end.clone(),
@@ -214,7 +222,19 @@ impl McpSessions {
                         "mcp `{server}`: the workspace is closing"
                     )));
                 }
-                match McpSession::start(&launch, call.within, end) {
+                let opened = match reached {
+                    Reached::Launch(launch) => McpSession::start(&launch, call.within, end),
+                    Reached::Url { url, client_id } => {
+                        let server = uze_core::connections::Server {
+                            plugin: served.package.id.clone(),
+                            name: server.to_owned(),
+                        };
+                        let remote =
+                            remote::Remote::new(call.http.clone(), server, url, client_id, end);
+                        McpSession::over(Box::new(remote), call.within)
+                    }
+                };
+                match opened {
                     Ok(session) => live.session = Some(session),
                     Err(error) => {
                         slot.end_session(&mut live);
@@ -334,9 +354,13 @@ impl McpSessions {
             }
         }
         let until = Instant::now() + REAPING;
-        for (_, slot) in self.held() {
-            slot.end_by(until);
-        }
+        // At once: a remote server is told of its session's end, and each
+        // is given the time for it.
+        thread::scope(|scope| {
+            for (_, slot) in self.held() {
+                scope.spawn(move || slot.end_by(until));
+            }
+        });
     }
 
     fn held(&self) -> Vec<(Key, Arc<Slot>)> {
@@ -357,28 +381,36 @@ fn said(server: &str, error: &McpError) -> ReachError {
     ReachError::new(format!("mcp `{server}`: {error}"))
 }
 
-/// The launch of `server` from `package`, read as a harness is handed it.
-fn launch_of(call: &Call<'_>, package: &StoredPackage, server: &str) -> Result<McpLaunch, String> {
+/// How a session with a server is opened.
+enum Reached {
+    Launch(McpLaunch),
+    Url {
+        url: String,
+        client_id: Option<String>,
+    },
+}
+
+/// How `server` of `package` is reached: a launch is read as a harness is
+/// handed it.
+fn reached(call: &Call<'_>, package: &StoredPackage, server: &str) -> Result<Reached, String> {
     let (command, args) = match uze_integrations::extension_server(package, server)? {
         uze_integrations::ExtensionServer::Stdio { command, args } => (command, args),
-        uze_integrations::ExtensionServer::Remote { host, .. } => {
-            return Err(format!(
-                "`{server}` is a remote server on `{host}`; remote servers are not reachable yet"
-            ));
+        uze_integrations::ExtensionServer::Remote { url, client_id, .. } => {
+            return Ok(Reached::Url { url, client_id });
         }
     };
     // `${PLUGIN_ROOT}` names the delivered copy, which a plugin no harness
     // was handed yet has not got.
     let delivered = uze_core::delivered_root::materialize(call.home, package)
         .map_err(|error| error.to_string())?;
-    Ok(McpLaunch {
+    Ok(Reached::Launch(McpLaunch {
         command,
         args,
         environment: std::env::vars_os()
             .filter_map(|(key, value)| Some((key.into_string().ok()?, value)))
             .collect(),
         cwd: call.checkout.unwrap_or(&delivered).to_path_buf(),
-    })
+    }))
 }
 
 /// The copies UZE's extension MCP launcher hands a server it starts
@@ -514,17 +546,33 @@ done
         );
     }
 
+    /// A remote server is called over one session, which is given up with
+    /// it, and needs no copy of its plugin.
+    // The stand-in `curl` is a `/bin/sh` script, which only a Unix runs.
+    #[cfg(unix)]
     #[test]
-    fn a_remote_server_is_read_and_not_reachable_yet() {
+    fn a_remote_server_is_called_where_its_entry_says() {
+        use uze_testkit::remote::{Admission, Market, McpServer};
+        let market = Market::open();
+        let server = Arc::new(McpServer::at(
+            "https://tracker.example/mcp",
+            Admission::Anyone,
+        ));
+        market.serve("tracker.example", server.clone());
         let root = uze_testkit::temp::scratch("mcp-remote-entry");
         let home = UzeHome::at(root.join("home"));
+        let http = Http {
+            home: home.clone(),
+            curl: market.curl(&root).path,
+            helper: None,
+        };
         let source = root.join("forge");
         std::fs::create_dir_all(&source).unwrap();
         std::fs::write(source.join("plugin.json"), r#"{"name":"forge"}"#).unwrap();
         std::fs::write(
             source.join("mcp.json"),
             r#"{"mcpServers":{
-                "gitlab":{"type":"http","url":"https://gitlab.com/api/v4/mcp"},
+                "tracker":{"type":"http","url":"https://tracker.example/mcp"},
                 "plain":{"type":"http","url":"http://tracker.internal/mcp"}
             }}"#,
         )
@@ -536,19 +584,21 @@ done
                 None,
             )
             .unwrap();
-        let refused = |server: &str| {
+        let sessions = Arc::new(McpSessions::default());
+        let ask = |server: &str| {
             let judged_in = JudgedIn {
                 place: root.clone(),
                 lender: None,
             };
             let call = Call {
                 home: &home,
+                http: &http,
                 identity: &Identity {
                     marketplace: "local".into(),
                     id: "requests".into(),
                 },
                 server,
-                tool: "list",
+                tool: "list_issues",
                 within: uze_contract::MCP_TIMEOUT,
                 judged_in: &judged_in,
                 checkout: Some(&root),
@@ -557,22 +607,32 @@ done
                         .map_or_else(Warrant::Unseen, |served| Warrant::Given(Box::new(served)))
                 },
             };
-            Arc::new(McpSessions::default())
-                .call(&call, &serde_json::json!({}))
-                .unwrap_err()
-                .to_string()
+            sessions.call(&call, &serde_json::json!({ "state": "opened" }))
         };
 
-        let remote = refused("gitlab");
-        assert!(
-            remote.contains("`gitlab.com`") && remote.contains("not reachable yet"),
-            "{remote}"
+        for _ in 0..2 {
+            let answered = ask("tracker").unwrap();
+            assert_eq!(
+                answered,
+                serde_json::json!({ "open": 3, "state": "opened" })
+            );
+        }
+        assert!(sessions.any_running());
+        let refused = ask("plain").unwrap_err().to_string();
+        assert!(refused.contains("over `https` only"), "{refused}");
+        sessions.close();
+        assert!(!sessions.any_running());
+        assert_eq!(
+            server.methods(),
+            [
+                "initialize",
+                "notifications/initialized",
+                "tools/call",
+                "tools/call",
+                "DELETE"
+            ]
         );
-        assert!(refused("plain").contains("over `https` only"));
-        assert!(
-            !home.delivered_package_dir(&package.id).exists(),
-            "a remote server needs no copy of its plugin"
-        );
+        assert!(!home.delivered_package_dir(&package.id).exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -721,6 +781,11 @@ done
         ) -> Result<serde_json::Value, ReachError> {
             let call = Call {
                 home: &self.home,
+                http: &Http {
+                    home: self.home.clone(),
+                    curl: PathBuf::from("no-curl"),
+                    helper: None,
+                },
                 identity: &self.identity,
                 server,
                 tool,

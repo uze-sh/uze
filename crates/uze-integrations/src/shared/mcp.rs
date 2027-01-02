@@ -114,8 +114,13 @@ pub(crate) fn stdio_command(
 pub enum ExtensionServer {
     /// Started as a harness is handed it.
     Stdio { command: PathBuf, args: Vec<String> },
-    /// Called at `url`, whose host is `host`.
-    Remote { url: String, host: String },
+    /// Called at `url`, whose host is `host`, signed in to as `client_id`
+    /// where the entry declares one.
+    Remote {
+        url: String,
+        host: String,
+        client_id: Option<String>,
+    },
 }
 
 /// How an extension reaches the server `server` of `package`: the stdio
@@ -230,9 +235,23 @@ fn remote_target(
         ),
         ServerUrlFault::Climbs => format!("`{server}`'s `url` holds a `..` segment"),
     })?;
+    let client_id = match declared.pointer("/oauth/client_id") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(id))
+            if !id.is_empty() && id.bytes().all(|byte| (0x21..=0x7e).contains(&byte)) =>
+        {
+            Some(id.clone())
+        }
+        Some(_) => {
+            return Err(format!(
+                "`{server}`'s `oauth.client_id` is not a client identifier"
+            ));
+        }
+    };
     Ok(ExtensionServer::Remote {
         url: url.to_owned(),
         host,
+        client_id,
     })
 }
 
@@ -662,6 +681,7 @@ mod tests {
                 "http": { "type": "http", "url": "https://gitlab.com:443/api/v4/mcp" },
                 "streamable": { "type": "streamable-http", "url": "https://mcp.atlassian.com/v2/mcp" },
                 "bare": { "type": "http", "url": "https://gitlab.com/mcp", "headers": {} },
+                "declared": { "url": "https://gitlab.com/mcp", "oauth": { "client_id": "uze-app" } },
             }),
         );
         let stdio = |command: &str, args: &[&str]| ExtensionServer::Stdio {
@@ -671,6 +691,7 @@ mod tests {
         let remote = |url: &str, host: &str| ExtensionServer::Remote {
             url: url.to_owned(),
             host: host.to_owned(),
+            client_id: None,
         };
         for (server, reached) in [
             ("rtc", stdio("bun", &["run", "index.ts"])),
@@ -688,6 +709,14 @@ mod tests {
                 remote("https://mcp.atlassian.com/v2/mcp", "mcp.atlassian.com"),
             ),
             ("bare", remote("https://gitlab.com/mcp", "gitlab.com")),
+            (
+                "declared",
+                ExtensionServer::Remote {
+                    url: "https://gitlab.com/mcp".to_owned(),
+                    host: "gitlab.com".to_owned(),
+                    client_id: Some("uze-app".to_owned()),
+                },
+            ),
         ] {
             assert_eq!(extension_server(&package, server), Ok(reached), "{server}");
         }
@@ -722,6 +751,8 @@ mod tests {
                 "accented": { "url": "https://tracker.example/m\u{e7}p" },
                 "both": { "command": "server", "url": "https://tracker.example/mcp" },
                 "typed": { "type": "stdio", "command": "server", "url": "https://tracker.example/mcp" },
+                "numbered-client": { "url": "https://tracker.example/mcp", "oauth": { "client_id": 7 } },
+                "spaced-client": { "url": "https://tracker.example/mcp", "oauth": { "client_id": "a b" } },
             }),
         );
         for (server, says) in [
@@ -750,6 +781,8 @@ mod tests {
             ("accented", "a character a URL is not written with"),
             ("both", "both `command` and `url`"),
             ("typed", "both `command` and `url`"),
+            ("numbered-client", "not a client identifier"),
+            ("spaced-client", "not a client identifier"),
             ("absent", "no MCP server `absent`"),
         ] {
             let refused = extension_server(&package, server).unwrap_err();

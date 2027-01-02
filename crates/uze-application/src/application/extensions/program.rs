@@ -14,6 +14,7 @@
 //! `scratch:<file>`.
 
 use std::collections::BTreeMap;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -22,7 +23,7 @@ use uze_core::UzeHome;
 use uze_core::capability::extension::Loaded;
 use uze_core::capability::extension::program::{Packaged, answer_of, packaged};
 use uze_core::machine::extension_program::{
-    self, Confine, ProgramOutcome, ProgramRun, environment, substitute_all,
+    self, Confine, ProgramOutcome, ProgramRun, Watch, environment, substitute_all,
 };
 use uze_platform::confine::{Confinement, Limits};
 
@@ -553,6 +554,9 @@ pub(super) struct CurlRun<'a> {
     pub curl: &'a Path,
     pub args: Vec<String>,
     pub config: Vec<u8>,
+    /// What the run finds as [`CURL_BODY`] in its directory, for a body its
+    /// configuration cannot hold.
+    pub body: Option<&'a [u8]>,
     pub time_limit: std::time::Duration,
     /// The confinement helper, when this runner confines.
     pub helper: Option<&'a Path>,
@@ -573,15 +577,41 @@ const CURL_KEEPS: &[&str] = &[
     "CURL_CA_BUNDLE",
 ];
 
+/// The file a run's body is in, beside where it runs.
+pub(super) const CURL_BODY: &str = "request-body";
+
+/// The file `curl` is told to write the response's headers to.
+pub(super) const CURL_HEADERS: &str = "response-headers";
+
+/// The most of those headers read.
+const HEADERS_MAX: u64 = 64 << 10;
+
 /// Runs `run` through the program runner: in its own scratch directory,
 /// with network and nothing of the checkout, under its bounds.
 pub(super) fn curl(run: &CurlRun<'_>) -> ProgramOutcome {
+    let watch = Watch {
+        stdout_max: extension_program::STDOUT_MAX,
+        enough: &mut |_| false,
+        cancelled: &|| false,
+    };
+    curl_watched(run, watch).0
+}
+
+/// [`curl`], followed by `watch`, and what was written to [`CURL_HEADERS`]
+/// however it ended.
+pub(super) fn curl_watched(run: &CurlRun<'_>, watch: Watch<'_>) -> (ProgramOutcome, Vec<u8>) {
+    let not_started = |reason: String| (ProgramOutcome::NotStarted { reason }, Vec::new());
     let dir = scratch_for_run(run.home);
     let scratch = dir.join(SCRATCH);
     if let Err(error) = std::fs::create_dir_all(&scratch) {
-        return ProgramOutcome::NotStarted {
-            reason: format!("its scratch directory could not be made: {error}"),
-        };
+        return not_started(format!("its scratch directory could not be made: {error}"));
+    }
+    if let Some(body) = run.body
+        && let Err(error) =
+            uze_core::persistence::write_atomic_private(&scratch.join(CURL_BODY), body)
+    {
+        let _ = std::fs::remove_dir_all(&dir);
+        return not_started(format!("its body could not be written: {error}"));
     }
     let mut environment = environment(std::env::vars_os(), &scratch, &scratch, &BTreeMap::new());
     let kept: Vec<(String, std::ffi::OsString)> = std::env::vars_os()
@@ -604,9 +634,7 @@ pub(super) fn curl(run: &CurlRun<'_>) -> ProgramOutcome {
                 }),
                 Err(error) => {
                     let _ = std::fs::remove_dir_all(&dir);
-                    return ProgramOutcome::NotStarted {
-                        reason: format!("its confinement could not be written: {error}"),
-                    };
+                    return not_started(format!("its confinement could not be written: {error}"));
                 }
             }
         }
@@ -617,7 +645,7 @@ pub(super) fn curl(run: &CurlRun<'_>) -> ProgramOutcome {
         .map(|arg| (*arg).to_owned())
         .chain(run.args.iter().cloned())
         .collect();
-    let ended = extension_program::run(&ProgramRun {
+    let request = ProgramRun {
         executable: run.curl.to_path_buf(),
         args,
         cwd: scratch.clone(),
@@ -625,9 +653,14 @@ pub(super) fn curl(run: &CurlRun<'_>) -> ProgramOutcome {
         stdin: run.config.clone(),
         time_limit: run.time_limit,
         confine,
-    });
+    };
+    let ended = extension_program::run_watched(&request, watch);
+    let mut headers = Vec::new();
+    if let Ok(file) = std::fs::File::open(scratch.join(CURL_HEADERS)) {
+        let _ = file.take(HEADERS_MAX).read_to_end(&mut headers);
+    }
     let _ = std::fs::remove_dir_all(&dir);
-    ended
+    (ended, headers)
 }
 
 /// What a request may reach: the system's programs and libraries, the

@@ -79,6 +79,7 @@ impl Fetcher {
             curl: &self.curl,
             args: arguments(request),
             config: config.into_bytes(),
+            body: None,
             time_limit: FETCH_TIME_LIMIT,
             helper: self.helper.as_deref(),
         });
@@ -156,7 +157,7 @@ fn config(request: &FetchRequest, secret: Option<(&str, String)>) -> String {
 
 /// A value of `curl`'s configuration file: in double quotes, with what
 /// would end or bend it escaped.
-fn quoted(value: &str) -> String {
+pub(super) fn quoted(value: &str) -> String {
     let mut quoted = String::with_capacity(value.len() + 2);
     quoted.push('"');
     for ch in value.chars() {

@@ -8,21 +8,21 @@
 
 ## 2. Requests through `curl`
 
-- [ ] 2.1 Extend `program::curl` to take the call's time and read response headers from `--dump-header` in the scratch directory (D19); check every option against curl 7.81
-- [ ] 2.5 Validate what enters curl's config (session id, tokens) and test that a value with a line break or a quote is refused
-- [ ] 2.2 HTTP transport: `initialize`, the negotiated `MCP-Protocol-Version`, `MCP-Session-Id`, a JSON answer and an event-stream answer read up to its answer, the 1 MiB bound on the result, a stream that ends early as a failure
-- [ ] 2.3 Re-initialize once on `404`; `DELETE` on drop; a redirect fails the call
-- [ ] 2.4 A fake remote server in `uze-testkit` (JSON, stream, `401`, `404`, redirect, slow) and transport tests over it
+- [x] 2.1 Extend `program::curl` to take the call's time and read response headers from `--dump-header` in the scratch directory (D19); check every option against curl 7.81
+- [x] 2.5 Validate what enters curl's config (session id, tokens) and test that a value with a line break or a quote is refused
+- [x] 2.2 HTTP transport: `initialize`, the negotiated `MCP-Protocol-Version`, `MCP-Session-Id`, a JSON answer and an event-stream answer read up to its answer, the 1 MiB bound on the result, a stream that ends early as a failure
+- [x] 2.3 Re-initialize once on `404`; `DELETE` on drop; a redirect fails the call
+- [x] 2.4 A fake remote server in `uze-testkit` (JSON, stream, `401`, `404`, redirect, slow) and transport tests over it
 
 ## 3. Connections
 
-- [x] 3.1 The connection record in `uze-workspace` (`Shaped`), its paths in `UzeHome` and `owned_paths()` as records, forgotten with the plugin
+- [x] 3.1 The connection record in `uze-core` (`Shaped`, D53), its paths in `UzeHome` and `owned_paths()` as records, forgotten with the plugin
 - [x] 3.2 Token entries through `uze_platform::secrets`, a long value split across numbered entries (D23); test a 6000-byte token on the file store, in entries the smallest store holds
 - [ ] 3.2a A 6000-byte token kept and read back in the macOS Keychain and the Windows Credential Manager, on a machine whose store a test may write
-- [ ] 3.3 Attach the bearer token on stdin only; scrub kept tokens from every decoded string of a result and from error text (D24); test a plain, an escaped and a split echo
-- [ ] 3.5 Refuse a credential whose recorded URL or issuer differs from the entry about to be called (D18), with a test
-- [ ] 3.6 A `401` in use renews once, then "needs sign-in", with no discovery (D21)
-- [ ] 3.4 Renewal under an exclusive lock with a second read; test two processes and a refused refresh token
+- [x] 3.3 Attach the bearer token on stdin only; scrub kept tokens from every decoded string of a result and from error text (D24); test a plain, an escaped and a split echo
+- [x] 3.5 Refuse a credential whose recorded URL or client id differs from the entry about to be called (D18, D53), with a test
+- [x] 3.6 A `401` in use renews once, then "needs sign-in", with no discovery (D21)
+- [x] 3.4 Renewal under an exclusive lock with a second read; test two processes and a refused refresh token
 
 ## 4. Signing in
 
@@ -137,7 +137,7 @@ and spellings the rest use.
 
 ## 7. Measured against the vendors
 
-- [ ] 7.0 Stand-in servers in the testkit, so every flow is proven with nobody signing in: an authorization server (metadata, registration, authorization, token with rotation, revocation) and MCP servers shaped like the market's, namely OAuth on the server's own host with registration (GitLab), OAuth on another host (Atlassian), a pasted bearer token, a declared client id, a JSON answer and an event-stream answer, a forgotten session, and the refusals (metadata naming another resource, a `401` in use, a refused refresh)
+- [x] 7.0 Stand-in servers in the testkit, so every flow is proven with nobody signing in: an authorization server (metadata, registration, authorization, token with rotation, revocation) and MCP servers shaped like the market's, namely OAuth on the server's own host with registration (GitLab), OAuth on another host (Atlassian), a pasted bearer token, a declared client id, a JSON answer and an event-stream answer, a forgotten session, and the refusals (metadata naming another resource, a `401` in use, a refused refresh)
 - [ ] 7.0a A journey that drives the whole sign-in against the stand-ins: the confirmation, the browser's part played by the test, the redirect, a tool called, a renewal, sign-out
 
 - [ ] 7.1 Sign in to GitLab's server with OAuth and with a fine-grained token, and call one tool, on Linux, WSL2, macOS and Windows

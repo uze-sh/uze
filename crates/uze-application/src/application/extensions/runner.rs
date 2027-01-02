@@ -820,6 +820,11 @@ impl ExtensionRunner {
         checkout: Option<PathBuf>,
     ) -> super::reach::CallsMcp {
         let sessions = Arc::clone(&self.mcp);
+        let http = super::mcp::Http {
+            home: home.clone(),
+            curl: self.curl.clone(),
+            helper: self.helper.clone(),
+        };
         let (home, identity, judged_in) = (home.clone(), identity.clone(), judged_in.clone());
         let timeouts: HashMap<String, std::time::Duration> = manifest
             .mcp
@@ -842,6 +847,7 @@ impl ExtensionRunner {
                 };
                 let call = super::mcp::Call {
                     home: &home,
+                    http: &http,
                     identity: &identity,
                     server,
                     tool,

@@ -223,3 +223,65 @@ fn nothing_but_https_goes_through_and_no_name_leaves_the_machine() {
         .unwrap();
     assert!(!plain.status.success());
 }
+
+/// A vendor whose server signs in on its own host, and each way a server or
+/// its authorization server can be told to be wrong.
+// The stand-in `curl` is a `/bin/sh` script, which only a Unix runs.
+#[cfg(unix)]
+#[test]
+fn one_host_serves_both_and_each_describes_itself_wrongly_when_told() {
+    let world = World::new("market-one-host");
+    let authorization = Arc::new(AuthorizationServer::at("forge.example"));
+    let server = Arc::new(McpServer::at(
+        "https://forge.example/api/v4/mcp",
+        Admission::SignedIn(Arc::clone(&authorization)),
+    ));
+    world.market.serve("forge.example", authorization.clone());
+    world.market.serve("forge.example", server.clone());
+    let get = |path: &str| world.ask(&[&format!("https://forge.example{path}")], "");
+    let resource = "/.well-known/oauth-protected-resource/api/v4/mcp";
+    let metadata = "/.well-known/oauth-authorization-server";
+
+    assert_eq!(get(resource).1["resource"], server.url());
+    assert_eq!(get(metadata).1["issuer"], "https://forge.example");
+    server.set(|knobs| knobs.claims_resource = Some("https://other.example/mcp".to_owned()));
+    assert_eq!(get(resource).1["resource"], "https://other.example/mcp");
+    authorization.set(|knobs| {
+        knobs.claims_issuer = Some("https://other.example".to_owned());
+        knobs.lists_s256 = false;
+        knobs.registers = false;
+    });
+    let described = get(metadata).1;
+    assert_eq!(described["issuer"], "https://other.example");
+    assert_eq!(
+        described["code_challenge_methods_supported"],
+        json!(["plain"])
+    );
+    assert_eq!(described.get("registration_endpoint"), None);
+    authorization.set(|knobs| knobs.oidc_only = true);
+    assert_eq!(get(metadata).0, 404);
+    assert_eq!(get("/.well-known/openid-configuration").0, 200);
+
+    let approve = |client: &str| {
+        let query = format!(
+            "response_type=code&client_id={client}&redirect_uri={}&state=s&resource=r\
+             &code_challenge_method=S256&code_challenge={}",
+            authorization::encoded(REDIRECT),
+            challenge_of("verifier")
+        );
+        let url = format!("https://forge.example/oauth/authorize?{query}");
+        world.market.browse(&url).0
+    };
+    assert_eq!(approve("declared"), 400);
+    authorization.knows_client("declared", REDIRECT);
+    assert_eq!(approve("declared"), 302);
+
+    let issued = authorization.issue("declared", server.url());
+    assert!(authorization.admits(&issued.access, server.url()));
+    let revoked = world.ask(
+        &[&authorization.revocation_endpoint()],
+        &format!("data-raw = \"token={}\"", issued.refresh),
+    );
+    assert_eq!(revoked.0, 200);
+    assert!(!authorization.admits(&issued.access, server.url()));
+}
