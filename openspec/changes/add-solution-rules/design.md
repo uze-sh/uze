@@ -56,7 +56,12 @@ the dots.
   as a dots' `path`, and reads that dots' `rules`. In a checkout of no dots it reads
   `personal` (D5).
 - A record that puts one clone in two dots adds nothing: one clone belongs to one
-  (`add-dots`, D4).
+  (`add-dots`, D4). `status` names both and advises no `uze add`, which would not help.
+- It knows a dots from the record alone. One put in `~/.uze/dots` by hand is unknown to it
+  until a `uze` command, or a launch of UZE's, runs there and records it. Looking in that
+  directory would be a second answer to what this machine has, at every tool call.
+- Whether a clone is a recorded one is the file system's answer (`-ef`), not a comparison of
+  bytes: on macOS one path may be spelled in two cases.
 - It hands over the checkout's own rules first, then the dots', then the plugins',
   each by absolute path. In the dots' own directory the first two are the same files,
   handed over once.

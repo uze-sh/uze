@@ -27,8 +27,9 @@ it installed, and copied into no project and no dots.
 ### Requirement: Only a dots' own projects are handed its rules
 The engine SHALL hand over a dots' rules, its own and its plugins', only in a
 checkout that belongs to it, as `dots` says, by this machine's record. Where the record is missing, cannot
-be read or has a shape the engine does not know, it SHALL hand over the checkout's own
-rules alone.
+be read, has a shape the engine does not know, or puts one clone in two dots, it SHALL
+hand over the checkout's own rules alone. `uze status` SHALL then say that no rule from
+outside reaches the checkout, and why or where the reason is, and advise no `uze add`.
 
 #### Scenario: An undeclared clone beside a project
 - **WHEN** an agent edits a matching file in a repository no dots declares, next to one that is declared
@@ -36,7 +37,11 @@ rules alone.
 
 #### Scenario: The record cannot be read
 - **WHEN** the record does not parse
-- **THEN** no rule of a dots or a plugin is handed over, and the agent's call proceeds
+- **THEN** no rule of a dots or a plugin is handed over, the agent's call proceeds, and `uze status` says so and names `uze doctor`
+
+#### Scenario: Two dots hold one clone
+- **WHEN** the record puts a clone in `acme` and in `billing`
+- **THEN** neither's rules are handed over there, and `uze status` names both
 
 ### Requirement: Outside a dots only the person's own plugins bring rules
 In every checkout of no dots, an agent SHALL be handed the rules of the plugins

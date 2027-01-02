@@ -22,7 +22,7 @@ reads for every project.
 Adding a plugin for the machine SHALL deliver its other capabilities as
 before and SHALL write its rules into no project and no harness's
 configuration. The person who adds it is who asked for it, so its rules SHALL
-be read from the installed plugin where `solution-rules` says the person's own
+be read from the installed plugin where `dots-rules` says the person's own
 apply, and the report SHALL say so.
 
 #### Scenario: Machine install reports the rules route

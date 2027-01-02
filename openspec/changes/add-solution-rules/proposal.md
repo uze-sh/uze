@@ -33,7 +33,7 @@ The fourth of the ten deliveries of ADR-063.
 
 ### New Capabilities
 
-- `solution-rules`: the rules of a dots and of its plugins, read where they are by its
+- `dots-rules`: the rules of a dots and of its plugins, read where they are by its
   projects' agents, and the person's own plugins' outside a dots.
 
 ### Modified Capabilities

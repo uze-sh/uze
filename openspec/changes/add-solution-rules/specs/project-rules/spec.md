@@ -3,7 +3,7 @@
 ### Requirement: Each harness receives rules by its most native route
 The system SHALL deliver rules to Antigravity natively, by relying on its
 own reading of `.agents/rules/`, and SHALL install nothing for it; the glob
-rules it does not apply SHALL come with the launch (`solution-rules`). It
+rules it does not apply SHALL come with the launch (`dots-rules`). It
 SHALL deliver rules to Claude Code, Codex and OpenCode through a generated
 rules engine, reported as an adapted route. The route SHALL be reported per
 harness with its reason, including, for Claude Code, that its native
