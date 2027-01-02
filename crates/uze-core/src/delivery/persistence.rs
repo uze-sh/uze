@@ -389,6 +389,13 @@ pub struct MutationLock {
 
 impl MutationLock {
     pub fn acquire(home: &UzeHome) -> Result<Self> {
+        Self::acquire_within(home, CONTENTION_GRACE)
+    }
+
+    /// [`Self::acquire`], waiting up to `patience` for a holder to finish:
+    /// for a mutation a person asked for in the workspace, whose own
+    /// background upkeep may be the holder.
+    pub fn acquire_within(home: &UzeHome, patience: Duration) -> Result<Self> {
         home.ensure_layout()?;
         let path = home.mutation_lock_path();
         let mut file = OpenOptions::new()
@@ -397,7 +404,7 @@ impl MutationLock {
             .write(true)
             .open(&path)
             .map_err(UzeError::write(&path))?;
-        match try_lock_exclusive_briefly(&file) {
+        match try_lock_exclusive_within(&file, patience) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 // Read rather than trusted: the pid is display only, and a
@@ -443,8 +450,8 @@ fn recorded_pid(path: &Path) -> Option<u32> {
 const CONTENTION_GRACE: Duration = Duration::from_millis(25);
 const CONTENTION_POLL: Duration = Duration::from_millis(2);
 
-fn try_lock_exclusive_briefly(file: &File) -> std::io::Result<()> {
-    let deadline = Instant::now() + CONTENTION_GRACE;
+fn try_lock_exclusive_within(file: &File, patience: Duration) -> std::io::Result<()> {
+    let deadline = Instant::now() + patience;
     loop {
         match try_lock_exclusive(file) {
             Err(error)

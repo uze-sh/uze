@@ -54,6 +54,11 @@ pub use runs::{ExtensionCost, ExtensionRun, MEMORY_TARGET, P95_TARGET, RunOutcom
 pub use summary::ExtensionSummary;
 pub use watch::{WATCH_DEPTH, WATCH_ENTRIES, paths_digest};
 
+/// How long what a person asked for waits on another mutation: opening the
+/// workspace brings its plugins up to date behind the first frame, and an
+/// offer can be answered while it does.
+pub(crate) const UPKEEP_PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl Extensions<'_> {
     /// The ids switched off; empty until the operator switches one off.
     #[tracing::instrument(name = "extensions.disabled", skip_all, err)]

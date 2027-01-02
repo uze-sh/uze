@@ -250,6 +250,8 @@ and are read in its drawer.
   anything; removing is confirmed. Enter never removes or switches off in place
   of an enabling that cannot be done: with no agent in front, Enable stays drawn
   and says to open one.
+  What the person asks for waits for another mutation to end rather than being
+  refused: opening the workspace after an update holds the lock for a moment.
 - I16. What a plugin brings is counted when its catalogue is listed, and kept with
   the listing.
 

@@ -14,6 +14,7 @@ use uze_core::persistence::MutationLock;
 use uze_core::{MaterializedPackage, PackageSource, Result, UzeError};
 use uze_workspace::extensions::installed;
 
+use super::UPKEEP_PATIENCE;
 use super::consent::refusal;
 use crate::application::BUILT_IN_MARKETPLACE;
 use crate::application::marketplace::{MarketplaceRequest, MirrorAt, RECENT};
@@ -54,7 +55,7 @@ impl Extensions<'_> {
     /// what was accepted, its secrets and what it remembered.
     #[tracing::instrument(name = "extensions.remove", skip_all, fields(extension = %extension), err)]
     pub fn remove(&self, extension: &Identity) -> Result<()> {
-        let _mutation = MutationLock::acquire(&self.0.home)?;
+        let _mutation = MutationLock::acquire_within(&self.0.home, UPKEEP_PATIENCE)?;
         self.remove_held(extension)
     }
 
@@ -80,7 +81,7 @@ impl Extensions<'_> {
         // writes is scratch nobody else can see.
         let (repository, materialized) = self.materialized(extension, recent)?;
         let loaded = self.checked(extension, materialized.root())?;
-        let _mutation = MutationLock::acquire(&self.0.home)?;
+        let _mutation = MutationLock::acquire_within(&self.0.home, UPKEEP_PATIENCE)?;
         let recorded = installed::repositories(&self.0.home)?;
         if !recorded
             .get(extension)
@@ -198,10 +199,12 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
 mod tests {
     use std::fs;
     use std::path::PathBuf;
+    use std::time::Duration;
 
     use uze_contract::Identity;
     use uze_core::UzeHome;
     use uze_core::acquisition::ResolvedSource;
+    use uze_core::persistence::MutationLock;
 
     use crate::{Asker, UzeApplication};
 
@@ -305,6 +308,23 @@ mod tests {
 
     /// A marketplace read where it is lists what its author just committed,
     /// so installing takes it from there too, however recently it was read.
+    /// The workspace updates its own plugins as it opens, and an offer
+    /// answered meanwhile is installed once that is over.
+    #[test]
+    fn an_install_asked_for_during_another_mutation_waits_for_it() {
+        let studio = Studio::new("extension-install-waits");
+        let held = MutationLock::acquire(studio.home()).unwrap();
+        let upkeep = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+
+        studio.app.extensions().install(&band()).unwrap();
+
+        upkeep.join().unwrap();
+        assert_eq!(studio.app.extensions().installed().len(), 1);
+    }
+
     #[test]
     fn one_committed_to_a_directory_a_moment_ago_is_installed() {
         let studio = Studio::new("extension-install-fresh");

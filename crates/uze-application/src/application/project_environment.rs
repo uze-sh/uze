@@ -1289,7 +1289,10 @@ impl Project<'_> {
         }
         let source = Self::declared_source(root, marketplace)?;
         let request = MarketplaceRequest::declared(&source)?;
-        let _mutation = uze_core::persistence::MutationLock::acquire(&self.0.home)?;
+        let _mutation = uze_core::persistence::MutationLock::acquire_within(
+            &self.0.home,
+            super::extensions::UPKEEP_PATIENCE,
+        )?;
         self.register_marketplace(marketplace, source, &request.repository.identity)
     }
 
