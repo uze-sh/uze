@@ -178,7 +178,10 @@ impl HandedRulesCase {
         let record = world.join("clones.json");
         let here = world.display().to_string();
         if let Ok(text) = std::fs::read_to_string(&record) {
-            std::fs::write(&record, text.replace("{world}", &here)).expect("the record is written");
+            // As JSON spells it: a path of Windows has backslashes.
+            let quoted = serde_json::Value::from(here.as_str()).to_string();
+            let text = text.replace("{world}", quoted.trim_matches('"'));
+            std::fs::write(&record, text).expect("the record is written");
         }
         let checkout = world.join(&self.inside);
         crate::git::isolated_git_in(&checkout, &["init", "-q"]);
