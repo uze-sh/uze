@@ -243,6 +243,10 @@ fn set_secret(
 
 /// Whether this machine confines programs, right by right.
 pub fn confinement() -> uze_platform::confine::Availability {
+    #[cfg(test)]
+    if let Some(said) = tests::MACHINE.get() {
+        return said;
+    }
     uze_platform::confine::availability()
 }
 
@@ -723,6 +727,12 @@ mod tests {
     use super::*;
     use crate::application::extensions::runner::World;
 
+    thread_local! {
+        /// What [`confinement`] answers in place of this machine.
+        pub(super) static MACHINE: std::cell::Cell<Option<uze_platform::confine::Availability>> =
+            const { std::cell::Cell::new(None) };
+    }
+
     fn accept(world: &World, identity: &Identity) -> Result<Consented> {
         let extensions = world.app.extensions();
         extensions.consent(
@@ -1057,6 +1067,28 @@ mod tests {
                 widened: vec!["run ./bin/upload".to_owned()],
             }
         );
+    }
+
+    /// What was accepted for an extension whose programs ran confined is not
+    /// accepted on a machine that no longer confines: its links included.
+    #[test]
+    fn the_sites_accepted_go_with_the_confinement() {
+        use uze_platform::confine::Availability;
+
+        MACHINE.set(Some(Availability::of_linux(7, true)));
+        let world = World::new("consent-sites-confined");
+        wants(&world.band, "\"open-url:gitlab.com\"");
+        let extensions = world.app.extensions();
+        packaged_program(&world.band, "meter", "bin/meter");
+        accept(&world, &world.band()).unwrap();
+        let sites = BTreeSet::from(["gitlab.com".to_owned()]);
+        assert_eq!(extensions.sites_accepted(&world.band()), sites);
+
+        MACHINE.set(Some(Availability::unavailable()));
+        assert!(extensions.sites_accepted(&world.band()).is_empty());
+
+        MACHINE.set(Some(Availability::of_linux(7, true)));
+        assert_eq!(extensions.sites_accepted(&world.band()), sites);
     }
 
     /// A preference is set to a value it may hold and read back as the

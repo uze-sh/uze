@@ -107,6 +107,7 @@ the case that failed. -->
 - [x] 9.12 On a row, both keys wait from when the keys came there: `a_row_that_opens_waits_from_when_the_data_chose_it`, `enter_opens_at_once_the_row_the_person_moved_to`, `the_keys_an_emptied_list_gives_back_wait_on_the_other`
 - [x] 9.13 Nothing covered settles: `a_covered_surface_is_not_read_meanwhile`, `the_rows_under_a_question_are_not_read_meanwhile`
 - [x] 9.14 A move counts from the row that was drawn as chosen: `a_move_from_a_row_nobody_saw_chosen_waits`, `moves_that_follow_one_another_open_at_once`
+- [x] 9.15 `the_sites_accepted_go_with_the_confinement`: a machine that stops confining keeps no accepted site
 
 ## 10. The browser comes to the front (a pull request of its own)
 
