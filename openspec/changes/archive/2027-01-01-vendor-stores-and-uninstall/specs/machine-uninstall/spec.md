@@ -77,7 +77,7 @@ left and listed.
 
 #### Scenario: Interrupted on OpenCode
 - **WHEN** a purge is interrupted while detaching OpenCode
-- **THEN** OpenCode either still runs `uze.ts` with all its documents, or no longer loads `uze.ts`
+- **THEN** OpenCode either still runs UZE's plugin with all its documents, or no longer loads it
 
 #### Scenario: A vendor CLI is gone
 - **WHEN** the Codex binary was removed before a purge

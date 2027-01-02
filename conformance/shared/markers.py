@@ -146,6 +146,8 @@ INSTRUCTIONS = {
     "spawn": "UZE_INSTRUCTIONS_SPAWN",
     "subagent_turn": "UZE_INSTRUCTIONS_SUBAGENT_TURN",
     "turn": "UZE_INSTRUCTIONS_TURN",
+    "cleared_turn": "UZE_INSTRUCTIONS_CLEARED_TURN",
+    "compacted_turn": "UZE_INSTRUCTIONS_COMPACTED_TURN",
 }
 
 #: How a request states the directory the agent works in, one form per
@@ -216,11 +218,24 @@ def summary(body):
         # read twice (a flat file and a registered folder) shows as two.
         "rule_counts": {m: body.count(m) for m in RULES.values() if m in body},
         "instruction_markers": {m: m in body for m in INSTRUCTIONS.values()},
+        # How many times the instructions are in the request, as for a rule.
+        "instruction_count": body.count(INSTRUCTIONS["lead"]),
         # A prompt carried by a message of the request's own, not only by
         # the call that spawned it: what tells a subagent's request apart.
         "instruction_turns": {
             m: outside_calls(body, m)
             for m in (INSTRUCTIONS["spawn"], INSTRUCTIONS["subagent_turn"])
+            if m in body
+        },
+        # A prompt sent as a message, not quoted in one: what tells the
+        # turn's own requests from a side call about it (a title).
+        "instruction_prompts": {
+            m: opens_a_message(body, m)
+            for m in (
+                INSTRUCTIONS["spawn"],
+                INSTRUCTIONS["cleared_turn"],
+                INSTRUCTIONS["compacted_turn"],
+            )
             if m in body
         },
         "working_directories": sorted(
@@ -272,6 +287,29 @@ def _shape(body):
         # was added since (Codex over WebSocket).
         continues = bool(document.get("previous_response_id"))
     return {"tool_results": results, "offers_tools": offers, "continues": continues}
+
+
+#: A harness may put a prompt in a tag of its own (Antigravity's
+#: `<USER_REQUEST>`).
+_PROMPT_TAG = re.compile(r"^\s*<[A-Za-z_]+>\s*")
+
+
+def opens_a_message(body, prompt):
+    """Whether a string of a JSON request is the prompt itself: it begins
+    with `prompt`, past the tag a harness may wrap it in."""
+    try:
+        document = json.loads(body)
+    except ValueError:
+        return False
+
+    def walk(value):
+        if isinstance(value, dict):
+            return any(walk(child) for child in value.values())
+        if isinstance(value, list):
+            return any(walk(child) for child in value)
+        return isinstance(value, str) and _PROMPT_TAG.sub("", value).startswith(prompt)
+
+    return walk(document)
 
 
 def outside_calls(body, needle):

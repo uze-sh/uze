@@ -1,12 +1,14 @@
 //! What the OpenCode integration does only because an earlier release left
 //! it in OpenCode's own configuration (the `earlier-releases` rule): plugin
-//! files of their own that one plugin now carries. Each is retired where it
-//! always was — setup, and the inspection and detach of a receipt — reading
-//! what it handles from here.
+//! files of their own that one plugin directory now carries. Each is retired
+//! where it always was — setup, and the inspection and detach of a receipt —
+//! reading what it handles from here.
 
 use std::path::{Path, PathBuf};
 
 use uze_core::document::earlier::{Earlier, Lasts};
+
+use super::runtime_plugin::{OWNED, SERVER_SELECTOR};
 
 /// The file an earlier release wrote the rules plugin to, by itself.
 pub(crate) const RETIRED_RULES_FILE: &str = "uze-rules.ts";
@@ -23,6 +25,7 @@ pub(crate) const RETIRED_PLUGIN_FILES: &[(&str, &str)] = &[
         RETIRED_RULES_FILE,
         "// Generated rules plugin — do not edit; it is written again.",
     ),
+    (SERVER_SELECTOR, OWNED),
 ];
 
 /// This vertical's entries. Setup retires the plugin files on every run
@@ -31,8 +34,9 @@ pub(crate) const RETIRED_PLUGIN_FILES: &[(&str, &str)] = &[
 pub(crate) fn earlier() -> Vec<Earlier> {
     vec![
         Earlier {
-            name: "OpenCode plugin files of their own, now sections of one plugin",
+            name: "OpenCode plugin files of their own, now parts of one plugin directory",
             lasts: Lasts::Unbounded,
+            // Not `SERVER_SELECTOR`, which the plugin's receipt still goes by.
             spelled: &["uze-agent-context.ts", RETIRED_RULES_FILE],
             site: file!(),
         },
@@ -65,13 +69,15 @@ mod tests {
     use super::*;
 
     /// Every file setup retires is one an entry names, so the release that
-    /// bounds the entry knows which files it takes with it.
+    /// bounds the entry knows which files it takes with it; the one whose
+    /// name is still in use is not the entry's alone to spell.
     #[test]
     fn every_retired_plugin_file_is_named_by_an_entry() {
         let entries = earlier();
         for (name, _) in RETIRED_PLUGIN_FILES {
             assert!(
-                entries.iter().any(|entry| entry.spelled.contains(name)),
+                *name == SERVER_SELECTOR
+                    || entries.iter().any(|entry| entry.spelled.contains(name)),
                 "`{name}` is retired by setup but named by no entry"
             );
         }

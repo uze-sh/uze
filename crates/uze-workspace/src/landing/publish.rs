@@ -2,7 +2,24 @@
 
 use super::*;
 
-/// Publishes the branch and says whether the forge already has a request
+/// Records the remote's tip as one a delivery may overwrite, when the branch
+/// carries it: whoever pushed it — the agent adding to its own request,
+/// usually — every commit there is one the branch still holds once it is
+/// rebased. Asked before the rebase, which ends that, and kept on the record,
+/// since this delivery may stop before it pushes. From then on it may be
+/// replaced by a branch that has since dropped its commits, as a tip UZE
+/// pushed itself may.
+pub(super) fn record_carried(primary: &Path, isolation: &mut Isolation) {
+    if let Some(published) = publication(primary, isolation)
+        && is_ancestor(primary, &published.tip, &isolation.branch)
+    {
+        isolation.published_as = Some(published.branch);
+        isolation.published_tip = Some(published.tip);
+    }
+}
+
+/// Publishes `landing`, the branch's commit this delivery checked and
+/// signed, and says whether the forge already has a request
 /// open for it.
 ///
 /// The push is all UZE does here. Opening the request is deliberately not
@@ -10,13 +27,11 @@ use super::*;
 /// agent that wrote the change is the only party holding it — a generated
 /// one-liner is a worse request than none. Whether the agent is asked to
 /// open one at all is the project's instruction for a published branch.
-///
-/// `carried` is the branch's tip before the delivery rebased it.
 pub(super) fn publish(
     primary: &Path,
     isolation: &mut Isolation,
     vocabulary: &crate::worktree::BranchVocabulary,
-    carried: &str,
+    landing: String,
 ) -> Result<Delivered, DeliveryFailure> {
     let published = publication(primary, isolation);
     let name = published
@@ -38,31 +53,18 @@ pub(super) fn publish(
                 isolation.branch.clone()
             }
         });
-    let refspec = format!("{}:refs/heads/{name}", isolation.branch);
-    let tip = checkout::tip_of(primary, &isolation.branch);
+    let refspec = format!("{landing}:refs/heads/{name}");
     // A branch already on the remote is one a delivery has since rebased,
     // so its history no longer descends from what the remote holds and a
     // plain push is refused. It is overwritten under a lease naming a
     // commit, never the remote-tracking ref as such: a tracking ref says
     // what the remote held at the last fetch, not who put it there, and a
-    // colleague's branch of the same name passes that test. The commit is
-    // the remote's tip when the branch carried it before the rebase,
-    // whoever pushed it — the agent adding to its own request, usually —
-    // since every commit there is one the rebased branch still holds; and
-    // otherwise the one UZE pushed there last. Anything else on the remote
-    // is pushed to only by fast-forward.
+    // colleague's branch of the same name passes that test. Anything but
+    // the recorded commit is pushed to only by fast-forward.
     let lease = published
         .as_ref()
-        .and_then(|published| {
-            (!carried.is_empty() && is_ancestor(primary, &published.tip, carried))
-                .then_some(&published.tip)
-                .or_else(|| {
-                    isolation
-                        .published_tip
-                        .as_ref()
-                        .filter(|_| isolation.published_as.as_deref() == Some(&name))
-                })
-        })
+        .and(isolation.published_tip.as_ref())
+        .filter(|_| isolation.published_as.as_deref() == Some(&name))
         .map(|leased| format!("--force-with-lease=refs/heads/{name}:{leased}"));
     let mut push = vec!["push", "--quiet"];
     push.extend(lease.as_deref());
@@ -77,14 +79,13 @@ pub(super) fn publish(
             reason
         })
     })?;
-    isolation.published_tip = (!tip.is_empty()).then_some(tip);
     isolation.published_as = Some(name.clone());
     isolation.forget_request_unless_for(Some(&name));
     if isolation.published_request.is_none() {
-        isolation.published_request =
-            discover_request(primary, &checkout::tip_of(primary, &isolation.branch));
+        isolation.published_request = discover_request(primary, &landing);
         isolation.request_branch = isolation.published_request.map(|_| name.clone());
     }
+    isolation.published_tip = Some(landing);
     Ok(Delivered::Published {
         branch: name,
         request: isolation.published_request,

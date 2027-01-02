@@ -58,6 +58,9 @@ impl Repository {
         let mut environment = crate::env::scope();
         environment.set("GIT_CONFIG_GLOBAL", &configuration);
         environment.set("GIT_CONFIG_SYSTEM", &configuration);
+        // A signature a test asks for is never looked for among the
+        // developer's own keys.
+        environment.set("GNUPGHOME", base.join("gnupg"));
 
         let root = base.join("repository");
         std::fs::create_dir_all(&root).expect("could not create the fixture repository");

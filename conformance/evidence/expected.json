@@ -199,6 +199,17 @@
     },
     {
       "harness": "antigravity",
+      "check": "instructions-outlive-a-compaction-once",
+      "suite": "instructions > instructions-outlive-a-compaction-once",
+      "reason": "Antigravity gates `/compact` behind the server-side experiment flag `enable-compact-slash-command`, which the offline Lab's recorded flag set does not carry, so a session cannot be compacted on demand here",
+      "measurement": "typing `/compact` answers `Unknown command: /compact` and the next turn's request still carries the first turn's prompt",
+      "versions": [
+        "1.6.7"
+      ],
+      "observed_at": "2027-01-01"
+    },
+    {
+      "harness": "antigravity",
       "check": "hooks-fail-closed-unrun-tool-blocked",
       "suite": "hooks",
       "reason": "Antigravity 1.5.25 changed user and workspace `PreToolUse` hooks to fail open on execution errors (missing binaries, timeouts, invalid JSON); only a hook that exits 0 with a deny decision blocks the call, so a handler that never runs lets it through",
