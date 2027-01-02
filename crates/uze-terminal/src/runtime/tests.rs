@@ -3632,6 +3632,23 @@ fn a_workspace_claim_is_exclusive_and_released_with_its_holder() {
     let _ = std::fs::remove_dir_all(&scratch);
 }
 
+/// A duplicated descriptor shares the open file description exactly as the
+/// copy a forked child carries until its `exec` does.
+#[test]
+fn a_workspace_claim_let_go_is_free_while_a_copy_of_its_descriptor_is_open() {
+    let scratch = uze_testkit::temp::scratch("terminal-claim-copied");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let mut env = uze_testkit::env::scope();
+    env.set("UZE_HOME", &scratch);
+    let claim = WorkspaceLock::acquire().unwrap();
+    let _copy = claim.file.try_clone().unwrap();
+
+    drop(claim);
+
+    assert!(!super::workspace_is_claimed());
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
 /// A client asks for the claim shared and a server takes it exclusively,
 /// so a server starting while a client asks can tell the asker from a
 /// server — and gives up only for a server.

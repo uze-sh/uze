@@ -120,8 +120,9 @@ impl Attach<'_> {
         self.model.dirty = true;
     }
 
-    /// Routes one event to the half of the client that owns it.
-    pub(super) fn handle(&mut self, event: Event, viewport: &Viewport) -> Flow {
+    /// Routes one event, handled at `now`, to the half of the client that
+    /// owns it.
+    pub(super) fn handle(&mut self, event: Event, viewport: &Viewport, now: Instant) -> Flow {
         let _span = tracing::debug_span!(
             "tui.event",
             kind = match &event {
@@ -137,13 +138,13 @@ impl Attach<'_> {
             return Flow::Continue;
         }
         self.model.tell_another_key(&event);
-        let flow = self.route(event.clone(), viewport);
+        let flow = self.route(event.clone(), viewport, now);
         self.model.follow_the_typing(&event);
         self.model.notice_arrivals();
         flow
     }
 
-    fn route(&mut self, event: Event, viewport: &Viewport) -> Flow {
+    fn route(&mut self, event: Event, viewport: &Viewport, now: Instant) -> Flow {
         self.settle_drawer_keys(&event);
         if let Event::Mouse(mouse) = event
             && let Some(flow) = self.toast_gesture(mouse, viewport)
@@ -173,7 +174,7 @@ impl Attach<'_> {
         match event {
             Event::Key(key) => self.key(key, viewport),
             Event::Paste(text) => self.paste(text),
-            Event::Mouse(mouse) => self.mouse(mouse, viewport),
+            Event::Mouse(mouse) => self.mouse(mouse, viewport, now),
             _ => Flow::Continue,
         }
     }

@@ -42,10 +42,10 @@ impl UzeApplication {
         cancelled: &AtomicBool,
         mut answer: impl FnMut(&MachineOverview),
     ) -> Option<MachineOverview> {
-        // A short wait, not none: a process another thread starts holds the
-        // lock's descriptor for the instant between its fork and its exec.
-        // A collection in another workspace takes longer, and this one
-        // then skips its turn.
+        // A short wait, not none: collecting again cancels the collection
+        // in flight, which lets go only once it has finished with the
+        // harness it is on. One in another workspace takes longer, and this
+        // one then skips its turn.
         let _collecting = FileLock::acquire(
             &self.home.usage_lock_path(),
             Duration::from_secs(2),

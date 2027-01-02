@@ -832,6 +832,9 @@ pub(super) struct Driven<'a> {
     /// person looks at it first, and so does a test that is of something
     /// else.
     pub(super) hurried: bool,
+    /// When every event arrives. It stands still unless a test moves it,
+    /// so two presses are a double click however slow the machine is.
+    pub(super) now: Instant,
 }
 
 impl Driven<'_> {
@@ -915,6 +918,7 @@ impl Driven<'_> {
     /// `events` as the loop takes them, with no frame between two but where
     /// it draws one.
     pub(super) fn burst(&mut self, events: Vec<crossterm::event::Event>) -> Flow {
+        let now = self.now;
         let mut waiting = events.into_iter();
         if !self.hurried {
             self.attach.model.look_at_the_front();
@@ -923,7 +927,7 @@ impl Driven<'_> {
             let viewport = self.viewport();
             let flow = self
                 .attach
-                .take_burst(&mut self.burst, &viewport, || Ok(waiting.next()))
+                .take_burst(&mut self.burst, &viewport, || now, || Ok(waiting.next()))
                 .expect("nothing is read from a terminal");
             let over = self.burst.held.is_none() && waiting.len() == 0;
             if over || matches!(flow, Flow::Exit(_)) {
@@ -952,6 +956,20 @@ impl Driven<'_> {
     /// placement once its thread has answered.
     pub(super) fn pump(&mut self) -> Flow {
         self.attach.pump(&self.events)
+    }
+
+    /// Pumps, as the attach loop does, until `done` or a minute passes, and
+    /// answers whether it was.
+    pub(super) fn pumped_until(&mut self, done: impl Fn(&WorkspaceModel) -> bool) -> bool {
+        let deadline = Instant::now() + std::time::Duration::from_secs(60);
+        while Instant::now() < deadline {
+            let _ = self.pump();
+            if done(&self.attach.model) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        false
     }
 
     /// Waits out the task evaluations still out and the costs write. That
@@ -1096,6 +1114,7 @@ pub(super) fn driven(model: WorkspaceModel, home: &UzeHome) -> Driven<'_> {
         events_sender: Some(events),
         area: Rect::new(0, 0, 80, 24),
         hurried: false,
+        now: Instant::now(),
     }
 }
 

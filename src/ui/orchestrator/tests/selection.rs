@@ -65,7 +65,7 @@ fn drag_across_the_first_word(driven: &mut Driven<'_>, modifiers: crossterm::eve
         };
         let _ = driven
             .attach
-            .handle(crossterm::event::Event::Mouse(event), &viewport);
+            .handle(crossterm::event::Event::Mouse(event), &viewport, driven.now);
     }
 }
 

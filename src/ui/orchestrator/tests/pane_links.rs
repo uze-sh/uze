@@ -5,7 +5,6 @@ use super::support::*;
 use super::{WorkspaceModel, render::compute_layout};
 use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::style::Modifier;
-use std::time::{Duration, Instant};
 use uze_core::UzeHome;
 use uze_terminal::{Cursor, MouseMode};
 
@@ -60,19 +59,6 @@ fn at(driven: &Driven<'_>, word: &str) -> (u16, u16) {
     (pane.x + column + 1, pane.y)
 }
 
-/// Pumps the attach, as its loop does, until `done` or a minute passes.
-fn pumped_until(driven: &mut Driven<'_>, done: impl Fn(&WorkspaceModel) -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while Instant::now() < deadline {
-        let _ = driven.pump();
-        if done(&driven.attach.model) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    false
-}
-
 fn underlined(driven: &mut Driven<'_>, column: u16, row: u16) -> bool {
     let buffer = frame_buffer_at(&mut driven.attach.model, driven.area);
     buffer[(column, row)]
@@ -96,10 +82,7 @@ fn a_path_under_the_pointer_with_ctrl_held_is_underlined() {
     );
 
     driven.mouse_holding(column, row, MouseEventKind::Moved, KeyModifiers::CONTROL);
-    assert!(pumped_until(&mut driven, |model| model
-        .pane_links
-        .hovered
-        .is_some()));
+    assert!(driven.pumped_until(|model| model.pane_links.hovered.is_some()));
     let (start, _) = at(&driven, "src/main.rs");
     let (after, _) = at(&driven, " or");
     assert!(underlined(&mut driven, start - 1, row), "the whole path");
@@ -129,9 +112,7 @@ fn a_path_that_is_not_there_is_never_underlined() {
         driven.attach.model.pane_links.is_asking(),
         "the disk is asked"
     );
-    assert!(pumped_until(&mut driven, |model| !model
-        .pane_links
-        .is_asking()));
+    assert!(driven.pumped_until(|model| !model.pane_links.is_asking()));
     assert!(!underlined(&mut driven, column, row));
 }
 
@@ -150,9 +131,7 @@ fn ctrl_clicking_a_path_opens_it_in_the_code_surface() {
         driven.mouse_holding(column, row, kind, KeyModifiers::CONTROL);
     }
 
-    assert!(pumped_until(&mut driven, |model| {
-        model.showing(uze_extensions::code::CATALOG.id)
-    }));
+    assert!(driven.pumped_until(|model| model.showing(uze_extensions::code::CATALOG.id)));
     assert_eq!(
         code_view(&driven.attach.model).and_then(|view| view.selected()),
         Some(root.join("src/main.rs").as_path())
@@ -218,9 +197,7 @@ fn a_ctrl_click_on_a_path_that_is_not_there_reaches_the_program() {
         driven.attach.model.pane_links.is_asking(),
         "held while asked"
     );
-    assert!(pumped_until(&mut driven, |model| !model
-        .pane_links
-        .is_asking()));
+    assert!(driven.pumped_until(|model| !model.pane_links.is_asking()));
 
     let inputs = driven
         .sent()
@@ -277,9 +254,7 @@ fn a_key_typed_before_the_answer_hands_the_click_to_the_program() {
         crossterm::event::KeyCode::Char('x'),
         KeyModifiers::NONE,
     ));
-    assert!(pumped_until(&mut driven, |model| !model
-        .pane_links
-        .is_asking()));
+    assert!(driven.pumped_until(|model| !model.pane_links.is_asking()));
 
     assert!(
         !driven
@@ -303,9 +278,7 @@ fn a_click_elsewhere_before_the_answer_lets_the_held_click_go() {
     ctrl_click(&mut driven, column, row);
     driven.press(0, 0);
     driven.mouse(0, 0, MouseEventKind::Up(MouseButton::Left));
-    assert!(pumped_until(&mut driven, |model| !model
-        .pane_links
-        .is_asking()));
+    assert!(driven.pumped_until(|model| !model.pane_links.is_asking()));
 
     assert!(
         !driven
@@ -327,9 +300,7 @@ fn ctrl_clicking_a_directory_opens_it_unfolded() {
 
     ctrl_click(&mut driven, column, row);
 
-    assert!(pumped_until(&mut driven, |model| {
-        model.showing(uze_extensions::code::CATALOG.id)
-    }));
+    assert!(driven.pumped_until(|model| model.showing(uze_extensions::code::CATALOG.id)));
     assert_eq!(
         code_view(&driven.attach.model).and_then(|view| view.selected()),
         None,
@@ -355,9 +326,7 @@ fn alt_clicking_a_path_follows_it_only_where_the_platform_says() {
     }
     let follows = uze_platform::pointer::LINK_KEYS.contains(&uze_platform::pointer::LinkKey::Alt);
     if follows {
-        assert!(pumped_until(&mut driven, |model| {
-            model.showing(uze_extensions::code::CATALOG.id)
-        }));
+        assert!(driven.pumped_until(|model| model.showing(uze_extensions::code::CATALOG.id)));
     } else {
         let _ = driven.pump();
         assert!(

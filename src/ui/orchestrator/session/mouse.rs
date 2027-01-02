@@ -50,12 +50,12 @@ impl Attach<'_> {
     /// open — the same precedence the keyboard has, plus the hit list the
     /// last frame left behind (`WorkspaceModel::hits`) for everything that
     /// resolves to chrome.
-    pub(super) fn mouse(&mut self, mouse: MouseEvent, viewport: &Viewport) -> Flow {
+    pub(super) fn mouse(&mut self, mouse: MouseEvent, viewport: &Viewport, now: Instant) -> Flow {
         if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
             self.model.menu_following_until = None;
         }
         match mouse.kind {
-            MouseEventKind::Down(MouseButton::Left) => self.press(mouse, viewport),
+            MouseEventKind::Down(MouseButton::Left) => self.press(mouse, viewport, now),
             MouseEventKind::Drag(MouseButton::Left) => self.drag(mouse, viewport),
             MouseEventKind::Up(MouseButton::Left) => self.release(mouse, viewport),
             MouseEventKind::Down(MouseButton::Right) => self.open_context_menu(mouse),
@@ -212,7 +212,7 @@ impl Attach<'_> {
     /// a click outside an open overlay discards it rather than reaching
     /// the chrome underneath. What is left resolves against the hit list
     /// the last frame drew (`WorkspaceModel::hits`).
-    pub(super) fn press(&mut self, mouse: MouseEvent, viewport: &Viewport) -> Flow {
+    pub(super) fn press(&mut self, mouse: MouseEvent, viewport: &Viewport, now: Instant) -> Flow {
         let Viewport { ref layout, .. } = *viewport;
         self.drop_selection();
         self.let_go_of_held_click();
@@ -580,7 +580,6 @@ impl Attach<'_> {
                     }
                     return Flow::Continue;
                 };
-                let now = std::time::Instant::now();
                 let is_double_click = self.model.last_click.is_some_and(|(at, previous)| {
                     previous == hit && now.duration_since(at) < DOUBLE_CLICK_WINDOW
                 });

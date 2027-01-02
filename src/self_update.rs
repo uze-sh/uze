@@ -1256,10 +1256,9 @@ fn ledger_path(home: &UzeHome) -> PathBuf {
 /// time so clients that wake together ask once; `None` while another
 /// process holds it. Released when dropped.
 ///
-/// The wait is only long enough to outlast a descriptor a `fork` on
-/// another thread still holds for a lock this process just let go of
-/// (`MutationLock` explains it): a holder that is another process is not
-/// waited for, and its answer is read instead.
+/// The wait is only long enough to outlast [`underway`], which takes the
+/// lock for an instant to ask about it: a process that is checking or
+/// installing is not waited for, and its answer is read instead.
 fn claim_check(home: &UzeHome) -> Option<uze_application::FileLock> {
     uze_application::FileLock::acquire(
         &home.release_lock_path(),
