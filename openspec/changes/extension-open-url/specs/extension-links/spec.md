@@ -166,6 +166,14 @@ SHALL do nothing; of a form's address, what the person typed is no change.
 - **WHEN** an answer changes the address an action would open, no control shows it, and the action's key is pressed 100 milliseconds later
 - **THEN** nothing opens
 
+#### Scenario: The person moves to another row
+- **WHEN** the person moves the choice to a row that has been drawn with the same page for 300 milliseconds, and presses the action's key at once
+- **THEN** that row's page opens
+
+#### Scenario: Data moves another row under the choice
+- **WHEN** an answer removes the chosen row, the choice falls on another, and the action's key is pressed 100 milliseconds later
+- **THEN** nothing opens
+
 #### Scenario: A form whose address the data changes
 - **WHEN** an answer changes the part of a form's address the person did not type, and the form is sent 100 milliseconds later
 - **THEN** nothing opens, and what the person types into it meanwhile is waited for by nothing

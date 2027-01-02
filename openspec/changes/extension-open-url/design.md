@@ -524,8 +524,15 @@ question that showed the whole address has its own 300 ms.
 names even where no control of it is drawn. So the host keeps, for each surface,
 the page each such action (and Enter) would open now and since when, and the same
 300 ms hold: a key pressed before the page it would open has been drawn and stood
-opens nothing. Choosing another row changes that page too, so the key that
-follows waits as well, unless the row itself is what opens it and was showing it.
+opens nothing.
+
+The wait is counted from when the data of a page was last drawn, not from when
+the person chose it. So the host also keeps what the keys would open on each row
+drawn, chosen or not, and since when. Where the person's own key or click moved
+the choice to a row that had the same page for 300 ms, the action's key opens at
+once: down and then the key is how a list is used. Where data put another item
+under the choice (a refresh, a reorder, a removal), or the row was not drawn, or
+its page changed meanwhile, the wait stands.
 It is the clock and the constant of a
 question that arrives (`RELAYOUT_GUARD`), not one of its own.
 

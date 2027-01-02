@@ -103,6 +103,7 @@ the case that failed. -->
 - [x] 9.8 `hyperlink.rs::tests::a_link_drawn_over_another_has_its_cells_to_itself`; `desktop.rs`: `rundll32.exe` by its full path; the architecture suite names who reads a gesture from an event
 - [x] 9.9 `Extensions::sites_accepted` is the one judge of which sites stand accepted, and a refused page has a type that cannot allow one
 - [x] 9.10 The consent speaks of a script only where one runs, and the `net:` rule is stated in the proposal and in `extension-scripts`
+- [x] 9.11 An action's key opens at once on a row the person moved to, its wait counted from when the data was last drawn: `a_row_the_person_moves_to_opens_at_once`, `a_row_the_data_moves_to_waits_to_be_read`, `a_row_the_person_moves_to_out_of_sight_waits`
 
 ## 10. The browser comes to the front (a pull request of its own)
 

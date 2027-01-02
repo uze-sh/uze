@@ -145,8 +145,13 @@ impl Attach<'_> {
                 _ => None,
             });
         }
+        let pressed = self.model.gesture.is_some();
+        let chosen = pressed.then(|| self.model.rows_chosen());
         let flow = self.route(event.clone(), viewport, now);
         self.model.gesture = None;
+        if let Some(chosen) = chosen {
+            self.model.rows_moved_by_hand(&chosen);
+        }
         self.open_pages();
         self.model.follow_the_typing(&event);
         self.model.notice_arrivals();

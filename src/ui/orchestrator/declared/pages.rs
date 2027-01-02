@@ -31,6 +31,10 @@ pub(in crate::ui::orchestrator) struct Pages {
     now: Option<Instant>,
     drawn: Vec<Drawn>,
     keyed: Vec<Keyed>,
+    /// What the keys would open were each row drawn the chosen one.
+    rows: Vec<RowKeyed>,
+    /// The row a surface has chosen because the person moved there.
+    chosen: Vec<(SlotId, usize)>,
     opening: Vec<Underway>,
     /// The key going down now, when it is one.
     key: Option<uze_keys::Chord>,
@@ -69,6 +73,17 @@ struct Drawn {
 struct Keyed {
     slot: SlotId,
     key: PageKey,
+    address: WebAddress,
+    since: Option<Instant>,
+}
+
+/// The page an action's key would open on a row the last frame drew, chosen
+/// or not.
+#[derive(Debug)]
+struct RowKeyed {
+    slot: SlotId,
+    row: usize,
+    action: String,
     address: WebAddress,
     since: Option<Instant>,
 }
@@ -145,7 +160,9 @@ impl Pages {
 
     fn sinces(&mut self) -> impl Iterator<Item = &mut Option<Instant>> {
         let drawn = self.drawn.iter_mut().map(|drawn| &mut drawn.since);
-        drawn.chain(self.keyed.iter_mut().map(|keyed| &mut keyed.since))
+        drawn
+            .chain(self.keyed.iter_mut().map(|keyed| &mut keyed.since))
+            .chain(self.rows.iter_mut().map(|row| &mut row.since))
     }
 
     /// Notes the key going down, or that what goes down is none: another
@@ -219,18 +236,106 @@ impl WorkspaceModel {
             })
             .collect();
         let keyed = self.keyed_pages();
+        let rows = self.pages_of_rows();
+        let now_chosen = self.rows_chosen();
+        self.pages
+            .chosen
+            .retain(|chosen| now_chosen.contains(chosen));
+        self.pages.rows = rows;
         self.pages.told = self.pages.telling.take();
         self.pages.asked_of = self.pages.asking.take();
         self.pages.drawn = drawn;
         self.pages.keyed = keyed;
     }
 
-    /// The pages the keys would open now on each surface that may have them.
-    fn keyed_pages(&self) -> Vec<Keyed> {
-        let declared = &self.remembered.declared;
+    /// The surfaces that may have the keys.
+    fn slots_of_keys(&self) -> impl Iterator<Item = SlotId> {
         [self.open_overlay, self.open_drawer(), self.open_slot]
             .into_iter()
             .flatten()
+    }
+
+    /// The row chosen now on each surface that may have the keys.
+    pub(in crate::ui::orchestrator) fn rows_chosen(&self) -> Vec<(SlotId, usize)> {
+        let declared = &self.remembered.declared;
+        self.slots_of_keys()
+            .filter_map(|slot| {
+                let hosted = declared.slot(slot)?;
+                let engine = declared.engine(&hosted.owner)?.declared()?;
+                let (_, chosen) = engine.list_of_keys(&hosted.surface.id)?;
+                Some((slot, chosen?))
+            })
+            .collect()
+    }
+
+    /// Notes the rows a press of the person moved to, `before` being those
+    /// chosen until it: a row that data put under the keys is none of them.
+    pub(in crate::ui::orchestrator) fn rows_moved_by_hand(&mut self, before: &[(SlotId, usize)]) {
+        for (slot, row) in self.rows_chosen() {
+            if !before.contains(&(slot, row)) {
+                self.pages.chosen.retain(|(was, _)| *was != slot);
+                self.pages.chosen.push((slot, row));
+            }
+        }
+    }
+
+    /// The pages the keys would open on each row the last frame drew.
+    fn pages_of_rows(&self) -> Vec<RowKeyed> {
+        let declared = &self.remembered.declared;
+        let mut drawn: Vec<(SlotId, usize)> = Vec::new();
+        for slot in self.slots_of_keys() {
+            let list = declared.slot(slot).and_then(|hosted| {
+                let engine = declared.engine(&hosted.owner)?.declared()?;
+                engine.list_of_keys(&hosted.surface.id)
+            });
+            let Some((list, _)) = list else { continue };
+            let rows = self.hits.iter().filter_map(|(_, hit)| match hit {
+                WorkspaceHit::Extension(ExtensionHit {
+                    slot: of,
+                    hit:
+                        ViewHit::Node {
+                            node,
+                            act: uze_extensions::view::NodeAct::Row(row),
+                        },
+                }) if *of == slot && *node == list => Some((slot, *row)),
+                _ => None,
+            });
+            drawn.extend(rows);
+        }
+        drawn.sort_unstable();
+        drawn.dedup();
+        drawn
+            .into_iter()
+            .filter_map(|(slot, row)| {
+                let hosted = declared.slot(slot)?;
+                let engine = declared.engine(&hosted.owner)?.declared()?;
+                Some((slot, row, engine.pages_of_row(&hosted.surface.id, row)))
+            })
+            .flat_map(|(slot, row, pages)| {
+                pages.into_iter().map(move |(action, address)| RowKeyed {
+                    since: self
+                        .pages
+                        .rows
+                        .iter()
+                        .find(|was| {
+                            (was.slot, was.row) == (slot, row)
+                                && was.action == action
+                                && was.address == address
+                        })
+                        .and_then(|was| was.since),
+                    slot,
+                    row,
+                    action,
+                    address,
+                })
+            })
+            .collect()
+    }
+
+    /// The pages the keys would open now on each surface that may have them.
+    fn keyed_pages(&self) -> Vec<Keyed> {
+        let declared = &self.remembered.declared;
+        self.slots_of_keys()
             .filter_map(|slot| {
                 let hosted = declared.slot(slot)?;
                 let engine = declared.engine(&hosted.owner)?.declared()?;
@@ -366,6 +471,32 @@ impl WorkspaceModel {
                     && keyed.key == *key
                     && keyed.address == *address
                     && settled(keyed.since, now)
+            })
+            || self.was_there_on_the_row(slot, key, address, now)
+    }
+
+    /// Whether the person moved to the row chosen now, and `key` would have
+    /// opened `address` on it for long enough before they did.
+    fn was_there_on_the_row(
+        &self,
+        slot: SlotId,
+        key: &PageKey,
+        address: &WebAddress,
+        now: Instant,
+    ) -> bool {
+        let PageKey::Of(action) = key else {
+            return false;
+        };
+        let mut chosen = self.rows_chosen().into_iter();
+        let Some(chosen) = chosen.find(|(of, _)| *of == slot) else {
+            return false;
+        };
+        self.pages.chosen.contains(&chosen)
+            && self.pages.rows.iter().any(|row| {
+                (row.slot, row.row) == chosen
+                    && row.action == *action
+                    && row.address == *address
+                    && settled(row.since, now)
             })
     }
 

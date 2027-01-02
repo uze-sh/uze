@@ -262,8 +262,6 @@ Stack {
     linked.desk.click("visit");
     assert_eq!(linked.opened(), [ONE]);
     linked.desk.click("row 1");
-    linked.waits(0);
-    linked.waits(301);
     linked.desk.key("o");
     assert_eq!(linked.opened(), [TWO], "the chosen row's");
 }
@@ -334,6 +332,110 @@ fn a_held_key_opens_one_page() {
     linked.waits(2000);
     linked.desk.driven.burst(vec![Event::Key(repeat)]);
     assert!(linked.asked().is_empty(), "a repeat is no press");
+}
+
+/// A list whose rows say nothing of a page, for the action's key alone.
+const ROWS: &str = r#"<view>
+Stack { Text "the top"; List id="mail" each="mail" { Text "{subject}"; } }
+</view>
+"#;
+
+/// The person's own move to a row that was there to be read waits for
+/// nothing, the key coming before another frame or after it.
+#[test]
+fn a_row_the_person_moves_to_opens_at_once() {
+    for slot in PLACES {
+        for at_once in [true, false] {
+            let scratch = Scratch::new("link-row-moved");
+            let mut linked = linked(slot, &scratch, ROWS, &mail(&[ONE, TWO]));
+            linked.desk.click("row 0");
+            linked.waits(301);
+            match at_once {
+                true => linked.desk.key_before_the_frame("down"),
+                false => linked.desk.key("down"),
+            }
+            linked.desk.key("o");
+            // A drawer's plain letters are the pane's.
+            let opens = if slot == "drawer" { vec![] } else { vec![TWO] };
+            assert_eq!(linked.asked(), opens, "{slot}: {at_once}");
+        }
+    }
+}
+
+/// A row out of sight was not there to be read, so the person's move to it
+/// waits.
+#[test]
+fn a_row_the_person_moves_to_out_of_sight_waits() {
+    let scratch = Scratch::new("link-row-hidden");
+    let urls: Vec<String> = (0..80)
+        .map(|nth| format!("https://gitlab.com/group/project/-/issues/{nth}"))
+        .collect();
+    let rows: Vec<&str> = urls.iter().map(String::as_str).collect();
+    let mut linked = linked("view", &scratch, ROWS, &mail(&rows));
+    linked.desk.click("row 0");
+    linked.desk.wheel(MouseEventKind::ScrollDown, 10);
+    linked.waits(0);
+    linked.waits(301);
+    assert!(!linked.desk.shows("row 1 "), "scrolled away");
+    linked.desk.key("down");
+    linked.desk.key("o");
+    assert!(linked.asked().is_empty(), "it was not on screen");
+    linked.waits(0);
+    linked.waits(301);
+    linked.desk.key("o");
+    assert_eq!(linked.asked(), [rows[1]]);
+}
+
+/// A row that data put under the keys waits, as does one whose page changed
+/// less than the wait before the person moved there, counted from the change.
+#[test]
+fn a_row_the_data_moves_to_waits_to_be_read() {
+    const THREE: &str = "https://gitlab.com/group/project/-/issues/3";
+    let waits_then = |linked: &mut Linked<'_>, page: &str, why: &str| {
+        linked.desk.key_before_the_frame("o");
+        assert!(linked.asked().is_empty(), "{why}: no frame had it");
+        linked.desk.driven.frame();
+        linked.waits(0);
+        linked.waits(299);
+        linked.desk.key_before_the_frame("o");
+        assert!(linked.asked().is_empty(), "{why}: too new to be read");
+        linked.waits(2);
+        linked.desk.key_before_the_frame("o");
+        assert_eq!(linked.asked(), [page], "{why}");
+    };
+    let chosen = |slot: &str, row: &str| {
+        let scratch = Box::leak(Box::new(Scratch::new("link-row-data")));
+        let mut linked = linked(slot, scratch, ROWS, &mail(&[ONE, TWO, THREE]));
+        linked.desk.click(row);
+        linked.waits(301);
+        linked
+    };
+
+    // A picker always has a row chosen: its first, when the one chosen went.
+    let mut emptied = chosen("overlay", "row 2");
+    emptied.desk.told(mail(&[ONE, TWO]));
+    waits_then(&mut emptied, ONE, "the chosen row went");
+
+    let mut removed = chosen("view", "row 1");
+    removed.desk.told(mail(&[ONE, THREE]));
+    waits_then(&mut removed, THREE, "the next one took its place");
+
+    let mut reordered = chosen("view", "row 1");
+    reordered.desk.told(mail(&[TWO, ONE, THREE]));
+    waits_then(&mut reordered, ONE, "another item is in its place");
+
+    let mut changed = chosen("view", "row 0");
+    changed.desk.told(mail(&[ONE, THREE]));
+    changed.desk.driven.frame();
+    changed.waits(0);
+    changed.waits(200);
+    changed.desk.key("down");
+    changed.waits(99);
+    changed.desk.key("o");
+    assert!(changed.asked().is_empty(), "its page had just changed");
+    changed.waits(2);
+    changed.desk.key("o");
+    assert_eq!(changed.asked(), [THREE], "counted from the change");
 }
 
 /// While a key keeps arriving it is one press, whatever each comes to.

@@ -146,6 +146,42 @@ impl DeclaredExtension {
     /// The page each action of `surface` would open now if its key were
     /// pressed, by the action, for those that would open one.
     pub fn pages_of_keys(&self, surface: &str) -> Vec<(String, WebAddress)> {
+        let item = self.selected_item(surface).unwrap_or_default();
+        let mut pages = self.pages_on(surface, &item);
+        pages.retain(|(action, _)| self.answers(surface, action));
+        pages
+    }
+
+    /// [`Self::pages_of_keys`], were `row` the one chosen in the list whose
+    /// chosen row an action's key acts on.
+    pub fn pages_of_row(&self, surface: &str, row: usize) -> Vec<(String, WebAddress)> {
+        let item = self.with_built(surface, self.last_space(surface), |built| {
+            match built
+                .acts
+                .values()
+                .find(|act| matches!(act, Act::Rows { .. }))
+            {
+                Some(Act::Rows { items, .. }) => items.get(row).cloned(),
+                _ => None,
+            }
+        });
+        item.flatten()
+            .map_or_else(Vec::new, |item| self.pages_on(surface, &item))
+    }
+
+    /// The list whose chosen row an action's key acts on, by its node, and
+    /// the row chosen in it.
+    pub fn list_of_keys(&self, surface: &str) -> Option<(usize, Option<usize>)> {
+        self.with_built(surface, self.last_space(surface), |built| {
+            built.acts.iter().find_map(|(node, act)| match act {
+                Act::Rows { selected, .. } => Some((*node, *selected)),
+                _ => None,
+            })
+        })?
+    }
+
+    /// The page each action offered on `surface` would open on `item`.
+    fn pages_on(&self, surface: &str, item: &Value) -> Vec<(String, WebAddress)> {
         if self.sites.is_empty() {
             return Vec::new();
         }
@@ -153,11 +189,9 @@ impl DeclaredExtension {
             .manifest
             .actions
             .iter()
-            .filter(|action| matches!(action.does, Does::OpenUrl(_)))
-            .filter(|action| self.answers(surface, &action.id))
+            .filter(|action| action.on == surface && matches!(action.does, Does::OpenUrl(_)))
             .filter_map(|action| {
-                let item = self.selected_item(surface).unwrap_or_default();
-                let address = self.page_of(surface, &action.id, &item, &Value::Null)?;
+                let address = self.page_of(surface, &action.id, item, &Value::Null)?;
                 Some((action.id.clone(), address))
             })
             .collect()
