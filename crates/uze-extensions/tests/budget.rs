@@ -260,7 +260,6 @@ fn binding_five_hundred_links_keeps_to_the_budget() {
         .unwrap();
         let identity = Identity {
             marketplace: "gallery".to_owned(),
-            plugin: name.to_owned(),
             id: "full".to_owned(),
         };
         let compiled = uze_core::capability::extension::compile(identity, &dir)
