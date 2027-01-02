@@ -990,6 +990,36 @@ fn a_rule_from_outside_the_checkout_is_read_against_the_files_in_it() {
     );
 }
 
+/// macOS takes one path in any case; a link is a second spelling everywhere.
+/// The dots' own directory is no project of it, so nothing arrives twice there.
+#[test]
+fn a_clone_is_the_recorded_one_however_its_path_is_spelled() {
+    for inside in ["work", "dots/acme"] {
+        let checkout = Checkout::new("rules-engine-handed-spelling");
+        let world = in_a_dots(&checkout);
+        let directory = world.join(inside);
+        uze_testkit::git::isolated_git_in(&directory, &["init", "-q"]);
+        let respelled = world.join("respelled");
+        std::os::unix::fs::symlink(&directory, &respelled).unwrap();
+        let quoted = |path: &Path| serde_json::to_string(path).unwrap();
+        let record = fs::read_to_string(&checkout.clones).unwrap();
+        fs::write(
+            &checkout.clones,
+            record.replace(&quoted(&directory), &quoted(&respelled)),
+        )
+        .unwrap();
+        let started = checkout
+            .ask_from(
+                &directory,
+                None,
+                &checkout.session_start("claude", "s", "startup"),
+                &[],
+            )
+            .context("SessionStart");
+        assert_eq!(started.matches("/tests.md").count(), 2, "{started}");
+    }
+}
+
 #[test]
 fn an_on_demand_rule_from_outside_the_checkout_is_named_where_it_can_be_opened() {
     let checkout = Checkout::new("rules-engine-handed-demand");

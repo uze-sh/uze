@@ -132,11 +132,11 @@ if (.entries | type) == "array" then .entries[] else empty end
   "-"
 '
 
-# The payload's fields and, in `added`, what the clones file has about this
-# clone, one line each: `s:` the directory of a dots that holds it, then
-# `r:` each folder of plugin rules of that dots, and `p:` each of the
-# person's own. A folder follows its plugin's name, which has no `/`. All of it
-# or nothing: one value of an unknown shape and the file says nothing.
+# The payload's fields and, in `added`, what the clones file has, one line
+# each: `s:` the directory of a dots, then `c:` each clone that is its, that
+# directory first, and `r:` each folder of its plugins' rules; and `p:` each of
+# the person's own. A folder follows its plugin's name, which has no `/`. All
+# of it or nothing: one value of an unknown shape and the file says nothing.
 CONTEXT='
 def text: type == "string" and (explode | any(. < 32 or (. >= 127 and . < 160)) | not);
 def path: if text and startswith("/") then . else error("no path") end;
@@ -145,9 +145,7 @@ def folders($mark): . // {} | to_entries[]
 def added: fromjson | if .schema_version == 1 then . else error("another shape") end
   | (.dots | to_entries[].value
      | (.path | path) as $dots
-     | [.rules | folders("r:")] as $rules
-     | ($dots, (.projects | to_entries[].value | path)) | select(. == $clone)
-     | "s:" + $dots, $rules[]),
+     | "s:" + $dots, "c:" + ($dots, (.projects | to_entries[].value | path)), (.rules | folders("r:"))),
     (.personal | folders("p:"));
 @sh "event=\(.hook_event_name // "" | tostring) cwd=\(.cwd // "" | tostring) session=\(.session_id // "" | tostring) source=\(.source // "" | tostring) added=\((try [$record | added] catch []) | join("\n"))"
 '
@@ -335,7 +333,7 @@ esac
 
 record=/dev/null
 [ -n "$clones" ] && [ -f "$clones" ] && [ -r "$clones" ] && record=$clones
-context=$(printf '%s' "$payload" | "$JQ" -r --arg clone "$clone" --rawfile record "$record" "$CONTEXT" 2>/dev/null) || exit 0
+context=$(printf '%s' "$payload" | "$JQ" -r --rawfile record "$record" "$CONTEXT" 2>/dev/null) || exit 0
 eval "$context"
 case $event in
   SessionStart|PostToolUse) ;;
@@ -343,14 +341,15 @@ case $event in
 esac
 
 # What is handed over beside the checkout's own. A dots whose directory is
-# gone holds nothing, and a clone held twice has no answer.
-dots= plugins= personal= held= holders=0
+# gone holds nothing, and a clone held twice has no answer. Which clone this is,
+# the file system says: on macOS one path may be spelled in two cases.
+dots= plugins= personal= at= held= holders=0
 while IFS= read -r line; do
   case $line in
-    s:*)
-      held=
-      if [ -d "${line#s:}" ]; then
-        held=1 dots=${line#s:} holders=$((holders + 1))
+    s:*) at=${line#s:} held= ;;
+    c:*)
+      if [ -d "$at" ] && [ "${line#c:}" -ef "$clone" ]; then
+        held=1 dots=$at holders=$((holders + 1))
       fi ;;
     r:*) [ -z "$held" ] || plugins=$plugins${line#r:}$nl ;;
     p:*) personal=$personal${line#p:}$nl ;;
@@ -410,7 +409,7 @@ own=$(rule_files | sort -u)
 # plugin's, unless the checkout holds that plugin's registered copies.
 added_files() {
   {
-    [ -z "$dots" ] || [ "$dots" = "$clone" ] || printf '%s\n' "$dots/.agents/rules"
+    [ -z "$dots" ] || [ "$dots" -ef "$clone" ] || printf '%s\n' "$dots/.agents/rules"
     printf '%s' "$plugins" | while IFS= read -r line; do
       case $nl$own in
         *"$nl.agents/rules/${line%%/*}/"*) ;;
